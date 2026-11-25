@@ -295,3 +295,35 @@ test('Login com Google (OAuth 2.0 + PKCE) + Recuperação por e-mail e WhatsApp 
   assert.equal(verifyAndConsumeRecoveryCode(state, { channel: 'whatsapp', target: '+5511911112222', code: byWa.deliver.code, now: now + 72_000 }).username, 'admin_teste');
   assert.throws(() => verifyAndConsumeRecoveryCode(state, { channel: 'whatsapp', target: '+5511911112222', code: byWa.deliver.code, now: now + 73_000 }), /inválido|expirado/);
 });
+
+test('Reação Maracá + contador de notificações + preferência de push para reações', async () => {
+  const { wantsPush } = await import('../../preview/server/account.mjs');
+  assert.equal(wantsPush({ notifyPrefs: { reactions: false } }, 'react-abc'), false);
+  assert.equal(wantsPush({ notifyPrefs: { reactions: true } }, 'react-abc'), true);
+
+  const loginAdmin = await callApi({ method: 'POST', ip: '198.51.100.50', body: { action: 'login', username: 'admin_teste', password: 'Password123!' } });
+  const loginMaria = await callApi({ method: 'POST', ip: '198.51.100.51', body: { action: 'login', username: 'maria_pt', password: 'Password123!' } });
+  assert.equal(loginAdmin.status, 200);
+  assert.equal(loginMaria.status, 200);
+
+  const pub = await callApi({ method: 'POST', cookie: loginAdmin.cookie, body: { action: 'publish', text: 'Teste do botão maracá e notificações', audience: 'public' } });
+  assert.equal(pub.status, 200);
+  const postId = pub.json.posts.find(p => p.text === 'Teste do botão maracá e notificações')?.id;
+  assert.ok(postId);
+
+  const reactOn = await callApi({ method: 'POST', cookie: loginMaria.cookie, body: { action: 'react', postId, reaction: 'like' } });
+  assert.equal(reactOn.status, 200);
+  assert.equal(reactOn.json.touched.reaction, 'like');
+  assert.equal(reactOn.json.touched.reactions.like, 1);
+
+  const snapBefore = await callApi({ method: 'GET', cookie: loginAdmin.cookie });
+  assert.ok(snapBefore.json.unreadNotifications >= 1, 'Reação de outra pessoa deve somar no contador de notificações');
+
+  const seen = await callApi({ method: 'POST', cookie: loginAdmin.cookie, body: { action: 'notifications_seen' } });
+  assert.equal(seen.status, 200);
+  assert.equal(seen.json.unreadNotifications, 0, 'Marcar como visto zera o contador de notificações não acionáveis');
+
+  const reactOff = await callApi({ method: 'POST', cookie: loginMaria.cookie, body: { action: 'react', postId, reaction: '' } });
+  assert.equal(reactOff.status, 200);
+  assert.equal(reactOff.json.touched.reaction, '');
+});

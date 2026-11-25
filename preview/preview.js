@@ -77,15 +77,30 @@ function closePostMenus(){all('.post-menu').forEach(m=>{m.hidden=true;m.previous
 document.addEventListener('click',closePostMenus);document.addEventListener('keydown',e=>{if(e.key==='Escape')closePostMenus();});
 // Uma atualização periódica que começou antes de uma ação não pode sobrescrever o resultado dela.
 let feedGen=0;
+const reactBusy=new Set(), reactSuppressTray=new Map();
+function syncStandalonePost(post){
+ if(!post?.id)return;
+ if(feed.pinned?.id===post.id)feed.pinned=post;
+ if(feed.sponsored?.id===post.id)feed.sponsored=post;
+ for(const sel of ['.pg-posts-list #post-'+post.id,'#sponsored-'+post.id]){
+  const card=document.querySelector(sel);if(!card)continue;
+  const fresh=renderPost(post);if(card.id.startsWith('sponsored-'))fresh.id='sponsored-'+post.id;
+  card.replaceWith(fresh);
+ }
+}
 // Reação e salvar: mostra o resultado na hora e confirma com o servidor; se falhar, volta ao estado anterior.
 async function optimistic(post,patch,body){
+ const isReact=body?.action==='react';
+ if(isReact&&reactBusy.has(post.id))return;
+ if(isReact)reactBusy.add(post.id);
  const before={reaction:post.reaction,reactions:{...post.reactions},saved:post.saved};
- Object.assign(post,patch);for(const l of [feed.posts,profileData.posts,communityPosts.posts])upsertPost(l,post);render();
- try{await change(body);}catch(error){Object.assign(post,before);for(const l of [feed.posts,profileData.posts,communityPosts.posts])upsertPost(l,post);render();throw error;}
+ Object.assign(post,patch);for(const l of [feed.posts,profileData.posts,communityPosts.posts])upsertPost(l,post);syncStandalonePost(post);render();
+ try{await change(body);}catch(error){Object.assign(post,before);for(const l of [feed.posts,profileData.posts,communityPosts.posts])upsertPost(l,post);syncStandalonePost(post);render();throw error;}
+ finally{if(isReact)reactBusy.delete(post.id);}
 }
 function reactPatch(post,next){const reactions={...post.reactions};if(post.reaction)reactions[post.reaction]=Math.max(0,(reactions[post.reaction]||1)-1);if(next)reactions[next]=(reactions[next]||0)+1;return {reaction:next,reactions};}
 async function change(body,opts){const next=await api(body,'',opts);feedGen++;const touched=next.touched;delete next.touched;const followReq=next.follow;delete next.follow;state=next;
- if(touched){for(const l of [feed.posts,profileData.posts,communityPosts.posts])upsertPost(l,touched);if(feed.pinned?.id===touched.id)feed.pinned=touched;}
+ if(touched){for(const l of [feed.posts,profileData.posts,communityPosts.posts])upsertPost(l,touched);syncStandalonePost(touched);}
  else if(body.action==='delete'||body.action==='community_moderate_post'){dropPost(body.postId);if(feed.pinned?.id===body.postId)feed.pinned=null;}
  if(['friend','follow','community_accept_invite','community_decline_invite','community_approve','community_reject'].includes(body.action))notifData.loaded=false;
  // Só a publicação própria volta ao topo do feed; excluir e repostar já atualizam o que está carregado (sem perder a paginação).
@@ -142,7 +157,7 @@ function notificationCard(i){
    else if(followBack){const acts=make('div',undefined,'community-member-actions');const f=button('Seguir de volta',async()=>{await change({action:'follow',authorKey:i.key});i.following=true;render();},acts);f.className='opy-primary';button('Ver perfil',()=>openProfile(i.key),acts);body.append(acts);}
    card.append(body);return card;
 }
-function loadNotifications(force){if(notifData.loaded&&!force)return;notifData.loaded=true;notifData.loading=true;apiGet({view:'notifications'}).then(d=>{notifData.items=d.items;notifData.loading=false;render();if(d.items.some(i=>i.unread&&!i.actionable))change({action:'notifications_seen'}).catch(()=>{});}).catch(e=>{notifData.loading=false;showError(e.message);});}
+function loadNotifications(force){if(notifData.loaded&&!force)return;notifData.loaded=true;notifData.loading=true;notifData.lastCount=state?.unreadNotifications||0;apiGet({view:'notifications'}).then(d=>{notifData.items=d.items||[];notifData.loading=false;const hasUnseen=notifData.items.some(i=>i.unread&&!i.actionable);const actionableCount=notifData.items.filter(i=>i.actionable).length;if(hasUnseen&&state){state.unreadNotifications=actionableCount;notifData.lastCount=actionableCount;}render();if(hasUnseen)change({action:'notifications_seen'}).catch(()=>{});}).catch(e=>{notifData.loading=false;showError(e.message);});}
 async function toggleFollow(key){
  if(!key||followPending.has(key))return;followPending.add(key);
  const was=isFollowingKey(key);paintFollowing(key,!was);render();
@@ -178,7 +193,7 @@ function emojiToggle(input){
 window.OpyEmoji={open:picker,toggle:emojiToggle};
 const glyph={
  // Curtir é o maracá (desenho da Lari, larissamato/etnias), redesenhado no grid de 24 e no traço dos outros ícones.
- like:'<g class="maraca" transform="rotate(45 12 12) translate(12 12) scale(1.3) translate(-12 -11.7)" stroke-width="1.4"><path class="maraca-pluma" d="M12 4.1C10.3 1.7 8.1 1.9 8.6 3.9c.4.9 2.1.8 3.4.2zM12 4.1c1.7-2.4 3.9-2.2 3.4-.2-.4.9-2.1.8-3.4.2z"/><ellipse class="maraca-cabaca" cx="12" cy="9.6" rx="4.7" ry="5.4"/><path class="maraca-grafismo" d="M7.6 9.1l2.2 2 2.2-2.4 2.2 2.4 2.2-2"/><path d="M10 15.2h4M10.9 15.2l-.4 5.6c0 .9 3 .9 3 0l-.4-5.6"/></g>',
+ like:'<g class="maraca" transform="rotate(45 12 12) translate(12 12) scale(1.3) translate(-12 -11.7)" stroke-width="1.4"><path class="maraca-pluma" d="M12 4.1C10.3 1.7 8.1 1.9 8.6 3.9c.4.9 2.1.8 3.4.2zM12 4.1c1.7-2.4 3.9-2.2 3.4-.2-.4.9-2.1.8-3.4.2z"/><ellipse class="maraca-cabaca" cx="12" cy="9.6" rx="4.7" ry="5.4"/><path class="maraca-grafismo" d="M7.6 9.1l2.2 2 2.2-2.4 2.2 2.4 2.2-2"/><path class="maraca-cabo" d="M10 15.2h4M10.9 15.2l-.4 5.6c0 .9 3 .9 3 0l-.4-5.6"/></g>',
  heart:'<path d="M12 20s-6.4-4.1-6.4-8.2A3.6 3.6 0 0 1 12 8.6a3.6 3.6 0 0 1 6.4 3.2C18.4 15.9 12 20 12 20z"/>',
  comment:'<path d="M5 6.5h14V15H9l-4 3.2z"/>',
  share:'<path d="M15 5l5 5-5 5"/><path d="M20 10H9a5 5 0 0 0-5 5v4"/>',
@@ -532,15 +547,43 @@ function renderPost(post, communityContext=null){
  }
  const actions=make('div',undefined,'preview-post-actions');
  const reactWrap=make('div',undefined,'post-react');
- // O botão mostra a reação escolhida (Curti, Amei, Haha…); tocar de novo desfaz; segurar abre a bandeja.
+ // Um toque/clique no maracá sempre curte ou desfaz na hora; parar o mouse (380 ms) ou segurar no celular (500 ms) abre as outras reações.
  const chosen=reactions.find(([id])=>id===post.reaction);
- const like=postAction(chosen?chosen[0]:'like',chosen?chosen[2]:'Curtir',()=>{if(like.dataset.held==='1'){like.dataset.held='';return;}return optimistic(post,reactPatch(post,post.reaction?'':'like'),{action:'react',postId:post.id,reaction:post.reaction?'':'like'});});
- like.classList.add('post-react-main');if(chosen)like.classList.add('is-'+chosen[0]);
+ let openTimer=0,closeTimer=0,holdTimer=0,touchStart=null;
+ const clearReactTimers=()=>{clearTimeout(openTimer);clearTimeout(closeTimer);clearTimeout(holdTimer);};
+ const triggerReact=next=>{
+  clearReactTimers();reactWrap.classList.remove('is-open');
+  reactSuppressTray.set(post.id,Date.now()+900);
+  return optimistic(post,reactPatch(post,next),{action:'react',postId:post.id,reaction:next});
+ };
+ const like=postAction(chosen?chosen[0]:'like',chosen?chosen[2]:'Curtir',()=>{
+  if(like.dataset.held==='1'){like.dataset.held='';return;}
+  return triggerReact(post.reaction?'':'like');
+ });
+ like.classList.add('post-react-main');if(chosen)like.classList.add('is-'+chosen[0]);else like.classList.add('is-like');
  like.setAttribute('aria-pressed',String(!!post.reaction));like.setAttribute('aria-haspopup','true');
- let hold;like.addEventListener('pointerdown',()=>{like.dataset.held='';hold=setTimeout(()=>{like.dataset.held='1';reactWrap.classList.add('is-open');navigator.vibrate?.(10);},450);});
- const endHold=()=>clearTimeout(hold);like.addEventListener('pointerup',endHold);like.addEventListener('pointercancel',endHold);like.addEventListener('contextmenu',event=>event.preventDefault());
+ like.addEventListener('pointerdown',e=>{
+  like.dataset.held='';clearTimeout(holdTimer);
+  if(e.pointerType!=='touch')return;
+  touchStart={x:e.clientX,y:e.clientY};
+  holdTimer=setTimeout(()=>{like.dataset.held='1';reactWrap.classList.add('is-open');navigator.vibrate?.(10);},500);
+ });
+ like.addEventListener('pointermove',e=>{if(!touchStart)return;if(Math.hypot(e.clientX-touchStart.x,e.clientY-touchStart.y)>10){clearTimeout(holdTimer);touchStart=null;}});
+ const endHold=()=>{clearTimeout(holdTimer);touchStart=null;};
+ like.addEventListener('pointerup',endHold);like.addEventListener('pointercancel',endHold);like.addEventListener('contextmenu',event=>event.preventDefault());
+ reactWrap.addEventListener('mouseenter',()=>{
+  clearTimeout(closeTimer);
+  if((reactSuppressTray.get(post.id)||0)>Date.now())return;
+  clearTimeout(openTimer);
+  openTimer=setTimeout(()=>reactWrap.classList.add('is-open'),380);
+ });
+ reactWrap.addEventListener('mouseleave',()=>{
+  clearTimeout(openTimer);reactSuppressTray.delete(post.id);
+  clearTimeout(closeTimer);
+  closeTimer=setTimeout(()=>reactWrap.classList.remove('is-open'),260);
+ });
  const tray=make('div',undefined,'post-react-tray');tray.setAttribute('role','group');tray.setAttribute('aria-label','Reações');
- for(const [id,,label] of trayReactions){const icon=id;const choice=postAction(icon,'',()=>optimistic(post,reactPatch(post,post.reaction===id?'':id),{action:'react',postId:post.id,reaction:post.reaction===id?'':id}));choice.classList.add('post-react-choice','is-'+id);choice.setAttribute('aria-label',label);choice.title=label;choice.setAttribute('aria-pressed',String(post.reaction===id));choice.addEventListener('click',()=>reactWrap.classList.remove('is-open'));tray.append(choice);}
+ for(const [id,,label] of trayReactions){const icon=id;const choice=postAction(icon,'',()=>triggerReact(post.reaction===id?'':id));choice.classList.add('post-react-choice','is-'+id);choice.setAttribute('aria-label',label);choice.title=label;choice.setAttribute('aria-pressed',String(post.reaction===id));tray.append(choice);}
  reactWrap.append(like,tray);
  const commentBtn=postAction('comment','Comentar',()=>{form.hidden=!form.hidden;if(form.hidden)openCommentForms.delete(post.id);else openCommentForms.add(post.id);commentBtn.setAttribute('aria-expanded',String(!form.hidden));if(!form.hidden)input.focus();});
  commentBtn.setAttribute('aria-expanded',String(!form.hidden));commentBtn.setAttribute('aria-controls',form.id);
@@ -932,7 +975,11 @@ function renderSettings(){
  {const f=make('fieldset',undefined,'set-checks');f.append(make('legend','Receber avisos de'));
   for(const [k,l] of [['comments','Comentários e respostas'],['reactions','Reações às suas publicações'],['mentions','Menções'],['follows','Novos seguidores'],['friends','Pedidos de amizade'],['stories','Reações aos seus stories'],['lives','Lives e convites para live']]){
    const lab=make('label');const c=make('input');c.type='checkbox';c.checked=d.notifyPrefs?.[k]!==false;c.onchange=()=>accountChange({action:'notify_prefs',prefs:{[k]:c.checked}},'Avisos atualizados.');lab.append(c,document.createTextNode(' '+l));f.append(lab);}
-  nt.append(f);}
+  nt.append(f);
+  if('serviceWorker' in navigator&&'PushManager' in window){
+   if(state.pushPublicKey)nt.append(pushCard());
+   else nt.append(make('p','Avisos push no aparelho ainda aguardam a ativação das chaves VAPID neste servidor.','set-desc'));
+  }}
  const sess=card('Segurança','Troque a senha, ative a verificação em duas etapas e saia de aparelhos que você não reconhece ou não usa mais.','seguranca');
  const pwRow=make('div',undefined,'set-actions');const pw0=button('Alterar senha',()=>openPasswordDialog(false),pwRow);pw0.className='preview-secondary';
  {const tf=d.twoFactor||{};const b=button(tf.enabled?'Desligar duas etapas':'Ligar verificação em duas etapas',async()=>{if(!tf.enabled)return openTwoFactor();const pw=prompt('Para desligar, digite sua senha:');if(!pw)return;const c=prompt('E o código atual do app autenticador:');if(!c)return;accountChange({action:'totp_disable',password:pw,code:c},'Verificação em duas etapas desligada.');},pwRow);b.className=tf.enabled?'preview-secondary':'opy-primary';
@@ -1768,8 +1815,8 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
  const notifHeaderLink=$('.notification-container a');
  if(notifHeaderLink){
   let badge=$('.opy-header-badge',notifHeaderLink);
-  if(notifCount>0){if(!badge){badge=make('span',undefined,'opy-header-badge');notifHeaderLink.append(badge);}badge.textContent=notifCount>99?'99+':String(notifCount);}
-  else if(badge)badge.remove();
+  if(notifCount>0){if(!badge){badge=make('span',undefined,'opy-header-badge');notifHeaderLink.append(badge);}badge.textContent=notifCount>99?'99+':String(notifCount);const lbl=`Avisos (${plural(notifCount,'não lido','não lidos')})`;notifHeaderLink.setAttribute('aria-label',lbl);notifHeaderLink.title=lbl;}
+  else{if(badge)badge.remove();notifHeaderLink.setAttribute('aria-label','Avisos (maracá)');notifHeaderLink.title='Avisos (maracá)';}
  }
  paintCommunity();paintRail();
  paintAvailability();
@@ -1906,8 +1953,8 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
   }
  }
  const notices=$('#community-notifications');if(notices){
-  // Notificações agregadas vêm do servidor; abrir a página marca as não acionáveis como vistas.
-  loadNotifications();
+  // Notificações agregadas vêm do servidor; abrir a página marca as não acionáveis como vistas e recarrega se chegarem novas.
+  loadNotifications(notifData.loaded&&notifData.lastCount!==notifCount);
   const item=notificationCard;
   notices.replaceChildren(...notifData.items.map(item));
   if(state.pushPublicKey&&'serviceWorker' in navigator&&'PushManager' in window)notices.prepend(pushCard());
@@ -2438,7 +2485,6 @@ if(document.body.dataset.previewRoute==='entrar')bindWelcome();
 refresh().then(()=>{openHashPost();handleHashActions();const sid=new URLSearchParams(location.search).get('story');if(sid&&window.OpyStories)window.OpyStories.open(sid,{fromLink:true});});window.addEventListener('hashchange',handleHashActions);window.addEventListener('hashchange',openHashPost);bindPullToRefresh();
 // Com o visualizador de stories ou a live abertos, a atualização periódica espera: redesenhar a página atrás deles só trava a animação.
 if(!['entrar','messages'].includes(document.body.dataset.previewRoute))setInterval(()=>{if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},document.body.dataset.previewRoute==='messages'?4000:20000);
-document.addEventListener('pointerdown',event=>{all('.post-react.is-open').forEach(wrap=>{if(!wrap.contains(event.target))wrap.classList.remove('is-open');});});
 function offerInstall(){
   const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});

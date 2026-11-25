@@ -204,8 +204,8 @@ body.opy-keyboard-open.opy-preview:has(.etnia-chat) .content-container{padding-b
 .preview-post-actions .post-action svg,.post-file svg{width:20px;height:20px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .post-file svg{padding:9px;box-sizing:content-box;border-radius:10px;background:var(--color-terracotta-tint);color:#b84a27}
 .preview-post-actions .post-action:hover{background:var(--color-surface-muted);color:var(--color-text-primary)}
-.preview-post-actions .post-action[aria-pressed=true]{color:#b84a27}
-.preview-post-actions .post-action[aria-pressed=true] svg{fill:currentColor;stroke-width:0}
+.preview-post-actions .post-action[aria-pressed=true]{color:var(--color-terracotta,#b84a27)}
+.preview-post-actions .post-action:not(.is-like)[aria-pressed=true] svg{fill:currentColor;stroke-width:0}
 .preview-post-actions .post-action span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .preview-post-actions .post-react-choice{width:40px;height:40px;min-height:40px;flex:0 0 40px;padding:0;border-radius:50%}
 .preview-post-actions .post-react-choice:hover{background:transparent}
@@ -225,8 +225,7 @@ body.opy-keyboard-open.opy-preview:has(.etnia-chat) .content-container{padding-b
 .preview-comment-form button:hover{border-color:var(--color-terracotta-text,#963b1f);background:var(--color-terracotta-text,#963b1f)}
 .post-delete{margin:4px 0 0;padding:0;border:0;background:transparent;color:var(--color-terracotta-text,#963b1f);font:inherit;font-size:13px;font-weight:600;min-height:44px}
 .post-delete:hover{color:#b84a27}
-@media(hover:hover) and (pointer:fine){.post-react:hover .post-react-tray{display:flex}}
-@media(prefers-reduced-motion:no-preference){.post-react-choice{transition:transform .16s cubic-bezier(.16,1,.3,1)}.post-react-choice:hover{transform:scale(1.12)}}
+@media(prefers-reduced-motion:no-preference){.post-react-choice{transition:transform .16s cubic-bezier(.16,1,.3,1)}.post-react-choice:hover{transform:scale(1.16) translateY(-2px)}}
 @media(max-width:520px){.preview-post-actions .post-action span{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}}
 @media(max-width:380px){.preview-post-actions{gap:0}.preview-post-actions .post-action{padding:8px 2px;gap:4px}}
 .compose-note{margin:4px 0 14px;color:var(--color-text-secondary);font-size:14px;line-height:1.5}.compose-slot{margin:0 0 12px}.compose-slot p{margin:0 0 8px}.compose-location label{display:block;margin-bottom:8px}.compose-location input{display:block;width:100%;min-height:44px;border:1px solid var(--color-border-strong);border-radius:8px;padding:10px 12px;color:var(--color-text-primary);background:var(--color-surface)}.post-place{margin:0 0 12px;color:var(--color-text-secondary);font-size:14px}
@@ -1584,14 +1583,19 @@ body.opy-preview .preview-comment-form .comment-box:focus-within{border-color:va
 .install-apk{display:inline-flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:48px;margin:0;font-weight:600}
 .install-apk.preview-secondary{flex-basis:100%}
 .welcome .install-bar .install-apk.opy-primary{width:auto;flex:1 1 0;margin:0}
-/* Maracá (curtir): plumas sempre cheias; curtido, a cabaça enche e o grafismo fica na cor do cartão. Pulo inspirado no LikeButton da Lari. */
+/* Maracá (curtir): plumas sempre cheias; curtido, a cabaça enche e o grafismo fica nítido na cor do cartão. */
 .maraca-pluma{fill:currentColor;stroke:none}
-.preview-post-actions .post-react-main.is-like[aria-pressed=true] .maraca-cabaca,.post-react-choice.is-like[aria-pressed=true] .maraca-cabaca{fill:currentColor}
-.preview-post-actions .post-react-main.is-like[aria-pressed=true] .maraca-grafismo,.post-react-choice.is-like[aria-pressed=true] .maraca-grafismo{stroke:var(--color-surface)}
-.preview-post-actions .post-react-main[aria-pressed=true] svg{animation:maraca-pulo .45s cubic-bezier(.3,1.6,.5,1)}
-@keyframes maraca-pulo{0%{transform:scale(1)}35%{transform:scale(1.3) rotate(-12deg)}100%{transform:scale(1)}}
+.maraca-cabaca,.maraca-grafismo{fill:none;stroke:currentColor}
+.preview-post-actions .post-react-main.is-like[aria-pressed=true] svg,.post-react-choice.is-like[aria-pressed=true] svg{fill:none;stroke:currentColor;stroke-width:1.5}
+.preview-post-actions .post-react-main.is-like[aria-pressed=true] .maraca-cabaca,.post-react-choice.is-like[aria-pressed=true] .maraca-cabaca{fill:currentColor;stroke:currentColor}
+.preview-post-actions .post-react-main.is-like[aria-pressed=true] .maraca-grafismo,.post-react-choice.is-like[aria-pressed=true] .maraca-grafismo{fill:none;stroke:var(--color-surface);stroke-width:1.5}
+.preview-post-actions .post-react-main.is-like[aria-pressed=true] .maraca-cabo,.post-react-choice.is-like[aria-pressed=true] .maraca-cabo{fill:currentColor;stroke:currentColor;stroke-width:1.2}
+.preview-post-actions .post-react-main[aria-pressed=true] svg{animation:maraca-pulo .42s cubic-bezier(.3,1.6,.5,1)}
+@keyframes maraca-pulo{0%{transform:scale(1)}35%{transform:scale(1.28) rotate(-10deg)}100%{transform:scale(1)}}
 @media(prefers-reduced-motion:reduce){.preview-post-actions .post-react-main[aria-pressed=true] svg{animation:none}}
-.post-react-maraca svg{width:16px;height:16px;vertical-align:-3px;margin-right:4px;fill:none;stroke:#b84a27;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.post-react-maraca svg{width:16px;height:16px;vertical-align:-3px;margin-right:4px;fill:none;stroke:var(--color-terracotta,#b84a27);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.post-react-maraca .maraca-cabaca{fill:var(--color-terracotta,#b84a27);stroke:var(--color-terracotta,#b84a27)}
+.post-react-maraca .maraca-grafismo{fill:none;stroke:var(--color-surface);stroke-width:1.5}
 
 /* Saberes: trilhas de conhecimento (reaproveita cartões e detalhe das áreas) */
 .saber-notice{margin:0 0 14px;padding:10px 14px;border-left:4px solid var(--color-terracotta,#b84a27);border-radius:8px;background:var(--color-surface-subtle);color:var(--color-text-secondary);font-size:14px}
@@ -1971,8 +1975,8 @@ a.opy-notif:hover{background:var(--color-surface-muted,#f2e9dc)}
 @keyframes opy-wobble{0%,100%{transform:rotate(0) scale(1.14)}25%{transform:rotate(-7deg) scale(1.14)}75%{transform:rotate(7deg) scale(1.14)}}
 @keyframes opy-tray-in{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:no-preference){
- .post-react.is-open .post-react-tray,.post-react:hover .post-react-tray{animation:opy-tray-in .18s ease-out}
- .post-react-choice:hover,.post-react-choice:focus-visible{animation:opy-wobble .5s ease-in-out infinite;transform:scale(1.14)}
+ .post-react.is-open .post-react-tray{animation:opy-tray-in .18s ease-out}
+ .post-react-choice:hover,.post-react-choice:focus-visible{transform:scale(1.18) translateY(-2px)}
 }
 /* administração: reações e figurinhas */
 .adm-react-list{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}

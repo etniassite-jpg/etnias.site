@@ -69,8 +69,8 @@ export function privacyOf(account) {
 }
 // Avisos que a pessoa pode desligar (no Maracá e no celular). Segurança e convites sempre chegam.
 export const NOTIFY = ['comments', 'reactions', 'mentions', 'follows', 'friends', 'stories', 'lives'];
-const NOTIFY_KIND = { comment: 'comments', reply: 'comments', react: 'reactions', mention: 'mentions', follow: 'follows', friend: 'friends', live: 'lives', live_invite: 'lives' };
-const NOTIFY_TAG = [['mention-', 'mentions'], ['post-', 'comments'], ['follow', 'follows'], ['friend-', 'friends'], ['story-', 'stories'], ['live', 'lives']];
+const NOTIFY_KIND = { comment: 'comments', reply: 'comments', react: 'reactions', mention: 'mentions', follow: 'follows', follow_request: 'follows', friend: 'friends', live: 'lives', live_invite: 'lives' };
+const NOTIFY_TAG = [['mention-', 'mentions'], ['react-', 'reactions'], ['post-', 'comments'], ['follow', 'follows'], ['friend-', 'friends'], ['story-', 'stories'], ['live', 'lives']];
 export const notifyPrefsOf = account => Object.fromEntries(NOTIFY.map(k => [k, account?.notifyPrefs?.[k] !== false]));
 export const wantsNotice = (account, kind) => !NOTIFY_KIND[kind] || notifyPrefsOf(account)[NOTIFY_KIND[kind]];
 // Push: a categoria vem do tag do aviso (menções usam o tag do post, então quem chama informa).

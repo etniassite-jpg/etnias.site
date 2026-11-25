@@ -73,10 +73,14 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data && event.data.text() }; }
-  event.waitUntil(self.registration.showNotification(data.title || 'Etnias', {
+  const tasks = [self.registration.showNotification(data.title || 'Etnias', {
     body: data.body || '', tag: data.tag || undefined, renotify: !!data.tag, data: { href: data.href || '/' },
     icon: '/assets/opy/icon-192.png', badge: '/assets/opy/icon-192.png'
-  }));
+  })];
+  if (Number.isFinite(data.unread) && self.navigator && typeof self.navigator.setAppBadge === 'function') {
+    tasks.push((data.unread > 0 ? self.navigator.setAppBadge(data.unread) : self.navigator.clearAppBadge()).catch(() => {}));
+  }
+  event.waitUntil(Promise.all(tasks));
 });
 // Tocar no aviso abre (ou traz para a frente) a página certa.
 self.addEventListener('notificationclick', (event) => {

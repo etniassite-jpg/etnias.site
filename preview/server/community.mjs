@@ -361,6 +361,7 @@ function notificationItems(state, me, ctx) {
   const excerpt = p => (p.text || '').replace(/\s+/g, ' ').trim().slice(0, 60) || (p.media ? 'sua foto' : 'sua publicação');
   const items = [];
   for (const k of state.friendRequests?.[ctx.myKey] || []) items.push({ id: `friend:${k}`, kind: 'friend', key: k, text: `${nameOf(k)} enviou uma solicitação de amizade.`, avatar: avatarOfKey(ctx, k), createdAt: Date.now(), actionable: true });
+  for (const k of state.followRequests?.[ctx.myKey] || []) items.push({ id: `follow-req:${k}`, kind: 'follow_request', key: k, text: `${nameOf(k)} pediu para seguir você.`, avatar: avatarOfKey(ctx, k), href: '/configuracoes/#seguidores', createdAt: Date.now(), actionable: true });
   for (const c of ctx.communities) {
     if (c.invited) items.push({ id: `invite:${c.id}`, kind: 'invite', communityId: c.id, text: `Você foi convidada(o) para a comunidade "${c.name}".`, href: `/grupos/?c=${encodeURIComponent(c.id)}`, createdAt: Date.now(), actionable: true });
     if (c.canModerate && c.pendingRequests?.length) items.push({ id: `pending:${c.id}`, kind: 'pending', communityId: c.id, text: `${c.pendingRequests.length} ${c.pendingRequests.length === 1 ? 'pedido de entrada pendente' : 'pedidos de entrada pendentes'} em "${c.name}".`, href: `/grupos/?c=${encodeURIComponent(c.id)}`, createdAt: Date.now(), actionable: true });
@@ -1184,9 +1185,19 @@ export default async function handler(req, res) {
           state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: note, origin: 'preview', createdAt: Date.now(), audience: 'public', feeling: '', location: '', reactions: {}, comments: [], saves: [], shares: 0, repostOf: source });
           break;
         }
-        case 'react':
+        case 'react': {
           if (typeof body.reaction !== 'string' || !reactionAllowed(state, body.reaction, post.reactions[me.id])) fail(400, 'Reação inválida.');
-          post.reactions[me.id] = body.reaction; if (body.reaction && post.authorId !== me.id) post.reactedAt = Date.now(); break;
+          const prevReaction = post.reactions[me.id] || '';
+          post.reactions[me.id] = body.reaction;
+          if (body.reaction && post.authorId && post.authorId !== me.id) {
+            post.reactedAt = Date.now();
+            if (body.reaction !== prevReaction) {
+              const snippet = (post.text || (post.media ? 'sua publicação com mídia' : 'sua publicação')).replace(/\s+/g, ' ').trim().slice(0, 120);
+              pushNotice = { to: [post.authorId], payload: { title: `${me.name} reagiu à sua publicação`, body: snippet, href: `/#post-${post.id}`, tag: `react-${post.id}` } };
+            }
+          }
+          break;
+        }
         case 'notifications_seen':
           currentAccount.notificationsSeenAt = Date.now(); break;
         case 'password_change': {
@@ -1406,7 +1417,20 @@ export default async function handler(req, res) {
     // Entrega em segundo plano: a resposta não espera os serviços de push.
     // Respeita os avisos que cada pessoa desligou em Configurações.
     const wants = (notice, cat) => notice && { ...notice, to: notice.to.filter(id => wantsPush(data.accounts.find(a => a.id === id), notice.payload.tag, cat)) };
-    for (const notice of [wants(pushNotice), wants(mentionNotice, 'mentions')]) if (notice?.to.length) sendPush({ readState, transact }, notice.to, notice.payload).catch(error => console.error('push:', error.message));
+    for (const notice of [wants(pushNotice), wants(mentionNotice, 'mentions')]) if (notice?.to.length) {
+      for (const recipientId of [...new Set(notice.to)]) {
+        const acc = data.accounts.find(a => a.id === recipientId);
+        let unread;
+        if (acc) {
+          const rm = member(acc);
+          const rCtx = feedContext(data, rm);
+          const rChat = chatSnapshot(data, rm);
+          const chatUnread = (rChat.conversations || []).reduce((s, c) => s + (c.unread || 0), 0) + (rChat.invitations || []).length + (rChat.requests || []).length;
+          unread = notificationItems(data, rm, rCtx).filter(i => i.unread).length + chatUnread;
+        }
+        sendPush({ readState, transact }, [recipientId], { ...notice.payload, ...(Number.isFinite(unread) ? { unread } : {}) }).catch(error => console.error('push:', error.message));
+      }
+    }
     // Gravação da live encerrada entra na publicação assim que o MediaMTX fecha o arquivo (ao parar, e nas escritas seguintes).
     if (body.action === 'live_stop') await attachRecordings({ readState, transact }).catch(error => console.error('live:', error.message));
     else attachRecordings({ readState, transact }).catch(error => console.error('live:', error.message));

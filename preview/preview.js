@@ -875,19 +875,38 @@ function renderSettings(){
  const root=$('#profile-page');if(!root||!state)return;
  if(!settingsData){if(!settingsLoading)loadSettings();root.replaceChildren(make('p','Carregando configurações…','pf-loading'));return;}
  const d=settingsData;const page=make('div',undefined,'set-page');page.append(make('h1','Configurações'));
+ {const nav=make('nav',undefined,'set-nav');nav.setAttribute('aria-label','Seções das configurações');
+  for(const [id,label] of [['conta','Conta'],['privacidade','Privacidade'],['avisos','Avisos'],['seguranca','Segurança'],['idioma','Idioma e país'],['paginas','Minhas páginas'],['aparencia','Aparência'],['dados','LGPD e dados'],['verificacao','Desativar / excluir']]){
+   const a=make('a',label);a.href='#'+id;nav.append(a);
+  }
+  page.append(nav);
+ }
  const card=(title,desc,id)=>{const c=make('section',undefined,'pf-card set-card');if(id)c.id=id;c.append(make('h2',title));if(desc)c.append(make('p',desc,'set-desc'));page.append(c);return c;};
 
- // Seu @: troca com verificação ao digitar, uma vez a cada 15 dias; o @ antigo fica reservado.
- const idc=card('Seu @','Seu nome de usuário no Etnias. Dá para trocar uma vez a cada 15 dias, e o @ antigo fica reservado por 90 dias.','arroba');
+ // Conta: @usuário (c662905) + E-mail e telefone internacional E.164 (Onda 1).
+ const idc=card('Conta e contato','Seu @usuário, e-mail e telefone internacional usados para entrar e recuperar sua conta.','conta');
  {const info=state.usernameInfo||{};const inp=make('input');inp.value=state.me.username||'';inp.maxLength=25;inp.autocomplete='off';inp.autocapitalize='none';inp.spellcheck=false;inp.setAttribute('aria-label','Novo @');inp.id='set-username';
   const hint=make('p',undefined,'set-username-hint');hint.setAttribute('role','status');hint.setAttribute('aria-live','polite');
   const save=make('button','Trocar @','opy-primary');save.type='button';save.disabled=true;
-  const row=make('div',undefined,'set-username-row');row.append(make('span','@','set-username-at'),inp,save);idc.append(row,hint);
+  const row=make('div',undefined,'set-username-row');row.append(make('span','@','set-username-at'),inp,save);idc.append(make('h3','Seu @'),row,hint);
   if(!info.canChange){hint.textContent='Você já trocou o @ há pouco. A próxima troca é possível em '+new Date(info.nextChangeAt).toLocaleDateString('pt-BR')+'.';inp.disabled=true;}
   let timer=0,seq=0;inp.addEventListener('input',()=>{save.disabled=true;clearTimeout(timer);const v=inp.value.trim().replace(/^@+/,'');if(!v||v===state.me.username){hint.textContent='';return;}hint.textContent='Verificando…';hint.dataset.state='wait';
    timer=setTimeout(async()=>{const me=++seq;try{const r=await apiGet({view:'username_check',u:v});if(me!==seq)return;hint.textContent=r.ok?'@'+r.username+' está disponível.':r.reason;hint.dataset.state=r.ok?'ok':'bad';save.disabled=!(r.ok&&info.canChange);}catch(e){if(me===seq){hint.textContent=e.message;hint.dataset.state='bad';}}},350);});
   save.onclick=async()=>{const v=inp.value.trim().replace(/^@+/,'');if(!confirm('Trocar seu @ para @'+v.toLowerCase()+'? Você só poderá trocar de novo daqui a 15 dias.'))return;save.disabled=true;try{await change({action:'username_change',username:v});toast('Seu @ agora é @'+v.toLowerCase()+'.');settingsData=null;render();}catch(e){showError(e.message);}};
   if(info.history?.length){const h=make('p','Já usados: '+info.history.map(x=>'@'+x.username).join(', '),'set-desc');idc.append(h);}
+  if(d.contact){
+   const cf=make('form',undefined,'set-form');
+   cf.append(make('h3','E-mail e telefone (WhatsApp)'));
+   const cSel=make('select');for(const c of (d.countries||[{code:'BR',name:'Brasil',dial:'+55',flag:'🇧🇷'}])){const o=new Option((c.flag?c.flag+' ':'')+c.name+(c.dial?' ('+c.dial+')':''),c.code);o.selected=c.code===(d.contact.country||'BR');cSel.append(o);}
+   const lCo=make('label','País');lCo.append(cSel);
+   const em=make('input');em.type='email';em.maxLength=80;em.value=d.contact.email||'';em.placeholder='nome@exemplo.com';const lEm=make('label','E-mail');lEm.append(em);
+   const ph=make('input');ph.type='tel';ph.maxLength=24;ph.value=d.contact.phone||'';ph.placeholder='+55 11 90000-0000';const lPh=make('label','Telefone / WhatsApp');lPh.append(ph);
+   const pw=make('input');pw.type='password';pw.minLength=8;pw.maxLength=72;pw.required=true;pw.autocomplete='current-password';pw.placeholder='Confirme sua senha atual';const lPw=make('label','Senha atual para confirmar');lPw.append(pw);
+   const sb=make('button','Salvar contato','opy-primary');sb.type='submit';
+   cf.append(lCo,lEm,lPh,lPw,sb);
+   cf.onsubmit=async e=>{e.preventDefault();sb.disabled=true;try{await accountChange({action:'contact_update',country:cSel.value,email:em.value.trim(),phone:ph.value.trim(),password:pw.value},'Contato atualizado.');pw.value='';}catch(err){showError(err.message);}finally{sb.disabled=false;}};
+   idc.append(cf);
+  }
  }
  // Localização opcional: só cidade e UF, com seu consentimento.
  const loc=card('Localização','Opcional. Mostra apenas sua cidade e UF no perfil. Pedimos a localização ao navegador só quando você tocar no botão e não guardamos o ponto exato.','localizacao');
@@ -914,16 +933,61 @@ function renderSettings(){
   for(const [k,l] of [['comments','Comentários e respostas'],['reactions','Reações às suas publicações'],['mentions','Menções'],['follows','Novos seguidores'],['friends','Pedidos de amizade'],['stories','Reações aos seus stories'],['lives','Lives e convites para live']]){
    const lab=make('label');const c=make('input');c.type='checkbox';c.checked=d.notifyPrefs?.[k]!==false;c.onchange=()=>accountChange({action:'notify_prefs',prefs:{[k]:c.checked}},'Avisos atualizados.');lab.append(c,document.createTextNode(' '+l));f.append(lab);}
   nt.append(f);}
- const sess=card('Segurança','Troque a senha e saia de aparelhos que você não reconhece ou não usa mais.','seguranca');
+ const sess=card('Segurança','Troque a senha, ative a verificação em duas etapas e saia de aparelhos que você não reconhece ou não usa mais.','seguranca');
  const pwRow=make('div',undefined,'set-actions');const pw0=button('Alterar senha',()=>openPasswordDialog(false),pwRow);pw0.className='preview-secondary';
  {const tf=d.twoFactor||{};const b=button(tf.enabled?'Desligar duas etapas':'Ligar verificação em duas etapas',async()=>{if(!tf.enabled)return openTwoFactor();const pw=prompt('Para desligar, digite sua senha:');if(!pw)return;const c=prompt('E o código atual do app autenticador:');if(!c)return;accountChange({action:'totp_disable',password:pw,code:c},'Verificação em duas etapas desligada.');},pwRow);b.className=tf.enabled?'preview-secondary':'opy-primary';
-  if(tf.enabled)sess.append(make('p','Duas etapas ligadas: ao entrar, pedimos o código do app autenticador. Códigos reserva restantes: '+tf.backupLeft+'.','set-desc'));}sess.append(pwRow,make('h3','Aparelhos conectados'));
+  if(tf.enabled){
+   const regen=button('Novos códigos reserva',()=>confirmPasswordDialog('Gerar novos códigos reserva','Os códigos reserva antigos deixam de valer imediatamente.','Gerar novos códigos',async pw=>{const r=await api({action:'totp_recovery_regenerate',password:pw});if(r.account)settingsData=r.account;renderSettings();if(r.totp?.backupCodes?.length){const dlg=make('dialog',undefined,'opy-dialog live-dialog');dlg.append(make('h2','Novos códigos reserva'),make('p','Guarde em local seguro; cada código funciona uma única vez.','set-desc'));const ulc=make('ul',undefined,'twofa-backup');r.totp.backupCodes.forEach(c=>ulc.append(make('li',c)));const cl=make('button','Fechar','opy-primary');cl.type='button';cl.onclick=()=>dlg.close();dlg.append(ulc,cl);dlg.addEventListener('close',()=>dlg.remove());document.body.append(dlg);dlg.showModal();}}),pwRow);regen.className='preview-secondary';
+   sess.append(make('p','Duas etapas ligadas: ao entrar, pedimos o código do app autenticador. Códigos reserva restantes: '+tf.backupLeft+'.','set-desc'));
+  }}
+ sess.append(pwRow);
+ if(d.securityLog?.length){
+  sess.append(make('h3','Registro recente de segurança'));
+  const sl=make('ul',undefined,'set-sec-log');
+  for(const ev of d.securityLog){const li=make('li');li.append(make('span',ev.detail||ev.event),make('small',new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(ev.at))));sl.append(li);}
+  sess.append(sl);
+ }
+ sess.append(make('h3','Aparelhos conectados'));
  const ul=make('ul',undefined,'set-sessions');
  for(const x of d.sessions){const li=make('li');const info=make('div');info.append(make('strong',x.device+(x.current?' (este aparelho)':'')));if(x.createdAt)info.append(make('small','Entrou em '+new Intl.DateTimeFormat('pt-BR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(x.createdAt))));li.append(info);
   if(!x.current){const b=button('Sair deste aparelho',()=>accountChange({action:'session_revoke',sessionId:x.id},'O aparelho saiu da conta.'),li);b.className='preview-secondary';}
   ul.append(li);}
  sess.append(ul);
  if(d.sessions.length>1){const all=button('Sair de todos os outros aparelhos',()=>{if(confirm('Sair de todos os outros aparelhos? Só este continua conectado.'))accountChange({action:'sessions_revoke_others'},'Os outros aparelhos saíram da conta.');},sess);all.className='preview-secondary';}
+
+ // Idioma, país e línguas (IDIOMA-001)
+ const langCard=card('Idioma e país','Escolha o idioma da interface (com suporte a traduções comunitárias) e informe seu país e línguas faladas.','idioma');
+ {const slot=make('div',undefined,'set-lang-slot');langCard.append(slot);
+  const lf=make('form',undefined,'set-form');
+  const lcSel=make('select');for(const c of (d.countries||[{code:'BR',name:'Brasil',dial:'+55',flag:'🇧🇷'}])){const o=new Option((c.flag?c.flag+' ':'')+c.name,c.code);o.selected=c.code===(d.languages?.country||'BR');lcSel.append(o);}
+  const l1=make('label','País de origem ou residência');l1.append(lcSel);
+  const pLang=make('input');pLang.maxLength=60;pLang.value=d.languages?.primaryLanguage||'';pLang.placeholder='Ex.: Português, Guarani, Nheengatu, Espanhol';const l2=make('label','Idioma principal');l2.append(pLang);
+  const oLang=make('input');oLang.maxLength=160;oLang.value=(d.languages?.otherLanguages||[]).join(', ');oLang.placeholder='Separados por vírgula (ex.: Inglês, Guarani)';const l3=make('label','Outros idiomas');l3.append(oLang);
+  const sb=make('button','Salvar preferências de idioma','opy-primary');sb.type='submit';
+  lf.append(l1,l2,l3,sb);
+  lf.onsubmit=async e=>{e.preventDefault();sb.disabled=true;try{await accountChange({action:'language_prefs_update',country:lcSel.value,primaryLanguage:pLang.value.trim(),otherLanguages:oLang.value},'Preferências de idioma salvas.');}catch(err){showError(err.message);}finally{sb.disabled=false;}};
+  langCard.append(lf);
+ }
+
+ // Minhas páginas administradas (PERFIL-002 + pages.mjs)
+ const pgCard=card('Minhas páginas','Páginas de organizações, coletivos e projetos que você cria, administra ou modera.','paginas');
+ {const list=d.managedPages||[];
+  if(!list.length){pgCard.append(make('p','Você ainda não administra nenhuma página.','set-desc'));}
+  else{
+   const grid=make('div',undefined,'set-pages-grid');
+   for(const p of list){
+    const a=make('a',undefined,'set-page-tile');a.href='/paginas/?p='+encodeURIComponent(p.id);
+    a.append(avatarNode(p.name,p.avatar,40));
+    const t=make('div');t.append(make('strong',p.name),make('small',`${p.roleLabel}${p.category?' · '+p.category:''} · ${p.followers} seguidor(es)`));
+    a.append(t);grid.append(a);
+   }
+   pgCard.append(grid);
+  }
+  const acts=make('div',undefined,'set-actions');
+  const goP=make('a','Abrir gerenciamento de páginas','preview-secondary');goP.href='/paginas/';acts.append(goP);
+  pgCard.append(acts);
+ }
+
  const fol=card('Seguidores','Quem segue você vê suas publicações no feed de "Seguindo".');
  if(d.followRequests?.length){fol.append(make('h3','Pedidos para seguir'));const ul=make('ul',undefined,'set-people');for(const p of d.followRequests){const li=personRow(p,'Aceitar',x=>accountChange({action:'follow_request_accept',key:x.key},x.name+' agora segue você.'));li.querySelector('button').className='opy-primary';const no=button('Recusar',()=>accountChange({action:'follow_request_decline',key:p.key},'Pedido recusado. A pessoa não é avisada.'),li);no.className='preview-secondary';no.setAttribute('aria-label','Recusar '+p.name);ul.append(li);}
   fol.append(ul,make('h3','Seguidores'));}
@@ -934,9 +998,9 @@ function renderSettings(){
  blk.append(peopleList(d.blocked,'Você não bloqueou ninguém.','Desbloquear',p=>accountChange({action:'block_set',key:p.key,blocked:false},p.name+' foi desbloqueado(a).')));
  const mut=card('Pessoas silenciadas','Quem você silenciou some do seu feed, mas continua podendo ver seu perfil e falar com você. A pessoa não é avisada.');
  mut.append(peopleList(d.muted||[],'Você não silenciou ninguém.','Reativar',p=>accountChange({action:'mute_set',key:p.key,muted:false},p.name+' voltou ao seu feed.')));
- const look=card('Aparência','Preferência deste aparelho.','aparencia');
+ const look=card('Aparência','Preferência deste aparelho. Identidade oficial Pantone Black 4 C & 729 C nos modos Dia e Noite.','aparencia');
  look.append(radioGroup('set-nav','Barra inferior (celular)',[['labels','Ícones com nome'],['icons','Só ícones']],prefGet('opy-nav','labels'),v=>{try{localStorage.setItem('opy-nav',v);}catch{}applyA11y();}));
- look.append(radioGroup('set-theme','Tema',[['light','Dia'],['dark','Noite']],document.documentElement.dataset.theme==='dark'?'dark':'light',v=>applyTheme(v)));
+ look.append(radioGroup('set-theme','Tema',[['light','Dia (modo claro)'],['dark','Noite (modo escuro)']],document.documentElement.dataset.theme==='dark'?'dark':'light',v=>applyTheme(v)));
  const vids=card('Vídeos (MOMENTOS)','Salvo na sua conta, vale em qualquer aparelho.');
  vids.append(radioGroup('set-autoplay','Vídeos no feed',[['off','Tocar só quando eu tocar (gasta menos dados)'],['on','Tocar automaticamente, sem som']],state.me.videoAutoplay==='on'?'on':'off',v=>{change({action:'video_prefs',autoplay:v}).then(()=>toast('Preferência de vídeos salva.')).catch(e=>showError(e.message));}));
  const saver=card('Economia de dados','Preferência deste aparelho. Ajuda quando a internet é lenta ou o pacote de dados é pequeno.');
@@ -953,7 +1017,7 @@ function renderSettings(){
   if(state.me.consent?.sensitive){const b=button('Retirar consentimento de povo e pertencimento',()=>{if(confirm('Seu povo e pertencimento serão apagados do perfil. Você pode informar de novo depois, se quiser. Continuar?'))accountChange({action:'consent_update',sensitive:false},'Povo e pertencimento apagados do perfil.');},row);b.className='preview-secondary';}
   if(state.me.location){const b=button('Apagar minha cidade do perfil',()=>accountChange({action:'consent_update',location:false},'Cidade apagada do perfil.'),row);b.className='preview-secondary';}
   lgpd.append(row);
-  if(d.contact){const p=make('p',undefined,'set-desc');p.textContent='Contato para recuperar a senha: '+d.contact.masked+(d.contact.verified?' (confirmado)':' (ainda não confirmado)');lgpd.append(p);
+  if(d.contact?.masked){const p=make('p',undefined,'set-desc');p.textContent='Contato para recuperar a senha: '+d.contact.masked+(d.contact.verified?' (confirmado)':' (ainda não confirmado)');lgpd.append(p);
    if(!d.contact.verified){if(d.recoveryAvailable){const r2=make('div',undefined,'set-actions');const b=button('Confirmar este contato por código',async()=>{try{await api({action:'contact_verify_request'});const code=prompt('Digite o código de 6 dígitos que enviamos.');if(code){await api({action:'contact_verify_confirm',code:code.trim()});toast('Contato confirmado.');await loadSettings();renderSettings();}}catch(e){showError(e.message);}},r2);b.className='preview-secondary';lgpd.append(r2);}else lgpd.append(make('p','O envio de códigos ainda não está ligado; sem o contato confirmado a recuperação é feita pela equipe.','set-desc'));}}}
  const acc=card('Verificação e conta',undefined,'verificacao');
  if(plansData)verificationBlock(acc,plansData.verificacao);else acc.append(make('p',d.verified?'✓ Conta verificada pela equipe do Etnias.':'Perfil ainda não verificado.','set-desc'));
@@ -962,6 +1026,7 @@ function renderSettings(){
  const del=button('Excluir conta',()=>confirmPasswordDialog('Excluir conta','A conta fica desativada agora e é apagada de vez depois de '+d.deletionGraceDays+' dias: perfil, publicações, comentários, mensagens e arquivos. Não dá para desfazer depois do prazo. Se mudar de ideia, entre de novo antes do prazo e confirme o cancelamento. Cópias de segurança são substituídas em até 14 dias.','Pedir exclusão',p=>leaveAccount('account_delete_request',p,'Pedido de exclusão registrado. Se mudar de ideia, entre de novo em até '+d.deletionGraceDays+' dias e confirme o cancelamento.')),row);del.className='pf-danger';
  acc.append(row);
  root.replaceChildren(page);
+ window.OpyI18n?.mountPickers?.();
  // Vindo do menu pessoal (Privacidade, Segurança, Verificação): leva à seção pedida uma vez.
  const target=location.hash.slice(1);if(target&&!renderSettings.scrolled){const el=document.getElementById(target);if(el){renderSettings.scrolled=true;el.scrollIntoView({block:'start'});el.querySelector('input,button')?.focus({preventScroll:true});}}
 }
@@ -1452,9 +1517,17 @@ function renderCommunities(){
  }
 }
 // Tema claro/escuro (preferência guardada no aparelho; preview/theme.js aplica antes da pintura).
-function applyTheme(theme){document.documentElement.dataset.theme=theme;try{localStorage.setItem('opy-theme',theme);}catch{}$('#opy-theme-toggle')?.setAttribute('aria-checked',String(theme==='dark'));$('meta[name=theme-color]')?.setAttribute('content',theme==='dark'?'#120d08':'#f4ede4');}
+let lastAuthBranding=null;
+function syncThemeButtons(theme){
+ const dark=theme==='dark';
+ $('#opy-theme-toggle')?.setAttribute('aria-checked',String(dark));
+ const wt=$('#welcome-theme-toggle');
+ if(wt){wt.setAttribute('aria-pressed',String(dark));wt.setAttribute('aria-label',dark?'Mudar para modo claro':'Mudar para modo escuro');const lbl=$('#welcome-theme-label');if(lbl)lbl.textContent=dark?'Modo claro':'Modo escuro';}
+ $('meta[name=theme-color]')?.setAttribute('content',dark?'#1b140f':'#f6f0e8');
+}
+function applyTheme(theme){document.documentElement.dataset.theme=theme;try{localStorage.setItem('opy-theme',theme);}catch{}syncThemeButtons(theme);if(lastAuthBranding)applyAuthBranding(lastAuthBranding);}
 $('#opy-theme-toggle')?.addEventListener('click',()=>applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
-$('#opy-theme-toggle')?.setAttribute('aria-checked',String(document.documentElement.dataset.theme==='dark'));
+syncThemeButtons(document.documentElement.dataset.theme||'light');
 // Contas deste aparelho (só nome, @ e foto; nunca senha): trocar exige entrar de novo, por segurança.
 const knownAccounts=()=>{try{return JSON.parse(localStorage.getItem('opy-accounts')||'[]');}catch{return [];}};
 function rememberAccount(me){if(!me?.username)return;const list=knownAccounts().filter(a=>a.username!==me.username);list.unshift({username:me.username,name:me.name,avatar:me.avatar||''});try{localStorage.setItem('opy-accounts',JSON.stringify(list.slice(0,6)));}catch{}}
@@ -1910,28 +1983,185 @@ function openPasswordDialog(forced){
  form.onsubmit=async e=>{e.preventDefault();if(next.value!==again.value){err.textContent='As senhas não são iguais.';err.hidden=false;return;}ok.disabled=true;try{await api({action:'password_change',current:current.value,next:next.value});if(state?.me)state.me.mustChangePassword=false;dlg.close();toast('Senha atualizada.');}catch(x){err.textContent=x.message;err.hidden=false;ok.disabled=false;}};
  dlg.addEventListener('close',()=>dlg.remove());dlg.showModal();
 }
-function bindWelcome(){try{navigator.serviceWorker?.controller?.postMessage('clear-private');}catch{}const login=$('#welcome-login'),register=$('#welcome-register');const tabs=[$('#tab-login'),$('#tab-register')];function show(which){login.hidden=which!=='login';register.hidden=which!=='register';tabs[0].setAttribute('aria-selected',String(which==='login'));tabs[1].setAttribute('aria-selected',String(which==='register'));$('#welcome-error').hidden=true;}
- tabs[0].onclick=()=>show('login');tabs[1].onclick=()=>show('register');
+function hexLuminance(hex){
+ if(!/^#[0-9a-fA-F]{6}$/.test(hex||''))return 0.5;
+ const n=parseInt(hex.slice(1),16);
+ const ch=[(n>>16)&255,(n>>8)&255,n&255].map(v=>{const s=v/255;return s<=0.03928?s/12.92:Math.pow((s+0.055)/1.055,2.4);});
+ return 0.2126*ch[0]+0.7152*ch[1]+0.0722*ch[2];
+}
+function applyAuthBranding(data){
+ lastAuthBranding=data;
+ const cfg=data?.config;if(!cfg)return;
+ const shell=$('#welcome-shell');
+ const isDark=document.documentElement.dataset.theme==='dark';
+ const c=cfg.colors||{};
+ const m=cfg.media||{};
+ const lang=window.OpyI18n?.getLocale?.()||document.documentElement.lang||'pt-BR';
+ const tx={...(cfg.texts?.['pt-BR']||{}),...(cfg.texts?.[lang]||{})};
+ const setText=(sel,val,hideEmpty=false)=>{const el=$(sel);if(!el)return;if(val){el.textContent=val;el.hidden=false;}else if(hideEmpty){el.hidden=true;}};
+ setText('[data-auth-title]',tx.title);
+ setText('[data-auth-subtitle]',tx.subtitle);
+ setText('[data-auth-welcome]',tx.welcomeMessage,true);
+ setText('[data-auth-institutional]',tx.institutionalText,true);
+ setText('[data-auth-guidance]',tx.guidance);
+ setText('[data-auth-helper-email]',tx.helperEmail);
+ setText('[data-auth-helper-phone]',tx.helperPhone);
+ setText('[data-auth-helper-password]',tx.helperPassword);
+ setText('[data-auth-cta]',tx.registerCta);
+ setText('[data-auth-recovery]',tx.recoveryInstructions);
+ const logo=$('#welcome-logo');if(logo)logo.src=m.logoImageUrl||'/assets/opy/etnias-logo.png';
+ const side=$('#welcome-side'),sideImg=$('#welcome-side-img');
+ if(side&&sideImg){if(m.sideImageUrl){sideImg.src=m.sideImageUrl;side.hidden=false;}else side.hidden=true;}
+ if(shell){
+  const cfgIsDark=hexLuminance(c.formBg||c.pageBg)<0.22;
+  const applyColors=isDark===cfgIsDark;
+  const vars=['--auth-page-bg','--auth-form-bg','--auth-input-bg','--auth-btn-bg','--auth-btn-text','--auth-title','--auth-text','--auth-link','--auth-overlay'];
+  if(applyColors){
+   const map=[['--auth-page-bg',c.pageBg],['--auth-form-bg',c.formBg],['--auth-input-bg',c.inputBg],['--auth-btn-bg',c.buttonBg],['--auth-btn-text',c.buttonText],['--auth-title',c.titleColor],['--auth-text',c.textColor],['--auth-link',c.linkColor],['--auth-overlay',c.overlayColor]];
+   for(const [k,v] of map)if(v)shell.style.setProperty(k,v);
+  }else{
+   for(const k of vars)shell.style.removeProperty(k);
+  }
+  if(m.backgroundImageUrl){
+   shell.style.setProperty('--auth-bg-image',`url("${m.backgroundImageUrl}")`);
+   shell.style.setProperty('--auth-overlay-opacity',String(m.overlayOpacity??0.35));
+  }else{
+   shell.style.removeProperty('--auth-bg-image');
+   shell.style.setProperty('--auth-overlay-opacity','0');
+  }
+  shell.style.setProperty('--auth-bg-fit',m.imageFit||'cover');
+  shell.style.setProperty('--auth-bg-pos',m.imagePosition||'center');
+  document.body.dataset.authMobile=m.mobileBehavior||'compact';
+ }
+}
+function bindWelcome(){
+ try{navigator.serviceWorker?.controller?.postMessage('clear-private');}catch{}
+ const login=$('#welcome-login'),register=$('#welcome-register'),twofa=$('#welcome-2fa'),rec=$('#welcome-recovery');
+ const tabs=[$('#tab-login'),$('#tab-register')];
+ let twofaChallenge='',recoveryChannels={email:false,whatsapp:false},countriesList=[];
+ function show(which){
+  login.hidden=which!=='login';
+  register.hidden=which!=='register';
+  if(twofa)twofa.hidden=which!=='2fa';
+  if(rec)rec.hidden=which!=='recovery';
+  tabs[0].setAttribute('aria-selected',String(which==='login'||which==='2fa'||which==='recovery'));
+  tabs[1].setAttribute('aria-selected',String(which==='register'));
+  $('#welcome-error').hidden=true;
+ }
+ tabs[0].onclick=()=>show('login');
+ tabs[1].onclick=()=>show('register');
+ $('#welcome-theme-toggle')?.addEventListener('click',()=>applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
+ syncThemeButtons(document.documentElement.dataset.theme||'light');
  try{const left=sessionStorage.getItem('opy-left');if(left){sessionStorage.removeItem('opy-left');toast(left);}}catch{}
- const presetUser=new URLSearchParams(location.search).get('user');if(presetUser&&$('#login-username')){$('#login-username').value=presetUser.slice(0,80);show('login');setTimeout(()=>$('#login-password')?.focus(),50);}
+ const qs=new URLSearchParams(location.search);
+ const presetUser=qs.get('user');if(presetUser&&$('#login-username')){$('#login-username').value=presetUser.slice(0,80);show('login');setTimeout(()=>$('#login-password')?.focus(),50);}
+ const authErr=qs.get('auth_error');
+ if(authErr){
+  const msgs={google_indisponivel:'O login com Google ainda não está habilitado neste servidor.',google_cancelado:'Login com Google cancelado.',google_estado_invalido:'Sessão do Google expirada. Tente novamente.',google_token_falhou:'Não foi possível validar o acesso com o Google.',google_token_invalido:'Token do Google inválido.',google_email_nao_verificado:'Sua conta Google precisa ter um e-mail verificado.',google_conexao:'Falha de conexão com o Google. Tente novamente.',conta_suspensa:'Esta conta está suspensa.',limite_contas:'Limite de contas atingido neste servidor.'};
+  showWelcomeError(msgs[authErr]||'Não foi possível concluir a autenticação.');
+ }
+ if(qs.get('twofa')&&twofa){twofaChallenge=qs.get('twofa');show('2fa');setTimeout(()=>$('#login-2fa-code')?.focus(),50);}
  all('[data-toggle-password]').forEach(button=>button.onclick=()=>{const input=document.getElementById(button.dataset.togglePassword);const visible=input.type==='text';input.type=visible?'password':'text';button.textContent=visible?'Mostrar senha':'Ocultar senha';button.setAttribute('aria-pressed',String(!visible));});
- async function submit(form,action,extra={}){const statusButton=$('[type=submit]',form);statusButton.disabled=true;const original=statusButton.textContent;statusButton.textContent=action==='login'?'Entrando…':'Criando conta…';try{await api({action,name:form.elements.name?.value,username:form.elements.username.value,password:form.elements.password.value,contact:form.elements.contact?.value,acceptTerms:form.elements.acceptTerms?form.elements.acceptTerms.checked:undefined,...extra});location.replace(safeNext(new URLSearchParams(location.search).get('next')));}catch(error){
-  // Conta com exclusão pedida: entrar só cancela a exclusão se a pessoa confirmar.
-  // Duas etapas: pede o código do app (ou um código reserva) e tenta de novo.
-  if(error.data?.needsCode){statusButton.disabled=false;statusButton.textContent=original;const c=prompt((extra.code?'Código incorreto. ':'')+'Digite o código de 6 dígitos do app autenticador (ou um código reserva):');if(c&&c.trim())return submit(form,action,{...extra,code:c.trim()});showWelcomeError('Entrada cancelada: falta o código do app autenticador.');return;}
-  if(error.data?.deletionPending){const due=new Date(error.data.deletionDueAt).toLocaleDateString('pt-BR');statusButton.disabled=false;statusButton.textContent=original;if(confirm('Esta conta está marcada para ser excluída de vez em '+due+'. Se você entrar agora, a exclusão é cancelada e a conta volta ao normal. Quer cancelar a exclusão e entrar?'))return submit(form,action,{cancelDeletion:true});showWelcomeError('A exclusão continua marcada para '+due+'. Nada foi alterado.');return;}
-  showWelcomeError(error.message);statusButton.disabled=false;statusButton.textContent=original;}}
- // @ livre ou ocupado, em tempo real (com pequena espera para não consultar a cada tecla); força da senha e formato do contato.
- {const u=$('#register-username'),uh=$('#register-username-hint'),pw=$('#register-password'),ph=$('#register-password-hint'),ct=$('#register-contact'),ch=$('#register-contact-hint');let ut=0,useq=0;
-  if(u)u.addEventListener('input',()=>{clearTimeout(ut);const v=u.value.trim().toLowerCase().replace(/^@+/,'');if(v.length<3){uh.textContent='De 3 a 24 caracteres: letras, números, ponto ou _.';return;}uh.textContent='Verificando…';const mine=++useq;ut=setTimeout(async()=>{try{const r=await api(null,'?view=username_available&u='+encodeURIComponent(v));if(mine!==useq)return;uh.textContent=r.ok?'✓ @'+v+' está livre.':r.reason;}catch{if(mine===useq)uh.textContent='De 3 a 24 caracteres: letras, números, ponto ou _.';}},400);});
-  if(pw)pw.addEventListener('input',()=>{const n=pw.value.length;ph.textContent=n<8?'Faltam '+(8-n)+' caractere'+(8-n===1?'':'s')+' (mínimo 8).':n<12?'✓ Senha aceita. Com 12 ou mais fica mais forte.':'✓ Senha forte.';});
-  if(ct)ct.addEventListener('blur',()=>{const v=ct.value.trim();if(!v){ch.textContent='Serve para você recuperar a senha. Não aparece para outras pessoas.';return;}const mail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),phone=/^[1-9][0-9]9?[0-9]{8}$/.test(v.replace(/\D/g,'').replace(/^55(?=\d{11,12}$)/,''));ch.textContent=mail||phone?'✓ '+(mail?'E-mail':'Celular')+' válido.':'Confira: use um e-mail (nome@exemplo.com) ou celular com DDD.';});}
- // Esqueci minha senha: pede o código e, com ele, a senha nova.
- {const rec=$('#welcome-recover'),forgot=$('#forgot-password'),step2=$('#recover-step2'),submitBtn=$('#recover-submit'),intro=$('#recover-intro');let stage=1;
-  const showRec=on=>{rec.hidden=!on;login.hidden=on;if(on){$('#welcome-error').hidden=true;stage=1;step2.hidden=true;submitBtn.textContent='Enviar código';$('#recover-identity').focus();}};
-  if(forgot){forgot.onclick=async()=>{showRec(true);try{const c=await api(null,'?view=public');if(!c.recoveryAvailable)intro.textContent='O envio de código por e-mail ou celular ainda não está ligado. Fale com a equipe do Etnias para receber uma senha provisória.';}catch{}};
-   $('#recover-back').onclick=()=>showRec(false);
-   rec.onsubmit=async event=>{event.preventDefault();submitBtn.disabled=true;try{if(stage===1){const r=await api({action:'recover_request',identity:rec.elements.identity.value});if(!r.available){showWelcomeError('O envio de código ainda não está ligado. Fale com a equipe do Etnias.');}else{stage=2;step2.hidden=false;rec.elements.code.required=true;rec.elements.newPassword.required=true;intro.textContent='Se a conta tiver um contato confirmado, o código foi enviado. Ele vale 15 minutos.';submitBtn.textContent='Criar nova senha';rec.elements.code.focus();}}else{await api({action:'recover_confirm',identity:rec.elements.identity.value,code:rec.elements.code.value,newPassword:rec.elements.newPassword.value});showRec(false);toast('Senha nova criada. Agora é só entrar.');}}catch(error){showWelcomeError(error.message);}submitBtn.disabled=false;};}}
+
+ function fillCountrySelect(sel,dialEl){
+  if(!sel||!countriesList.length)return;
+  const cur=sel.value||'BR';
+  sel.replaceChildren();
+  for(const c of countriesList){const o=new Option((c.flag?c.flag+' ':'')+c.name+(c.dial?' ('+c.dial+')':''),c.code);o.selected=c.code===cur;sel.append(o);}
+  const syncDial=()=>{const f=countriesList.find(c=>c.code===sel.value);if(dialEl)dialEl.textContent=f?.dial||'+';};
+  sel.onchange=syncDial;syncDial();
+ }
+ {const previewQ=qs.get('preview')==='draft'?'&preview=draft':'';
+  api(null,'?view=auth_branding'+previewQ).then(d=>{
+   applyAuthBranding(d);
+   recoveryChannels=d.recoveryChannels||{email:false,whatsapp:false};
+   countriesList=d.countries||[];
+   fillCountrySelect($('#register-country'),$('#register-phone-dial'));
+   fillCountrySelect($('#rec-country'),$('#rec-phone-dial'));
+   const gWrap=$('#welcome-google-wrap'),gBtn=$('#welcome-google-btn');
+   if(gWrap&&gBtn){
+    if(d.googleEnabled){const nxt=safeNext(qs.get('next'));gBtn.href='/api/auth/google/start?next='+encodeURIComponent(nxt);gWrap.hidden=false;}
+    else gWrap.hidden=true;
+   }
+  }).catch(()=>{});
+ }
+
+ async function submit(form,action,extra={}){
+  const statusButton=$('[type=submit]',form);statusButton.disabled=true;const original=statusButton.textContent;
+  statusButton.textContent=action==='login'?'Entrando…':'Criando conta…';
+  try{
+   const payload={
+    action,
+    name:form.elements.name?.value,
+    username:form.elements.username.value,
+    password:form.elements.password.value,
+    contact:form.elements.contact?.value,
+    googleKey:form.elements.googleKey?.value,
+    phone:form.elements.phone?.value,
+    country:form.elements.country?.value||'BR',
+    primaryLanguage:form.elements.primaryLanguage?.value,
+    otherLanguages:form.elements.otherLanguages?.value,
+    locale:window.OpyI18n?.getLocale?.()||undefined,
+    acceptTerms:form.elements.acceptTerms?form.elements.acceptTerms.checked:undefined,
+    ...extra
+   };
+   await api(payload);
+   location.replace(safeNext(qs.get('next')));
+  }catch(error){
+   if(error.data?.needsCode){statusButton.disabled=false;statusButton.textContent=original;const c=prompt((extra.code?'Código incorreto. ':'')+'Digite o código de 6 dígitos do app autenticador (ou um código reserva):');if(c&&c.trim())return submit(form,action,{...extra,code:c.trim()});showWelcomeError('Entrada cancelada: falta o código do app autenticador.');return;}
+   if(error.data?.deletionPending){const due=new Date(error.data.deletionDueAt).toLocaleDateString('pt-BR');statusButton.disabled=false;statusButton.textContent=original;if(confirm('Esta conta está marcada para ser excluída de vez em '+due+'. Se você entrar agora, a exclusão é cancelada e a conta volta ao normal. Quer cancelar a exclusão e entrar?'))return submit(form,action,{cancelDeletion:true});showWelcomeError('A exclusão continua marcada para '+due+'. Nada foi alterado.');return;}
+   showWelcomeError(error.message);statusButton.disabled=false;statusButton.textContent=original;
+  }
+ }
+ {const u=$('#register-username'),uh=$('#register-username-hint'),pw=$('#register-password'),ph=$('#register-password-hint');let ut=0,useq=0;
+  if(u&&uh)u.addEventListener('input',()=>{clearTimeout(ut);const v=u.value.trim().toLowerCase().replace(/^@+/,'');if(v.length<3){uh.textContent='De 3 a 24 caracteres: letras, números, ponto ou _.';return;}uh.textContent='Verificando…';const mine=++useq;ut=setTimeout(async()=>{try{const r=await api(null,'?view=username_available&u='+encodeURIComponent(v));if(mine!==useq)return;uh.textContent=r.ok?'✓ @'+v+' está livre.':r.reason;}catch{if(mine===useq)uh.textContent='De 3 a 24 caracteres: letras, números, ponto ou _.';}},400);});
+  if(pw&&ph)pw.addEventListener('input',()=>{const n=pw.value.length;ph.textContent=n<8?'Faltam '+(8-n)+' caractere'+(8-n===1?'':'s')+' (mínimo 8).':n<12?'✓ Senha aceita. Com 12 ou mais fica mais forte.':'✓ Senha forte.';});
+ }
+ if(twofa){
+  $('#login-2fa-back')?.addEventListener('click',()=>{twofaChallenge='';show('login');});
+  twofa.onsubmit=async e=>{
+   e.preventDefault();const b=$('[type=submit]',twofa);b.disabled=true;
+   try{await api({action:'login_2fa',challengeToken:twofaChallenge,code:$('#login-2fa-code').value.trim()});location.replace(safeNext(qs.get('next')));}
+   catch(err){showWelcomeError(err.message);b.disabled=false;}
+  };
+ }
+ if(rec){
+  const forgot=$('#welcome-forgot-btn'),back=$('#rec-back-btn'),sendBtn=$('#rec-send-btn'),step2=$('#rec-step2'),emWrap=$('#rec-email-wrap'),waWrap=$('#rec-wa-wrap'),note=$('#rec-channel-note'),st=$('#rec-status');
+  const getCh=()=>rec.querySelector('input[name=recChannel]:checked')?.value||'email';
+  function syncRecChannel(){
+   const ch=getCh();
+   emWrap.hidden=ch!=='email';waWrap.hidden=ch!=='whatsapp';
+   sendBtn.textContent=ch==='email'?'Enviar código por e-mail':'Enviar código por WhatsApp';
+   const active=!!recoveryChannels[ch];
+   if(!active){
+    note.textContent=ch==='email'?'O envio automático por e-mail ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.':'O envio automático por WhatsApp ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.';
+    note.hidden=false;
+   }else note.hidden=true;
+  }
+  rec.querySelectorAll('input[name=recChannel]').forEach(r=>r.addEventListener('change',syncRecChannel));
+  forgot?.addEventListener('click',()=>{show('recovery');step2.hidden=true;st.hidden=true;syncRecChannel();(getCh()==='email'?$('#rec-email'):$('#rec-phone'))?.focus();});
+  back?.addEventListener('click',()=>show('login'));
+  sendBtn?.addEventListener('click',async()=>{
+   const ch=getCh();const target=ch==='email'?$('#rec-email').value.trim():$('#rec-phone').value.trim();
+   $('#welcome-error').hidden=true;st.hidden=true;sendBtn.disabled=true;
+   try{
+    const r=await api({action:'recovery_request',channel:ch,target,country:$('#rec-country')?.value||'BR'});
+    st.textContent=r.message||'Código enviado.';st.hidden=false;step2.hidden=false;$('#rec-code')?.focus();
+   }catch(err){showWelcomeError(err.message);}
+   finally{sendBtn.disabled=false;}
+  });
+  rec.onsubmit=async e=>{
+   e.preventDefault();const ch=getCh();const target=ch==='email'?$('#rec-email').value.trim():$('#rec-phone').value.trim();
+   const p1=$('#rec-new-pw').value,p2=$('#rec-new-pw2').value;
+   if(p1!==p2){showWelcomeError('As duas senhas precisam ser iguais.');return;}
+   const cb=$('#rec-confirm-btn');cb.disabled=true;$('#welcome-error').hidden=true;
+   try{
+    const r=await api({action:'recovery_confirm',channel:ch,target,country:$('#rec-country')?.value||'BR',code:$('#rec-code').value.trim(),newPassword:p1});
+    show('login');toast(r.message||'Senha redefinida. Agora entre com sua nova senha.');
+   }catch(err){showWelcomeError(err.message);}
+   finally{cb.disabled=false;}
+  };
+ }
  login.onsubmit=event=>{event.preventDefault();submit(login,'login');};
  register.onsubmit=event=>{event.preventDefault();submit(register,'register');};
 }

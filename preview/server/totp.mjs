@@ -1,7 +1,10 @@
 // Verificação em duas etapas por app autenticador (RFC 6238: 6 dígitos, 30 s, HMAC-SHA1). Não depende de provedor de SMS ou e-mail.
+// Mantém 100% da interface da base c662905 e adiciona desafio assinado para segunda etapa do Login com Google.
 import { createHmac, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 
 const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+
 export function base32(buf) {
   let bits = 0, value = 0, out = '';
   for (const b of buf) { value = (value << 8) | b; bits += 8; while (bits >= 5) { out += ALPHA[(value >>> (bits - 5)) & 31]; bits -= 5; } }
@@ -38,3 +41,28 @@ export function useBackup(hashes, code) {
   const h = hashBackup(code);
   return (hashes || []).includes(h) ? hashes.filter(x => x !== h) : null;
 }
+
+// Desafio temporário assinado para segunda etapa de 2FA (usado no retorno do Login com Google e login_2fa).
+function signChallenge(payload, secret) {
+  return createHmac('sha256', secret).update(`opy-2fa-v1:${payload}`).digest('hex');
+}
+export function createTwoFactorChallenge(accountId, secret, now = Date.now()) {
+  const expiresAt = now + CHALLENGE_TTL_MS;
+  const nonce = randomBytes(12).toString('hex');
+  const payload = `${accountId}.${expiresAt}.${nonce}`;
+  return `${payload}.${signChallenge(payload, secret)}`;
+}
+export function verifyTwoFactorChallenge(token, secret, now = Date.now()) {
+  if (!secret || secret.length < 32 || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 4) return null;
+  const [accountId, expStr, nonce, sig] = parts;
+  if (!/^[a-f0-9-]{36}$/.test(accountId) || !/^\d{13}$/.test(expStr) || !/^[a-f0-9]{24}$/.test(nonce) || !/^[a-f0-9]{64}$/.test(sig)) return null;
+  const expiresAt = Number(expStr);
+  if (expiresAt <= now || expiresAt > now + CHALLENGE_TTL_MS) return null;
+  const expected = Buffer.from(signChallenge(`${accountId}.${expStr}.${nonce}`, secret), 'hex');
+  const given = Buffer.from(sig, 'hex');
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+  return { accountId, expiresAt };
+}
+export const totpCode = codeAt;

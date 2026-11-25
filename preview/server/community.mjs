@@ -11,7 +11,10 @@ import { answerEtnia } from './etnia.mjs';
 import { createIaraTicket, cancelIaraTicket, iaraTickets } from './iara.mjs';
 import { createSession, renewSession, SESSION_DAYS, verifySession, sessionCookie, sessionAccount, addSession, hashPassword, checkPassword, hashPasswordAsync, checkPasswordAsync, needsRehash } from './session.mjs';
 import { tooMany, note, clear, clientIp } from './throttle.mjs';
-import { providerConfigured, eligibleForRecovery, contactOf, issueCode, checkCode, deliverCode } from './recovery.mjs';
+import { providerConfigured, eligibleForRecovery, contactOf, issueCode, checkCode, deliverCode, recoveryChannelsStatus, issueRecoveryCode, verifyAndConsumeRecoveryCode, deliverRecoveryCode, notifyPasswordChanged } from './recovery.mjs';
+import { normalizePhone, validCountry, legacyPhoneToE164, COUNTRIES } from './phone.mjs';
+import { publicBrandingView, publicBrandingMediaIds } from './auth-branding.mjs';
+import { googleAuthConfig, startGoogleAuth, handleGoogleCallback } from './google-auth.mjs';
 import { recordConsent, sensitiveChange, purgeAccount, dueForPurge, TERMS_VERSION } from './lgpd.mjs';
 
 import { chatActions, chatSnapshot, chatAction, chatMedia } from './chat.mjs';
@@ -19,7 +22,7 @@ import { callActions, callAction, callsView, settleCalls } from './calls.mjs';
 import { groupCallActions, groupCallAction, groupCallsView, settleGroupCalls } from './groupcalls.mjs';
 import { touchPresence, presenceMap, AVAILABILITY } from './presence.mjs';
 import { adminActions, adminAction, adminView, announcementsFor, roleOf, isSuspended, suspensionMessage, log as adminLog } from './admin.mjs';
-import { i18nActions, i18nAction, i18nView, i18nFor } from './i18n.mjs';
+import { i18nActions, i18nAction, i18nView, i18nFor, languagesOf } from './i18n.mjs';
 import { pushActions, pushAction, sendPush, pushPublicKey } from './push.mjs';
 import { liveActions, liveAction, liveAuth, liveEnabled, settleLives, projectLive, attachRecordings, recordingFile, liveView, liveNow , setLiveVisibility } from './live.mjs';
 import { sendFile, sendBuffer } from './files.mjs';
@@ -34,8 +37,8 @@ import { saberesActions, saberesAction, saberesView, saberMedia } from './sabere
 import { marketActions, marketAction, marketMedia, MAX_MARKET_PHOTOS } from './mercado.mjs';
 import { pageActions, pageUploadActions, pageAction, pagesPrepareUpload, pagesList, pageView, pageMedia, upcomingEvents, canPostAsPage, postablePages, pageAvatar } from './pages.mjs';
 import { markStaffUsername, extrasActions, extrasUploadActions, extrasAction, extrasPrepareUpload, extrasMedia, reactionConfig, reactionIds, reactionSet, reactionAllowed, usernameCheck, usernameCheckAllowed, usernameInfo, reverseGeocode, stickerCatalog, stickerById } from './extras.mjs';
-import { verifyCode, useBackup } from './totp.mjs';
-import { accountActions, accountAction, accountView, profileAccess, isBlockedPair, isInactive, stampSession, reactivateOnLogin, canComment, canSeeStory, canReplyStory, followNeedsApproval, wantsNotice, wantsPush } from './account.mjs';
+import { verifyCode, useBackup, createTwoFactorChallenge, verifyTwoFactorChallenge } from './totp.mjs';
+import { accountActions, accountAction, accountView, profileAccess, isBlockedPair, isInactive, stampSession, reactivateOnLogin, canComment, canSeeStory, canReplyStory, followNeedsApproval, wantsNotice, wantsPush, recordSecurityEvent } from './account.mjs';
 import { communityActions, ensureCommunities, canViewCommunityContent, canPostInCommunity, projectCommunities, communityAction, syncCommunityChat } from './communities.mjs';
 
 const reactions = ['like', 'heart', 'laugh', 'wow', 'sad'];
@@ -119,17 +122,18 @@ function usernameOf(value) {
 }
 // Celular pode ser compartilhado (família, associação): só identifica a conta quando é de uma pessoa só e não é o @ de ninguém.
 function findByIdentity(accounts, identity) {
-  const direct = accounts.find(item => item.username === identity || item.googleKey === identity);
-  if (direct || !/^\d{10,11}$/.test(identity)) return direct;
-  const byPhone = accounts.filter(item => item.phone === identity);
+  const direct = accounts.find(item => item.username === identity || (item.googleKey || '').toLowerCase() === identity);
+  if (direct) return direct;
+  const targetE164 = /^\+[1-9]\d{7,14}$/.test(identity) ? identity : (/^\d{10,11}$/.test(identity) ? legacyPhoneToE164(identity) : '');
+  if (!targetE164) return undefined;
+  const byPhone = accounts.filter(item => legacyPhoneToE164(item.phone) === targetE164);
   return byPhone.length === 1 ? byPhone[0] : undefined;
 }
-function loginIdentity(value) {
+function loginIdentity(value, country = 'BR') {
   const identity = text(String(value || '').trim(), 80).toLowerCase();
-  // Celular com DDD (com ou sem +55, parênteses e traços) também identifica a conta.
-  if (/^[+\d][\d\s().+-]{7,19}$/.test(identity)) {
-    const digits = identity.replace(/\D/g, ''); const local = digits.startsWith('55') && digits.length > 11 ? digits.slice(2) : digits;
-    if (/^[1-9][0-9]9?[0-9]{8}$/.test(local)) return local;
+  // Celular internacional (+DDI...) ou nacional (com ou sem DDD/parênteses/traços) também identifica a conta.
+  if (/^[+\d][\d\s().+-]{7,20}$/.test(identity)) {
+    try { return normalizePhone(identity, country).e164; } catch {}
   }
   if (!identity.includes('@') || identity.startsWith('@')) return usernameOf(identity);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identity)) fail(400, 'Informe o usuário, o e-mail ou o celular da conta.');
@@ -149,15 +153,12 @@ function googleKeyOf(value) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(key)) fail(400, 'Informe um e-mail válido, como nome@exemplo.com.');
   return key;
 }
-function phoneOf(value) {
-  const digits = String(value || '').replace(/\D/g, '');
-  const local = digits.startsWith('55') && digits.length > 11 ? digits.slice(2) : digits;
-  if (!/^[1-9][0-9]9?[0-9]{8}$/.test(local)) fail(400, 'Informe o telefone com DDD, com 10 ou 11 dígitos.');
-  return local;
+function phoneOf(value, country = 'BR') {
+  return normalizePhone(value, country).e164;
 }
 const profileUrl = id => id ? `/api/media?id=${id}` : '';
 function member(account) {
-  return { consent: { sensitive: !!account.consent?.sensitive, location: !!account.consent?.location, terms: account.consent?.terms?.version || '' }, id: account.id, name: account.name, username: account.username, bio: account.bio || '', affiliation: account.affiliation || '', belonging: account.belonging || '', povo: account.povo || '', phone: account.phone || '', googleKey: account.googleKey || '',
+  return { consent: { sensitive: !!account.consent?.sensitive, location: !!account.consent?.location, terms: account.consent?.terms?.version || '' }, id: account.id, name: account.name, username: account.username, bio: account.bio || '', affiliation: account.affiliation || '', belonging: account.belonging || '', povo: account.povo || '', phone: legacyPhoneToE164(account.phone || '') || account.phone || '', country: validCountry(account.country), primaryLanguage: account.primaryLanguage || '', otherLanguages: Array.isArray(account.otherLanguages) ? account.otherLanguages : [], totpEnabled: !!(account.totp?.enabledAt || account.totp?.enabled), googleKey: account.googleKey || '',
     avatar: account.avatarUrl || profileUrl(account.avatarId), cover: account.coverUrl || profileUrl(account.coverId), joinedAt: account.createdAt || 0, location: account.location ? [account.location.city, account.location.uf].filter(Boolean).join(', ') : '', verified: !!account.verified, plan: planBadge(account), role: roleOf(account), mustChangePassword: !!account.mustChangePassword, videoAutoplay: account.videoAutoplay === 'on' ? 'on' : account.videoAutoplay === 'off' ? 'off' : '', pronouns: account.pronouns || '' };
 }
 function authorKeyOf(post) {
@@ -565,21 +566,58 @@ export default async function handler(req, res) {
       res.statusCode = liveAuth((await readState()).data, req.body) ? 200 : 401;
       return res.end();
     }
+    // Login com Google (OAuth 2.0 + PKCE S256): ativo apenas quando OPY_GOOGLE_CLIENT_ID e OPY_GOOGLE_CLIENT_SECRET existem.
+    if (req.method === 'GET' && pathname === '/api/auth/google/start') {
+      return startGoogleAuth(req, res, { secret });
+    }
+    if (req.method === 'GET' && pathname === '/api/auth/google/callback') {
+      return await handleGoogleCallback(req, res, {
+        secret, transact, createSession, cookieHeader, createTwoFactorChallenge,
+        stampSession, reactivateOnLogin, addSession, isSuspended
+      });
+    }
     const session = await verifySession(sessionCookie(req), secret);
     await slideSession(res, session, secret);
     if (session) touchPresence(session.accountId);
-    // Telas públicas de entrada: o que o servidor oferece e se um @ está livre (com limite por endereço).
+    // Telas públicas de entrada: personalização do cadastro/login, capacidades do servidor e verificação de @.
     if (req.method === 'GET' && pathname.replace(/\/$/, '') === '/api/community') {
       const sp = new URL(req.url, 'http://local').searchParams, view = sp.get('view');
-      if (view === 'public' || view === 'username_available') {
+      if (view === 'public' || view === 'auth_branding' || view === 'username_available') {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         if (view === 'public') return res.end(JSON.stringify({ recoveryAvailable: providerConfigured(), termsVersion: TERMS_VERSION }));
+        if (view === 'auth_branding') {
+          const st = (await readState()).data;
+          const acc = sessionAccount(st, session);
+          const isAdmin = roleOf(acc) === 'admin';
+          const previewDraft = sp.get('preview') === 'draft' && isAdmin;
+          const branding = publicBrandingView(st, { previewDraft, isAdmin });
+          return res.end(JSON.stringify({
+            ...branding,
+            googleEnabled: googleAuthConfig().enabled,
+            recoveryAvailable: providerConfigured(),
+            recoveryChannels: recoveryChannelsStatus(),
+            termsVersion: TERMS_VERSION,
+            countries: COUNTRIES,
+            languages: languagesOf(st).map(({ code, name, badge }) => ({ code, name, badge }))
+          }));
+        }
         const ip = clientIp(req);
         if (tooMany('ua:' + ip, 60, 60_000)) fail(429, 'Muitas verificações. Espere um instante.');
         note('ua:' + ip, 60_000);
         const check = usernameCheck((await readState()).data, null, sp.get('u'));
         return res.end(JSON.stringify({ ok: !!check.ok, reason: check.ok ? '' : check.reason }));
       }
+    }
+    // Imagens publicadas da tela /entrar/ (fundo, lateral e logotipo): leitura pública restrita exclusivamente aos IDs publicados.
+    if (req.method === 'GET' && pathname.replace(/\/$/, '') === '/api/media' && !session) {
+      const id = new URL(req.url, 'http://local').searchParams.get('id');
+      if (!/^[a-f0-9-]{36}$/.test(id || '')) fail(401, 'Entre para ver o Etnias.');
+      const st = (await readState()).data;
+      if (!publicBrandingMediaIds(st, { includeDraft: false }).has(id)) fail(401, 'Entre para ver o Etnias.');
+      const media = await readMedia(id);
+      if (!media || media.statusCode !== 200) fail(404, 'Anexo não encontrado.');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return sendBuffer(req, res, media.buffer || Buffer.from(await new Response(media.stream).arrayBuffer()), media.blob.contentType, id);
     }
     if (req.method === 'GET' || (req.method === 'HEAD' && pathname.startsWith('/live/recordings/'))) {
       const state = (await readState()).data;
@@ -662,7 +700,8 @@ export default async function handler(req, res) {
         const story = (state.stories || []).find(item => item.expiresAt > Date.now() && item.media?.id === id && (!item.authorId || item.authorId === me.id || (profileAccess(state, me.id, item.authorId) === 'full' && canSeeStory(state, me.id, item.authorId))));
         // Foto de perfil e capa são visíveis para quem está na rede, como em qualquer rede social.
         const profileOwner = (state.accounts || []).find(a => a.avatarId === id || a.coverId === id);
-        const named = (extrasMedia(state, id)) || pageMedia(state, id) || profileOwner ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id));
+        const brandingAsset = publicBrandingMediaIds(state, { includeDraft: roleOf(account) === 'admin' }).has(id);
+        const named = (extrasMedia(state, id)) || pageMedia(state, id) || profileOwner || brandingAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         const media = await readMedia(id);
         if (!media || media.statusCode !== 200) fail(404, 'Anexo não encontrado.');
@@ -728,21 +767,91 @@ export default async function handler(req, res) {
       if (outcome !== 'ok') fail(400, 'Código inválido ou vencido. Peça um código novo.');
       return res.end(JSON.stringify({ ok: true }));
     }
+    // Recuperação dedicada por e-mail (Brevo) ou WhatsApp (Meta Cloud API) — Onda 1 / PERFIL-001 / SEGURANÇA-004.
+    if (body.action === 'recovery_request' || body.action === 'recovery_confirm') {
+      const ip = clientIp(req), WIN = 15 * 60_000;
+      if (tooMany('rec2ip:' + ip, 12, WIN)) fail(429, 'Muitas tentativas de recuperação. Aguarde alguns minutos.');
+      note('rec2ip:' + ip, WIN);
+      const channel = String(body.channel || '');
+      const country = validCountry(body.country || 'BR');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      if (body.action === 'recovery_request') {
+        let deliver = null;
+        await transact(state => {
+          const r = issueRecoveryCode(state, { channel, target: body.target, country });
+          deliver = r.deliver;
+        });
+        if (deliver) await deliverRecoveryCode(deliver);
+        return res.end(JSON.stringify({ ok: true, message: 'Se houver uma conta correspondente a este contato, enviamos um código temporário de 6 dígitos.' }));
+      }
+      const nextPassword = passwordOf(body.newPassword);
+      const nextHash = await hashPasswordAsync(nextPassword);
+      let updatedAccount = null;
+      await transact(state => {
+        const acc = verifyAndConsumeRecoveryCode(state, { channel, target: body.target, country, code: body.code });
+        acc.password = nextHash;
+        delete acc.legacyPassword;
+        delete acc.mustChangePassword;
+        delete acc.tempPasswordExpiresAt;
+        acc.sessions = [];
+        acc.contactVerified = true;
+        if (channel === 'email') acc.emailVerifiedAt = Date.now();
+        if (channel === 'whatsapp') acc.phoneVerifiedAt = Date.now();
+        acc.passwordChangedAt = Date.now();
+        recordSecurityEvent(acc, 'senha_recuperada', `Redefinição concluída via ${channel === 'email' ? 'e-mail' : 'WhatsApp'}`);
+        updatedAccount = acc;
+      });
+      if (updatedAccount) notifyPasswordChanged(updatedAccount, channel).catch(() => {});
+      return res.end(JSON.stringify({ ok: true, message: 'Senha redefinida com sucesso. Agora entre com sua nova senha.' }));
+    }
+    // Segunda etapa do login por desafio assinado (usada no retorno do Login com Google quando 2FA está ativo).
+    if (body.action === 'login_2fa') {
+      const ip = clientIp(req), WIN = 10 * 60_000;
+      if (tooMany('l2fa:' + ip, 15, WIN)) fail(429, 'Muitas tentativas de verificação. Aguarde alguns minutos.');
+      note('l2fa:' + ip, WIN);
+      const challenge = verifyTwoFactorChallenge(body.challengeToken || body.challenge, secret);
+      if (!challenge) fail(401, 'A etapa de verificação expirou. Informe usuário e senha novamente.');
+      const code = String(body.code || '').trim();
+      if (!code) fail(400, 'Informe o código de 6 dígitos do autenticador ou um código reserva.');
+      const issued = await createSession(challenge.accountId, secret);
+      stampSession(issued.session, req.headers['user-agent']);
+      let loggedAccount = null;
+      const { data } = await transact(state => {
+        const stored = accountsOf(state).find(a => a.id === challenge.accountId);
+        if (!stored || !stored.totp?.enabledAt) fail(401, 'Entre novamente para continuar.');
+        if (isSuspended(stored)) fail(403, suspensionMessage(stored));
+        const step = verifyCode(stored.totp.secret, code, stored.totp.lastStep ?? -1);
+        const backupLeft = step < 0 ? useBackup(stored.totp.backup, code) : null;
+        if (step >= 0) stored.totp.lastStep = step;
+        else if (backupLeft) { stored.totp.backup = backupLeft; recordSecurityEvent(stored, '2fa_codigo_recuperacao', 'Entrada usando código reserva 2FA'); }
+        else fail(401, 'Código de verificação inválido ou já utilizado.');
+        reactivateOnLogin(stored);
+        addSession(stored, issued.session);
+        loggedAccount = stored;
+      });
+      res.setHeader('Set-Cookie', cookieHeader(issued.token));
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.end(JSON.stringify(snapshot(data, member(loggedAccount))));
+    }
     if (body.action === 'register' || body.action === 'login') {
       const password = passwordOf(body.password);
       if (body.action === 'register') {
         const username = usernameOf(body.username);
         const name = personName(body.name);
-        // Um só campo de contato (e-mail ou celular) basta; os campos antigos googleKey e phone seguem aceitos.
+        const country = validCountry(body.country || 'BR');
+        // Um só campo de contato (e-mail ou celular) ou campos separados (googleKey e phone) com normalização internacional E.164.
         const contact = typeof body.contact === 'string' ? body.contact.trim() : '';
         let googleKey = '', phone = '';
-        if (contact) { if (contact.includes('@')) googleKey = googleKeyOf(contact); else phone = phoneOf(contact); }
+        if (contact) { if (contact.includes('@')) googleKey = googleKeyOf(contact); else phone = phoneOf(contact, country); }
         if (body.googleKey) googleKey = googleKeyOf(body.googleKey);
-        if (body.phone) phone = phoneOf(body.phone);
+        if (body.phone) phone = phoneOf(body.phone, country);
         if (!googleKey && !phone) fail(400, 'Informe um e-mail ou um celular. É por ele que você recupera a senha.');
         if (process.env.OPY_REQUIRE_CONSENT !== '0' && body.acceptTerms !== true) fail(400, 'Para criar a conta, aceite os Termos de Uso e a Política de Privacidade.');
         // Contas em massa: no máximo N cadastros por hora por endereço (Caddy grava o IP real no fim de X-Forwarded-For).
         if (!registerAllowed(req)) fail(429, 'Muitos cadastros deste endereço. Tente de novo mais tarde.');
+        const primaryLanguage = String(body.primaryLanguage ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        const rawOthers = Array.isArray(body.otherLanguages) ? body.otherLanguages : String(body.otherLanguages ?? '').split(',');
+        const otherLanguages = [...new Set(rawOthers.map(s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean))].slice(0, 8);
         const accountId = randomUUID();
         const passwordHash = await hashPasswordAsync(password);
         const issued = await createSession(accountId, secret);
@@ -751,9 +860,10 @@ export default async function handler(req, res) {
           const accounts = accountsOf(state);
           if (capacity('contas', accounts.length, Number(process.env.OPY_MAX_ACCOUNTS) || 100000)) fail(429, 'A rede chegou ao limite de contas deste servidor. Entre com uma conta já criada.');
           if (accounts.some(item => item.username === username)) fail(409, 'Esse usuário já existe. Entre ou escolha outro.');
-          if (googleKey && accounts.some(item => item.googleKey === googleKey)) fail(409, 'Esse e-mail já tem conta. Entre, ou recupere a senha.');
+          if (googleKey && accounts.some(item => (item.googleKey || '').toLowerCase() === googleKey)) fail(409, 'Esse e-mail já tem conta. Entre, ou recupere a senha.');
           if (!usernameCheck(state, null, username).ok) fail(409, 'Esse usuário não está disponível. Escolha outro.');
-          const account = { id: accountId, username, name, password: passwordHash, googleKey, phone, createdAt: Date.now() };
+          const locale = typeof body.locale === 'string' && languagesOf(state).some(l => l.code === body.locale) ? body.locale : undefined;
+          const account = { id: accountId, username, name, password: passwordHash, googleKey, phone, country, ...(primaryLanguage ? { primaryLanguage } : {}), ...(otherLanguages.length ? { otherLanguages } : {}), ...(locale ? { locale } : {}), createdAt: Date.now() };
           markStaffUsername(state, username);
           recordConsent(account, 'terms', true, account.createdAt);
           addSession(account, issued.session);
@@ -764,7 +874,7 @@ export default async function handler(req, res) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         return res.end(JSON.stringify(snapshot(data, member(result))));
       }
-      const identity = loginIdentity(body.username);
+      const identity = loginIdentity(body.username, validCountry(body.country || 'BR'));
       const ip = clientIp(req);
       const ipKey = 'lgip:' + ip, pairKey = 'lgpar:' + identity + '|' + ip, idKey = 'lgid:' + identity;
       const WINDOW = 10 * 60 * 1000;
@@ -899,7 +1009,16 @@ export default async function handler(req, res) {
       if (!body.text && !upload) fail(400, 'Escreva um texto ou escolha uma foto ou um vídeo.');
       if (upload) await saveMedia(upload.id, upload.bytes, upload.type);
     }
-    let removedIds = [], saberResult = null, marketResult = null, callResult = null, adminResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null;
+    if (body.action === 'admin_branding_upload' && !body.remove) {
+      if (roleOf(signedIn) !== 'admin') fail(403, 'Só administradores podem enviar imagens do cadastro e login.');
+      upload = mediaInput(body.media);
+      if (!upload || upload.kind !== 'image') fail(400, 'Envie uma imagem PNG, JPG, WebP ou GIF de até 2 MB.');
+      await saveMedia(upload.id, upload.bytes, upload.type);
+    }
+    const rotateActions = ['contact_update'];
+    const rotatedSession = rotateActions.includes(body.action) ? await createSession(signedIn.id, secret) : null;
+    if (rotatedSession) stampSession(rotatedSession.session, req.headers['user-agent']);
+    let removedIds = [], saberResult = null, marketResult = null, callResult = null, adminResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
     const idOf = key => /^id:/.test(key || '') ? key.slice(3) : null;
     const { data } = await transact(state => {
       removedIds = [];
@@ -914,12 +1033,21 @@ export default async function handler(req, res) {
       if (callActions.includes(body.action)) { callResult = callAction(state, me, body); return; }
       if (groupCallActions.includes(body.action)) { const r = groupCallAction(state, me, body); if (r.notify?.length) pushNotice = { to: r.notify, payload: r.push }; return; }
       if (liveActions.includes(body.action)) { liveResult = liveAction(state, me, body); if (liveResult.notify?.length) pushNotice = { to: liveResult.notify, payload: liveResult.push }; return; }
-      if (adminActions.includes(body.action)) { adminResult = adminAction(state, currentAccount, body); if (adminResult.removedIds) removedIds.push(...adminResult.removedIds); return; }
+      if (adminActions.includes(body.action)) { adminResult = adminAction(state, currentAccount, body, process.env, Date.now(), upload); if (adminResult.removedIds) removedIds.push(...adminResult.removedIds); return; }
       if (i18nActions.includes(body.action)) { i18nAction(state, currentAccount, body); return; }
       if (pushActions.includes(body.action)) { pushAction(state, me, body); return; }
       if (pageActions.includes(body.action)) { const r = pageAction(state, currentAccount, body, upload); if (r.removedIds) removedIds.push(...r.removedIds); return; }
       if (extrasActions.includes(body.action)) { const r = extrasAction(state, currentAccount, body, upload); if (r.removedIds) removedIds.push(...r.removedIds); activeMe = member(currentAccount); return; }
-      if (accountActions.includes(body.action)) { accountResult = accountAction(state, currentAccount, body, session.id); activeMe = member(currentAccount); return; }
+      if (accountActions.includes(body.action)) {
+        accountResult = accountAction(state, currentAccount, body, session.id);
+        if (accountResult?.rotateSession && rotatedSession) {
+          currentAccount.sessions = (currentAccount.sessions || []).filter(item => item.id !== session.id);
+          addSession(currentAccount, rotatedSession.session);
+          didRotateSession = true;
+        }
+        activeMe = member(currentAccount);
+        return;
+      }
       if (planActions.includes(body.action)) { planAction(state, currentAccount, body); return; }
       if (boostActions.includes(body.action)) { boostResult = boostAction(state, me, currentAccount, body); return; }
       if (saberesActions.includes(body.action)) { saberResult = saberesAction(state, me, body, upload); removedIds.push(...saberResult.removedIds); return; }
@@ -1066,10 +1194,11 @@ export default async function handler(req, res) {
           if (!checkPassword(passwordOf(body.current), currentAccount.password || dummyPassword)) fail(403, 'A senha atual não confere.');
           if (next === body.current) fail(400, 'Escolha uma senha diferente da atual.');
           currentAccount.password = hashPassword(next); delete currentAccount.legacyPassword; delete currentAccount.mustChangePassword; delete currentAccount.tempPasswordExpiresAt;
-          // Os outros aparelhos saem: só este continua, já com a senha nova.
+          // Os outros aparelhos saem; este aparelho continua conectado.
           currentAccount.sessions = (currentAccount.sessions || []).filter(item => item.id === session.id);
-          // Aviso de segurança (cadastro): notificação no Maracá e push nos aparelhos da pessoa.
+          // Aviso de segurança (cadastro): notificação no Maracá, log e push nos aparelhos da pessoa.
           currentAccount.passwordChangedAt = Date.now();
+          recordSecurityEvent(currentAccount, 'senha_alterada', 'Senha alterada nas configurações');
           pushNotice = { to: [me.id], payload: { title: 'Sua senha foi alterada', body: 'Se não foi você, fale com a equipe Etnias agora.', href: '/configuracoes/', tag: 'senha' } };
           activeMe = member(currentAccount);
           break;
@@ -1282,6 +1411,8 @@ export default async function handler(req, res) {
     if (body.action === 'live_stop') await attachRecordings({ readState, transact }).catch(error => console.error('live:', error.message));
     else attachRecordings({ readState, transact }).catch(error => console.error('live:', error.message));
     for (const id of removedIds) await deleteMedia(id).catch(() => {});
+    if (didRotateSession && rotatedSession) res.setHeader('Set-Cookie', cookieHeader(rotatedSession.token));
+    const activeSessionId = didRotateSession && rotatedSession ? rotatedSession.session.id : session.id;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     // Desativar ou pedir exclusão encerra todas as sessões, inclusive esta.
     if (accountResult?.deliver) deliverCode(accountResult.deliver).catch(() => {});
@@ -1289,7 +1420,7 @@ export default async function handler(req, res) {
     if (accountResult?.signOut) { res.setHeader('Set-Cookie', `opy_visitor=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookie()}`); return res.end(JSON.stringify({ signedOut: true })); }
     if (boostResult?.silent) return res.end('{"ok":true}');
     if (planActions.includes(body.action) || boostActions.includes(body.action)) { const acc = data.accounts.find(a => a.id === activeMe.id); return res.end(JSON.stringify({ ...snapshot(data, activeMe), plans: { ...plansView(data, acc), finance: financeView(data, activeMe) } })); }
-    if (accountActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ...(accountResult?.totp ? { totp: accountResult.totp } : {}), account: accountView(data, data.accounts.find(a => a.id === activeMe.id), session.id) }));
+    if (accountActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ...(accountResult?.totp ? { totp: accountResult.totp } : {}), account: accountView(data, data.accounts.find(a => a.id === activeMe.id), activeSessionId) }));
     if (i18nActions.includes(body.action) && body.action !== 'set_locale') return res.end(JSON.stringify(i18nView(data, data.accounts.find(a => a.id === activeMe.id))));
     // A senha provisória só existe nesta resposta: não fica no estado nem no registro.
     if (adminActions.includes(body.action)) return res.end(JSON.stringify({ ...adminView(data, data.accounts.find(a => a.id === activeMe.id), new URL(req.url, 'http://local').searchParams), ...(adminResult?.temporaryPassword ? { temporaryPassword: adminResult.temporaryPassword } : {}) }));

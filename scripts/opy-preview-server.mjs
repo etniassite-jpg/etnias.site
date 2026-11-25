@@ -119,7 +119,7 @@ const server = http.createServer(async (req, res) => {
   if (pathname.startsWith('/legado/')) return await serveLegacy(req, res, pathname);
   compressText(req, res);
   if (pathname.startsWith('/live/') && !pathname.startsWith('/live/recordings/')) return await proxyLive(req, res, pathname);
-  if (path === '/api/community' || path === '/api/media' || path === '/api/link-image' || path === '/api/live/auth' || pathname.startsWith('/live/recordings/')) {
+  if (path === '/api/community' || path === '/api/media' || path === '/api/link-image' || path === '/api/live/auth' || pathname.startsWith('/api/auth/google/') || pathname.startsWith('/live/recordings/')) {
     if (req.method === 'GET' && path === '/api/community') conditionalRead(req, res);
     if (req.method === 'POST') {
       // Sem sessão válida (login, cadastro, verificação de @) o corpo é pequeno: só quem entrou pode mandar vídeo (até ~54 MB).

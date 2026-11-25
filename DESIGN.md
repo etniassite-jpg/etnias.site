@@ -224,3 +224,21 @@ The existing composer remains the publishing surface. Opy supplies a readable pr
 The separate Vercel environment preserves the shared palette and Krub. Its local preview styles use 15px reading text, 12px feed panels and 16px composer text; these do not redefine vendor theme tokens. Six labelled composer actions provide photo/video, audio, PDF, emojis, feeling and polls. Public archival posts retain authorship and dates; new interactions persist between visitor sessions. Scope and verification are recorded in [previa-vercel.md](docs/previa-vercel.md).
 
 The user preferred the preceding navigation arrangement; it was restored after the first UX iteration while retaining the functional composer and public archive. Author photos available in the archive now use circular 42px images with initial fallback.
+
+---
+
+## Identidade Visual Oficial Etnias 2.0 (Atualização 25/11/2026)
+
+A paleta oficial da plataforma combina **Pantone Black 4 C** (`#31261D`), **Pantone 729 C** (`#B07C4F`) e **Urucum / Terracota** (`#B84A27` / `#C85630`), garantindo coerência tipográfica e contraste WCAG AA/AAA ao alternar entre **Modo Dia** (Sol) e **Modo Noite** (Lua) desde a tela de cadastro/login (`/entrar/`).
+
+| Papel | Modo Dia (`light`) | Modo Noite (`dark`) | Referência |
+| :--- | :--- | :--- | :--- |
+| Fundo da página (`--color-canvas`) | `#F6F0E8` | `#1B140F` | Areia quente / Base escura Black 4 C |
+| Superfície / cards (`--color-surface`) | `#FFFDF9` | `#261D16` | Papel quente / Terra profunda |
+| Campos / elevação (`--color-surface-subtle`) | `#F2EAE0` | `#31261D` | **Pantone Black 4 C** |
+| Pílulas / hover (`--color-surface-muted`) | `#EAE0D3` | `#3E3025` | Interação suave |
+| Texto principal (`--color-text-primary`) | `#31261D` | `#F5EFE8` | Contraste > 12:1 (AAA) |
+| Texto secundário (`--color-text-secondary`) | `#695645` | `#C8B7A6` | Contraste > 6.5:1 (AA+) |
+| Ocre da marca (`--color-ochre` / texto) | `#B07C4F` / `#8A5D36` | `#B07C4F` / `#D4A173` | **Pantone 729 C** (AA) |
+| Ação primária (`--color-terracotta`) | `#B84A27` | `#C85630` | Urucum / CTA `+` |
+| Ao Vivo (`--color-live`) | `#D6452E` | `#D6452E` | Sinalização de transmissão |

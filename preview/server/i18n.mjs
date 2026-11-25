@@ -6,7 +6,7 @@ import { roleOf } from './admin.mjs';
 export const i18nActions = ['set_locale', 'i18n_lang_add', 'i18n_lang_toggle', 'i18n_translator', 'i18n_suggest', 'i18n_review'];
 export const BASE = 'pt-BR';
 // Catálogos completos mantidos no repositório (preview/i18n/<code>.json); as aprovações da comunidade se sobrepõem a eles.
-export const REFERENCE = [{ code: 'en', name: 'English' }, { code: 'es', name: 'Español' }];
+export const REFERENCE = [{ code: 'en', name: 'English', badge: '🌐' }, { code: 'es', name: 'Español', badge: '🌐' }];
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const keyOf = a => `id:${a.id}`;
 let sourceCache;
@@ -38,12 +38,12 @@ function i18nState(state) {
 /** Idiomas disponíveis para escolha: base, referência e línguas da comunidade ativadas. */
 export function languagesOf(state, includeDisabled = false) {
   const custom = (state.i18n?.languages || []).filter(l => includeDisabled || l.enabled);
-  return [{ code: BASE, name: 'Português', kind: 'base', enabled: true }, ...REFERENCE.map(l => ({ ...l, kind: 'reference', enabled: true })), ...custom.map(l => ({ ...l, kind: 'community' }))];
+  return [{ code: BASE, name: 'Português (Brasil)', badge: '🇧🇷', kind: 'base', enabled: true }, ...REFERENCE.map(l => ({ ...l, kind: 'reference', enabled: true })), ...custom.map(l => ({ ...l, badge: l.badge || '🌐', kind: 'community' }))];
 }
 /** Bloco do snapshot: idioma da pessoa, lista para o seletor e traduções aprovadas pela comunidade. */
 export function i18nFor(state, account) {
   const locale = account?.locale || null;
-  return { locale, languages: languagesOf(state).map(({ code, name }) => ({ code, name })), overrides: (locale && state.i18n?.approved?.[locale]) || {}, translates: state.i18n?.translators?.[account?.id] || [] };
+  return { locale, languages: languagesOf(state).map(({ code, name, badge }) => ({ code, name, badge })), overrides: (locale && state.i18n?.approved?.[locale]) || {}, translates: state.i18n?.translators?.[account?.id] || [] };
 }
 const canTranslate = (state, actor, lang, env) => !!roleOf(actor, env) || (state.i18n?.translators?.[actor.id] || []).includes(lang);
 

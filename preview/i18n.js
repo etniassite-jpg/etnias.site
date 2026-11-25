@@ -12,7 +12,7 @@
   const guess = () => { if (inBrazil()) return BASE; const n = (navigator.language || '').toLowerCase(); return REFERENCE.find(c => n.startsWith(c)) || BASE; };
   let locale = read(STORE) || guess();
   let dict = {}, patterns = [], ready = false;
-  let languages = [{ code: BASE, name: 'Português' }, { code: 'en', name: 'English' }, { code: 'es', name: 'Español' }];
+  let languages = [{ code: BASE, name: 'Português (Brasil)', badge: '🇧🇷' }, { code: 'en', name: 'English', badge: '🌐' }, { code: 'es', name: 'Español', badge: '🌐' }];
 
   const escape = s => s.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
   function compile() {
@@ -60,17 +60,21 @@
     translate(document.body);
     document.documentElement.classList.remove('i18n-pending');
   }
+  function badgeOf(code) {
+    const found = languages.find(l => l.code === code);
+    return found?.badge || (code === BASE ? '🇧🇷' : '🌐');
+  }
   function picker() {
     const label = document.createElement('label'); label.className = 'opy-locale'; label.dataset.noI18n = '';
-    const icon = document.createElement('span'); icon.textContent = '🌐'; icon.setAttribute('aria-hidden', 'true');
+    const icon = document.createElement('span'); icon.className = 'opy-locale-badge'; icon.textContent = badgeOf(locale); icon.setAttribute('aria-hidden', 'true');
     const select = document.createElement('select'); select.setAttribute('aria-label', 'Idioma · Language');
-    for (const l of languages) { const o = new Option(l.name, l.code); o.selected = l.code === locale; select.append(o); }
+    for (const l of languages) { const o = new Option(`${l.badge || (l.code === BASE ? '🇧🇷' : '🌐')} ${l.name}`, l.code); o.selected = l.code === locale; select.append(o); }
     select.onchange = () => setLocale(select.value);
     label.append(icon, select); return label;
   }
   function mountPickers() {
     document.querySelectorAll('.opy-locale').forEach(el => el.remove());
-    for (const host of document.querySelectorAll('.welcome-panel, .opy-sidebar, .pf-account, .opy-tools-menu')) host.append(picker());
+    for (const host of document.querySelectorAll('.welcome-panel, .opy-sidebar, .pf-account, .opy-tools-menu, .set-lang-slot')) host.append(picker());
   }
   async function setLocale(code) {
     write(STORE, code);
@@ -81,7 +85,7 @@
     location.reload();
   }
   window.OpyI18n = {
-    t, signedIn: false,
+    t, signedIn: false, getLocale: () => locale, mountPickers, setLocale,
     // Chamado pelo preview.js a cada snapshot: alinha o idioma da conta, a lista de idiomas e as traduções aprovadas.
     sync(info) {
       if (!info) return;

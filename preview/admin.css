@@ -7,10 +7,11 @@ body[data-preview-route=admin] .preview-page>h1{display:none}
 .adm-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:12px}
 .adm-head h1{margin:0;font-size:28px;letter-spacing:-.02em}
 .adm-muted{margin:2px 0 0;color:var(--color-text-secondary);font-size:13px}
-.adm-tabs{position:sticky;top:calc(var(--opy-head,80px) + 6px);z-index:10;display:flex;gap:4px;margin-bottom:16px;padding:6px;overflow-x:auto;border:1px solid var(--color-border-subtle);border-radius:14px;background:var(--color-surface);scrollbar-width:none}
+.adm-tabs{position:sticky;top:calc(var(--opy-head,80px) + 6px);z-index:10;display:flex;gap:4px;margin-bottom:16px;padding:6px;overflow-x:auto;border:1px solid var(--color-border-subtle);border-radius:14px;background:var(--color-surface);box-shadow:var(--shadow-elevated);scrollbar-width:none}
+@media(min-width:992px){.adm-tabs{flex-wrap:wrap;overflow-x:visible}}
 .adm-tab{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;min-height:40px;padding:6px 14px;border:0;border-radius:10px;background:transparent;color:var(--color-text-secondary);font-size:14px;font-weight:600}
 .adm-tab:hover{background:var(--color-surface-muted);color:var(--color-text-primary)}
-.adm-tab[aria-current=true]{background:#2e251b;color:#fff}
+.adm-tab[aria-current=true]{background:#31261d;color:#fff}
 .adm-count{min-width:20px;padding:0 6px;border-radius:999px;background:#b84a27;color:#fff;font-size:12px;line-height:20px;text-align:center}
 .adm-main:focus{outline:none}
 .adm-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
@@ -99,3 +100,33 @@ body[data-preview-route=admin] .preview-page>h1{display:none}
 .adm-code{display:block;margin:14px 0;padding:14px;font:700 26px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.08em;text-align:center;background:#f1f4f3;border-radius:12px;user-select:all}
 /* Aba Desenvolvimento: prestação de contas do contrato. Tabelas longas de texto leem melhor alinhadas no topo. */
 .adm-dev{margin-top:16px}.adm-dev h4{margin:18px 0 8px;font-size:14px;color:var(--color-text-primary)}.adm-dev .adm-table td{vertical-align:top;line-height:1.45}.adm-dev .adm-table td:first-child{min-width:140px}.adm-dev code{font:13px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}.adm-dev-list{margin:0;padding-left:20px;line-height:1.5}.adm-dev .adm-log small{color:var(--color-text-secondary);margin-top:2px}
+/* Aba Cadastro e Login (ADMIN-LOGIN-001..004) */
+.adm-branding-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,.95fr);gap:14px;align-items:start}
+@media(max-width:1040px){.adm-branding-grid{grid-template-columns:1fr}}
+.adm-branding-sec{margin-bottom:14px}
+.adm-branding-sec h3{margin:0 0 8px}
+.adm-preset-row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
+.adm-color-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin:10px 0}
+.adm-color-item{display:grid;gap:6px;padding:10px;border:1px solid var(--color-border-subtle);border-radius:12px;background:var(--color-surface-subtle)}
+.adm-color-item span{font-size:12px;font-weight:700;color:var(--color-text-secondary)}
+.adm-color-inputs{display:flex;gap:8px;align-items:center}
+.adm-color-inputs input[type=color]{width:42px;height:38px;padding:2px;border:1px solid var(--color-border-strong);border-radius:8px;background:var(--color-surface);cursor:pointer}
+.adm-color-inputs input[type=text]{flex:1;min-width:0;min-height:38px;padding:6px 10px;border:1px solid var(--color-border-strong);border-radius:8px;font:600 13px/1 ui-monospace,Menlo,monospace;background:var(--color-surface);color:var(--color-text-primary)}
+.adm-warn-list{margin:10px 0 0;padding:10px 14px;border-radius:12px;background:#fdf3d8;color:#7a5200;font-size:13px;list-style:disc inside}
+.adm-preview-wrap{position:sticky;top:calc(var(--opy-head,80px) + 74px);display:grid;gap:10px}
+.adm-preview-frame{position:relative;border:1px solid var(--color-border-strong);border-radius:16px;overflow:hidden;min-height:360px;background-size:cover;background-position:center;transition:max-width .2s}
+.adm-preview-frame.is-mobile{max-width:375px;margin-inline:auto;width:100%}
+.adm-preview-overlay{position:absolute;inset:0;pointer-events:none}
+.adm-preview-inner{position:relative;z-index:1;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:18px;align-items:center}
+.adm-preview-frame.is-mobile .adm-preview-inner{grid-template-columns:1fr}
+.adm-preview-logo{max-width:110px;height:auto;display:block;margin-bottom:8px;filter:none!important}
+.adm-preview-card{padding:14px;border-radius:12px;display:grid;gap:8px;box-shadow:0 6px 20px rgba(0,0,0,.14)}
+.adm-preview-input{height:34px;border-radius:8px;padding:0 10px;display:flex;align-items:center;font-size:12px;border:1px solid rgba(128,128,128,.35)}
+.adm-preview-btn{height:36px;border-radius:999px;display:grid;place-items:center;font-weight:700;font-size:13px}
+.adm-media-slot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--color-border-subtle)}
+.adm-media-slot:first-of-type{border-top:0}
+.adm-media-thumb{width:56px;height:40px;border-radius:8px;object-fit:cover;border:1px solid var(--color-border-subtle);background:var(--color-surface-muted)}
+:root[data-theme=dark] .adm-empty,:root[data-theme=dark] .adm-alert blockquote{background:var(--color-surface-subtle);color:var(--color-text-secondary)}
+:root[data-theme=dark] .adm-table th{background:var(--color-surface-subtle);color:var(--color-text-secondary)}
+:root[data-theme=dark] .adm-code{background:var(--color-surface-subtle);color:var(--color-text-primary)}
+:root[data-theme=dark] .adm-btn.is-primary,:root[data-theme=dark] .adm-tab[aria-current=true]{background:#b07c4f;color:#1b140f;border-color:#b07c4f}

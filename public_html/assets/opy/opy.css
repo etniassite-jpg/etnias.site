@@ -3,18 +3,34 @@
     --opy-red: #b84a27;
     --opy-red-hover: #963b1f;
     --opy-font: Krub, system-ui, sans-serif;
-    --opy-ink: #2e251b;
-    --opy-muted: #63574c;
-    --opy-paper: #faf7f2;
-    --opy-ground: #f4ede4;
-    --opy-line: var(--opy-line);
+    --opy-ink: #31261d;
+    --opy-muted: #695645;
+    --opy-paper: #fffdf9;
+    --opy-ground: #f6f0e8;
+    --opy-line: #e3d7c8;
+    --opy-hover: #eae0d3;
+    --opy-ochre: #b07c4f;
+    --opy-ochre-text: #8a5d36;
     --opy-focus: #176b87;
     background-color: var(--opy-ground);
     padding-bottom: 118px;
     caret-color: var(--opy-red);
     accent-color: var(--opy-red);
-    scrollbar-color: #a5b2b4 var(--opy-ground);
+    scrollbar-color: #b07c4f var(--opy-ground);
     font-family: 'Krub', 'Roboto', system-ui, sans-serif;
+}
+:root[data-theme=dark] .opy-enabled {
+    --opy-red: #c85630;
+    --opy-red-hover: #df6941;
+    --opy-ink: #f5efe8;
+    --opy-muted: #c8b7a6;
+    --opy-paper: #261d16;
+    --opy-ground: #1b140f;
+    --opy-line: #46362a;
+    --opy-hover: #3e3025;
+    --opy-ochre: #b07c4f;
+    --opy-ochre-text: #d4a173;
+    scrollbar-color: #6b5340 var(--opy-ground);
 }
 .opy-enabled ::selection { color: #fff; background: #8a361c; }
 .opy-enabled a { text-underline-offset: 3px; }

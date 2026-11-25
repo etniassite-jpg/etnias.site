@@ -36,3 +36,6 @@ preview/server/legado-areas.json
 # Capturas de auditoria geradas localmente
 tests/opy/audit-out/
 audit-out/
+
+# Cópia local somente-leitura do código em produção na VPS
+vps-producao-5750fbc1/

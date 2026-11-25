@@ -8,7 +8,7 @@ const fmtDate = t => t ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', 
 const fmtDay = t => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' }).format(new Date(t));
 const rel = t => { if (!t) return 'sem atividade'; const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`; };
 let data = null, tab = location.hash.replace('#', '') || 'visao', query = '', busy = false;
-const tabs = [['visao', 'Visão geral'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunidades', 'Comunidades'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
+const tabs = [['visao', 'Visão geral'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunidades', 'Comunidades'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
 // Painel de traduções (GET /api/community?view=i18n). Quem só traduz entra direto nele.
 let idata = null, ilang = '', ifilter = 'faltando', iquery = '', ipage = 0, translatorOnly = false;
 // Rascunhos de tradução por frase: sobrevivem ao redesenho da lista ao enviar uma sugestão ou buscar.
@@ -387,19 +387,251 @@ views.midia = function () {
   paint().catch(e => box.prepend(el('p', e.message, 'adm-denied')));
   return box;
 };
+// Personalização de Cadastro e Login (ADMIN-LOGIN-001..004): textos por idioma, cores + WCAG, imagens, prévia e histórico.
+let brandDraft = null, brandLang = 'pt-BR', brandPreviewMode = 'desktop', brandSyncVer = '';
+const BRAND_COLOR_FIELDS = [
+  ['pageBg', 'Fundo da página'], ['formBg', 'Fundo do formulário'], ['inputBg', 'Fundo dos campos'],
+  ['buttonBg', 'Cor do botão principal'], ['buttonText', 'Texto do botão principal'], ['titleColor', 'Cor do título'],
+  ['textColor', 'Cor do texto'], ['linkColor', 'Cor dos links'], ['overlayColor', 'Cor da camada sobre imagem']
+];
+const BRAND_PRESETS = [
+  { name: 'Identidade Etnias · Dia (Pantone 729 C / Black 4 C)', colors: { pageBg: '#f6f0e8', formBg: '#fffdf9', inputBg: '#f2eae0', buttonBg: '#b84a27', buttonText: '#ffffff', titleColor: '#31261d', textColor: '#31261d', linkColor: '#8a5d36', overlayColor: '#31261d' } },
+  { name: 'Identidade Etnias · Noite (Pantone Black 4 C / 729 C)', colors: { pageBg: '#1b140f', formBg: '#261d16', inputBg: '#31261d', buttonBg: '#c85630', buttonText: '#ffffff', titleColor: '#f5efe8', textColor: '#f5efe8', linkColor: '#d4a173', overlayColor: '#1b140f' } }
+];
+function contrastRatioUi(a, b) {
+  const lum = hex => {
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex || '')) return 0;
+    const n = parseInt(hex.slice(1), 16);
+    const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  };
+  const l1 = lum(a), l2 = lum(b);
+  return Math.round(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)) * 100) / 100;
+}
+views.branding = function () {
+  const b = data.branding;
+  if (!b) { tab = 'visao'; return views.visao(); }
+  const sig = `${b.version}:${b.draftUpdatedAt}`;
+  if (!brandDraft || brandSyncVer !== sig) {
+    brandDraft = JSON.parse(JSON.stringify(b.draft));
+    brandSyncVer = sig;
+  }
+  const box = el('div');
+  box.append(el('p', `Versão publicada: v${b.version || 0}${b.publishedAt ? ' · publicada em ' + fmtDate(b.publishedAt) + (b.publishedBy ? ' por ' + b.publishedBy : '') : ' (padrão oficial)'} · Rascunho ${b.draftUpdatedAt ? 'salvo em ' + fmtDate(b.draftUpdatedAt) : 'sem alterações'}.`, 'adm-muted'));
+  const grid = el('div', undefined, 'adm-branding-grid');
+  const left = el('div');
+  const right = el('aside', undefined, 'adm-preview-wrap');
+
+  const prevCard = el('section', undefined, 'adm-card');
+  const prevHead = el('div', undefined, 'adm-actions');
+  prevHead.append(el('h3', 'Prévia ao vivo'));
+  const dBtn = btn('Desktop', () => { brandPreviewMode = 'desktop'; paintPreview(); }, brandPreviewMode === 'desktop' ? 'is-primary' : '');
+  const mBtn = btn('Mobile 375px', () => { brandPreviewMode = 'mobile'; paintPreview(); }, brandPreviewMode === 'mobile' ? 'is-primary' : '');
+  const openTab = el('a', 'Abrir rascunho em /entrar/', 'adm-btn'); openTab.href = '/entrar/?preview=draft'; openTab.target = '_blank'; openTab.rel = 'noopener';
+  prevHead.append(dBtn, mBtn, openTab);
+  const frame = el('div', undefined, 'adm-preview-frame');
+  const overlay = el('div', undefined, 'adm-preview-overlay');
+  const inner = el('div', undefined, 'adm-preview-inner');
+  const introBox = el('div');
+  const pLogo = el('img', undefined, 'adm-preview-logo'); pLogo.alt = 'Logo';
+  const pWelcome = el('small');
+  const pTitle = el('h4'); pTitle.style.margin = '4px 0';
+  const pSub = el('p'); pSub.style.fontSize = '12px'; pSub.style.margin = '0';
+  const pSide = el('img'); pSide.style.marginTop = '8px'; pSide.style.borderRadius = '8px'; pSide.style.maxHeight = '90px'; pSide.style.width = '100%'; pSide.style.objectFit = 'cover'; pSide.alt = '';
+  introBox.append(pLogo, pWelcome, pTitle, pSub, pSide);
+  const formBox = el('div', undefined, 'adm-preview-card');
+  const pInput = el('div', 'usuario@exemplo.com', 'adm-preview-input');
+  const pBtn = el('div', 'Entrar', 'adm-preview-btn');
+  const pLink = el('small', 'Esqueceu sua senha? Recuperar');
+  const pGuide = el('small');
+  formBox.append(pInput, pBtn, pLink, pGuide);
+  inner.append(introBox, formBox);
+  frame.append(overlay, inner);
+  const warnBox = el('div');
+  prevCard.append(prevHead, frame, warnBox);
+  right.append(prevCard);
+
+  function paintPreview() {
+    dBtn.className = 'adm-btn ' + (brandPreviewMode === 'desktop' ? 'is-primary' : '');
+    mBtn.className = 'adm-btn ' + (brandPreviewMode === 'mobile' ? 'is-primary' : '');
+    frame.classList.toggle('is-mobile', brandPreviewMode === 'mobile');
+    const c = brandDraft.colors || {};
+    const m = brandDraft.media || {};
+    const tx = { ...(brandDraft.texts?.['pt-BR'] || {}), ...(brandDraft.texts?.[brandLang] || {}) };
+    frame.style.backgroundColor = c.pageBg || '#f6f0e8';
+    const hideMobile = brandPreviewMode === 'mobile' && m.mobileBehavior === 'hide';
+    frame.style.backgroundImage = (!hideMobile && m.backgroundImageUrl) ? `url("${m.backgroundImageUrl}")` : 'none';
+    frame.style.backgroundSize = m.imageFit || 'cover';
+    frame.style.backgroundPosition = m.imagePosition || 'center';
+    overlay.style.backgroundColor = c.overlayColor || '#31261d';
+    overlay.style.opacity = (!hideMobile && m.backgroundImageUrl) ? String(m.overlayOpacity ?? 0.35) : '0';
+    pLogo.src = m.logoImageUrl || '/assets/opy/etnias-logo.png';
+    pWelcome.textContent = tx.welcomeMessage || '';
+    pWelcome.hidden = !tx.welcomeMessage;
+    pTitle.textContent = tx.title || 'Etnias';
+    pTitle.style.color = c.titleColor || '#31261d';
+    pSub.textContent = tx.subtitle || '';
+    pSub.style.color = c.textColor || '#31261d';
+    pSide.src = m.sideImageUrl || '';
+    pSide.hidden = hideMobile || !m.sideImageUrl;
+    formBox.style.backgroundColor = c.formBg || '#fffdf9';
+    formBox.style.color = c.textColor || '#31261d';
+    pInput.style.backgroundColor = c.inputBg || '#f2eae0';
+    pInput.style.color = c.textColor || '#31261d';
+    pBtn.style.backgroundColor = c.buttonBg || '#b84a27';
+    pBtn.style.color = c.buttonText || '#ffffff';
+    pBtn.textContent = tx.registerCta || 'Criar conta';
+    pLink.style.color = c.linkColor || '#8a5d36';
+    pGuide.textContent = tx.guidance || '';
+    const checks = [
+      ['Texto sobre formulário', c.textColor, c.formBg, 4.5],
+      ['Título sobre fundo da página', c.titleColor, c.pageBg, 3.0],
+      ['Texto do botão sobre botão', c.buttonText, c.buttonBg, 4.5],
+      ['Links sobre formulário', c.linkColor, c.formBg, 4.5],
+      ['Texto sobre campos', c.textColor, c.inputBg, 4.5]
+    ].map(([lbl, fg, bg, min]) => { const r = contrastRatioUi(fg, bg); return r < min ? `${lbl}: contraste ${r}:1 (mínimo ${min}:1)` : null; }).filter(Boolean);
+    warnBox.replaceChildren();
+    if (checks.length) {
+      const ul = el('ul', undefined, 'adm-warn-list');
+      checks.forEach(w => ul.append(el('li', w)));
+      warnBox.append(ul);
+    } else {
+      warnBox.append(el('p', '✓ Contraste WCAG AA adequado em todos os pares principais.', 'adm-muted'));
+    }
+  }
+
+  const textSec = el('section', undefined, 'adm-card adm-branding-sec');
+  textSec.append(el('h3', '1. Textos da tela /entrar/ por idioma'));
+  const langRow = el('div', undefined, 'adm-inline');
+  const langSel = el('select'); langSel.setAttribute('aria-label', 'Idioma dos textos');
+  [['pt-BR', '🇧🇷 Português (Brasil)'], ['en', '🌐 English'], ['es', '🌐 Español']].forEach(([code, name]) => { const o = new Option(name, code); o.selected = code === brandLang; langSel.append(o); });
+  langSel.onchange = () => { brandLang = langSel.value; render(); };
+  langRow.append(el('span', 'Idioma:'), langSel);
+  textSec.append(langRow);
+  brandDraft.texts ||= {};
+  brandDraft.texts[brandLang] ||= {};
+  const textForm = el('div', undefined, 'adm-form');
+  for (const f of b.textFields || []) {
+    const lab = el('label', `${f.label} (até ${f.max} caracteres)`);
+    const inp = f.max > 180 ? el('textarea') : el('input');
+    if (inp.tagName === 'TEXTAREA') inp.rows = 2;
+    inp.maxLength = f.max;
+    inp.value = brandDraft.texts[brandLang][f.key] ?? (brandLang === 'pt-BR' ? (b.defaults?.texts?.['pt-BR']?.[f.key] || '') : '');
+    inp.oninput = () => { brandDraft.texts[brandLang][f.key] = inp.value; paintPreview(); };
+    lab.append(inp);
+    textForm.append(lab);
+  }
+  textSec.append(textForm);
+  left.append(textSec);
+
+  const colorSec = el('section', undefined, 'adm-card adm-branding-sec');
+  colorSec.append(el('h3', '2. Cores (Identidade Visual Pantone Black 4 C & 729 C)'));
+  const presetRow = el('div', undefined, 'adm-preset-row');
+  BRAND_PRESETS.forEach(pr => presetRow.append(btn(pr.name, () => { brandDraft.colors = { ...brandDraft.colors, ...pr.colors }; render(); })));
+  colorSec.append(presetRow);
+  const cgrid = el('div', undefined, 'adm-color-grid');
+  brandDraft.colors ||= { ...b.defaults.colors };
+  for (const [key, label] of BRAND_COLOR_FIELDS) {
+    const item = el('div', undefined, 'adm-color-item');
+    item.append(el('span', label));
+    const row = el('div', undefined, 'adm-color-inputs');
+    const picker = el('input'); picker.type = 'color'; picker.value = /^#[0-9a-fA-F]{6}$/.test(brandDraft.colors[key] || '') ? brandDraft.colors[key] : '#31261d';
+    const hex = el('input'); hex.type = 'text'; hex.maxLength = 7; hex.value = brandDraft.colors[key] || picker.value; hex.setAttribute('aria-label', label + ' em hexadecimal');
+    picker.oninput = () => { brandDraft.colors[key] = picker.value; hex.value = picker.value; paintPreview(); };
+    hex.oninput = () => { const v = hex.value.trim(); if (/^#[0-9a-fA-F]{6}$/.test(v)) { brandDraft.colors[key] = v.toLowerCase(); picker.value = v.toLowerCase(); paintPreview(); } };
+    row.append(picker, hex);
+    item.append(row);
+    cgrid.append(item);
+  }
+  colorSec.append(cgrid);
+  left.append(colorSec);
+
+  const mediaSec = el('section', undefined, 'adm-card adm-branding-sec');
+  mediaSec.append(el('h3', '3. Imagens, transparência e celular'));
+  brandDraft.media ||= { ...b.defaults.media };
+  for (const [slot, label, urlKey] of [['background', 'Imagem de fundo', 'backgroundImageUrl'], ['side', 'Imagem lateral / ilustrativa', 'sideImageUrl'], ['logo', 'Logotipo personalizado', 'logoImageUrl']]) {
+    const row = el('div', undefined, 'adm-media-slot');
+    if (brandDraft.media[urlKey]) { const im = el('img', undefined, 'adm-media-thumb'); im.src = brandDraft.media[urlKey]; im.alt = label; row.append(im); }
+    row.append(el('strong', label));
+    const fi = el('input'); fi.type = 'file'; fi.accept = 'image/png,image/jpeg,image/webp,image/gif'; fi.setAttribute('aria-label', 'Enviar ' + label);
+    fi.onchange = async () => {
+      const file = fi.files[0]; if (!file) return;
+      try { const dataUrl = await readDataUrl(file); await act({ action: 'admin_branding_upload', slot, media: { name: file.name, data: dataUrl } }, `${label} atualizada no rascunho.`); brandDraft = null; } catch (e) { toast(e.message, true); }
+    };
+    row.append(fi);
+    if (brandDraft.media[urlKey]) row.append(btn('Remover', async () => { await act({ action: 'admin_branding_upload', slot, remove: true }, `${label} removida do rascunho.`); brandDraft = null; }, 'is-danger-ghost'));
+    mediaSec.append(row);
+  }
+  const mform = el('div', undefined, 'adm-inline');
+  const opLab = el('label', 'Transparência da camada: ' + Math.round((brandDraft.media.overlayOpacity ?? 0.35) * 100) + '%');
+  const op = el('input'); op.type = 'range'; op.min = '0'; op.max = '0.9'; op.step = '0.05'; op.value = String(brandDraft.media.overlayOpacity ?? 0.35);
+  op.oninput = () => { brandDraft.media.overlayOpacity = Number(op.value); opLab.firstChild.textContent = 'Transparência da camada: ' + Math.round(brandDraft.media.overlayOpacity * 100) + '%'; paintPreview(); };
+  opLab.append(op);
+  const fit = el('select'); fit.setAttribute('aria-label', 'Enquadramento'); [['cover', 'Preencher (cover)'], ['contain', 'Conter inteira (contain)']].forEach(([v, t]) => { const o = new Option(t, v); o.selected = (brandDraft.media.imageFit || 'cover') === v; fit.append(o); });
+  fit.onchange = () => { brandDraft.media.imageFit = fit.value; paintPreview(); };
+  const pos = el('select'); pos.setAttribute('aria-label', 'Posição'); [['center', 'Centro'], ['top', 'Topo'], ['bottom', 'Base'], ['left', 'Esquerda'], ['right', 'Direita']].forEach(([v, t]) => { const o = new Option(t, v); o.selected = (brandDraft.media.imagePosition || 'center') === v; pos.append(o); });
+  pos.onchange = () => { brandDraft.media.imagePosition = pos.value; paintPreview(); };
+  const mob = el('select'); mob.setAttribute('aria-label', 'Comportamento no celular'); [['compact', 'Celular: imagem compacta'], ['show', 'Celular: mostrar completa'], ['hide', 'Celular: ocultar imagem']].forEach(([v, t]) => { const o = new Option(t, v); o.selected = (brandDraft.media.mobileBehavior || 'compact') === v; mob.append(o); });
+  mob.onchange = () => { brandDraft.media.mobileBehavior = mob.value; paintPreview(); };
+  mform.append(opLab, fit, pos, mob);
+  mediaSec.append(mform);
+  left.append(mediaSec);
+
+  const actSec = el('section', undefined, 'adm-card adm-branding-sec');
+  actSec.append(el('h3', '4. Salvar rascunho e publicar'));
+  const acts = el('div', undefined, 'adm-actions');
+  acts.append(
+    btn('Salvar rascunho', async () => { await act({ action: 'admin_branding_save_draft', config: brandDraft }, 'Rascunho salvo.'); brandDraft = null; }),
+    btn('Publicar agora em /entrar/', async () => {
+      const r = await ask({ title: 'Publicar personalização na tela /entrar/', help: 'Salva o rascunho atual e aplica imediatamente para todas as pessoas na tela de login e cadastro.', confirm: 'Publicar agora' });
+      if (!r) return;
+      await act({ action: 'admin_branding_save_draft', config: brandDraft }, 'Rascunho salvo…');
+      await act({ action: 'admin_branding_publish', reason: r.reason }, 'Personalização publicada em /entrar/.');
+      brandDraft = null;
+    }, 'is-primary'),
+    btn('Restaurar padrão oficial', async () => {
+      const r = await ask({ title: 'Restaurar identidade padrão do Etnias', help: 'Volta textos, cores Pantone e mídia para o padrão oficial no rascunho.', confirm: 'Restaurar padrão', danger: true });
+      if (!r) return;
+      await act({ action: 'admin_branding_reset', reason: r.reason }, 'Padrão restaurado no rascunho. Publique para aplicar.');
+      brandDraft = null;
+    }, 'is-danger-ghost')
+  );
+  actSec.append(acts);
+  if (b.history?.length) {
+    actSec.append(el('h4', 'Histórico de versões publicadas'));
+    const ul = el('ol', undefined, 'adm-log');
+    b.history.forEach(h => {
+      const li = el('li');
+      li.append(el('strong', `v${h.version}`), document.createTextNode(` · ${fmtDate(h.publishedAt)} · por ${h.byName}`), h.reason ? el('p', h.reason) : '');
+      li.append(btn('Restaurar e publicar', async () => {
+        const r = await ask({ title: `Restaurar versão v${h.version}`, help: 'Restaura e publica esta versão na tela /entrar/.', confirm: 'Restaurar' });
+        if (!r) return;
+        await act({ action: 'admin_branding_restore', historyId: h.id, reason: r.reason }, `Versão v${h.version} restaurada e publicada.`);
+        brandDraft = null;
+      }));
+      ul.append(li);
+    });
+    actSec.append(ul);
+  }
+  left.append(actSec);
+
+  grid.append(left, right);
+  box.append(grid);
+  paintPreview();
+  return box;
+};
 function go(next) { tab = next; history.replaceState(null, '', '#' + next); render(); root.querySelector('.adm-main')?.focus(); }
 function render() {
   if (!data) return;
   const head = el('header', undefined, 'adm-head'); const t = el('div'); t.append(el('h1', translatorOnly ? 'Traduções' : 'Centro de gestão'), el('p', translatorOnly ? 'Ajude a levar o Etnias para a sua língua.' : `${data.viewer.name} · ${data.role === 'admin' ? 'Administração' : 'Moderação'} · atualizado ${fmtDate(Date.now())}`, 'adm-muted'));
   head.append(t, btn('Atualizar', load));
   const nav = el('nav', undefined, 'adm-tabs'); nav.setAttribute('aria-label', 'Áreas do centro de gestão');
-  // "Desenvolvimento" é a prestação de contas do contrato: só a administração vê.
-  (translatorOnly ? tabs.filter(x => x[0] === 'traducoes') : tabs.filter(x => x[0] !== 'desenvolvimento' || data.development)).forEach(([id, label]) => { const b = btn(label, () => go(id), 'adm-tab'); b.setAttribute('aria-current', String(tab === id)); if (id === 'alertas' && data.openAlerts) b.append(el('span', String(data.openAlerts), 'adm-count')); nav.append(b); });
+  (translatorOnly ? tabs.filter(x => x[0] === 'traducoes') : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding))).forEach(([id, label]) => { const b = btn(label, () => go(id), 'adm-tab'); b.setAttribute('aria-current', String(tab === id)); if (id === 'alertas' && data.openAlerts) b.append(el('span', String(data.openAlerts), 'adm-count')); nav.append(b); });
   const main = el('section', undefined, 'adm-main'); main.tabIndex = -1; main.setAttribute('aria-label', tabs.find(x => x[0] === tab)?.[1] || ''); main.append((views[tab] || views.visao)());
   root.replaceChildren(head, nav, main);
 }
-const tabFromHash = () => { const next = location.hash.replace('#', '') || 'visao'; if (translatorOnly) return 'traducoes'; if (next === 'desenvolvimento' && !data?.development) return 'visao'; return views[next] ? next : 'visao'; };
+const tabFromHash = () => { const next = location.hash.replace('#', '') || 'visao'; if (translatorOnly) return 'traducoes'; if (next === 'desenvolvimento' && !data?.development) return 'visao'; if (next === 'branding' && !data?.branding) return 'visao'; return views[next] ? next : 'visao'; };
 window.addEventListener('hashchange', () => { tab = tabFromHash(); render(); });
-// Não recarrega enquanto alguém digita (comunicado, busca, tradução): o redesenho apagaria o texto.
-load(); setInterval(() => { if (!document.hidden && !document.querySelector('.adm-dialog[open]') && tab !== 'pessoas' && tab !== 'traducoes' && tab !== 'comunicados' && !root.contains(document.activeElement)) load(); }, 60000);
+// Não recarrega enquanto alguém digita (comunicado, busca, tradução, personalização): o redesenho apagaria o texto.
+load(); setInterval(() => { if (!document.hidden && !document.querySelector('.adm-dialog[open]') && tab !== 'pessoas' && tab !== 'traducoes' && tab !== 'comunicados' && tab !== 'branding' && !root.contains(document.activeElement)) load(); }, 60000);
 })();

@@ -4,15 +4,23 @@
 import { checkPassword } from './session.mjs';
 import { exportAccountData, recordConsent, DELETION_GRACE_DAYS as GRACE } from './lgpd.mjs';
 import { tooMany, note } from './throttle.mjs';
-import { providerConfigured, contactOf, issueCode, checkCode } from './recovery.mjs';
+import { providerConfigured, contactOf, issueCode, checkCode, recoveryChannelsStatus } from './recovery.mjs';
 import { newSecret, otpauthUri, verifyCode, newBackupCodes } from './totp.mjs';
+import { COUNTRIES, legacyPhoneToE164, maskEmail, maskPhone, normalizePhone, validCountry } from './phone.mjs';
+import { pageRole } from './pages.mjs';
 
-export const accountActions = ['video_prefs', 'privacy_update', 'session_revoke', 'sessions_revoke_others', 'follower_remove', 'block_set', 'mute_set', 'account_deactivate', 'account_delete_request', 'data_export', 'consent_update', 'contact_verify_request', 'contact_verify_confirm', 'follow_request_accept', 'follow_request_decline', 'notify_prefs', 'totp_setup', 'totp_enable', 'totp_disable'];
+export const accountActions = ['video_prefs', 'privacy_update', 'session_revoke', 'sessions_revoke_others', 'follower_remove', 'block_set', 'mute_set', 'account_deactivate', 'account_delete_request', 'data_export', 'consent_update', 'contact_verify_request', 'contact_verify_confirm', 'follow_request_accept', 'follow_request_decline', 'notify_prefs', 'totp_setup', 'totp_enable', 'totp_disable', 'totp_recovery_regenerate', 'contact_update', 'language_prefs_update'];
 export const DELETION_GRACE_DAYS = GRACE;
 const DAY = 864e5;
 const keyOf = id => `id:${id}`;
 
 function fail(status, message) { const error = new Error(message); error.status = status; throw error; }
+
+export function recordSecurityEvent(account, event, detail = '', now = Date.now()) {
+  account.securityLog ||= [];
+  account.securityLog.push({ event, detail: String(detail || '').slice(0, 120), at: now });
+  if (account.securityLog.length > 30) account.securityLog = account.securityLog.slice(-30);
+}
 
 // Regras de visibilidade calculadas uma vez por estado (o feed consulta isso para cada publicação).
 const rulesCache = new WeakMap();
@@ -91,14 +99,25 @@ const deviceOf = ua => {
 export function stampSession(session, userAgent, now = Date.now()) { session.createdAt = now; session.device = deviceOf(userAgent); return session; }
 
 function maskContact({ channel, to }) {
-  if (channel === 'email') { const [name, host] = to.split('@'); return `${name.slice(0, 2)}${'•'.repeat(Math.max(1, name.length - 2))}@${host}`; }
-  return `(${to.slice(0, 2)}) •••••-${to.slice(-4)}`;
+  if (channel === 'email') return maskEmail(to);
+  return maskPhone(legacyPhoneToE164(to) || to);
+}
+const ROLE_LABELS = { owner: 'Proprietário', admin: 'Administrador', mod: 'Moderador' };
+function managedPagesFor(state, account) {
+  return (state.pages || [])
+    .filter(p => !p.suspended && pageRole(p, account))
+    .map(p => {
+      const role = pageRole(p, account);
+      return { id: p.id, name: p.name, category: p.category || '', tagline: p.tagline || '', avatar: p.avatarId ? `/api/media?id=${p.avatarId}` : '', role, roleLabel: ROLE_LABELS[role] || role, followers: (p.followers || []).length };
+    });
 }
 export function accountView(state, account, currentSessionId, now = Date.now()) {
   const key = keyOf(account.id);
   const byKey = new Map((state.accounts || []).map(a => [keyOf(a.id), a]));
   const card = k => { const a = byKey.get(k); return a ? { key: k, name: a.name, username: a.username || '', avatar: a.avatarUrl || (a.avatarId ? `/api/media?id=${a.avatarId}` : '') } : null; };
   const followers = Object.entries(state.follows || {}).filter(([, list]) => Array.isArray(list) && list.includes(key)).map(([id]) => card(keyOf(id))).filter(Boolean);
+  const phoneE164 = legacyPhoneToE164(account.phone || '');
+  const primaryContact = contactOf(account);
   return {
     privacy: privacyOf(account),
     followRequests: (state.followRequests?.[key] || []).map(card).filter(Boolean),
@@ -111,9 +130,29 @@ export function accountView(state, account, currentSessionId, now = Date.now()) 
     blocked: (state.chatBlocks?.[key] || []).map(card).filter(Boolean),
     muted: (state.mutes?.[key] || []).map(card).filter(Boolean),
     verified: !!account.verified,
-    // Contato de recuperação (mascarado) e se o envio de códigos está ligado neste servidor.
-    contact: (() => { const c = contactOf(account); return c ? { channel: c.channel, masked: maskContact(c), verified: !!(account.contactVerified || account.legacyId != null) } : null; })(),
+    contact: {
+      channel: primaryContact?.channel || '',
+      masked: primaryContact ? maskContact(primaryContact) : '',
+      verified: !!(account.contactVerified || account.emailVerifiedAt || account.phoneVerifiedAt || account.legacyId != null),
+      email: account.googleKey || '',
+      emailMasked: maskEmail(account.googleKey || ''),
+      phone: phoneE164,
+      phoneMasked: maskPhone(phoneE164),
+      country: validCountry(account.country),
+      emailVerified: !!(account.emailVerifiedAt || (account.googleKey && (account.contactVerified || account.legacyId != null))),
+      phoneVerified: !!(account.phoneVerifiedAt || (phoneE164 && (account.contactVerified || account.legacyId != null)))
+    },
+    languages: {
+      locale: account.locale || 'pt-BR',
+      country: validCountry(account.country),
+      primaryLanguage: account.primaryLanguage || '',
+      otherLanguages: Array.isArray(account.otherLanguages) ? account.otherLanguages : []
+    },
+    countries: COUNTRIES,
+    managedPages: managedPagesFor(state, account),
+    securityLog: (account.securityLog || []).slice(-10).reverse(),
     recoveryAvailable: providerConfigured(),
+    recoveryChannels: recoveryChannelsStatus(),
     deletionGraceDays: DELETION_GRACE_DAYS
   };
 }
@@ -174,6 +213,8 @@ export function accountAction(state, account, body, currentSessionId, now = Date
       const { codes, hashes } = newBackupCodes();
       account.totp = { secret: pending.secret, enabledAt: now, lastStep: step, backup: hashes };
       delete account.totpPending;
+      account.sessions = (account.sessions || []).filter(s => s.id === currentSessionId);
+      recordSecurityEvent(account, '2fa_ativado', 'Verificação em duas etapas (TOTP) ativada', now);
       return { totp: { backupCodes: codes } };
     }
     case 'totp_disable': {
@@ -181,6 +222,59 @@ export function accountAction(state, account, body, currentSessionId, now = Date
       if (!account.password || !checkPassword(String(body.password || ''), account.password)) fail(403, 'A senha não confere.');
       if (verifyCode(account.totp.secret, body.code, account.totp.lastStep, now) < 0) fail(400, 'Código incorreto.');
       delete account.totp;
+      account.sessions = (account.sessions || []).filter(s => s.id === currentSessionId);
+      recordSecurityEvent(account, '2fa_desativado', 'Verificação em duas etapas desativada', now);
+      return {};
+    }
+    case 'totp_recovery_regenerate': {
+      if (!account.totp?.enabledAt) fail(409, 'Ative a verificação em duas etapas antes de gerar novos códigos reserva.');
+      if (!account.password || !checkPassword(String(body.password || ''), account.password)) fail(403, 'A senha não confere.');
+      const { codes, hashes } = newBackupCodes();
+      account.totp.backup = hashes;
+      recordSecurityEvent(account, '2fa_codigos_renovados', 'Códigos reserva 2FA renovados', now);
+      return { totp: { backupCodes: codes } };
+    }
+    case 'contact_update': {
+      if (!account.password || !checkPassword(String(body.password || ''), account.password)) fail(403, 'A senha atual não confere.');
+      const country = validCountry(body.country || account.country || 'BR');
+      const nextEmail = body.email !== undefined ? (() => {
+        const v = String(body.email || '').trim().toLowerCase();
+        if (!v) return '';
+        if (v.length > 80 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) fail(400, 'Informe um e-mail válido, como nome@exemplo.com.');
+        return v;
+      })() : (account.googleKey || '');
+      let nextPhone = legacyPhoneToE164(account.phone || '');
+      if (body.phone !== undefined) {
+        const rawPhone = String(body.phone || '').trim();
+        nextPhone = rawPhone ? normalizePhone(rawPhone, country).e164 : '';
+      }
+      if (!nextEmail && !nextPhone) fail(400, 'Mantenha pelo menos um e-mail ou um número de telefone na conta.');
+      const accounts = state.accounts || [];
+      if (nextEmail && accounts.some(a => a.id !== account.id && (a.googleKey || '').toLowerCase() === nextEmail)) {
+        fail(409, 'Este e-mail já está em uso por outra conta.');
+      }
+      const changed = [];
+      if (nextEmail !== (account.googleKey || '')) { account.googleKey = nextEmail; delete account.emailVerifiedAt; changed.push('e-mail'); }
+      if (nextPhone !== legacyPhoneToE164(account.phone || '')) { account.phone = nextPhone; delete account.phoneVerifiedAt; changed.push('telefone'); }
+      account.country = country;
+      if (changed.length) {
+        delete account.contactVerified;
+        recordSecurityEvent(account, 'contato_alterado', `Alteração de ${changed.join(' e ')}`, now);
+      }
+      return { rotateSession: changed.length > 0 };
+    }
+    case 'language_prefs_update': {
+      const country = validCountry(body.country || account.country || 'BR');
+      const primaryLanguage = String(body.primaryLanguage ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const rawOthers = Array.isArray(body.otherLanguages) ? body.otherLanguages : String(body.otherLanguages ?? '').split(',');
+      const otherLanguages = [...new Set(rawOthers.map(s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean))].slice(0, 8);
+      account.country = country;
+      account.primaryLanguage = primaryLanguage;
+      account.otherLanguages = otherLanguages;
+      if (typeof body.locale === 'string' && body.locale.trim()) {
+        const known = ['pt-BR', 'en', 'es', ...(state.i18n?.languages || []).filter(l => l.enabled).map(l => l.code)];
+        if (known.includes(body.locale.trim())) account.locale = body.locale.trim();
+      }
       return {};
     }
     case 'notify_prefs': {

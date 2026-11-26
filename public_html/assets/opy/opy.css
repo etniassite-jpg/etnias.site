@@ -388,36 +388,18 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 [data-theme=dark] .opy-enabled .opy-search, [data-theme=dark] .opy-search-results { background: var(--opy-hover); border-color: var(--opy-line); }
 [data-theme=dark] .opy-enabled .opy-topbar.is-searching .opy-search { background: var(--opy-paper); }
 
-/* Conexões no cabeçalho: pedidos de amizade e pessoas para seguir. */
-.opy-requests { position: relative; }
-.opy-requests > summary { position: relative; list-style: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--opy-ink); cursor: pointer; }
-.opy-requests > summary::-webkit-details-marker { display: none; }
-.opy-requests > summary svg { width: 24px; height: 24px; }
-.opy-requests[open] > summary, .opy-requests > summary:hover { background: var(--opy-hover, #efe6da); }
-.opy-requests-menu { width: min(360px, calc(100vw - 16px)); }
-.opy-req-row { display: flex; align-items: center; gap: 8px; padding: 6px 4px; }
-.opy-req-who { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; color: var(--opy-ink); text-decoration: none; }
-.opy-req-who span { display: flex; flex-direction: column; min-width: 0; }
-.opy-req-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.opy-req-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--opy-muted); font-size: 12px; }
-.opy-req-actions { display: flex; gap: 6px; flex-shrink: 0; }
-.opy-req-actions button { min-height: 36px; padding: 0 12px; border-radius: 999px; font-size: 13px; width: auto !important; }
 .opy-req-empty { margin: 4px 12px 8px; color: var(--opy-muted); font-size: 14px; }
-.opy-req-more { justify-content: center; font-weight: 600; color: var(--opy-red) !important; }
 @media (max-width: 700px) {
-    .opy-requests > summary { width: 36px; height: 44px; }
     .opy-brand img { width: clamp(64px, 20vw, 104px); }
-    .opy-house, .opy-search-open, .opy-tools > summary { width: 36px; flex-basis: 36px; }
-    .opy-enabled .opy-member-controls #head_menu_rght > li > a, .opy-enabled .opy-member-controls .opy-account > summary { min-width: 36px; padding-inline: 2px; }
+    .opy-house, .opy-search-open, .opy-tools > summary { width: 38px; flex-basis: 38px; }
+    .opy-enabled .opy-member-controls #head_menu_rght > li > a, .opy-enabled .opy-member-controls .opy-account > summary { min-width: 38px; padding-inline: 2px; }
 }
 @media (max-width: 359px) {
     .opy-brand img { width: 52px; }
-    .opy-requests > summary { width: 34px; }
-    .opy-house, .opy-search-open, .opy-tools > summary { width: 34px; flex-basis: 34px; }
-    .opy-enabled .opy-member-controls #head_menu_rght > li > a, .opy-enabled .opy-member-controls .opy-account > summary { min-width: 34px; }
+    .opy-house, .opy-search-open, .opy-tools > summary { width: 36px; flex-basis: 36px; }
+    .opy-enabled .opy-member-controls #head_menu_rght > li > a, .opy-enabled .opy-member-controls .opy-account > summary { min-width: 36px; }
 }
 
-.opy-enabled .opy-topbar .opy-requests .opy-header-badge,
 .opy-enabled .opy-topbar .opy-notifs .opy-header-badge { right: -4px; top: 0; }
 .opy-req-done { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--opy-line); background: var(--opy-ground); color: var(--opy-ochre-text, var(--opy-ink)); font-size: 12px; font-weight: 700; white-space: nowrap; }
 /* NOTIF-001: Pop-up exclusivo de notificações (Maracá) no cabeçalho, desktop e mobile. */
@@ -445,10 +427,10 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 .opy-notifs-list .notification-card button.preview-secondary { width: auto; align-self: flex-start; min-height: 38px; padding: 8px 14px; border: 1px solid var(--opy-line); border-radius: 999px; background: var(--opy-ground); color: var(--opy-ink); font-size: 13px; font-weight: 600; justify-content: center; }
 .opy-notifs-list .notification-card a { width: auto; min-height: 36px; padding: 6px 12px; font-size: 13px; }
 @media (max-width: 700px) {
-    .opy-notifs > summary { width: 36px; height: 44px; }
-    .opy-requests-menu, .opy-notifs-menu { position: fixed; top: calc(56px + env(safe-area-inset-top)); left: 8px; right: 8px; width: auto; max-width: none; }
+    .opy-notifs > summary { width: 38px; height: 44px; }
+    .opy-notifs-menu { position: fixed; top: calc(56px + env(safe-area-inset-top)); left: 8px; right: 8px; width: auto; max-width: none; }
 }
-@media (max-width: 359px) { .opy-notifs > summary { width: 34px; } }
+@media (max-width: 359px) { .opy-notifs > summary { width: 36px; } }
 .opy-req-actions button.opy-primary { background: var(--opy-red); color: #fff; font-weight: 600; justify-content: center; }
 .opy-req-actions button.opy-primary:hover { background: var(--opy-red-hover, #963b1f); }
 .opy-req-actions button.preview-secondary { border: 1px solid var(--opy-line); background: transparent; color: var(--opy-ink); justify-content: center; }
@@ -499,22 +481,12 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 .opy-bottom .opy-nav-item svg.opy-icon { width: 24px; height: 24px; flex: 0 0 24px; }
 /* Postagem: o "+" numa pílula urucum, o único item preenchido da barra. */
 .opy-bottom .opy-create svg.opy-icon { box-sizing: border-box; width: 40px; height: 26px; flex: 0 0 26px; padding: 3px 10px; border-radius: 9px; background: var(--opy-red); color: #fff; stroke-width: 2.4; }
-.opy-topbar-start .opy-tools .opy-account-menu,
-.opy-topbar-start .opy-requests .opy-account-menu { left: 0; right: auto; }
+.opy-topbar-start .opy-tools .opy-account-menu { left: 0; right: auto; }
 @media (max-width: 700px) {
-    .opy-topbar-start { gap: 0; }
+    .opy-topbar-start { gap: 2px; }
     .opy-topbar-start .opy-tools .opy-account-menu { left: 8px; right: auto; }
-    .opy-topbar-start .opy-requests .opy-account-menu { left: 8px; right: 8px; width: auto; max-width: none; }
-}
-/* Barra superior: esquerda = Menu Etnias + Amizades + Interatividade + Recursos; centro = Pesquisa; direita = Chat + Maracá + Perfil. */
-.opy-topbar-interact { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--opy-ink); cursor: pointer; }
-.opy-topbar-interact:hover, .opy-topbar-interact[aria-expanded="true"] { background: var(--opy-hover, #efe6da); }
-.opy-topbar-interact svg, .opy-topbar-interact img.opy-picture { width: 24px; height: 24px; flex: 0 0 24px; }
-@media (max-width: 700px) {
     .opy-search-open { margin-left: auto; }
-    .opy-topbar-interact { width: 36px; height: 44px; flex-basis: 36px; }
 }
-@media (max-width: 359px) { .opy-topbar-interact { width: 34px; flex-basis: 34px; } }
 .opy-menu-logo { margin: 0; line-height: 0; }
 .opy-menu-logo img { width: 140px; height: auto; max-height: 40px; object-fit: contain; }
 .opy-menu-foot { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--opy-line); }

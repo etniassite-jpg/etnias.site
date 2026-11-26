@@ -347,11 +347,6 @@ button.opy-primary:active,button.opy-primary.opy-pressed{background:var(--color-
 .post-community-badge{display:inline-flex;align-items:center;padding:2px 8px;margin:2px 0;border-radius:var(--radius-pill);background:var(--color-forest-tint);color:var(--color-forest);font-size:12px;font-weight:600;width:fit-content}
 .post-community-badge:hover{text-decoration:underline}
 .opy-header-badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:4px;position:relative;top:-6px;border-radius:999px;background:var(--color-terracotta);color:#fff;font-size:11px;font-weight:700;line-height:1}
-.community-interactivity{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 18px;padding:8px 10px;border:0;border-radius:12px;background:transparent;color:var(--color-text-primary);font-weight:600;text-align:left}
-body.opy-preview .community-interactivity img.opy-picture{width:56px;height:56px;flex:0 0 56px}
-.community-interactivity:hover{background:var(--color-surface-muted)}
-.community-interactivity:focus-visible{outline:3px solid var(--color-terracotta-text,#963b1f);outline-offset:2px}
-@media(min-width:1200px){.leftcol .opy-sidebar>button[data-opy-open="opy-interactivity"]{display:none}}
 .community-people{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 .community-person{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 8px;margin:0 -8px;border-radius:8px;font-size:14px;font-weight:600;border:0;background:transparent;text-align:left;color:inherit}
 .community-person:hover{background:var(--color-surface-muted)}
@@ -793,9 +788,6 @@ body[data-preview-route=account] .rightcol,body[data-preview-route=setting] .rig
 .community-post .post-edit{margin-right:16px}
 
 /* Coluna lateral alinhada: mesma margem esquerda, linha única com botão à direita */
-.rightcol .community-interactivity{gap:12px;padding:8px 0;margin-bottom:8px}
-.rightcol .community-interactivity:hover{background:transparent}
-.rightcol .community-interactivity img,.rightcol .community-interactivity .opy-icon{width:48px;height:48px}
 #community-people-title{margin:0 0 4px;font-size:18px}
 .rail-community{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:6px 0}
 .rail-community-link{gap:12px;min-height:48px;margin:0;padding:0;border-radius:10px}

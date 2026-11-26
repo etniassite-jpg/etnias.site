@@ -42,7 +42,8 @@ import { effectiveLevel, activeTeamEntry, hasPerm } from './rbac.mjs';
 import { markStaffUsername, extrasActions, extrasUploadActions, extrasAction, extrasPrepareUpload, extrasMedia, reactionConfig, reactionIds, reactionSet, reactionAllowed, usernameCheck, usernameCheckAllowed, usernameInfo, reverseGeocode, stickerCatalog, stickerById } from './extras.mjs';
 import { verifyCode, useBackup, createTwoFactorChallenge, verifyTwoFactorChallenge } from './totp.mjs';
 import { accountActions, accountAction, accountView, profileAccess, isBlockedPair, isInactive, stampSession, reactivateOnLogin, canComment, canSeeStory, canReplyStory, followNeedsApproval, wantsNotice, wantsPush, recordSecurityEvent } from './account.mjs';
-import { communityActions, ensureCommunities, canViewCommunityContent, canPostInCommunity, projectCommunities, communityAction, syncCommunityChat } from './communities.mjs';
+import { communityActions, communityUploadActions, ensureCommunities, canViewCommunityContent, canPostInCommunity, projectCommunities, communityAction, communitiesPrepareUpload, communityMedia, communityStatsView, hasModPerm, isMemberSuspended, MOD_PERMISSION_GROUPS, MOD_PRESETS, syncCommunityChat } from './communities.mjs';
+import { ensureCommunitiesConfig, activeCommunityCategoriesOf } from './communities-admin.mjs';
 
 const reactions = ['like', 'heart', 'laugh', 'wow', 'sad'];
 const feelings = ['feliz', 'agradecido', 'pensativo', 'animado'];
@@ -182,7 +183,14 @@ function visible(post, me, state) {
   else if (state && post.authorId && post.authorId !== me.id && profileAccess(state, me.id, post.authorId) !== 'full') return false;
   // "Amigos": só o autor e quem tem amizade confirmada com ele.
   if (post.audience === 'friends' && post.authorId !== me.id && !(state?.friends?.['id:' + post.authorId] || []).includes('id:' + me.id)) return false;
-  if (post.communityId && state && !canViewCommunityContent(state, me, post.communityId)) return false;
+  if (post.communityId && state) {
+    if (!canViewCommunityContent(state, me, post.communityId)) return false;
+    const cc = (state.communities || []).find(x => x.id === post.communityId);
+    const mine = me ? `id:${me.id}` : '';
+    if (post.communityVisibility === 'private' && (!mine || !cc?.members?.includes(mine))) return false;
+    if (post.communityHidden && (!mine || !hasModPerm(cc, mine, 'posts_hide'))) return false;
+    if (post.communityApproval === 'pending' && post.authorId !== me?.id && (!mine || !hasModPerm(cc, mine, 'posts_approve'))) return false;
+  }
   return true;
 }
 function friendStatusOf(state, myKey, targetKey) {
@@ -245,6 +253,7 @@ function projectPost(p, me, state, ctx) {
     avatar: archiveAvatar(p) || personAvatar(author), verified: !!author?.verified, attachmentMissing: !!p.attachmentMissing,
     media: mapMedia(p.media), file: mapMedia(p.file), link: p.link || null, location: p.location || '', live: projectLive(p),
     communityId: p.communityId || '', communityName: p.communityId ? (ctx.communityNames.get(p.communityId) || p.communityName || '') : '',
+    communityVisibility: p.communityVisibility || 'public', communityApproval: p.communityApproval || '', communityHidden: !!p.communityHidden,
     audience: p.audience, feeling: p.feeling || '', own: p.authorId === me.id,
     shares: p.shares || 0,
     repostOf: p.repostOf ? { ...p.repostOf, media: mapMedia(p.repostOf.media), file: mapMedia(p.repostOf.file), images: p.repostOf.photos?.length > 1 ? p.repostOf.photos.map(m => `/api/media?id=${m.id}`) : p.repostOf.images || [], photos: undefined } : null,
@@ -280,7 +289,9 @@ function postMatches(p, params, me, ctx) {
   const id = params.get('id'); if (id && p.id !== id) return false;
   const author = params.get('author'); if (author && (aKey !== author || p.pageId)) return false;
   const page = params.get('page'); if (page && p.pageId !== page) return false;
-  const community = params.get('community'); if (community && p.communityId !== community) return false;
+  const community = params.get('community');
+  if (community && p.communityId !== community) return false;
+  if (!community && (p.communityVisibility === 'private' || p.communityApproval === 'pending' || p.communityHidden)) return false;
   const origin = params.get('origin'); if (origin && origin !== 'all' && (p.origin || 'preview') !== origin) return false;
   const kind = params.get('kind'); if (kind && !matchesKind(p, kind)) return false;
   if (params.has('location')) { const q = plain(params.get('location')); if (!p.location || (q && !plain(p.location).includes(q))) return false; }
@@ -411,6 +422,10 @@ function notificationItems(state, me, ctx) {
   for (const bn of state.blogNotices || []) {
     if (bn.userId !== me.id) continue;
     items.push({ id: `blog:${bn.id}`, kind: 'blog', text: `${bn.title} — ${bn.body}`, avatar: '', href: bn.href || '/blogs/', createdAt: bn.createdAt });
+  }
+  for (const cn of state.communityNotices || []) {
+    if (cn.userId !== me.id) continue;
+    items.push({ id: `comm:${cn.id}`, kind: 'community', text: `${cn.title} — ${cn.body}`, avatar: '', href: cn.href || '/grupos/', createdAt: cn.createdAt });
   }
   const mine = ctx.accountsById.get(me.id);
   items.sort((a, b) => Number(!!b.actionable) - Number(!!a.actionable) || b.createdAt - a.createdAt);
@@ -696,7 +711,7 @@ export default async function handler(req, res) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         return res.end(JSON.stringify(callsView(state, me, path.searchParams)));
       }
-      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
+      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'community_meta'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
         const view = path.searchParams.get('view');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         if (view === 'username_check') { if (!usernameCheckAllowed(me.id)) fail(429, 'Muitas verificações. Aguarde um minuto.'); const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ ...usernameCheck(state, acc, path.searchParams.get('u')), ...usernameInfo(acc, state) })); }
@@ -707,6 +722,15 @@ export default async function handler(req, res) {
         if (view === 'blog') return res.end(JSON.stringify(blogDetailView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'blog_article') return res.end(JSON.stringify(articleDetailView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'my_blog') return res.end(JSON.stringify(myBlogView(state, me)));
+        if (view === 'community_meta') {
+          const cid = String(path.searchParams.get('communityId') || '');
+          return res.end(JSON.stringify({
+            categoriesTree: activeCommunityCategoriesOf(state),
+            modPermissionGroups: MOD_PERMISSION_GROUPS,
+            modPresets: MOD_PRESETS,
+            ...(cid ? { stats: communityStatsView(state, me, cid) } : {})
+          }));
+        }
         if (view === 'stickers') return res.end(JSON.stringify(stickerCatalog(state, path.searchParams.get('all') === '1' && roleOf((state.accounts || []).find(a => a.id === me.id)) === 'admin')));
         if (view === 'extras') { const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ usernameInfo: usernameInfo(acc, state), location: acc.location || null, reactions: roleOf(acc) === 'admin' ? reactionConfig(state) : undefined })); }
         if (view === 'link') return res.end(JSON.stringify({ preview: await linkPreview(me.id, path.searchParams.get('url')) }));
@@ -729,7 +753,7 @@ export default async function handler(req, res) {
         const profileOwner = (state.accounts || []).find(a => a.avatarId === id || a.coverId === id);
         const brandingAsset = publicBrandingMediaIds(state, { includeDraft: roleOf(account) === 'admin' }).has(id);
         const isBlogStaff = !!activeTeamEntry(state, account) && hasPerm(state, account, 'blogs_view');
-        const named = (extrasMedia(state, id)) || pageMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || profileOwner || brandingAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id));
+        const named = (extrasMedia(state, id)) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || profileOwner || brandingAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         const media = await readMedia(id);
         if (!media || media.statusCode !== 200) fail(404, 'Anexo não encontrado.');
@@ -1001,6 +1025,7 @@ export default async function handler(req, res) {
     }
     if (pageUploadActions.includes(body.action)) upload = await pagesPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (blogUploadActions.includes(body.action)) upload = await blogsPrepareUpload(body, signedIn, { mediaInput, saveMedia });
+    if (communityUploadActions.includes(body.action)) upload = await communitiesPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (extrasUploadActions.includes(body.action)) upload = await extrasPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (body.action === 'comment' && body.media) {
       // COMENT-003: foto no comentário (o app já reduz a foto; aqui só imagem de até 2 MB).
@@ -1047,7 +1072,7 @@ export default async function handler(req, res) {
     const rotateActions = ['contact_update'];
     const rotatedSession = rotateActions.includes(body.action) ? await createSession(signedIn.id, secret) : null;
     if (rotatedSession) stampSession(rotatedSession.session, req.headers['user-agent']);
-    let removedIds = [], saberResult = null, marketResult = null, callResult = null, adminResult = null, pageResult = null, blogResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
+    let removedIds = [], saberResult = null, marketResult = null, callResult = null, adminResult = null, pageResult = null, blogResult = null, communityResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
     const idOf = key => /^id:/.test(key || '') ? key.slice(3) : null;
     const { data } = await transact(state => {
       removedIds = [];
@@ -1095,8 +1120,9 @@ export default async function handler(req, res) {
         return;
       }
       if (communityActions.includes(body.action)) {
-        const result = communityAction(state, me, body);
-        if (result.removedIds) removedIds.push(...result.removedIds);
+        ensureCommunitiesConfig(state);
+        communityResult = communityAction(state, me, body, upload);
+        if (communityResult.removedIds) removedIds.push(...communityResult.removedIds);
         const changed = (state.communities || []).find(c => c.id === body.communityId);
         if (changed) syncCommunityChat(state, changed);
         return;
@@ -1197,13 +1223,17 @@ export default async function handler(req, res) {
           } else if (typeof body.communityId === 'string' && body.communityId.trim()) {
             targetCommunity = canPostInCommunity(state, me, body.communityId.trim());
           }
-          state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', feeling: body.feeling || '', location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
+          const commVisibility = targetCommunity
+            ? (targetCommunity.visibility === 'private' ? 'private' : (body.communityPostVisibility === 'private' ? 'private' : 'public'))
+            : '';
+          const commPending = !!(targetCommunity && targetCommunity.requirePostApproval && !hasModPerm(targetCommunity, `id:${me.id}`, 'posts_approve'));
+          state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', ...(targetCommunity ? { communityVisibility: commVisibility, ...(commPending ? { communityApproval: 'pending' } : {}) } : {}), feeling: body.feeling || '', location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
           { const created = state.posts[0]; const ids = mentionsIn(state, created.text, me.id).filter(id => visible(created, { id }, state));
             if (ids.length) { created.mentions = ids; mentionNotice = { to: ids, payload: { title: `${me.name} mencionou você`, body: created.text.slice(0, 120), href: `/#post-${created.id}`, tag: `mention-${created.id}` } }; } }
           break;
         }
         case 'repost': {
-          if (post.audience === 'private' || post.audience === 'friends' || (post.communityId && !canViewCommunityContent(state, null, post.communityId))) fail(400, 'Publicações privadas não podem ser repostadas.');
+          if (post.audience === 'private' || post.audience === 'friends' || post.communityVisibility === 'private' || post.communityApproval === 'pending' || post.communityHidden || (post.communityId && !canViewCommunityContent(state, null, post.communityId))) fail(400, 'Publicações privadas não podem ser repostadas.');
           if (capacity('publicações', state.posts.length, Number(process.env.OPY_MAX_POSTS) || 500000)) fail(409, 'A rede atingiu o limite de publicações deste servidor. Remova uma publicação sua para continuar.');
           postBudget(state, me);
           const note = text(body.text || '', 1000, false);
@@ -1251,7 +1281,8 @@ export default async function handler(req, res) {
         }
         case 'comment':
           { const cc = post.communityId && (state.communities || []).find(x => x.id === post.communityId);
-            if (cc?.commentsOff && !(cc.admins || []).includes(`id:${me.id}`) && !(cc.moderators || []).includes(`id:${me.id}`)) fail(403, 'Os comentários estão desligados nesta comunidade.');
+            if (cc && isMemberSuspended(cc, `id:${me.id}`)) fail(403, 'Sua conta está suspensa nesta comunidade e não pode comentar no momento.');
+            if (cc?.commentsOff && !hasModPerm(cc, `id:${me.id}`, 'comments_moderate')) fail(403, 'Os comentários estão desligados nesta comunidade.');
             const pg = post.pageId && (state.pages || []).find(x => x.id === post.pageId);
             if (pg && pg.allowComments === false && !pageRole(pg, currentAccount)) fail(403, 'Os comentários estão bloqueados nesta página.'); }
           if (post.authorId && !canComment(state, me.id, post.authorId)) fail(403, 'Quem publicou limitou quem pode comentar.');
@@ -1279,7 +1310,9 @@ export default async function handler(req, res) {
         }
         case 'comment_delete': {
           const c = post.comments.find(item => item.id === body.commentId); if (!c) fail(404, 'Comentário não encontrado.');
-          const staffComment = c.authorKey !== `id:${me.id}` && post.authorId !== me.id && roleOf(currentAccount);
+          const cc = post.communityId && (state.communities || []).find(x => x.id === post.communityId);
+          const commModComment = cc && hasModPerm(cc, `id:${me.id}`, 'comments_delete');
+          const staffComment = c.authorKey !== `id:${me.id}` && post.authorId !== me.id && (roleOf(currentAccount) || commModComment);
           if (c.authorKey !== `id:${me.id}` && post.authorId !== me.id && !staffComment) fail(403, 'Só quem comentou ou quem publicou pode apagar.');
           if (staffComment) adminLog(state, currentAccount, 'Comentário excluído pela moderação', c.author, '', { postId: post.id, excerpt: c.text.slice(0, 280) });
           removedIds = post.comments.filter(item => item.id === c.id || item.parentId === c.id).map(item => item.media?.id).filter(Boolean);
@@ -1479,7 +1512,7 @@ export default async function handler(req, res) {
     if (accountResult?.deliver) deliverCode(accountResult.deliver).catch(() => {});
     if (accountResult?.exportData) { res.setHeader('Cache-Control', 'no-store'); return res.end(JSON.stringify({ export: accountResult.exportData })); }
     if (accountResult?.signOut) { res.setHeader('Set-Cookie', `opy_visitor=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookie()}`); return res.end(JSON.stringify({ signedOut: true })); }
-    if (boostResult?.silent || pageResult?.silent || blogResult?.silent) return res.end('{"ok":true}');
+    if (boostResult?.silent || pageResult?.silent || blogResult?.silent || communityResult?.silent) return res.end('{"ok":true}');
     if (pageResult && pageActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...pageResult }));
     if (blogResult && blogActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...blogResult }));
     if (planActions.includes(body.action) || boostActions.includes(body.action)) { const acc = data.accounts.find(a => a.id === activeMe.id); return res.end(JSON.stringify({ ...snapshot(data, activeMe), plans: { ...plansView(data, acc), finance: financeView(data, activeMe) } })); }
@@ -1495,6 +1528,7 @@ export default async function handler(req, res) {
     if (liveResult?.silent) return res.end(JSON.stringify({ ok: true, live: { postId: liveResult.postId, guestToken: liveResult.guestToken || '' } }));
     const fresh = body.action === 'live_stop' ? (await readState()).data : data;
     const out = snapshot(fresh, activeMe);
+    if (communityResult) Object.assign(out, communityResult);
     if (followResult) out.follow = followResult;
     if (liveResult) out.live = { postId: liveResult.postId, key: liveResult.key || '', guestToken: liveResult.guestToken || '' };
     // A publicação alterada pode estar fora da primeira página do feed: devolvê-la mantém a tela do cliente atualizada.

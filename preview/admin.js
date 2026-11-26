@@ -197,6 +197,9 @@ const views = {
     return box;
   },
   comunidades() {
+    if (typeof window.OpyAdminCommunitiesView === 'function' && data.opyCommunities) {
+      return window.OpyAdminCommunitiesView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
+    }
     const box = el('div');
     box.append(table(['Comunidade', 'Tema', 'Acesso', 'Membros', 'Pedidos', 'Publicações', 'Denúncias', 'Situação'], data.communities.map(c => { const a = el('a', c.name); a.href = '/grupos/?c=' + encodeURIComponent(c.id); return [a, c.category || '—', c.visibility === 'private' ? 'Privada' : 'Pública', c.members, c.pending ? pill(String(c.pending), 'is-warn') : '0', c.posts, c.reports ? pill(String(c.reports), 'is-danger') : '0', spaceToggle('community', c)]; })));
     box.append(el('h3', 'Páginas'));
@@ -637,12 +640,13 @@ function render() {
   const nav = el('nav', undefined, 'adm-tabs'); nav.setAttribute('aria-label', 'Áreas do centro de gestão');
   const opyPending = (data.opyPages?.overview?.pending || 0) + (data.opyPages?.overview?.pendingReports || 0);
   const blogsPending = (data.opyBlogs?.overview?.pendingBlogs || 0) + (data.opyBlogs?.overview?.pendingArticles || 0) + (data.opyBlogs?.overview?.pendingRevisions || 0) + (data.opyBlogs?.overview?.openReports || 0);
-  (translatorOnly ? tabs.filter(x => x[0] === 'traducoes') : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding))).forEach(([id, label]) => { const b = btn(label, () => go(id), 'adm-tab'); b.setAttribute('aria-current', String(tab === id)); if (id === 'alertas' && data.openAlerts) b.append(el('span', String(data.openAlerts), 'adm-count')); if (id === 'opy-paginas' && opyPending) b.append(el('span', String(opyPending), 'adm-count')); if (id === 'opy-blogs' && blogsPending) b.append(el('span', String(blogsPending), 'adm-count')); nav.append(b); });
+  const commPending = (data.opyCommunities?.overview?.pendingCount || 0) + (data.opyCommunities?.overview?.correctionCount || 0) + (data.opyCommunities?.overview?.openReports || 0);
+  (translatorOnly ? tabs.filter(x => x[0] === 'traducoes') : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding))).forEach(([id, label]) => { const b = btn(label, () => go(id), 'adm-tab'); b.setAttribute('aria-current', String(tab === id)); if (id === 'alertas' && data.openAlerts) b.append(el('span', String(data.openAlerts), 'adm-count')); if (id === 'opy-paginas' && opyPending) b.append(el('span', String(opyPending), 'adm-count')); if (id === 'opy-blogs' && blogsPending) b.append(el('span', String(blogsPending), 'adm-count')); if (id === 'comunidades' && commPending) b.append(el('span', String(commPending), 'adm-count')); nav.append(b); });
   const main = el('section', undefined, 'adm-main'); main.tabIndex = -1; main.setAttribute('aria-label', tabs.find(x => x[0] === tab)?.[1] || ''); main.append((views[tab] || views.visao)());
   root.replaceChildren(head, nav, main);
 }
 const tabFromHash = () => { const next = location.hash.replace('#', '') || 'visao'; if (translatorOnly) return 'traducoes'; if (next === 'desenvolvimento' && !data?.development) return 'visao'; if (next === 'branding' && !data?.branding) return 'visao'; return views[next] ? next : 'visao'; };
 window.addEventListener('hashchange', () => { tab = tabFromHash(); render(); });
-// Não recarrega enquanto alguém digita (comunicado, busca, tradução, personalização, OPY Páginas, OPY Blogs): o redesenho apagaria o texto.
-load(); setInterval(() => { if (!document.hidden && !document.querySelector('.adm-dialog[open]') && tab !== 'pessoas' && tab !== 'traducoes' && tab !== 'comunicados' && tab !== 'branding' && tab !== 'opy-paginas' && tab !== 'opy-blogs' && !root.contains(document.activeElement)) load(); }, 60000);
+// Não recarrega enquanto alguém digita (comunicado, busca, tradução, personalização, OPY Páginas, OPY Blogs, Comunidades): o redesenho apagaria o texto.
+load(); setInterval(() => { if (!document.hidden && !document.querySelector('.adm-dialog[open]') && tab !== 'pessoas' && tab !== 'traducoes' && tab !== 'comunicados' && tab !== 'branding' && tab !== 'opy-paginas' && tab !== 'opy-blogs' && tab !== 'comunidades' && !root.contains(document.activeElement)) load(); }, 60000);
 })();

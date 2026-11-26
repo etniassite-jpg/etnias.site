@@ -641,17 +641,31 @@ export function communityAction(state, me, body, upload = null) {
   }
 
   if (body.action === 'community_create') {
-    const needsApproval = !!state.communitiesConfig?.settings?.requireApproval || !!body.submitForApproval;
-    if (list.filter(c => c.createdBy === mine || (!c.createdBy && c.admins?.[0] === mine)).length >= 10) {
-      fail(409, 'Você já criou 10 comunidades. Fale com a equipe Etnias se precisar de mais.');
+    const cfgSettings = state.communitiesConfig?.settings || null;
+    if (cfgSettings && cfgSettings.moduleEnabled === false) {
+      fail(403, 'A criação de novas comunidades está temporariamente pausada pela administração central.');
     }
-    if (list.length >= 5000) fail(409, 'A rede atingiu o limite de comunidades. Fale com a equipe Etnias.');
+    const needsApproval = !!cfgSettings?.requireApproval || !!body.submitForApproval;
+    const maxPerUser = Number(cfgSettings?.maxCommunitiesPerUser || 10);
+    const maxTotal = Number(cfgSettings?.maxCommunitiesTotal || 5000);
+    const minNameLen = Number(cfgSettings?.minNameLength || 3);
+    if (list.filter(c => c.createdBy === mine || (!c.createdBy && c.admins?.[0] === mine)).length >= maxPerUser) {
+      fail(409, `Você já criou ${maxPerUser} comunidades. Fale com a equipe Etnias se precisar de mais.`);
+    }
+    if (list.length >= maxTotal) fail(409, 'A rede atingiu o limite de comunidades. Fale com a equipe Etnias.');
     const name = text(body.name, 60);
-    if (name.length < 3) fail(400, 'O nome da comunidade precisa ter pelo menos 3 caracteres.');
+    if (name.length < minNameLen) fail(400, `O nome da comunidade precisa ter pelo menos ${minNameLen} caracteres.`);
     const allowedCats = activeCommunityCategoriesOf(state);
-    const validCatNames = new Set([...communityCategories, ...allowedCats.map(c => c.name)]);
-    const category = validCatNames.has(body.category) ? body.category : (allowedCats[0]?.name || communityCategories[0]);
+    const validCatNames = new Set(cfgSettings?.requireActiveCategory
+      ? allowedCats.map(c => c.name)
+      : [...communityCategories, ...allowedCats.map(c => c.name)]);
+    const category = validCatNames.has(body.category)
+      ? body.category
+      : (cfgSettings?.requireActiveCategory && body.category ? fail(400, 'Escolha uma categoria ativa cadastrada na plataforma.') : (allowedCats[0]?.name || communityCategories[0]));
     const theme = text(String(body.theme ?? ''), 60, false);
+    if (body.visibility === 'private' && cfgSettings && cfgSettings.allowPrivateCommunities === false) {
+      fail(403, 'Comunidades privadas estão temporariamente desabilitadas nas configurações gerais.');
+    }
     const visibility = body.visibility === 'private' ? 'private' : 'public';
     const bio = text(String(body.bio ?? ''), 240, false);
     const description = text(body.description, 600);
@@ -681,10 +695,10 @@ export function communityAction(state, me, body, upload = null) {
       rules,
       governanceNote,
       entryQuestions: visibility === 'private' ? (questionsOf(body.entryQuestions) || []) : [],
-      postingMode: postingModes.includes(body.postingMode) ? body.postingMode : 'open',
-      requireJoinApproval: visibility === 'public' ? !!body.requireJoinApproval : true,
+      postingMode: postingModes.includes(body.postingMode) ? body.postingMode : (cfgSettings?.defaultPostingMode === 'staff' ? 'staff' : 'open'),
+      requireJoinApproval: visibility === 'public' ? (body.requireJoinApproval !== undefined ? !!body.requireJoinApproval : !!cfgSettings?.defaultRequireJoinApproval) : true,
       requirePostApproval: !!body.requirePostApproval,
-      allowMemberInvites: body.allowMemberInvites !== false,
+      allowMemberInvites: body.allowMemberInvites !== undefined ? !!body.allowMemberInvites : (cfgSettings ? cfgSettings.allowMemberInvitesDefault !== false : true),
       defaultPostVisibility: visibility === 'private' ? 'private' : (body.defaultPostVisibility === 'private' ? 'private' : 'public'),
       status,
       submittedAt: now,
@@ -738,6 +752,7 @@ export function communityAction(state, me, body, upload = null) {
 
   if (body.action === 'community_visit') {
     if (!canViewCommunityContent(state, me, c.id)) return { silent: true };
+    if (state.communitiesConfig?.settings?.trackVisits === false) return { silent: true };
     c.views ||= {};
     const k = todayKey(now);
     c.views[k] = Number(c.views[k] || 0) + 1;
@@ -780,10 +795,15 @@ export function communityAction(state, me, body, upload = null) {
   }
 
   if (body.action === 'community_link_create') {
+    const cfgSettings = state.communitiesConfig?.settings || null;
+    if (cfgSettings && cfgSettings.allowInviteLinks === false) {
+      fail(403, 'A criação de links de convite está desabilitada nas configurações gerais.');
+    }
     if (!isStaff(c, mine) && !hasModPerm(c, mine, 'members_invite')) fail(403, 'Só a administração ou a moderação autorizada cria links de convite.');
     const days = LINK_DAYS.includes(Number(body.days)) ? Number(body.days) : 7;
+    const maxLinks = Number(cfgSettings?.maxInviteLinksPerCommunity || 10);
     c.inviteLinks = activeLinks(c);
-    if (c.inviteLinks.length >= 10) fail(409, 'Já existem 10 links ativos. Revogue algum antes de criar outro.');
+    if (c.inviteLinks.length >= maxLinks) fail(409, `Já existem ${maxLinks} links ativos. Revogue algum antes de criar outro.`);
     c.inviteLinks.push({ token: randomBytes(24).toString('base64url'), createdBy: mine, createdAt: now, expiresAt: now + days * DAY, uses: 0 });
     c.history ||= []; c.history.push({ at: now, type: 'link_created', who: mine });
     return {};
@@ -927,6 +947,14 @@ export function communityAction(state, me, body, upload = null) {
   // ---------- PARTE V: GERENCIAMENTO DE MODERADORES (§§24–35) ----------
   if (body.action === 'community_mod_invite') {
     if (ownerOf(c) !== mine) fail(403, 'Somente o dono da comunidade pode convidar moderadores.');
+    const cfgSettings = state.communitiesConfig?.settings || null;
+    if (cfgSettings && cfgSettings.allowInternalModerators === false) {
+      fail(403, 'A nomeação de novos moderadores internos está pausada nas configurações gerais.');
+    }
+    const maxMods = Number(cfgSettings?.maxModeratorsPerCommunity || 20);
+    if ((c.moderators || []).length >= maxMods) {
+      fail(409, `Limite de ${maxMods} moderadores atingido nesta comunidade.`);
+    }
     const target = String(body.memberKey || '');
     const targetAcc = personAccount(state, target);
     if (target === ownerOf(c)) fail(400, 'O dono já administra toda a comunidade.');
@@ -1201,6 +1229,7 @@ export function communityAction(state, me, body, upload = null) {
 
   if (body.action === 'community_report') {
     const reason = text(body.reason, 500);
+    const details = text(String(body.details ?? ''), 800, false);
     state.communityReports ||= [];
     if (state.communityReports.filter(r => r.authorKey === mine).length >= 20) {
       fail(409, 'Limite de registros de denúncia atingido.');
@@ -1211,6 +1240,7 @@ export function communityAction(state, me, body, upload = null) {
       postId: body.postId || null,
       authorKey: mine,
       reason,
+      details,
       status: 'aberta',
       createdAt: now
     });

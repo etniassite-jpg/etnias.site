@@ -90,13 +90,15 @@ export const ADMIN_PERMISSION_GROUPS = [
     label: 'G. Comunidades',
     items: [
       { id: 'communities_view', label: 'Consultar comunidades cadastradas' },
+      { id: 'communities_analyze_requests', label: 'Analisar solicitações de comunidades' },
       { id: 'communities_approve', label: 'Aprovar solicitações de comunidades' },
       { id: 'communities_reject', label: 'Recusar solicitações de comunidades' },
       { id: 'communities_request_correction', label: 'Solicitar correções em comunidades' },
       { id: 'communities_suspend', label: 'Suspender e reativar comunidades' },
       { id: 'communities_categories_manage', label: 'Gerenciar categorias e temas de comunidades' },
       { id: 'communities_reports_manage', label: 'Analisar denúncias e advertir responsáveis' },
-      { id: 'communities_stats_view', label: 'Consultar estatísticas e auditoria de comunidades' }
+      { id: 'communities_stats_view', label: 'Consultar estatísticas e auditoria de comunidades' },
+      { id: 'communities_settings_manage', label: 'Gerenciar configurações gerais de comunidades' }
     ]
   }
 ];
@@ -116,7 +118,7 @@ export const LEVEL_PRESETS = {
     'stats_view', 'reports_export_view', 'data_export',
     'team_view', 'audit_view',
     'blogs_view', 'blogs_approve', 'blogs_request_correction', 'blogs_reject', 'blogs_suspend', 'blogs_feature', 'blogs_categories_manage', 'blogs_reports_manage', 'blogs_settings_manage',
-    'communities_view', 'communities_approve', 'communities_reject', 'communities_request_correction', 'communities_suspend', 'communities_categories_manage', 'communities_reports_manage', 'communities_stats_view'
+    'communities_view', 'communities_analyze_requests', 'communities_approve', 'communities_reject', 'communities_request_correction', 'communities_suspend', 'communities_categories_manage', 'communities_reports_manage', 'communities_stats_view', 'communities_settings_manage'
   ]),
   moderator: permsFrom([
     'pages_view',
@@ -125,14 +127,14 @@ export const LEVEL_PRESETS = {
     'stats_view',
     'audit_view',
     'blogs_view', 'blogs_suspend', 'blogs_reports_manage',
-    'communities_view', 'communities_suspend', 'communities_reports_manage', 'communities_stats_view'
+    'communities_view', 'communities_analyze_requests', 'communities_suspend', 'communities_reports_manage', 'communities_stats_view'
   ]),
   analyst: permsFrom([
     'pages_view', 'pages_request_correction',
     'categories_view',
     'stats_view',
     'blogs_view', 'blogs_request_correction',
-    'communities_view', 'communities_request_correction', 'communities_stats_view'
+    'communities_view', 'communities_analyze_requests', 'communities_request_correction', 'communities_stats_view'
   ]),
   support: permsFrom([
     'pages_view',

@@ -168,11 +168,105 @@ communityAction(state, modAcc, { action: 'community_delete', communityId: cid, r
 assert.equal(state.communities.some(c => c.id === cid), false);
 assert.equal(state.accounts.length, 5, 'Contas pessoais intactas após exclusão da comunidade');
 
-// 7. Painel Central: categorias/temas e auditoria (§19–§22)
+// 7. Painel Central: categorias/temas e auditoria (§19–§22 + Complementação §§16.1–16.11)
 const admView = opyCommunitiesAdminView(state, superAcc, env, now);
-assert.ok(admView.categories.length >= 12);
-opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_cat_save', name: 'Agroecologia Indígena' }, env, now);
-assert.equal(opyCommunitiesAdminView(state, superAcc, env, now).categories.length, admView.categories.length + 1);
-assert.ok(admView.audit.length >= 2);
+assert.ok(admView.categories.length >= 16);
+assert.ok(admView.missionSegments.length >= 10);
+assert.ok(admView.autonomyPrinciple?.summary);
+assert.ok(admView.stats?.periods?.day && admView.stats?.periods?.week && admView.stats?.periods?.month && admView.stats?.periods?.year && admView.stats?.periods?.all);
+
+// 7.1 Categorias: criar com descrição/temas, reordenar, editar/desativar/excluir tema, impedir exclusão com vínculo, permitir sem vínculo (§16.5)
+opyCommunitiesAdminAction(state, superAcc, {
+  action: 'opy_comm_cat_save',
+  name: 'Agroecologia Indígena',
+  description: 'Sistemas agroflorestais e sementes tradicionais',
+  themes: 'Sementes nativas, Sistemas agroflorestais'
+}, env, now);
+let catsAfter = opyCommunitiesAdminView(state, superAcc, env, now).categories;
+const agroCat = catsAfter.find(x => x.name === 'Agroecologia Indígena');
+assert.ok(agroCat && agroCat.themes.length === 2);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_cat_reorder', id: agroCat.id, direction: -1 }, env, now);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_theme_save', categoryId: agroCat.id, themeId: agroCat.themes[0].id, name: 'Sementes crioulas' }, env, now);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_theme_save', categoryId: agroCat.id, themeId: agroCat.themes[1].id, toggle: true }, env, now);
+assert.equal(opyCommunitiesAdminView(state, superAcc, env, now).categories.find(x => x.id === agroCat.id).themes[1].active, false);
+
+// Cria nova comunidade vinculada a Agroecologia Indígena para validar bloqueio de exclusão (§16.5), reclassificação (§16.4) e denúncia (§16.6)
+const linkedRes = communityAction(state, ownerAcc, {
+  action: 'community_create',
+  name: 'Coletivo Sementes Vivas',
+  category: 'Agroecologia Indígena',
+  theme: 'Sementes crioulas',
+  visibility: 'public',
+  description: 'Coletivo territorial de preservação de sementes.'
+});
+const lid = linkedRes.createdId;
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_approve', communityId: lid }, env, now);
+
+// Não pode excluir categoria enquanto houver comunidade vinculada
+expectFail(() => opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_cat_delete', id: agroCat.id }, env, now), 409);
+
+// Reclassifica comunidade (§16.4) -> libera exclusão da categoria vazia
+opyCommunitiesAdminAction(state, superAcc, {
+  action: 'opy_comm_admin_edit',
+  communityId: lid,
+  category: 'Território & Guardiões',
+  theme: 'Proteção territorial',
+  reason: 'Alinhamento temático'
+}, env, now);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_cat_delete', id: agroCat.id }, env, now);
+assert.equal(opyCommunitiesAdminView(state, superAcc, env, now).categories.some(x => x.id === agroCat.id), false);
+
+// 7.2 Denúncia não suspende automaticamente e aceita observação, esclarecimento, advertência, medida e suspensão/reativação (§16.6)
+communityAction(state, memberAcc, {
+  action: 'community_report',
+  communityId: lid,
+  reason: 'Conteúdo fora das regras',
+  details: 'Descrição detalhada da ocorrência para análise administrativa.'
+});
+const linkCommObj = state.communities.find(c => c.id === lid);
+assert.equal(!!linkCommObj.suspended, false, 'Denúncia nunca suspende automaticamente (§16.6)');
+const repId = state.communityReports[state.communityReports.length - 1].id;
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_report_decide', reportId: repId, decision: 'observacao', reason: 'Em verificação preliminar.' }, env, now);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_report_decide', reportId: repId, decision: 'esclarecimento', reason: 'Aguardando manifestação do responsável.' }, env, now);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_report_decide', reportId: repId, decision: 'advertencia', reason: 'Ajustar publicação conforme protocolo.' }, env, now);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_report_decide', reportId: repId, decision: 'medida_administrativa', reason: 'Revisão obrigatória de postagens por 7 dias.' }, env, now);
+assert.equal(!!linkCommObj.suspended, false);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_report_decide', reportId: repId, decision: 'suspender', reason: 'Reincidência confirmada em análise.' }, env, now);
+assert.equal(!!linkCommObj.suspended, true);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_reactivate', communityId: lid, reason: 'Correções realizadas' }, env, now);
+assert.equal(!!linkCommObj.suspended, false);
+
+// 7.3 Configurações gerais (§16.9) e aplicação efetiva no backend
+assert.equal(hasPerm(state, superAcc, 'communities_settings_manage', env), true);
+assert.equal(hasPerm(state, analystAcc, 'communities_settings_manage', env), false);
+expectFail(() => opyCommunitiesAdminAction(state, analystAcc, { action: 'opy_comm_settings_save', allowPrivateCommunities: false }, env, now), 403);
+opyCommunitiesAdminAction(state, superAcc, {
+  action: 'opy_comm_settings_save',
+  allowPrivateCommunities: false,
+  allowInviteLinks: false,
+  trackVisits: false
+}, env, now);
+expectFail(() => communityAction(state, ownerAcc, {
+  action: 'community_create',
+  name: 'Comunidade Privada Bloqueada',
+  category: 'Projeto & Rede',
+  visibility: 'private',
+  description: 'Deve ser bloqueada quando privadas estiverem desabilitadas.'
+}), 403);
+expectFail(() => communityAction(state, ownerAcc, { action: 'community_link_create', communityId: lid, days: 7 }), 403);
+opyCommunitiesAdminAction(state, superAcc, {
+  action: 'opy_comm_settings_save',
+  allowPrivateCommunities: true,
+  allowInviteLinks: true,
+  trackVisits: true
+}, env, now);
+
+// 7.4 Auditoria preservada mesmo após revogação de acesso do administrador (§16.10)
+const auditBeforeRevoke = opyCommunitiesAdminView(state, superAcc, env, now).audit.filter(l => l.by === `id:${analystAcc.id}`).length;
+assert.ok(auditBeforeRevoke >= 2);
+rbacAction(state, superAcc, { action: 'admin_team_block', accountId: analystAcc.id, reason: 'Fim do ciclo' }, env, now);
+assert.equal(hasPerm(state, analystAcc, 'communities_view', env), false);
+const auditAfterRevoke = opyCommunitiesAdminView(state, superAcc, env, now).audit.filter(l => l.by === `id:${analystAcc.id}`).length;
+assert.equal(auditAfterRevoke, auditBeforeRevoke, 'Histórico preservado após revogação de permissões');
 
 console.log('OPY_COMMUNITIES_V12_ALL_TESTS_PASS');

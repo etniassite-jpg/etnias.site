@@ -1,8 +1,9 @@
-// Painel Administrativo Central — Comunidades v1.2 (Parte III §§16–22):
-// Aprovação de novas comunidades, listagem geral, gestão dinâmica de categorias/temas,
-// denúncias e moderação central (incluindo casos graves encaminhados), estatísticas globais e auditoria.
+// Painel Administrativo Central — Comunidades v1.2 (Parte III §§16–22 + Complementação §§16.1–16.11):
+// Gestão integral do módulo Comunidades: finalidade social e coletiva, solicitações de aprovação,
+// gerenciamento geral, categorias/temas (CRUD + ordem + vínculo), avaliação de denúncias (sem suspensão automática),
+// estatísticas por período (dia/semana/mês/ano/tudo), equipe/permissões centrais, configurações gerais (11 áreas) e histórico de auditoria.
 import { randomUUID } from 'node:crypto';
-import { activeTeamEntry, hasPerm, requirePerm } from './rbac.mjs';
+import { ADMIN_PERMISSION_GROUPS, activeTeamEntry, hasPerm, requirePerm, teamView } from './rbac.mjs';
 
 export const opyCommunitiesAdminActions = [
   'opy_comm_start_review',
@@ -11,10 +12,14 @@ export const opyCommunitiesAdminActions = [
   'opy_comm_reject',
   'opy_comm_suspend',
   'opy_comm_reactivate',
+  'opy_comm_admin_edit',
   'opy_comm_cat_save',
   'opy_comm_cat_toggle',
+  'opy_comm_cat_delete',
+  'opy_comm_cat_reorder',
   'opy_comm_theme_save',
-  'opy_comm_report_decide'
+  'opy_comm_report_decide',
+  'opy_comm_settings_save'
 ];
 
 export const COMMUNITY_STATUS_LABELS = {
@@ -27,20 +32,88 @@ export const COMMUNITY_STATUS_LABELS = {
   suspensa: 'Suspensa'
 };
 
-export const DEFAULT_COMMUNITY_CATS_TREE = [
-  { id: 'projeto-rede', name: 'Projeto & Rede', themes: ['Avaliação e feedback', 'Articulação de rede', 'Tecnologia comunitária'] },
-  { id: 'saberes-educacao', name: 'Saberes & Educação', themes: ['Educação indígena', 'Letramento digital', 'Pesquisa e formação'] },
-  { id: 'territorio-guardioes', name: 'Território & Guardiões', themes: ['Proteção territorial', 'Meio ambiente', 'Monitoramento'] },
-  { id: 'cultura-audiovisual', name: 'Cultura & Audiovisual', themes: ['Fotografia', 'Cinema indígena', 'Memória e acervo'] },
-  { id: 'economia-articulacao', name: 'Economia & Articulação', themes: ['Economia solidária', 'Cooperativas', 'Projetos sociais'] },
-  { id: 'saude-bem-viver', name: 'Saúde & Bem-viver', themes: ['Medicina tradicional', 'Apoio comunitário', 'Alimentação'] },
-  { id: 'musica-artes', name: 'Música & Artes', themes: ['Cantos tradicionais', 'Grafismo', 'Artes visuais'] },
-  { id: 'linguas-traducao', name: 'Línguas & Tradução', themes: ['Preservação linguística', 'Tradução colaborativa', 'Dicionários'] },
-  { id: 'mulheres-juventude', name: 'Mulheres & Juventude', themes: ['Lideranças femininas', 'Juventude indígena', 'Redes de apoio'] },
-  { id: 'esporte-lazer', name: 'Esporte & Lazer', themes: ['Jogos tradicionais', 'Encontros', 'Torneios'] },
-  { id: 'noticias-eventos', name: 'Notícias & Eventos', themes: ['Assembleias', 'Mobilizações', 'Comunicados'] },
-  { id: 'artesanato-empreendedorismo', name: 'Artesanato & Empreendedorismo', themes: ['Artesanato indígena', 'Design', 'Turismo comunitário'] }
+export const SOCIAL_MISSION_SEGMENTS = [
+  'Comunidades indígenas e organizações dos povos originários',
+  'Movimento negro e comunidades quilombolas',
+  'Comunidades periféricas e movimentos de bairro',
+  'Grupos de mídia independente e mídias de base',
+  'Movimentos sociais e organizações populares',
+  'Bases políticas comunitárias',
+  'Coletivos culturais e educacionais',
+  'Grupos de defesa territorial e ambiental',
+  'Redes de articulação e mobilização comunitária',
+  'Organizações e coletivos de participação social'
 ];
+
+export const AUTONOMY_PRINCIPLE = {
+  title: 'Princípio de autonomia e supervisão (§16.11)',
+  summary: 'Os responsáveis e comunidades mantêm autonomia para administrar seus espaços, participantes, publicações e equipes, respeitando as regras gerais da plataforma.',
+  supervision: 'A administração central atua pela integridade, segurança e funcionamento geral, podendo intervir em denúncias, violações ou riscos mediante procedimento administrativo e justificativa registrada.'
+};
+
+export const DEFAULT_COMMUNITY_CATS_TREE = [
+  { id: 'projeto-rede', name: 'Projeto & Rede', description: 'Projetos comunitários, feedback da plataforma e articulação de rede.', themes: ['Avaliação e feedback', 'Articulação de rede', 'Tecnologia comunitária'] },
+  { id: 'povos-originarios', name: 'Povos Originários & Aldeias', description: 'Comunidades indígenas, aldeias e organizações dos povos originários.', themes: ['Aldeias e comunidades', 'Conselhos e lideranças', 'Luta e direitos indígenas'] },
+  { id: 'movimento-negro-quilombos', name: 'Movimento Negro & Quilombos', description: 'Movimento negro, comunidades quilombolas, ancestralidade e enfrentamento ao racismo.', themes: ['Territórios quilombolas', 'Cultura afro-brasileira', 'Organizações negras'] },
+  { id: 'periferias-bairro', name: 'Periferias & Movimentos de Bairro', description: 'Coletivos urbanos, periferias, associações de moradores e atuação de base.', themes: ['Movimentos de bairro', 'Cultura periférica', 'Juventude e resistência'] },
+  { id: 'midia-independente', name: 'Mídia Independente & de Base', description: 'Comunicadores populares, veículos independentes e coletivos de mídia comunitária.', themes: ['Comunicação popular', 'Cobertura comunitária', 'Rádios e coletivos'] },
+  { id: 'movimentos-sociais-politica', name: 'Movimentos Sociais & Bases Comunitárias', description: 'Movimentos sociais, organizações populares e bases políticas comunitárias.', themes: ['Organizações populares', 'Bases políticas comunitárias', 'Incidência e direitos'] },
+  { id: 'territorio-guardioes', name: 'Território & Guardiões', description: 'Grupos de defesa territorial, proteção ambiental e monitoramento comunitário.', themes: ['Proteção territorial', 'Defesa ambiental', 'Monitoramento'] },
+  { id: 'saberes-educacao', name: 'Saberes & Educação', description: 'Coletivos culturais, educacionais, escolas e pesquisa compartilhada.', themes: ['Educação indígena', 'Letramento digital', 'Pesquisa e formação'] },
+  { id: 'redes-articulacao', name: 'Redes de Articulação & Mobilização', description: 'Redes de articulação, mobilização comunitária e coletivos de participação social.', themes: ['Mobilização social', 'Participação cidadã', 'Campanhas coletivas'] },
+  { id: 'cultura-audiovisual', name: 'Cultura & Audiovisual', description: 'Coletivos culturais, fotografia, cinema independente e memória popular.', themes: ['Fotografia', 'Cinema indígena', 'Memória e acervo'] },
+  { id: 'economia-articulacao', name: 'Economia & Articulação', description: 'Economia solidária, cooperativas e articulação produtiva coletiva.', themes: ['Economia solidária', 'Cooperativas', 'Projetos sociais'] },
+  { id: 'saude-bem-viver', name: 'Saúde & Bem-viver', description: 'Medicina tradicional, redes de cuidado e saúde comunitária.', themes: ['Medicina tradicional', 'Apoio comunitário', 'Alimentação'] },
+  { id: 'musica-artes', name: 'Música & Artes', description: 'Cantos tradicionais, arte urbana, grafismo e expressões coletivas.', themes: ['Cantos tradicionais', 'Grafismo', 'Artes visuais'] },
+  { id: 'linguas-traducao', name: 'Línguas & Tradução', description: 'Preservação linguística, tradução colaborativa e dicionários.', themes: ['Preservação linguística', 'Tradução colaborativa', 'Dicionários'] },
+  { id: 'mulheres-juventude', name: 'Mulheres & Juventude', description: 'Redes de mulheres, lideranças jovens e coletivos de apoio.', themes: ['Lideranças femininas', 'Juventude indígena', 'Redes de apoio'] },
+  { id: 'esporte-lazer', name: 'Esporte & Lazer', description: 'Jogos tradicionais, encontros comunitários e torneios.', themes: ['Jogos tradicionais', 'Encontros', 'Torneios'] },
+  { id: 'noticias-eventos', name: 'Notícias & Eventos', description: 'Assembleias, mobilizações, agendas e comunicados coletivos.', themes: ['Assembleias', 'Mobilizações', 'Comunicados'] },
+  { id: 'artesanato-empreendedorismo', name: 'Artesanato & Empreendedorismo', description: 'Produção artesanal, cultura viva e turismo de base comunitária.', themes: ['Artesanato indígena', 'Design', 'Turismo comunitário'] }
+];
+
+export const DEFAULT_COMMUNITIES_SETTINGS = {
+  // 1. Configurações gerais
+  moduleEnabled: true,
+  maxCommunitiesTotal: 5000,
+  institutionalNote: 'Espaço coletivo da Grande Aldeia Digital para povos originários, quilombos, periferias, mídia de base e movimentos sociais.',
+  // 2. Regras de criação
+  maxCommunitiesPerUser: 10,
+  minNameLength: 3,
+  requireDescription: true,
+  // 3. Critérios de aprovação
+  requireApproval: true,
+  approvalSlaDays: 5,
+  approvalGuidelines: 'Avaliar finalidade social/coletiva, identificação do responsável, regras de convivência e respeito aos protocolos comunitários e culturais.',
+  // 4. Categorias e temas
+  requireActiveCategory: true,
+  allowCustomTheme: true,
+  // 5. Privacidade e acesso
+  allowPrivateCommunities: true,
+  defaultRequireJoinApproval: false,
+  allowInviteLinks: true,
+  // 6. Publicações e interações
+  defaultPostingMode: 'open',
+  allowCommentsDefault: true,
+  allowPrivatePostsInPublic: true,
+  // 7. Participantes e convites
+  allowMemberInvitesDefault: true,
+  maxInviteLinksPerCommunity: 10,
+  // 8. Moderação
+  allowInternalModerators: true,
+  maxModeratorsPerCommunity: 20,
+  requireModerationReason: true,
+  // 9. Notificações
+  notifyApprovalDecisions: true,
+  notifyAdminMeasures: true,
+  // 10. Estatísticas
+  trackVisits: true,
+  statsRetentionDays: 365,
+  // 11. Segurança e auditoria
+  preventAutoSuspendOnReport: true,
+  requireAuditJustification: true,
+  autonomyPolicyText: AUTONOMY_PRINCIPLE.summary
+};
 
 const DAY = 864e5;
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
@@ -51,23 +124,47 @@ const clean = (value, max, required = false, label = 'campo') => {
   return v;
 };
 
+function mergeMissingDefaultCategories(categories, now) {
+  const existingNames = new Set(categories.map(c => String(c.name || '').toLowerCase()));
+  const existingIds = new Set(categories.map(c => c.id));
+  let maxOrder = categories.reduce((m, c) => Math.max(m, Number(c.order || 0)), 0);
+  for (const def of DEFAULT_COMMUNITY_CATS_TREE) {
+    if (existingIds.has(def.id) || existingNames.has(def.name.toLowerCase())) continue;
+    maxOrder += 1;
+    categories.push({
+      id: def.id,
+      name: def.name,
+      description: def.description || '',
+      active: true,
+      order: maxOrder,
+      themes: def.themes.map((t, ti) => ({ id: `${def.id}-t${ti + 1}`, name: t, active: true })),
+      createdAt: now,
+      updatedAt: now
+    });
+  }
+}
+
 export function ensureCommunitiesConfig(state) {
   state.communitiesConfig ||= {};
+  const now = Date.now();
   if (!Array.isArray(state.communitiesConfig.categories) || !state.communitiesConfig.categories.length) {
-    const now = Date.now();
     state.communitiesConfig.categories = DEFAULT_COMMUNITY_CATS_TREE.map((c, idx) => ({
       id: c.id,
       name: c.name,
+      description: c.description || '',
       active: true,
       order: idx + 1,
       themes: c.themes.map((t, ti) => ({ id: `${c.id}-t${ti + 1}`, name: t, active: true })),
       createdAt: now,
       updatedAt: now
     }));
+  } else {
+    mergeMissingDefaultCategories(state.communitiesConfig.categories, now);
   }
   state.communitiesConfig.settings = {
-    requireApproval: true,
-    ...(state.communitiesConfig.settings || {})
+    ...DEFAULT_COMMUNITIES_SETTINGS,
+    ...(state.communitiesConfig.settings || {}),
+    preventAutoSuspendOnReport: true
   };
   return state.communitiesConfig;
 }
@@ -78,6 +175,7 @@ export function activeCommunityCategoriesOf(state) {
     return DEFAULT_COMMUNITY_CATS_TREE.map(c => ({
       id: c.id,
       name: c.name,
+      description: c.description || '',
       themes: c.themes.map((t, ti) => ({ id: `${c.id}-t${ti + 1}`, name: t }))
     }));
   }
@@ -87,6 +185,7 @@ export function activeCommunityCategoriesOf(state) {
     .map(c => ({
       id: c.id,
       name: c.name,
+      description: c.description || '',
       themes: (c.themes || []).filter(t => t.active !== false).map(t => ({ id: t.id, name: t.name }))
     }));
 }
@@ -128,21 +227,26 @@ export function recordCommunityAdminHistory(c, actor, action, fromStatus, toStat
 export function recordCommunityAudit(state, actor, action, targetId, targetName, decision, reason = '', extra = {}) {
   state.communityAudit ||= [];
   const at = Date.now();
-  state.communityAudit.push({
+  const entry = {
     id: randomUUID(),
     at,
-    by: `id:${actor.id}`,
-    byName: actor.name,
+    by: actor?.id ? `id:${actor.id}` : 'sistema',
+    byName: actor?.name || 'Sistema',
     action,
-    targetId,
-    targetName,
-    decision,
-    reason,
+    targetId: String(targetId || ''),
+    targetName: String(targetName || ''),
+    operationType: extra.operationType || 'geral',
+    decision: String(decision || ''),
+    before: extra.before !== undefined ? String(extra.before) : '',
+    after: extra.after !== undefined ? String(extra.after) : '',
+    reason: String(reason || ''),
+    result: extra.result || String(decision || 'concluido'),
     ...extra
-  });
+  };
+  state.communityAudit.push(entry);
   if (state.communityAudit.length > 2000) state.communityAudit = state.communityAudit.slice(-2000);
   state.adminLog ||= [];
-  state.adminLog.push({ id: randomUUID(), at, by: `id:${actor.id}`, byName: actor.name, action: `Comunidades: ${action}`, target: targetName, reason, scope: 'opy_communities' });
+  state.adminLog.push({ id: randomUUID(), at, by: entry.by, byName: entry.byName, action: `Comunidades: ${action}`, target: entry.targetName, reason: entry.reason, scope: 'opy_communities' });
   if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
 }
 
@@ -153,17 +257,38 @@ const accountByKey = (state, key) => {
 const avatarUrl = id => id ? `/api/media?id=${id}` : '';
 
 function ownerInfo(state, c) {
-  const ownerKey = c.createdBy || c.admins?.[0] || '';
+  const ownerKey = c?.createdBy || c?.admins?.[0] || '';
   const a = accountByKey(state, ownerKey);
-  if (!a) return { key: ownerKey, id: '', name: 'Equipe Etnias', username: '', avatar: '' };
-  return { key: `id:${a.id}`, id: a.id, name: a.name, username: a.username || '', avatar: a.avatarUrl || avatarUrl(a.avatarId) };
+  if (!a) return { key: ownerKey, id: '', name: 'Equipe Etnias', username: '', avatar: '', bio: '', affiliation: '' };
+  return {
+    key: `id:${a.id}`,
+    id: a.id,
+    name: a.name,
+    username: a.username || '',
+    avatar: a.avatarUrl || avatarUrl(a.avatarId),
+    bio: a.bio || '',
+    affiliation: a.affiliation || a.povo || ''
+  };
 }
 
 function mapAdminCommunity(state, c) {
   const postsCount = (state.posts || []).filter(p => p.communityId === c.id).length;
-  const openReports = (state.communityReports || []).filter(r => r.communityId === c.id && !['arquivada', 'suspensa'].includes(r.status)).length;
+  const allReports = (state.communityReports || []).filter(r => r.communityId === c.id);
+  const openReports = allReports.filter(r => !['arquivada', 'suspensa', 'resolvida'].includes(r.status)).length;
   const totalViews = Object.values(c.views || {}).reduce((s, n) => s + Number(n || 0), 0);
   const status = communityStatusOf(c);
+  const ownerKey = c.createdBy || c.admins?.[0] || '';
+  const membersList = (c.members || []).slice(0, 60).map(k => {
+    const a = accountByKey(state, k);
+    const role = k === ownerKey ? 'Responsável' : (c.admins || []).includes(k) ? 'Administrador' : (c.moderators || []).includes(k) ? 'Moderador' : 'Participante';
+    return {
+      key: k,
+      name: a?.name || 'Participante',
+      username: a?.username || '',
+      role,
+      joinedAt: c.memberJoinedAt?.[k] || c.createdAt || 0
+    };
+  });
   return {
     id: c.id,
     slug: c.slug || c.id,
@@ -175,11 +300,14 @@ function mapAdminCommunity(state, c) {
     theme: c.theme || '',
     visibility: c.visibility || 'public',
     postingMode: c.postingMode || 'open',
+    requireJoinApproval: !!c.requireJoinApproval,
+    requirePostApproval: !!c.requirePostApproval,
     avatar: avatarUrl(c.avatarId),
     cover: avatarUrl(c.coverId),
     coverTone: c.coverTone || 'terracotta',
     status,
     statusLabel: COMMUNITY_STATUS_LABELS[status] || status,
+    functioningStatus: c.suspended ? 'Suspensa' : isCommunityPubliclyVisible(c) ? 'Em funcionamento' : 'Aguardando liberação',
     correctionNote: c.correctionNote || '',
     rejectedReason: c.rejectedReason || '',
     suspended: c.suspended || null,
@@ -189,10 +317,14 @@ function mapAdminCommunity(state, c) {
     approvedBy: c.approvedBy || '',
     owner: ownerInfo(state, c),
     membersCount: (c.members || []).length,
+    membersList,
     postsCount,
     totalViews,
+    reportsCount: allReports.length,
     openReports,
     warningsCount: (c.warnings || []).length,
+    warnings: (c.warnings || []).slice(-10).reverse(),
+    adminMeasures: (c.adminMeasures || []).slice(-10).reverse(),
     adminHistory: (c.adminHistory || []).slice().reverse()
   };
 }
@@ -213,15 +345,25 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
 
   switch (body.action) {
     case 'opy_comm_start_review': {
-      if (!hasPerm(state, actor, 'communities_approve', env) && !hasPerm(state, actor, 'communities_request_correction', env) && !hasPerm(state, actor, 'communities_reject', env)) {
-        fail(403, 'Seu nível não permite iniciar análise de comunidades.');
+      if (
+        !hasPerm(state, actor, 'communities_analyze_requests', env) &&
+        !hasPerm(state, actor, 'communities_approve', env) &&
+        !hasPerm(state, actor, 'communities_request_correction', env) &&
+        !hasPerm(state, actor, 'communities_reject', env)
+      ) {
+        fail(403, 'Seu nível não permite analisar solicitações de comunidades.');
       }
       const c = findComm();
       const prev = communityStatusOf(c);
       if (['ativa', 'aprovada', 'rejeitada', 'suspensa'].includes(prev)) fail(409, 'Esta comunidade já possui decisão final.');
       c.status = 'em_analise';
       recordCommunityAdminHistory(c, actor, 'Análise iniciada', prev, 'em_analise', reason);
-      recordCommunityAudit(state, actor, 'Análise de comunidade iniciada', c.id, c.name, 'em_analise', reason);
+      recordCommunityAudit(state, actor, 'Análise de comunidade iniciada', c.id, c.name, 'em_analise', reason, {
+        operationType: 'solicitacao',
+        before: prev,
+        after: 'em_analise',
+        result: 'Em análise'
+      });
       return {};
     }
 
@@ -237,25 +379,39 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       c.rejectedReason = '';
       delete c.suspended;
       recordCommunityAdminHistory(c, actor, 'Comunidade aprovada e ativada', prev, 'ativa', reason);
-      recordCommunityAudit(state, actor, 'Comunidade aprovada', c.id, c.name, 'ativa', reason);
+      recordCommunityAudit(state, actor, 'Comunidade aprovada', c.id, c.name, 'ativa', reason, {
+        operationType: 'solicitacao',
+        before: prev,
+        after: 'ativa',
+        result: 'Aprovada e ativada'
+      });
       const ownerKey = c.createdBy || c.admins?.[0];
-      if (ownerKey) {
+      if (ownerKey && cfg.settings.notifyApprovalDecisions !== false) {
         pushCommunityNotice(state, ownerKey, 'Comunidade aprovada!', `A comunidade "${c.name}" foi aprovada e já está ativa no Etnias.site.`, `/grupos/?c=${encodeURIComponent(c.id)}`);
       }
       return {};
     }
 
     case 'opy_comm_request_correction': {
-      requirePerm(state, actor, 'communities_request_correction', env);
+      if (!hasPerm(state, actor, 'communities_request_correction', env) && !hasPerm(state, actor, 'communities_analyze_requests', env)) {
+        fail(403, 'Você não tem permissão para solicitar correções.');
+      }
       if (!reason) fail(400, 'Explique as correções necessárias.');
       const c = findComm();
       const prev = communityStatusOf(c);
       c.status = 'correcao_solicitada';
       c.correctionNote = reason;
       recordCommunityAdminHistory(c, actor, 'Correção solicitada', prev, 'correcao_solicitada', reason);
-      recordCommunityAudit(state, actor, 'Correção solicitada em comunidade', c.id, c.name, 'correcao_solicitada', reason);
+      recordCommunityAudit(state, actor, 'Correção solicitada em comunidade', c.id, c.name, 'correcao_solicitada', reason, {
+        operationType: 'solicitacao',
+        before: prev,
+        after: 'correcao_solicitada',
+        result: 'Correção solicitada ao responsável'
+      });
       const ownerKey = c.createdBy || c.admins?.[0];
-      if (ownerKey) pushCommunityNotice(state, ownerKey, `Correção solicitada em "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
+      if (ownerKey && cfg.settings.notifyApprovalDecisions !== false) {
+        pushCommunityNotice(state, ownerKey, `Correção solicitada em "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
+      }
       return {};
     }
 
@@ -267,9 +423,16 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       c.status = 'rejeitada';
       c.rejectedReason = reason;
       recordCommunityAdminHistory(c, actor, 'Solicitação recusada', prev, 'rejeitada', reason);
-      recordCommunityAudit(state, actor, 'Comunidade rejeitada', c.id, c.name, 'rejeitada', reason);
+      recordCommunityAudit(state, actor, 'Comunidade rejeitada', c.id, c.name, 'rejeitada', reason, {
+        operationType: 'solicitacao',
+        before: prev,
+        after: 'rejeitada',
+        result: 'Solicitação recusada'
+      });
       const ownerKey = c.createdBy || c.admins?.[0];
-      if (ownerKey) pushCommunityNotice(state, ownerKey, `Solicitação recusada: "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
+      if (ownerKey && cfg.settings.notifyApprovalDecisions !== false) {
+        pushCommunityNotice(state, ownerKey, `Solicitação recusada: "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
+      }
       return {};
     }
 
@@ -283,9 +446,16 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       c.status = 'suspensa';
       c.suspended = { reason, at: now, by: `id:${actor.id}`, byName: actor.name };
       recordCommunityAdminHistory(c, actor, 'Comunidade suspensa', prev, 'suspensa', reason);
-      recordCommunityAudit(state, actor, 'Comunidade suspensa', c.id, c.name, 'suspensa', reason);
+      recordCommunityAudit(state, actor, 'Comunidade suspensa', c.id, c.name, 'suspensa', reason, {
+        operationType: 'gerenciamento',
+        before: prev,
+        after: 'suspensa',
+        result: 'Comunidade suspensa'
+      });
       const ownerKey = c.createdBy || c.admins?.[0];
-      if (ownerKey) pushCommunityNotice(state, ownerKey, `Comunidade suspensa: "${c.name}"`, reason, '/grupos/');
+      if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
+        pushCommunityNotice(state, ownerKey, `Comunidade suspensa: "${c.name}"`, reason, '/grupos/');
+      }
       return {};
     }
 
@@ -298,29 +468,79 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       delete c.suspended;
       delete c.prevStatus;
       recordCommunityAdminHistory(c, actor, 'Comunidade reativada', 'suspensa', next, reason);
-      recordCommunityAudit(state, actor, 'Comunidade reativada', c.id, c.name, next, reason);
+      recordCommunityAudit(state, actor, 'Comunidade reativada', c.id, c.name, next, reason, {
+        operationType: 'gerenciamento',
+        before: 'suspensa',
+        after: next,
+        result: 'Comunidade reativada'
+      });
       const ownerKey = c.createdBy || c.admins?.[0];
-      if (ownerKey) pushCommunityNotice(state, ownerKey, `Comunidade reativada: "${c.name}"`, 'Sua comunidade voltou a ficar ativa.', `/grupos/?c=${encodeURIComponent(c.id)}`);
+      if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
+        pushCommunityNotice(state, ownerKey, `Comunidade reativada: "${c.name}"`, 'Sua comunidade voltou a ficar ativa.', `/grupos/?c=${encodeURIComponent(c.id)}`);
+      }
+      return {};
+    }
+
+    case 'opy_comm_admin_edit': {
+      if (!hasPerm(state, actor, 'communities_categories_manage', env) && !hasPerm(state, actor, 'communities_approve', env)) {
+        fail(403, 'Sem permissão para editar classificação administrativa da comunidade.');
+      }
+      const c = findComm();
+      const cat = clean(body.category, 60, true, 'a categoria');
+      const matchedCat = cfg.categories.find(x => x.name === cat);
+      if (!matchedCat) fail(400, 'Escolha uma categoria cadastrada.');
+      const theme = clean(String(body.theme ?? ''), 60, false, 'o tema');
+      const prevClass = `${c.category || '—'}${c.theme ? ' / ' + c.theme : ''}`;
+      const nextClass = `${cat}${theme ? ' / ' + theme : ''}`;
+      c.category = cat;
+      c.theme = theme;
+      recordCommunityAdminHistory(c, actor, 'Classificação administrativa ajustada', prevClass, nextClass, reason);
+      recordCommunityAudit(state, actor, 'Classificação da comunidade atualizada', c.id, c.name, 'reclassificada', reason || `${prevClass} → ${nextClass}`, {
+        operationType: 'gerenciamento',
+        before: prevClass,
+        after: nextClass,
+        result: 'Classificação atualizada'
+      });
       return {};
     }
 
     case 'opy_comm_cat_save': {
       requirePerm(state, actor, 'communities_categories_manage', env);
       const name = clean(body.name, 60, true, 'o nome da categoria');
+      const description = clean(String(body.description ?? ''), 240, false, 'a descrição');
       const existing = body.id ? cfg.categories.find(c => c.id === body.id) : null;
       if (cfg.categories.some(c => c.id !== existing?.id && c.name.toLowerCase() === name.toLowerCase())) {
         fail(409, 'Já existe uma categoria com esse nome.');
       }
       if (existing) {
         const old = existing.name;
+        const before = `${old}${existing.description ? ' · ' + existing.description : ''}`;
         existing.name = name;
+        if (body.description !== undefined) existing.description = description;
+        if (Number.isFinite(Number(body.order)) && Number(body.order) > 0) existing.order = Number(body.order);
         existing.updatedAt = now;
         list.forEach(c => { if (c.category === old) c.category = name; });
-        recordCommunityAudit(state, actor, 'Categoria editada', existing.id, name, 'editada', reason);
+        recordCommunityAudit(state, actor, 'Categoria editada', existing.id, name, 'editada', reason, {
+          operationType: 'categoria',
+          before,
+          after: `${name}${existing.description ? ' · ' + existing.description : ''}`,
+          result: 'Categoria atualizada'
+        });
       } else {
         const id = 'comm-cat-' + randomUUID().slice(0, 8);
-        cfg.categories.push({ id, name, active: true, order: cfg.categories.length + 1, themes: [], createdAt: now, updatedAt: now });
-        recordCommunityAudit(state, actor, 'Categoria criada', id, name, 'criada', reason);
+        const themesRaw = typeof body.themes === 'string'
+          ? body.themes.split(',').map(s => clean(s, 60)).filter(Boolean)
+          : [];
+        const uniqueThemes = [...new Set(themesRaw)].slice(0, 15).map((t, ti) => ({ id: `${id}-t-${ti + 1}`, name: t, active: true }));
+        const maxOrder = cfg.categories.reduce((m, c) => Math.max(m, Number(c.order || 0)), 0);
+        const order = Number.isFinite(Number(body.order)) && Number(body.order) > 0 ? Number(body.order) : maxOrder + 1;
+        cfg.categories.push({ id, name, description, active: true, order, themes: uniqueThemes, createdAt: now, updatedAt: now });
+        recordCommunityAudit(state, actor, 'Categoria criada', id, name, 'criada', reason, {
+          operationType: 'categoria',
+          before: '—',
+          after: name,
+          result: 'Categoria adicionada'
+        });
       }
       return {};
     }
@@ -329,9 +549,66 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       requirePerm(state, actor, 'communities_categories_manage', env);
       const cat = cfg.categories.find(c => c.id === body.id);
       if (!cat) fail(404, 'Categoria não encontrada.');
+      const prev = cat.active !== false ? 'ativa' : 'inativa';
       cat.active = !(cat.active !== false);
       cat.updatedAt = now;
-      recordCommunityAudit(state, actor, cat.active ? 'Categoria ativada' : 'Categoria desativada', cat.id, cat.name, cat.active ? 'ativa' : 'inativa', reason);
+      const next = cat.active ? 'ativa' : 'inativa';
+      recordCommunityAudit(state, actor, cat.active ? 'Categoria ativada' : 'Categoria desativada', cat.id, cat.name, next, reason, {
+        operationType: 'categoria',
+        before: prev,
+        after: next,
+        result: cat.active ? 'Ativada' : 'Desativada'
+      });
+      return {};
+    }
+
+    case 'opy_comm_cat_delete': {
+      requirePerm(state, actor, 'communities_categories_manage', env);
+      const idx = cfg.categories.findIndex(c => c.id === String(body.id || ''));
+      if (idx < 0) fail(404, 'Categoria não encontrada.');
+      const cat = cfg.categories[idx];
+      const linked = list.filter(c => c.category === cat.name).length;
+      if (linked > 0) {
+        fail(409, `Existem ${linked} comunidade(s) vinculada(s) a "${cat.name}". Desative a categoria ou reclassifique as comunidades antes de excluir.`);
+      }
+      cfg.categories.splice(idx, 1);
+      cfg.categories.sort((a, b) => (a.order || 0) - (b.order || 0)).forEach((c, i) => { c.order = i + 1; });
+      recordCommunityAudit(state, actor, 'Categoria excluída', cat.id, cat.name, 'excluida', reason || 'Sem vínculos ativos', {
+        operationType: 'categoria',
+        before: cat.name,
+        after: 'removida',
+        result: 'Categoria removida'
+      });
+      return {};
+    }
+
+    case 'opy_comm_cat_reorder': {
+      requirePerm(state, actor, 'communities_categories_manage', env);
+      const sorted = cfg.categories.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+      if (Array.isArray(body.ids) && body.ids.length) {
+        const orderMap = new Map(body.ids.map((id, i) => [String(id), i + 1]));
+        let tail = body.ids.length + 1;
+        sorted.forEach(c => { c.order = orderMap.get(c.id) || tail++; c.updatedAt = now; });
+      } else if (body.id && (body.direction === -1 || body.direction === 1 || Number(body.direction) === -1 || Number(body.direction) === 1)) {
+        const dir = Number(body.direction);
+        const curIdx = sorted.findIndex(c => c.id === String(body.id));
+        if (curIdx < 0) fail(404, 'Categoria não encontrada.');
+        const swapIdx = curIdx + dir;
+        if (swapIdx >= 0 && swapIdx < sorted.length) {
+          const [moved] = sorted.splice(curIdx, 1);
+          sorted.splice(swapIdx, 0, moved);
+        }
+        sorted.forEach((c, i) => { c.order = i + 1; c.updatedAt = now; });
+      } else {
+        fail(400, 'Informe a nova ordem das categorias.');
+      }
+      cfg.categories.sort((a, b) => (a.order || 0) - (b.order || 0));
+      recordCommunityAudit(state, actor, 'Ordem de exibição das categorias atualizada', 'categorias', 'Catálogo de categorias', 'reordenada', reason, {
+        operationType: 'categoria',
+        before: 'ordem anterior',
+        after: cfg.categories.map(c => c.name).slice(0, 5).join(', ') + (cfg.categories.length > 5 ? '…' : ''),
+        result: 'Ordem salva'
+      });
       return {};
     }
 
@@ -339,12 +616,62 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       requirePerm(state, actor, 'communities_categories_manage', env);
       const cat = cfg.categories.find(c => c.id === body.categoryId);
       if (!cat) fail(404, 'Categoria não encontrada.');
-      const themeName = clean(body.name, 60, true, 'o nome do tema');
       cat.themes ||= [];
+      if (body.themeId) {
+        const thIdx = cat.themes.findIndex(t => t.id === body.themeId);
+        if (thIdx < 0) fail(404, 'Tema não encontrado.');
+        const th = cat.themes[thIdx];
+        if (body.remove) {
+          const used = list.filter(c => c.category === cat.name && c.theme === th.name).length;
+          if (used > 0) fail(409, `Existem ${used} comunidade(s) usando o tema "${th.name}". Desative-o ou reclassifique antes de excluir.`);
+          cat.themes.splice(thIdx, 1);
+          cat.updatedAt = now;
+          recordCommunityAudit(state, actor, 'Tema excluído', cat.id, `${cat.name} / ${th.name}`, 'tema_excluido', reason, {
+            operationType: 'categoria',
+            before: th.name,
+            after: 'removido',
+            result: 'Tema removido'
+          });
+          return {};
+        }
+        if (body.toggle) {
+          const prev = th.active !== false ? 'ativo' : 'inativo';
+          th.active = !(th.active !== false);
+          cat.updatedAt = now;
+          recordCommunityAudit(state, actor, th.active ? 'Tema ativado' : 'Tema desativado', cat.id, `${cat.name} / ${th.name}`, th.active ? 'ativo' : 'inativo', reason, {
+            operationType: 'categoria',
+            before: prev,
+            after: th.active ? 'ativo' : 'inativo',
+            result: 'Tema atualizado'
+          });
+          return {};
+        }
+        const nextName = clean(body.name, 60, true, 'o nome do tema');
+        if (cat.themes.some(t => t.id !== th.id && t.name.toLowerCase() === nextName.toLowerCase())) {
+          fail(409, 'Já existe um tema com esse nome nesta categoria.');
+        }
+        const prevName = th.name;
+        th.name = nextName;
+        cat.updatedAt = now;
+        list.forEach(c => { if (c.category === cat.name && c.theme === prevName) c.theme = nextName; });
+        recordCommunityAudit(state, actor, 'Tema editado', cat.id, `${cat.name} / ${nextName}`, 'tema_editado', reason, {
+          operationType: 'categoria',
+          before: prevName,
+          after: nextName,
+          result: 'Tema atualizado'
+        });
+        return {};
+      }
+      const themeName = clean(body.name, 60, true, 'o nome do tema');
       if (cat.themes.some(t => t.name.toLowerCase() === themeName.toLowerCase())) fail(409, 'Esse tema já existe nesta categoria.');
       cat.themes.push({ id: `${cat.id}-t-${randomUUID().slice(0, 6)}`, name: themeName, active: true });
       cat.updatedAt = now;
-      recordCommunityAudit(state, actor, 'Tema adicionado', cat.id, `${cat.name} / ${themeName}`, 'tema_criado', reason);
+      recordCommunityAudit(state, actor, 'Tema adicionado', cat.id, `${cat.name} / ${themeName}`, 'tema_criado', reason, {
+        operationType: 'categoria',
+        before: '—',
+        after: themeName,
+        result: 'Tema criado'
+      });
       return {};
     }
 
@@ -354,41 +681,199 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       const rep = state.communityReports.find(r => r.id === String(body.reportId || ''));
       if (!rep) fail(404, 'Denúncia não encontrada.');
       const decision = String(body.decision || '');
-      if (!['esclarecimento', 'advertencia', 'correcao', 'suspender', 'encaminhar_superior', 'arquivar'].includes(decision)) {
-        fail(400, 'Decisão inválida.');
-      }
-      if (decision !== 'arquivar' && !reason) fail(400, 'Registre a justificativa da decisão.');
-      rep.status = decision === 'arquivar' ? 'arquivada' : decision === 'suspender' ? 'suspensa' : decision;
+      const allowed = ['observacao', 'esclarecimento', 'advertencia', 'correcao', 'medida_administrativa', 'suspender', 'encaminhar_superior', 'arquivar'];
+      if (!allowed.includes(decision)) fail(400, 'Decisão inválida.');
+      if (!reason) fail(400, 'Registre a justificativa da avaliação administrativa.');
+      if (decision === 'suspender') requirePerm(state, actor, 'communities_suspend', env);
+
+      const prevRepStatus = rep.status || 'aberta';
+      rep.status = decision === 'arquivar'
+        ? 'arquivada'
+        : decision === 'suspender'
+          ? 'suspensa'
+          : decision === 'observacao'
+            ? 'em_analise'
+            : decision;
       rep.resolvedAt = now;
       rep.resolvedBy = actor.name;
       rep.resolutionNote = reason;
+      rep.history ||= [];
+      rep.history.push({ id: randomUUID(), at: now, by: `id:${actor.id}`, byName: actor.name, decision, status: rep.status, note: reason });
+
       const c = list.find(x => x.id === rep.communityId);
       if (c) {
         const ownerKey = c.createdBy || c.admins?.[0];
         if (decision === 'advertencia') {
           c.warnings ||= [];
           c.warnings.push({ id: randomUUID(), at: now, by: actor.name, reason });
-          if (ownerKey) pushCommunityNotice(state, ownerKey, `Advertência em "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
+          recordCommunityAdminHistory(c, actor, 'Advertência registrada por denúncia', communityStatusOf(c), communityStatusOf(c), reason);
+          if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
+            pushCommunityNotice(state, ownerKey, `Advertência em "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
+          }
         } else if (decision === 'correcao') {
+          const prevC = communityStatusOf(c);
           c.status = 'correcao_solicitada';
           c.correctionNote = reason;
-          if (ownerKey) pushCommunityNotice(state, ownerKey, `Correção determinada em "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
-        } else if (decision === 'esclarecimento' && ownerKey) {
-          pushCommunityNotice(state, ownerKey, `Esclarecimento solicitado em "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
+          recordCommunityAdminHistory(c, actor, 'Correção determinada via denúncia', prevC, 'correcao_solicitada', reason);
+          if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
+            pushCommunityNotice(state, ownerKey, `Correção determinada em "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
+          }
+        } else if (decision === 'esclarecimento') {
+          recordCommunityAdminHistory(c, actor, 'Esclarecimentos solicitados ao responsável', communityStatusOf(c), communityStatusOf(c), reason);
+          if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
+            pushCommunityNotice(state, ownerKey, `Esclarecimento solicitado em "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
+          }
+        } else if (decision === 'observacao') {
+          recordCommunityAdminHistory(c, actor, 'Observação registrada na denúncia', communityStatusOf(c), communityStatusOf(c), reason);
+        } else if (decision === 'medida_administrativa') {
+          c.adminMeasures ||= [];
+          c.adminMeasures.push({ id: randomUUID(), at: now, by: actor.name, reason });
+          recordCommunityAdminHistory(c, actor, 'Medida administrativa determinada', communityStatusOf(c), communityStatusOf(c), reason);
+          if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
+            pushCommunityNotice(state, ownerKey, `Medida administrativa em "${c.name}"`, reason, `/grupos/?c=${encodeURIComponent(c.id)}`);
+          }
+        } else if (decision === 'encaminhar_superior') {
+          rep.escalatedToCentral = true;
+          recordCommunityAdminHistory(c, actor, 'Caso grave encaminhado para análise superior', communityStatusOf(c), communityStatusOf(c), reason);
         } else if (decision === 'suspender' && !c.suspended) {
-          c.prevStatus = communityStatusOf(c);
+          const prevC = communityStatusOf(c);
+          c.prevStatus = prevC;
           c.status = 'suspensa';
           c.suspended = { reason, at: now, by: `id:${actor.id}`, byName: actor.name };
-          if (ownerKey) pushCommunityNotice(state, ownerKey, `Comunidade suspensa: "${c.name}"`, reason, '/grupos/');
+          recordCommunityAdminHistory(c, actor, 'Comunidade suspensa via avaliação de denúncia', prevC, 'suspensa', reason);
+          if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
+            pushCommunityNotice(state, ownerKey, `Comunidade suspensa: "${c.name}"`, reason, '/grupos/');
+          }
         }
-        recordCommunityAudit(state, actor, `Denúncia: ${decision}`, c.id, c.name, decision, reason);
+        recordCommunityAudit(state, actor, `Denúncia: ${decision}`, c.id, c.name, decision, reason, {
+          operationType: 'denuncia',
+          before: prevRepStatus,
+          after: rep.status,
+          result: `Denúncia atualizada (${rep.status})`
+        });
       }
+      return {};
+    }
+
+    case 'opy_comm_settings_save': {
+      requirePerm(state, actor, 'communities_settings_manage', env);
+      const s = { ...cfg.settings };
+      const prev = { ...s };
+      const intClamp = (v, min, max, label, fallback) => {
+        if (v === undefined) return fallback;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < min || n > max) fail(400, `${label}: escolha um número inteiro entre ${min} e ${max}.`);
+        return n;
+      };
+      if (body.moduleEnabled !== undefined) s.moduleEnabled = !!body.moduleEnabled;
+      s.maxCommunitiesTotal = intClamp(body.maxCommunitiesTotal, 10, 50000, 'Limite global de comunidades', s.maxCommunitiesTotal);
+      if (body.institutionalNote !== undefined) s.institutionalNote = clean(body.institutionalNote, 400, false, 'nota institucional');
+      s.maxCommunitiesPerUser = intClamp(body.maxCommunitiesPerUser, 1, 100, 'Limite de comunidades por pessoa', s.maxCommunitiesPerUser);
+      s.minNameLength = intClamp(body.minNameLength, 2, 15, 'Tamanho mínimo do nome', s.minNameLength);
+      if (body.requireDescription !== undefined) s.requireDescription = !!body.requireDescription;
+      if (body.requireApproval !== undefined) s.requireApproval = !!body.requireApproval;
+      s.approvalSlaDays = intClamp(body.approvalSlaDays, 1, 60, 'Prazo estimado de análise (dias)', s.approvalSlaDays);
+      if (body.approvalGuidelines !== undefined) s.approvalGuidelines = clean(body.approvalGuidelines, 600, false, 'critérios de aprovação');
+      if (body.requireActiveCategory !== undefined) s.requireActiveCategory = !!body.requireActiveCategory;
+      if (body.allowCustomTheme !== undefined) s.allowCustomTheme = !!body.allowCustomTheme;
+      if (body.allowPrivateCommunities !== undefined) s.allowPrivateCommunities = !!body.allowPrivateCommunities;
+      if (body.defaultRequireJoinApproval !== undefined) s.defaultRequireJoinApproval = !!body.defaultRequireJoinApproval;
+      if (body.allowInviteLinks !== undefined) s.allowInviteLinks = !!body.allowInviteLinks;
+      if (body.defaultPostingMode !== undefined) {
+        if (!['open', 'staff'].includes(body.defaultPostingMode)) fail(400, 'Modo padrão de publicação inválido.');
+        s.defaultPostingMode = body.defaultPostingMode;
+      }
+      if (body.allowCommentsDefault !== undefined) s.allowCommentsDefault = !!body.allowCommentsDefault;
+      if (body.allowPrivatePostsInPublic !== undefined) s.allowPrivatePostsInPublic = !!body.allowPrivatePostsInPublic;
+      if (body.allowMemberInvitesDefault !== undefined) s.allowMemberInvitesDefault = !!body.allowMemberInvitesDefault;
+      s.maxInviteLinksPerCommunity = intClamp(body.maxInviteLinksPerCommunity, 1, 50, 'Limite de links de convite por comunidade', s.maxInviteLinksPerCommunity);
+      if (body.allowInternalModerators !== undefined) s.allowInternalModerators = !!body.allowInternalModerators;
+      s.maxModeratorsPerCommunity = intClamp(body.maxModeratorsPerCommunity, 1, 100, 'Limite de moderadores por comunidade', s.maxModeratorsPerCommunity);
+      if (body.requireModerationReason !== undefined) s.requireModerationReason = !!body.requireModerationReason;
+      if (body.notifyApprovalDecisions !== undefined) s.notifyApprovalDecisions = !!body.notifyApprovalDecisions;
+      if (body.notifyAdminMeasures !== undefined) s.notifyAdminMeasures = !!body.notifyAdminMeasures;
+      if (body.trackVisits !== undefined) s.trackVisits = !!body.trackVisits;
+      s.statsRetentionDays = intClamp(body.statsRetentionDays, 30, 1825, 'Retenção de métricas (dias)', s.statsRetentionDays);
+      if (body.requireAuditJustification !== undefined) s.requireAuditJustification = !!body.requireAuditJustification;
+      if (body.autonomyPolicyText !== undefined) s.autonomyPolicyText = clean(body.autonomyPolicyText, 500, false, 'diretriz de autonomia e supervisão');
+      // Regra obrigatória §16.6: denúncia nunca suspende automaticamente.
+      s.preventAutoSuspendOnReport = true;
+
+      const changed = Object.keys(s).filter(k => s[k] !== prev[k]);
+      cfg.settings = s;
+      recordCommunityAudit(state, actor, 'Configurações gerais de Comunidades atualizadas', 'communitiesConfig', 'Módulo Comunidades', 'salva', reason || (changed.length ? `Campos: ${changed.join(', ')}` : 'Sem alterações'), {
+        operationType: 'configuracao',
+        before: changed.map(k => `${k}=${prev[k]}`).slice(0, 4).join('; ') || 'padrão',
+        after: changed.map(k => `${k}=${s[k]}`).slice(0, 4).join('; ') || 'mantido',
+        result: `${changed.length} ajuste(s) salvo(s)`
+      });
       return {};
     }
 
     default:
       fail(400, 'Ação desconhecida em Comunidades.');
   }
+}
+
+function buildPeriodStats(state, list, mapped, rawReports, periodKey, now) {
+  const winMap = { day: DAY, week: 7 * DAY, month: 30 * DAY, year: 365 * DAY, all: 0 };
+  const span = winMap[periodKey] ?? 30 * DAY;
+  const from = span ? now - span : 0;
+  const inPeriod = ts => !from || (Number(ts || 0) >= from && Number(ts || 0) <= now + 1);
+
+  const createdInPeriod = list.filter(c => inPeriod(c.createdAt || c.submittedAt));
+  const reportsInPeriod = rawReports.filter(r => inPeriod(r.createdAt));
+
+  const slots = periodKey === 'day' ? 1 : periodKey === 'week' ? 7 : periodKey === 'month' ? 30 : 12;
+  const step = periodKey === 'year' || periodKey === 'all' ? 30 * DAY : DAY;
+  const series = Array.from({ length: slots }, (_, i) => {
+    const end = now - (slots - 1 - i) * step;
+    const start = end - step;
+    return {
+      day: start,
+      newComms: list.filter(c => (c.createdAt || 0) >= start && (c.createdAt || 0) < end).length,
+      reportsCount: rawReports.filter(r => (r.createdAt || 0) >= start && (r.createdAt || 0) < end).length
+    };
+  });
+
+  const byCat = new Map();
+  const byTheme = new Map();
+  for (const c of (periodKey === 'all' ? list : (createdInPeriod.length ? createdInPeriod : list))) {
+    byCat.set(c.category || 'Outros', (byCat.get(c.category || 'Outros') || 0) + 1);
+    if (c.theme) byTheme.set(`${c.category || 'Outros'} · ${c.theme}`, (byTheme.get(`${c.category || 'Outros'} · ${c.theme}`) || 0) + 1);
+  }
+
+  let newMembers = 0;
+  for (const c of list) {
+    for (const joinedTs of Object.values(c.memberJoinedAt || {})) {
+      if (inPeriod(joinedTs)) newMembers += 1;
+    }
+  }
+
+  return {
+    period: periodKey,
+    total: list.length,
+    newCommunities: createdInPeriod.length,
+    activeCount: list.filter(c => isCommunityPubliclyVisible(c)).length,
+    suspendedCount: list.filter(c => communityStatusOf(c) === 'suspensa').length,
+    publicCount: list.filter(c => c.visibility !== 'private').length,
+    privateCount: list.filter(c => c.visibility === 'private').length,
+    requestsReceived: createdInPeriod.filter(c => c.submittedAt || ['aguardando_aprovacao', 'em_analise', 'correcao_solicitada', 'rejeitada', 'ativa', 'aprovada'].includes(c.status)).length,
+    requestsApproved: list.filter(c => ['ativa', 'aprovada'].includes(c.status) && (!from || inPeriod(c.approvedAt || c.createdAt))).length,
+    requestsRejected: list.filter(c => c.status === 'rejeitada' && inPeriod(c.submittedAt || c.createdAt)).length,
+    requestsPending: list.filter(c => ['aguardando_aprovacao', 'em_analise', 'correcao_solicitada'].includes(communityStatusOf(c))).length,
+    totalMembers: list.reduce((s, c) => s + (c.members || []).length, 0),
+    newMembers,
+    reportsReceived: reportsInPeriod.length,
+    reportsAnalyzed: reportsInPeriod.filter(r => r.status && r.status !== 'aberta').length,
+    reportsOpen: reportsInPeriod.filter(r => !r.status || r.status === 'aberta' || r.escalatedToCentral).length,
+    series,
+    categoriesDistribution: [...byCat.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+    themesDistribution: [...byTheme.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 12),
+    topByMembers: [...mapped].sort((a, b) => b.membersCount - a.membersCount).slice(0, 6),
+    topByPosts: [...mapped].sort((a, b) => b.postsCount - a.postsCount).slice(0, 6),
+    topByViews: [...mapped].sort((a, b) => b.totalViews - a.totalViews).slice(0, 6)
+  };
 }
 
 export function opyCommunitiesAdminView(state, viewer, env = process.env, now = Date.now()) {
@@ -398,17 +883,35 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
   const mapped = canView ? list.map(c => mapAdminCommunity(state, c)).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0)) : [];
 
   const pendingStatuses = new Set(['aguardando_aprovacao', 'em_analise', 'correcao_solicitada']);
-  const requests = mapped.filter(c => pendingStatuses.has(c.status));
-  const reports = canView ? (state.communityReports || []).slice().reverse().map(r => {
+  // §16.3: permite consultar fila pendente e solicitações anteriores (aprovadas/recusadas).
+  const requests = mapped
+    .filter(c => pendingStatuses.has(c.status) || c.submittedAt || c.approvedAt || c.rejectedReason)
+    .sort((a, b) => Number(pendingStatuses.has(b.status)) - Number(pendingStatuses.has(a.status)) || (b.submittedAt || 0) - (a.submittedAt || 0));
+
+  const rawReports = state.communityReports || [];
+  const reports = canView ? rawReports.slice().reverse().map(r => {
     const c = list.find(x => x.id === r.communityId);
-    const rep = accountByKey(state, r.authorKey);
+    const repAcc = accountByKey(state, r.authorKey);
+    const relatedRaw = r.postId ? (state.posts || []).find(p => p.id === r.postId) : null;
     return {
       id: r.id,
       communityId: r.communityId,
       communityName: c?.name || 'Comunidade removida',
+      communityStatus: c ? communityStatusOf(c) : 'removida',
+      communitySuspended: !!c?.suspended,
+      owner: c ? ownerInfo(state, c) : { key: '', name: '—', username: '' },
+      communityReportsCount: rawReports.filter(x => x.communityId === r.communityId).length,
+      communityWarningsCount: (c?.warnings || []).length,
       postId: r.postId || '',
+      relatedPost: relatedRaw ? {
+        id: relatedRaw.id,
+        author: relatedRaw.author || 'Participante',
+        text: (relatedRaw.text || '').slice(0, 240),
+        createdAt: relatedRaw.createdAt || 0
+      } : null,
       reporterKey: r.authorKey || '',
-      reporterName: rep?.name || 'Participante',
+      reporterName: repAcc?.name || 'Participante',
+      reporterUsername: repAcc?.username || '',
       reason: r.reason || '',
       details: r.details || '',
       escalatedToCentral: !!r.escalatedToCentral,
@@ -416,32 +919,67 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
       createdAt: r.createdAt || 0,
       resolvedAt: r.resolvedAt || 0,
       resolvedBy: r.resolvedBy || '',
-      resolutionNote: r.resolutionNote || ''
+      resolutionNote: r.resolutionNote || '',
+      history: (r.history || []).slice().reverse()
     };
   }) : [];
 
-  const days14 = Array.from({ length: 14 }, (_, i) => {
-    const d = new Date(now - (13 - i) * DAY); d.setHours(0, 0, 0, 0);
-    const start = d.getTime(), end = start + DAY;
-    return {
-      day: start,
-      newComms: list.filter(c => (c.createdAt || 0) >= start && (c.createdAt || 0) < end).length
-    };
-  });
+  const periods = canView ? {
+    day: buildPeriodStats(state, list, mapped, rawReports, 'day', now),
+    week: buildPeriodStats(state, list, mapped, rawReports, 'week', now),
+    month: buildPeriodStats(state, list, mapped, rawReports, 'month', now),
+    year: buildPeriodStats(state, list, mapped, rawReports, 'year', now),
+    all: buildPeriodStats(state, list, mapped, rawReports, 'all', now)
+  } : {};
 
-  const byCat = new Map();
-  for (const c of list) byCat.set(c.category || 'Outros', (byCat.get(c.category || 'Outros') || 0) + 1);
+  const teamData = (hasPerm(state, viewer, 'team_view', env) || canView) ? teamView(state, viewer, env) : null;
+  const communitiesGroup = ADMIN_PERMISSION_GROUPS.find(g => g.id === 'communities') || null;
+
+  // §16.10: preserva registros de auditoria mesmo após revogação de permissões.
+  const commAudits = (state.communityAudit || []).slice(-400);
+  const teamAudits = (state.adminLog || [])
+    .filter(l => l.scope === 'team')
+    .slice(-150)
+    .map(l => ({
+      id: l.id,
+      at: l.at,
+      by: l.by,
+      byName: l.byName,
+      action: l.action,
+      targetId: l.targetId || '',
+      targetName: l.target || 'Equipe',
+      operationType: 'equipe',
+      decision: l.level || 'equipe',
+      before: l.before || '',
+      after: l.after || '',
+      reason: l.reason || '',
+      result: 'Alteração de equipe'
+    }));
+  const audit = canView
+    ? [...commAudits, ...teamAudits].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 500)
+    : [];
 
   return {
+    missionSegments: SOCIAL_MISSION_SEGMENTS,
+    autonomyPrinciple: AUTONOMY_PRINCIPLE,
     perms: {
       view: canView,
-      approve: hasPerm(state, viewer, 'communities_approve', env),
+      analyzeRequests: hasPerm(state, viewer, 'communities_analyze_requests', env),
+      approve: hasPerm(state, actorOrViewer(viewer), 'communities_approve', env),
       reject: hasPerm(state, viewer, 'communities_reject', env),
       requestCorrection: hasPerm(state, viewer, 'communities_request_correction', env),
       suspend: hasPerm(state, viewer, 'communities_suspend', env),
       categories: hasPerm(state, viewer, 'communities_categories_manage', env),
       reports: hasPerm(state, viewer, 'communities_reports_manage', env),
-      stats: hasPerm(state, viewer, 'communities_stats_view', env)
+      stats: hasPerm(state, viewer, 'communities_stats_view', env),
+      settings: hasPerm(state, viewer, 'communities_settings_manage', env),
+      teamView: hasPerm(state, viewer, 'team_view', env),
+      teamAdd: hasPerm(state, viewer, 'team_add', env),
+      teamEditLevel: hasPerm(state, viewer, 'team_edit_level', env),
+      teamGrantPerms: hasPerm(state, viewer, 'team_grant_permissions', env),
+      teamBlock: hasPerm(state, viewer, 'team_block', env),
+      teamReactivate: hasPerm(state, viewer, 'team_reactivate', env),
+      auditView: hasPerm(state, viewer, 'audit_view', env)
     },
     overview: {
       total: list.length,
@@ -450,21 +988,26 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
       activeCount: list.filter(c => isCommunityPubliclyVisible(c)).length,
       pendingCount: list.filter(c => ['aguardando_aprovacao', 'em_analise'].includes(communityStatusOf(c))).length,
       correctionCount: list.filter(c => communityStatusOf(c) === 'correcao_solicitada').length,
+      rejectedCount: list.filter(c => communityStatusOf(c) === 'rejeitada').length,
       suspendedCount: list.filter(c => communityStatusOf(c) === 'suspensa').length,
       totalMembers: list.reduce((s, c) => s + (c.members || []).length, 0),
-      openReports: (state.communityReports || []).filter(r => !r.status || r.status === 'aberta' || r.escalatedToCentral).length
+      openReports: rawReports.filter(r => !r.status || r.status === 'aberta' || r.status === 'em_analise' || r.escalatedToCentral).length
     },
     requests,
     communities: mapped,
-    categories: cfg.categories.slice().sort((a, b) => (a.order || 0) - (b.order || 0)),
+    categories: cfg.categories.slice().sort((a, b) => (a.order || 0) - (b.order || 0)).map(c => ({
+      ...c,
+      linkedCount: list.filter(x => x.category === c.name).length
+    })),
     reports,
-    stats: {
-      series: days14,
-      categoriesDistribution: [...byCat.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
-      topByMembers: [...mapped].sort((a, b) => b.membersCount - a.membersCount).slice(0, 6),
-      topByPosts: [...mapped].sort((a, b) => b.postsCount - a.postsCount).slice(0, 6),
-      topByViews: [...mapped].sort((a, b) => b.totalViews - a.totalViews).slice(0, 6)
-    },
-    audit: canView ? (state.communityAudit || []).slice(-200).reverse() : []
+    stats: canView ? {
+      ...(periods.month || {}),
+      periods
+    } : { series: [], categoriesDistribution: [], themesDistribution: [], topByMembers: [], topByPosts: [], topByViews: [], periods: {} },
+    team: teamData ? { ...teamData, communitiesGroup } : null,
+    settings: { ...cfg.settings },
+    audit
   };
 }
+
+function actorOrViewer(v) { return v; }

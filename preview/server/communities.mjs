@@ -9,6 +9,7 @@ import {
   activeCommunityCategoriesOf,
   COMMUNITY_STATUS_LABELS,
   communityStatusOf,
+  isCommunityBlockedOrSuspended,
   isCommunityPubliclyVisible,
   pushCommunityNotice,
   recordCommunityAdminHistory,
@@ -358,13 +359,13 @@ function syncLegacyInterest(state, community, memberKey, joined) {
   }
 }
 
-export function canViewCommunityContent(state, me, communityId) {
+export function canViewCommunityContent(state, me, communityId, now = Date.now()) {
   if (!communityId) return true;
   const list = ensureCommunities(state);
   const c = list.find(item => item.id === communityId);
-  if (!c || !isCommunityPubliclyVisible(c)) {
+  if (!c || !isCommunityPubliclyVisible(c, now)) {
     const mine = me ? keyOf(me) : '';
-    if (!c || c.suspended || !mine) return false;
+    if (!c || isCommunityBlockedOrSuspended(c, now) || !mine) return false;
     // Dono acompanha sua comunidade mesmo antes da aprovação.
     return ownerOf(c) === mine;
   }
@@ -372,17 +373,21 @@ export function canViewCommunityContent(state, me, communityId) {
   return !!me && c.members.includes(keyOf(me));
 }
 
-export function canPostInCommunity(state, me, communityId) {
+export function canPostInCommunity(state, me, communityId, now = Date.now()) {
   const list = ensureCommunities(state);
   const c = list.find(item => item.id === communityId);
-  if (!c || c.suspended) fail(404, 'Comunidade não encontrada.');
+  if (!c || isCommunityBlockedOrSuspended(c, now)) fail(404, 'Comunidade não encontrada.');
   const mine = keyOf(me);
-  if (!isCommunityPubliclyVisible(c) && ownerOf(c) !== mine) fail(403, 'Esta comunidade aguarda aprovação para receber publicações.');
+  if (!isCommunityPubliclyVisible(c, now) && ownerOf(c) !== mine) fail(403, 'Esta comunidade aguarda aprovação para receber publicações.');
   if (!c.members.includes(mine)) fail(403, 'Participe desta comunidade antes de publicar nela.');
-  const susp = isMemberSuspended(c, mine);
+  const susp = isMemberSuspended(c, mine, now);
   if (susp) fail(403, `Você está temporariamente suspenso nesta comunidade${susp.until ? ` até ${new Date(susp.until).toLocaleDateString('pt-BR')}` : ''}. Motivo: ${susp.reason}`);
   if (c.postingMode === 'staff' && !isStaff(c, mine)) {
     fail(403, 'Nesta comunidade só a administração e a moderação podem publicar. Você pode comentar e reagir.');
+  }
+  const maxPosts = Number(state.communitiesConfig?.settings?.maxPostsPerCommunity || 0);
+  if (maxPosts > 0 && (state.posts || []).filter(p => p.communityId === c.id).length >= maxPosts) {
+    fail(409, `Esta comunidade atingiu o limite técnico de ${maxPosts} publicações.`);
   }
   return c;
 }
@@ -440,11 +445,11 @@ export function projectCommunities(state, me, env = process.env) {
   }
   const now = Date.now();
   return list.filter(c => {
-    if (c.suspended) return false;
-    if (isCommunityPubliclyVisible(c)) return true;
+    if (isCommunityBlockedOrSuspended(c, now)) return false;
+    if (isCommunityPubliclyVisible(c, now)) return true;
     // Comunidades em análise/correção só aparecem para quem criou ou equipe central.
     return ownerOf(c) === mine || isCentralStaff;
-  }).map(c => {
+  }).sort((a, b) => Number(!!b.featured) - Number(!!a.featured)).map(c => {
     const joined = c.members.includes(mine);
     const pending = (c.pendingRequests || []).includes(mine);
     const invited = (c.invited || []).includes(mine);
@@ -479,6 +484,7 @@ export function projectCommunities(state, me, env = process.env) {
       coverTone: c.coverTone || 'terracotta',
       avatar: avatarUrl(c.avatarId),
       cover: avatarUrl(c.coverId),
+      featured: !!c.featured,
       description: c.description,
       rules: c.rules || '',
       governanceNote: c.governanceNote || '',
@@ -547,7 +553,7 @@ export function projectCommunities(state, me, env = process.env) {
 
 export function communityStatsView(state, me, communityId, now = Date.now()) {
   const list = ensureCommunities(state);
-  const c = list.find(x => x.id === communityId && !x.suspended);
+  const c = list.find(x => x.id === communityId && !isCommunityBlockedOrSuspended(x, now));
   if (!c) fail(404, 'Comunidade não encontrada.');
   const mine = keyOf(me);
   if (!isStaff(c, mine)) fail(403, 'Apenas a administração e moderação da comunidade consultam as estatísticas.');
@@ -622,7 +628,7 @@ export function syncCommunityChat(state, c) {
   return g;
 }
 
-export function communityAction(state, me, body, upload = null) {
+export function communityAction(state, me, body, upload = null, env = process.env) {
   const mine = keyOf(me);
   const list = ensureCommunities(state);
   const now = Date.now();
@@ -630,7 +636,7 @@ export function communityAction(state, me, body, upload = null) {
   if (body.action === 'community_media') {
     if (!upload) fail(400, 'Selecione uma imagem.');
     if (body.communityId) {
-      const target = list.find(item => item.id === body.communityId && !item.suspended);
+      const target = list.find(item => item.id === body.communityId && !isCommunityBlockedOrSuspended(item, now));
       if (!target) fail(404, 'Comunidade não encontrada.');
       if (!target.admins.includes(mine) && ownerOf(target) !== mine) fail(403, 'Apenas o dono ou administradores alteram foto e capa.');
       if (body.kind === 'avatar') target.avatarId = upload.id;
@@ -645,7 +651,8 @@ export function communityAction(state, me, body, upload = null) {
     if (cfgSettings && cfgSettings.moduleEnabled === false) {
       fail(403, 'A criação de novas comunidades está temporariamente pausada pela administração central.');
     }
-    const needsApproval = !!cfgSettings?.requireApproval || !!body.submitForApproval;
+    const adminAutoApprove = !!cfgSettings?.autoApproveAdmins && !!activeTeamEntry(state, me, env);
+    const needsApproval = !adminAutoApprove && (!!cfgSettings?.requireApproval || !!body.submitForApproval);
     const maxPerUser = Number(cfgSettings?.maxCommunitiesPerUser || 10);
     const maxTotal = Number(cfgSettings?.maxCommunitiesTotal || 5000);
     const minNameLen = Number(cfgSettings?.minNameLength || 3);
@@ -701,6 +708,7 @@ export function communityAction(state, me, body, upload = null) {
       allowMemberInvites: body.allowMemberInvites !== undefined ? !!body.allowMemberInvites : (cfgSettings ? cfgSettings.allowMemberInvitesDefault !== false : true),
       defaultPostVisibility: visibility === 'private' ? 'private' : (body.defaultPostVisibility === 'private' ? 'private' : 'public'),
       status,
+      ...(adminAutoApprove ? { approvedAt: now, approvedBy: me.name || 'Administração' } : {}),
       submittedAt: now,
       createdAt: now,
       createdBy: mine,
@@ -723,10 +731,10 @@ export function communityAction(state, me, body, upload = null) {
 
   if (body.action === 'community_join_link') {
     const token = typeof body.token === 'string' ? body.token : '';
-    const target = token.length >= 20 && token.length <= 64 ? list.find(item => !item.suspended && (item.inviteLinks || []).some(l => l.token === token)) : null;
+    const target = token.length >= 20 && token.length <= 64 ? list.find(item => !isCommunityBlockedOrSuspended(item, now) && (item.inviteLinks || []).some(l => l.token === token)) : null;
     const link = target && activeLinks(target).find(l => l.token === token);
     if (!link) fail(404, 'Este convite não vale mais. Peça um novo link a quem convidou.');
-    if (!isCommunityPubliclyVisible(target)) fail(403, 'Esta comunidade aguarda aprovação.');
+    if (!isCommunityPubliclyVisible(target, now)) fail(403, 'Esta comunidade aguarda aprovação.');
     if (isBanned(target, mine)) fail(403, 'Você não pode entrar nesta comunidade. Fale com a administração dela.');
     target.members ||= []; target.admins ||= []; target.moderators ||= []; target.pendingRequests ||= []; target.invited ||= [];
     if (!target.members.includes(mine)) {
@@ -742,7 +750,7 @@ export function communityAction(state, me, body, upload = null) {
     return { joinedId: target.id };
   }
 
-  const c = list.find(item => item.id === body.communityId && !item.suspended);
+  const c = list.find(item => item.id === body.communityId && !isCommunityBlockedOrSuspended(item, now));
   if (!c) fail(404, 'Comunidade não encontrada.');
   c.members ||= [];
   c.admins ||= [];

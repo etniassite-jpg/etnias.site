@@ -1,7 +1,7 @@
 (() => {
 'use strict';
-// Painel Administrativo Central — Comunidades v1.2 (Parte III §§16–22 + Complementação §§16.1–16.11).
-// Renderizado na aba #comunidades da Maloca dos Caciques (/admin/).
+// Painel Administrativo Central — OPY Comunidades v1.2
+// Paridade completa com OPY Páginas e OPY Blogs + Complementação da Parte III (§§16.1–16.11).
 let sub = 'visao';
 let reqFilterStatus = 'pendentes';
 let reqFilterCat = '';
@@ -12,6 +12,9 @@ let mgCat = '';
 let mgTheme = '';
 let mgStatus = '';
 let mgVis = '';
+
+let postQuery = '';
+let postFilter = '';
 
 let repQuery = '';
 let repStatus = '';
@@ -32,7 +35,10 @@ let audPeriod = 'all';
 const SUBTABS = [
   ['visao', 'Visão geral'],
   ['solicitacoes', 'Solicitações de comunidades'],
-  ['gerenciamento', 'Gerenciamento de comunidades'],
+  ['gerenciamento', 'Comunidades cadastradas'],
+  ['publicacoes', 'Publicações'],
+  ['suspensoes', 'Suspensões e bloqueios'],
+  ['responsaveis', 'Responsáveis'],
   ['categorias', 'Categorias e temas'],
   ['denuncias', 'Denúncias e avaliação'],
   ['estatisticas', 'Estatísticas e relatórios'],
@@ -48,7 +54,8 @@ const STATUS_CLS = {
   aprovada: 'is-ok',
   ativa: 'is-ok',
   rejeitada: 'is-danger',
-  suspensa: 'is-danger'
+  suspensa: 'is-danger',
+  bloqueada: 'is-danger'
 };
 
 const REPORT_LABELS = {
@@ -84,11 +91,12 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
   const o = oc.overview || {};
 
   const subnav = el('nav', undefined, 'opy-adm-subnav');
-  subnav.setAttribute('aria-label', 'Menu administrativo de Comunidades (§16.2)');
+  subnav.setAttribute('aria-label', 'Menu administrativo de OPY Comunidades');
   for (const [id, label] of SUBTABS) {
     const b = btn(label, () => { sub = id; render(); }, 'opy-adm-subtab');
     b.setAttribute('aria-current', String(sub === id));
     if (id === 'solicitacoes' && (o.pendingCount + o.correctionCount)) b.append(el('span', String(o.pendingCount + o.correctionCount), 'adm-count'));
+    if (id === 'suspensoes' && (o.suspendedCount + o.blockedCount)) b.append(el('span', String(o.suspendedCount + o.blockedCount), 'adm-count'));
     if (id === 'denuncias' && o.openReports) b.append(el('span', String(o.openReports), 'adm-count'));
     subnav.append(b);
   }
@@ -116,7 +124,13 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     return c;
   }
 
-  /* ===================== MODAIS DE COMUNIDADE (§16.3 e §16.4) ===================== */
+  function statusBadge(c) {
+    if (c.blocked) return pill('Bloqueada', 'is-danger');
+    if (c.suspended) return pill(c.suspended.until ? 'Suspensa até ' + fmtDay(c.suspended.until) : 'Suspensa', 'is-danger');
+    return pill(c.statusLabel || c.status, STATUS_CLS[c.status] || '');
+  }
+
+  /* ===================== MODAIS (§16.3 e §16.4 + PARIDADE PÁGINAS/BLOGS) ===================== */
   function openRequestModal(c) {
     const d = el('dialog', undefined, 'adm-dialog opy-adm-modal');
     d.append(
@@ -127,11 +141,9 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
 
     const dl = el('dl', undefined, 'adm-details opy-dl');
     const rowDl = (k, v) => {
-      const wrap = el('div');
-      const dd = el('dd');
+      const wrap = el('div'); const dd = el('dd');
       if (typeof v === 'string') dd.textContent = v; else dd.append(v);
-      wrap.append(el('dt', k), dd);
-      dl.append(wrap);
+      wrap.append(el('dt', k), dd); dl.append(wrap);
     };
     const ownerBox = el('div');
     ownerBox.append(personLink(c.owner.name, c.owner.key));
@@ -145,6 +157,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     rowDl('Bio / apresentação', c.bio || '—');
     rowDl('Finalidade e descrição', c.description || '—');
     rowDl('Regras de convivência', c.rules || '—');
+    if (c.analystNote) rowDl('Parecer técnico', c.analystNote);
     if (c.correctionNote) rowDl('Última correção pedida', c.correctionNote);
     if (c.rejectedReason) rowDl('Motivo da recusa', c.rejectedReason);
     d.append(dl);
@@ -158,7 +171,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
         reason = r.reason;
       }
       d.close();
-      await act({ action, communityId: c.id, reason }, 'Decisão administrativa registrada.');
+      await act({ action, communityId: c.id, reason, note: reason }, 'Decisão administrativa registrada.');
     };
     if (c.status === 'aguardando_aprovacao' && (can('analyzeRequests') || can('view'))) {
       acts.append(btn('Iniciar análise', () => run('opy_comm_start_review', '', false, false)));
@@ -171,6 +184,9 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     }
     if (['aguardando_aprovacao', 'em_analise', 'correcao_solicitada'].includes(c.status) && can('reject')) {
       acts.append(btn('Recusar solicitação', () => run('opy_comm_reject', `Recusar "${c.name}"`, true), 'is-danger'));
+    }
+    if (can('analyzeRequests') || can('view')) {
+      acts.append(btn('Registrar parecer', () => run('opy_comm_analyst_note', `Parecer técnico para "${c.name}"`)));
     }
     acts.append(btn('Fechar', () => d.close()));
     d.append(acts);
@@ -188,7 +204,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
   function openManageModal(c) {
     const d = el('dialog', undefined, 'adm-dialog opy-adm-modal');
     d.append(
-      el('h3', `${c.name} — Administração Central`),
+      el('h3', `${c.name}${c.featured ? ' ★' : ''} — Controle Administrativo`),
       el('p', `${c.visibility === 'private' ? 'Privada' : 'Pública'} · ${c.statusLabel} (${c.functioningStatus}) · Criada em ${fmtDate(c.createdAt)}`, 'adm-muted')
     );
 
@@ -202,13 +218,13 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     rowDl('Classificação atual', `${c.category}${c.theme ? ' / ' + c.theme : ''}`);
     rowDl('Membros / Posts / Acessos', `${c.membersCount} participantes · ${c.postsCount} posts · ${c.totalViews} visualizações`);
     rowDl('Denúncias / Advertências', `${c.reportsCount || 0} ocorrência(s) (${c.openReports} em aberto) · ${c.warningsCount} advertência(s)`);
-    if (c.suspended) rowDl('Suspensão ativa', `${c.suspended.reason} (${c.suspended.byName} em ${fmtDate(c.suspended.at)})`);
+    if (c.suspended) rowDl('Suspensão ativa', `${c.suspended.reason}${c.suspended.until ? ' · até ' + fmtDay(c.suspended.until) : ' · sem prazo'} (${c.suspended.byName})`);
+    if (c.blocked) rowDl('Bloqueio ativo', `${c.blocked.reason} (${c.blocked.by} em ${fmtDate(c.blocked.at)})`);
     d.append(dl);
 
-    // Reclassificação categoria / tema (§16.4 / §16.5)
     if (can('categories') || can('approve')) {
       const rf = el('form', undefined, 'adm-card adm-form');
-      rf.append(el('h4', 'Associar categoria e tema'));
+      rf.append(el('h4', 'Editar classificação administrativa'));
       const catSel = el('select');
       oc.categories.forEach(cat => catSel.append(new Option(cat.name + (cat.active === false ? ' (inativa)' : ''), cat.name)));
       catSel.value = c.category;
@@ -231,7 +247,6 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
       d.append(rf);
     }
 
-    // Participantes (§16.4)
     if (c.membersList?.length) {
       d.append(el('h4', `Participantes (${c.membersCount}${c.membersCount > c.membersList.length ? ', exibindo 60' : ''})`));
       const ul = el('ul', undefined, 'adm-log');
@@ -243,23 +258,56 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
       d.append(ul);
     }
 
+    if (c.recentPosts?.length) {
+      d.append(el('h4', `Publicações recentes (${c.recentPosts.length})`));
+      const ul = el('ul', undefined, 'adm-log');
+      c.recentPosts.forEach(p => {
+        const li = el('li');
+        li.append(el('strong', p.author + (p.hidden ? ' [oculta]' : '')), document.createTextNode(` · ${fmtDate(p.createdAt)}: "${p.text}"`));
+        ul.append(li);
+      });
+      d.append(ul);
+    }
+
     const acts = el('div', undefined, 'adm-actions');
     const aLink = el('a', 'Abrir no Etnias', 'adm-btn'); aLink.href = '/grupos/?c=' + encodeURIComponent(c.id);
     acts.append(aLink);
+    if (can('feature') && !c.suspended && !c.blocked && ['ativa', 'aprovada'].includes(c.status)) {
+      acts.append(btn(c.featured ? 'Remover destaque ★' : 'Destacar na vitrine ★', async () => {
+        d.close();
+        await act({ action: 'opy_comm_feature', communityId: c.id }, c.featured ? 'Destaque removido.' : 'Comunidade destacada na vitrine.');
+      }));
+    }
     if (!c.suspended && can('suspend')) {
       acts.append(btn('Suspender comunidade', async () => {
-        const r = await ask({ title: `Suspender "${c.name}"`, help: 'A comunidade sai do ar publicamente mantendo o histórico e os dados preservados.', confirm: 'Suspender', danger: true, needReason: true });
+        const r = await ask({ title: `Suspender "${c.name}"`, help: 'A comunidade sai do ar temporariamente conforme o prazo escolhido, preservando o histórico.', confirm: 'Suspender', danger: true, needDays: true, allowForever: true });
         if (!r) return;
         d.close();
-        await act({ action: 'opy_comm_suspend', communityId: c.id, reason: r.reason }, 'Comunidade suspensa.');
+        await act({ action: 'opy_comm_suspend', communityId: c.id, days: r.days, reason: r.reason }, 'Comunidade suspensa.');
       }, 'is-danger'));
     }
     if (c.suspended && can('suspend')) {
-      acts.append(btn('Reativar comunidade', async () => {
-        const r = await ask({ title: `Reativar "${c.name}"`, confirm: 'Reativar', needReason: false });
+      acts.append(btn('Restabelecer comunidade', async () => {
+        const r = await ask({ title: `Restabelecer "${c.name}"`, confirm: 'Restabelecer', needReason: false });
         if (!r) return;
         d.close();
-        await act({ action: 'opy_comm_reactivate', communityId: c.id, reason: r.reason || 'Reativação administrativa' }, 'Comunidade reativada.');
+        await act({ action: 'opy_comm_reactivate', communityId: c.id, reason: r.reason || 'Reativação administrativa' }, 'Comunidade restabelecida.');
+      }, 'is-primary'));
+    }
+    if (!c.blocked && can('block')) {
+      acts.append(btn('Bloquear comunidade', async () => {
+        const r = await ask({ title: `Bloquear "${c.name}"`, help: 'Bloqueio administrativo completo com registro de transparência.', confirm: 'Bloquear', danger: true });
+        if (!r) return;
+        d.close();
+        await act({ action: 'opy_comm_block', communityId: c.id, reason: r.reason }, 'Comunidade bloqueada.');
+      }, 'is-danger'));
+    }
+    if (c.blocked && can('block')) {
+      acts.append(btn('Desbloquear comunidade', async () => {
+        const r = await ask({ title: `Desbloquear "${c.name}"`, confirm: 'Desbloquear', needReason: false });
+        if (!r) return;
+        d.close();
+        await act({ action: 'opy_comm_unblock', communityId: c.id, reason: r.reason || 'Desbloqueio administrativo' }, 'Comunidade desbloqueada.');
       }, 'is-primary'));
     }
     acts.append(btn('Fechar', () => d.close()));
@@ -275,14 +323,15 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     document.body.append(d); d.showModal();
   }
 
-  /* ===================== 1. VISÃO GERAL (§16.1 + §16.11) ===================== */
+  /* ===================== 1. VISÃO GERAL ===================== */
   function renderOverview() {
     const grid = el('div', undefined, 'adm-kpis');
     grid.append(
       kpi('Comunidades cadastradas', o.total, `${o.publicCount} públicas · ${o.privateCount} privadas`),
-      kpi('Ativas em funcionamento', o.activeCount, `${o.suspendedCount} suspensas`),
+      kpi('Ativas / Destaques ★', o.activeCount, `${o.featuredCount || 0} em destaque na vitrine`),
       kpi('Solicitações pendentes', (o.pendingCount || 0) + (o.correctionCount || 0), `${o.pendingCount || 0} novas · ${o.correctionCount || 0} em correção`),
-      kpi('Total de participantes', o.totalMembers),
+      kpi('Suspensas / Bloqueadas', (o.suspendedCount || 0) + (o.blockedCount || 0), `${o.suspendedCount || 0} suspensas · ${o.blockedCount || 0} bloqueadas`),
+      kpi('Publicações e participantes', o.postsTotal || 0, `${o.totalMembers || 0} participantes · ${o.creatorsCount || 0} responsáveis`),
       kpi('Denúncias em análise', o.openReports, 'Sem suspensão automática (§16.6)')
     );
     body.append(grid);
@@ -303,8 +352,8 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     [
       ['solicitacoes', 'Analisar solicitações'],
       ['gerenciamento', 'Gerenciar comunidades'],
-      ['denuncias', 'Avaliar denúncias'],
-      ['estatisticas', 'Ver relatórios']
+      ['publicacoes', 'Moderar publicações'],
+      ['configuracoes', 'Configurações gerais']
     ].forEach(([id, label]) => shortcuts.append(btn(label, () => { sub = id; render(); }, id === 'solicitacoes' && o.pendingCount ? 'is-primary' : '')));
     prinCard.append(shortcuts);
 
@@ -315,7 +364,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
   /* ===================== 2. SOLICITAÇÕES (§16.3) ===================== */
   function renderSolicitacoes() {
     body.append(el('h2', 'Solicitações de criação de comunidades (§16.3)'));
-    body.append(el('p', 'Nenhuma comunidade é ativada publicamente antes da aprovação central. Avalie finalidade, apresentação e responsável antes de decidir.', 'adm-muted'));
+    body.append(el('p', 'Nenhuma comunidade é ativada publicamente antes da aprovação central. Avalie finalidade, apresentação, parecer técnico e responsável antes de decidir.', 'adm-muted'));
 
     const bar = el('div', undefined, 'opy-adm-filters');
     const qIn = Object.assign(el('input'), { id: 'opy-comm-req-q', type: 'search', value: reqQuery, placeholder: 'Buscar comunidade ou responsável…' });
@@ -349,20 +398,19 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     });
 
     if (!list.length) { body.append(el('p', 'Nenhuma solicitação encontrada para este filtro.', 'adm-empty')); return; }
-    body.append(table(['Comunidade', 'Responsável', 'Categoria / Tema', 'Privacidade', 'Enviada em', 'Status', 'Ações'], list.map(c => [
+    body.append(table(['Comunidade', 'Responsável', 'Categoria / Tema', 'Enviada em', 'Status', 'Ações'], list.map(c => [
       c.name,
       personLink(c.owner.name, c.owner.key),
       `${c.category}${c.theme ? ' / ' + c.theme : ''}`,
-      c.visibility === 'private' ? 'Privada' : 'Pública',
       fmtDate(c.submittedAt || c.createdAt),
-      pill(c.statusLabel, STATUS_CLS[c.status] || ''),
+      statusBadge(c),
       btn('Avaliar solicitação', () => openRequestModal(c), 'is-primary')
     ])));
   }
 
-  /* ===================== 3. GERENCIAMENTO (§16.4) ===================== */
+  /* ===================== 3. COMUNIDADES CADASTRADAS (§16.4) ===================== */
   function renderGerenciamento() {
-    body.append(el('h2', `Gerenciamento geral de comunidades (${oc.communities.length})`));
+    body.append(el('h2', `Comunidades cadastradas (${oc.communities.length})`));
 
     const bar = el('div', undefined, 'opy-adm-filters');
     const qIn = Object.assign(el('input'), { id: 'opy-comm-mg-q', type: 'search', value: mgQuery, placeholder: 'Pesquisar pelo nome ou responsável…' });
@@ -388,7 +436,8 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
       ['em_analise', 'Em análise'],
       ['correcao_solicitada', 'Correção solicitada'],
       ['rejeitada', 'Recusadas'],
-      ['suspensa', 'Suspensas']
+      ['suspensa', 'Suspensas'],
+      ['bloqueada', 'Bloqueadas']
     ].forEach(([v, l]) => stSel.append(new Option(l, v)));
     stSel.value = mgStatus; stSel.onchange = () => { mgStatus = stSel.value; render(); };
 
@@ -413,29 +462,130 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     });
 
     if (!list.length) { body.append(el('p', 'Nenhuma comunidade corresponde aos filtros.', 'adm-empty')); return; }
+    // Tabela compacta de 7 colunas para caber sem recorte horizontal do botão Gerenciar em 1280px.
     body.append(table(
-      ['Comunidade', 'Responsável', 'Categoria / Tema', 'Criada em', 'Membros', 'Privacidade', 'Situação', 'Funcionamento', 'Ações'],
+      ['Comunidade', 'Responsável', 'Categoria / Tema', 'Membros / Posts', 'Privacidade', 'Situação', 'Ações'],
       list.map(c => {
         const nameCell = el('div', undefined, 'opy-comm-cell');
         if (c.avatar) { const im = el('img'); im.src = c.avatar; im.alt = ''; im.className = 'opy-comm-thumb'; nameCell.append(im); }
-        const link = el('a', c.name); link.href = '/grupos/?c=' + encodeURIComponent(c.id);
+        const link = el('a', c.name + (c.featured ? ' ★' : '')); link.href = '/grupos/?c=' + encodeURIComponent(c.id);
         nameCell.append(link);
         return [
           nameCell,
           personLink(c.owner.name, c.owner.key),
           `${c.category}${c.theme ? ' / ' + c.theme : ''}`,
-          fmtDay(c.createdAt),
-          String(c.membersCount),
+          `${c.membersCount} / ${c.postsCount} · ${fmtDay(c.createdAt)}`,
           c.visibility === 'private' ? 'Privada' : 'Pública',
-          pill(c.statusLabel, STATUS_CLS[c.status] || ''),
-          pill(c.functioningStatus, c.suspended ? 'is-danger' : 'is-ok'),
+          statusBadge(c),
           btn('Gerenciar', () => openManageModal(c), 'is-primary')
         ];
       })
     ));
   }
 
-  /* ===================== 4. CATEGORIAS E TEMAS (§16.5) ===================== */
+  /* ===================== 4. PUBLICAÇÕES EM COMUNIDADES (PARIDADE BLOGS) ===================== */
+  function renderPublicacoes() {
+    const all = oc.posts || [];
+    body.append(el('h2', `Publicações em comunidades (${all.length})`));
+
+    const bar = el('div', undefined, 'opy-adm-filters');
+    const qIn = Object.assign(el('input'), { id: 'opy-comm-post-q', type: 'search', value: postQuery, placeholder: 'Buscar por conteúdo, autor ou comunidade…' });
+    qIn.oninput = () => { postQuery = qIn.value; redrawKeepFocus('opy-comm-post-q'); };
+    const fSel = el('select');
+    [['', 'Todas as publicações'], ['reported', 'Com denúncia'], ['hidden', 'Ocultadas'], ['private', 'Somente membros']].forEach(([v, l]) => fSel.append(new Option(l, v)));
+    fSel.value = postFilter; fSel.onchange = () => { postFilter = fSel.value; render(); };
+    bar.append(qIn, fSel);
+    body.append(bar);
+
+    const q = postQuery.trim().toLowerCase();
+    const list = all.filter(p => {
+      if (postFilter === 'reported' && !p.reported) return false;
+      if (postFilter === 'hidden' && !p.hidden) return false;
+      if (postFilter === 'private' && p.visibility !== 'private') return false;
+      if (q && !`${p.text} ${p.author} ${p.communityName}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    if (!list.length) { body.append(el('p', 'Nenhuma publicação encontrada.', 'adm-empty')); return; }
+    body.append(table(
+      ['Autor', 'Comunidade', 'Resumo', 'Status', 'Interações', 'Ações'],
+      list.map(p => {
+        const acts = el('div', undefined, 'adm-actions');
+        if (can('reports') || can('suspend')) {
+          acts.append(btn(p.hidden ? 'Exibir' : 'Ocultar', () => act({ action: 'opy_comm_post_toggle_hide', postId: p.id }, p.hidden ? 'Publicação exibida novamente.' : 'Publicação ocultada.')));
+          acts.append(btn('Remover', async () => {
+            const r = await ask({ title: `Remover publicação de ${p.author}`, confirm: 'Remover publicação', danger: true });
+            if (r) act({ action: 'opy_comm_post_remove', postId: p.id, reason: r.reason }, 'Publicação removida.');
+          }, 'is-danger-ghost'));
+        }
+        const stPill = p.hidden ? pill('Oculta', 'is-warn') : p.reported ? pill('Denunciada', 'is-danger') : pill(p.visibility === 'private' ? 'Privada' : 'Pública', 'is-ok');
+        return [
+          p.authorKey ? personLink(p.author, p.authorKey) : p.author,
+          p.communityName,
+          p.text,
+          stPill,
+          `${p.reactionsCount} reações · ${p.commentsCount} coment.`,
+          acts.children.length ? acts : '—'
+        ];
+      })
+    ));
+  }
+
+  /* ===================== 5. SUSPENSÕES E BLOQUEIOS (PARIDADE PÁGINAS) ===================== */
+  function renderSuspensoes() {
+    const list = oc.suspensions || [];
+    body.append(el('h2', `Suspensões e bloqueios (${list.length})`));
+    if (!list.length) { body.append(el('p', 'Nenhuma comunidade suspensa ou bloqueada.', 'adm-empty')); return; }
+    list.forEach(c => {
+      const card = el('section', undefined, 'adm-alert' + (!c.suspended && !c.blocked ? ' is-closed' : ''));
+      const head = el('div', undefined, 'adm-alert-head');
+      head.append(el('strong', c.name), statusBadge(c), el('small', 'Responsável: ' + c.owner.name, 'adm-muted'));
+      card.append(head);
+      if (c.suspended) card.append(el('p', `Suspensão: ${c.suspended.reason} · Aplicada em ${fmtDate(c.suspended.at)}${c.suspended.until ? ' · Até ' + fmtDate(c.suspended.until) : ' · Sem prazo definido'}`));
+      if (c.blocked) card.append(el('p', `Bloqueio: ${c.blocked.reason} · Em ${fmtDate(c.blocked.at)} por ${c.blocked.by}`));
+      const acts = el('div', undefined, 'adm-actions');
+      if (c.suspended && can('suspend')) {
+        acts.append(btn('Restabelecer comunidade', async () => {
+          const r = await ask({ title: 'Restabelecer ' + c.name, confirm: 'Restabelecer', needReason: false });
+          if (r) act({ action: 'opy_comm_reactivate', communityId: c.id, reason: r.reason || 'Suspensão encerrada' }, 'Comunidade restabelecida.');
+        }, 'is-primary'));
+      }
+      if (c.blocked && can('block')) {
+        acts.append(btn('Desbloquear comunidade', async () => {
+          const r = await ask({ title: 'Desbloquear ' + c.name, confirm: 'Desbloquear', needReason: false });
+          if (r) act({ action: 'opy_comm_unblock', communityId: c.id, reason: r.reason || 'Desbloqueio administrativo' }, 'Comunidade desbloqueada.');
+        }, 'is-primary'));
+      }
+      card.append(acts);
+      if (c.suspensionHistory?.length) {
+        const ul = el('ol', undefined, 'adm-log');
+        c.suspensionHistory.forEach(h => ul.append(el('li', `${h.type} · ${h.by} · ${fmtDate(h.at)} — ${h.reason}`)));
+        card.append(ul);
+      }
+      body.append(card);
+    });
+  }
+
+  /* ===================== 6. RESPONSÁVEIS (PARIDADE BLOGS AUTORES) ===================== */
+  function renderResponsaveis() {
+    const list = oc.creators || [];
+    body.append(el('h2', `Responsáveis por comunidades (${list.length})`));
+    if (!list.length) { body.append(el('p', 'Nenhum responsável cadastrado ainda.', 'adm-empty')); return; }
+    body.append(table(
+      ['Responsável', 'Comunidades', 'Ativas / Pendentes', 'Suspensas / Bloq.', 'Participantes', 'Publicações', 'Visualizações'],
+      list.map(a => [
+        personLink(a.name, a.key),
+        String(a.communitiesCount),
+        `${a.activeCount} / ${a.pendingCount}`,
+        String(a.suspendedOrBlockedCount),
+        String(a.totalMembers),
+        String(a.totalPosts),
+        String(a.totalViews)
+      ])
+    ));
+  }
+
+  /* ===================== 7. CATEGORIAS E TEMAS (§16.5) ===================== */
   function openCatEditModal(cat) {
     const d = el('dialog', undefined, 'adm-dialog');
     const f = el('form'); f.method = 'dialog';
@@ -558,7 +708,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     });
   }
 
-  /* ===================== 5. DENÚNCIAS E AVALIAÇÃO (§16.6) ===================== */
+  /* ===================== 8. DENÚNCIAS E AVALIAÇÃO (§16.6) ===================== */
   function renderDenuncias() {
     body.append(el('h2', `Denúncias e avaliação administrativa (${oc.reports.length})`));
     body.append(el('p', 'A denúncia não gera suspensão automática. Toda medida exige análise prévia, justificativa obrigatória e registro no histórico administrativo.', 'adm-alert'));
@@ -610,9 +760,9 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
 
       if (can('reports') && r.status !== 'arquivada') {
         const acts = el('div', undefined, 'adm-actions');
-        const askDec = (decision, title, danger = false) => async () => {
-          const a = await ask({ title: `${title} — ${r.communityName}`, confirm: 'Registrar decisão', danger, needReason: true });
-          if (a) await act({ action: 'opy_comm_report_decide', reportId: r.id, decision, reason: a.reason }, 'Avaliação registrada.');
+        const askDec = (decision, title, danger = false, needDays = false) => async () => {
+          const a = await ask({ title: `${title} — ${r.communityName}`, confirm: 'Registrar decisão', danger, needDays, allowForever: needDays, needReason: true });
+          if (a) await act({ action: 'opy_comm_report_decide', reportId: r.id, decision, days: a.days, reason: a.reason }, 'Avaliação registrada.');
         };
         acts.append(
           btn('Registrar observação', askDec('observacao', 'Registrar observação administrativa')),
@@ -624,7 +774,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
           btn('Arquivar denúncia', askDec('arquivar', 'Arquivar denúncia com justificativa'))
         );
         if (can('suspend') && !r.communitySuspended) {
-          acts.append(btn('Suspender comunidade', askDec('suspender', 'Suspender comunidade após avaliação', true), 'is-danger'));
+          acts.append(btn('Suspender comunidade', askDec('suspender', 'Suspender comunidade após avaliação', true, true), 'is-danger'));
         }
         if (can('suspend') && r.communitySuspended) {
           acts.append(btn('Reativar comunidade', async () => {
@@ -638,7 +788,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     });
   }
 
-  /* ===================== 6. ESTATÍSTICAS E RELATÓRIOS (§16.7) ===================== */
+  /* ===================== 9. ESTATÍSTICAS E RELATÓRIOS (§16.7) ===================== */
   function renderEstatisticas() {
     if (!can('stats')) { body.append(el('p', 'Sem permissão para consultar estatísticas e relatórios.', 'adm-empty')); return; }
     const periodBar = el('div', undefined, 'adm-actions');
@@ -724,7 +874,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     body.append(two);
   }
 
-  /* ===================== 7. EQUIPE E PERMISSÕES (§16.8) ===================== */
+  /* ===================== 10. EQUIPE E PERMISSÕES (§16.8) ===================== */
   function openTeamMemberDialog(existing) {
     const t = oc.team;
     if (!t) return;
@@ -878,7 +1028,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
       return [
         personLink(m.name, m.userKey),
         m.levelLabel,
-        `${enabledComm}/${commPermIds.length || 10} em Comunidades`,
+        `${enabledComm}/${commPermIds.length || 12} em Comunidades`,
         m.lastAccessAt ? fmtDate(m.lastAccessAt) : '—',
         pill(m.status === 'bloqueado' ? 'Suspenso' : 'Ativo', m.status === 'bloqueado' ? 'is-danger' : 'is-ok'),
         acts
@@ -886,9 +1036,9 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     })));
   }
 
-  /* ===================== 8. CONFIGURAÇÕES GERAIS (§16.9) ===================== */
+  /* ===================== 11. CONFIGURAÇÕES GERAIS (§16.9 + PARIDADE OPY PÁGINAS/BLOGS) ===================== */
   function renderConfiguracoes() {
-    body.append(el('h2', 'Configurações gerais do módulo Comunidades (§16.9)'));
+    body.append(el('h2', 'Configurações gerais de OPY Comunidades (§16.9)'));
     const s = oc.settings || {};
     const canEdit = can('settings');
     const f = el('form', undefined, 'adm-form opy-cfg-grid');
@@ -914,7 +1064,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
       l.append(inp);
       sec.append(l);
     };
-    const txt = (sec, key, label, rows = 2, max = 400) => {
+    const txt = (sec, key, label, rows = 2, max = 600) => {
       const l = el('label', label);
       const ta = Object.assign(el('textarea'), { rows, maxLength: max, value: s[key] || '', disabled: !canEdit });
       ctrls[key] = ta;
@@ -934,6 +1084,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
 
     const s3 = mkSec('3. Critérios de aprovação');
     chk(s3, 'requireApproval', 'Exigir aprovação administrativa central antes de publicar');
+    chk(s3, 'autoApproveAdmins', 'Permitir que administradores criem comunidades já aprovadas');
     num(s3, 'approvalSlaDays', 'Prazo de referência para análise (dias)', 1, 60);
     txt(s3, 'approvalGuidelines', 'Critérios de aprovação da equipe central', 3, 600);
 
@@ -945,6 +1096,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     chk(s5, 'allowPrivateCommunities', 'Permitir criação de comunidades privadas');
     chk(s5, 'defaultRequireJoinApproval', 'Exigir aprovação de entrada por padrão em novas comunidades');
     chk(s5, 'allowInviteLinks', 'Permitir links de convite nas comunidades');
+    chk(s5, 'allowGuestRead', 'Permitir visualização pública conforme política geral do portal');
 
     const s6 = mkSec('6. Publicações e interações');
     const lPm = el('label', 'Regra padrão de quem publica em novas comunidades');
@@ -952,17 +1104,21 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     pmSel.append(new Option('Aberta a todos os participantes', 'open'), new Option('Somente equipe e moderação', 'staff'));
     pmSel.value = s.defaultPostingMode || 'open';
     ctrls.defaultPostingMode = pmSel; lPm.append(pmSel); s6.append(lPm);
-    chk(s6, 'allowCommentsDefault', 'Habilitar comentários por padrão');
+    chk(s6, 'allowCommentsDefault', 'Permitir comentários por padrão nas publicações');
+    chk(s6, 'allowShareToFeed', 'Exibir publicações públicas de comunidades no Feed geral');
     chk(s6, 'allowPrivatePostsInPublic', 'Permitir publicações restritas a membros em comunidades públicas');
+    num(s6, 'maxPostsPerCommunity', 'Limite técnico de publicações por comunidade', 10, 50000);
 
     const s7 = mkSec('7. Participantes e convites');
     chk(s7, 'allowMemberInvitesDefault', 'Permitir convites feitos por participantes por padrão');
     num(s7, 'maxInviteLinksPerCommunity', 'Limite de links de convite ativos por comunidade', 1, 50);
 
-    const s8 = mkSec('8. Moderação');
+    const s8 = mkSec('8. Moderação e diretrizes');
     chk(s8, 'allowInternalModerators', 'Permitir nomeação e convite de moderadores internos (§24–35)');
     num(s8, 'maxModeratorsPerCommunity', 'Limite de moderadores por comunidade', 1, 100);
     chk(s8, 'requireModerationReason', 'Exigir justificativa em advertências e suspensões');
+    txt(s8, 'editorialGuidelines', 'Diretrizes editoriais e comunitárias', 3, 1200);
+    txt(s8, 'reportRules', 'Regras de denúncia, advertência, bloqueio e suspensão', 3, 1200);
 
     const s9 = mkSec('9. Notificações');
     chk(s9, 'notifyApprovalDecisions', 'Notificar responsável sobre aprovação, correções e recusa');
@@ -994,7 +1150,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     body.append(f);
   }
 
-  /* ===================== 9. HISTÓRICO ADMINISTRATIVO (§16.10) ===================== */
+  /* ===================== 12. HISTÓRICO ADMINISTRATIVO (§16.10) ===================== */
   function renderHistorico() {
     body.append(el('h2', 'Histórico administrativo de Comunidades (§16.10)'));
     body.append(el('p', 'Os registros de auditoria permanecem preservados mesmo que um administrador tenha suas permissões revogadas.', 'adm-muted'));
@@ -1054,6 +1210,9 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     visao: renderOverview,
     solicitacoes: renderSolicitacoes,
     gerenciamento: renderGerenciamento,
+    publicacoes: renderPublicacoes,
+    suspensoes: renderSuspensoes,
+    responsaveis: renderResponsaveis,
     categorias: renderCategorias,
     denuncias: renderDenuncias,
     estatisticas: renderEstatisticas,

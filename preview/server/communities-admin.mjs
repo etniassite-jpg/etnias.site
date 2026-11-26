@@ -3,6 +3,7 @@
 // gerenciamento geral, categorias/temas (CRUD + ordem + vínculo), avaliação de denúncias (sem suspensão automática),
 // estatísticas por período (dia/semana/mês/ano/tudo), equipe/permissões centrais, configurações gerais (11 áreas) e histórico de auditoria.
 import { randomUUID } from 'node:crypto';
+import { orphanMediaIds } from './post-media.mjs';
 import { ADMIN_PERMISSION_GROUPS, activeTeamEntry, hasPerm, requirePerm, teamView } from './rbac.mjs';
 
 export const opyCommunitiesAdminActions = [
@@ -10,9 +11,15 @@ export const opyCommunitiesAdminActions = [
   'opy_comm_approve',
   'opy_comm_request_correction',
   'opy_comm_reject',
+  'opy_comm_analyst_note',
   'opy_comm_suspend',
   'opy_comm_reactivate',
+  'opy_comm_block',
+  'opy_comm_unblock',
+  'opy_comm_feature',
   'opy_comm_admin_edit',
+  'opy_comm_post_toggle_hide',
+  'opy_comm_post_remove',
   'opy_comm_cat_save',
   'opy_comm_cat_toggle',
   'opy_comm_cat_delete',
@@ -29,7 +36,8 @@ export const COMMUNITY_STATUS_LABELS = {
   aprovada: 'Aprovada',
   rejeitada: 'Rejeitada',
   ativa: 'Ativa',
-  suspensa: 'Suspensa'
+  suspensa: 'Suspensa',
+  bloqueada: 'Bloqueada'
 };
 
 export const SOCIAL_MISSION_SEGMENTS = [
@@ -83,6 +91,7 @@ export const DEFAULT_COMMUNITIES_SETTINGS = {
   requireDescription: true,
   // 3. Critérios de aprovação
   requireApproval: true,
+  autoApproveAdmins: false,
   approvalSlaDays: 5,
   approvalGuidelines: 'Avaliar finalidade social/coletiva, identificação do responsável, regras de convivência e respeito aos protocolos comunitários e culturais.',
   // 4. Categorias e temas
@@ -92,10 +101,13 @@ export const DEFAULT_COMMUNITIES_SETTINGS = {
   allowPrivateCommunities: true,
   defaultRequireJoinApproval: false,
   allowInviteLinks: true,
+  allowGuestRead: false,
   // 6. Publicações e interações
   defaultPostingMode: 'open',
   allowCommentsDefault: true,
   allowPrivatePostsInPublic: true,
+  allowShareToFeed: true,
+  maxPostsPerCommunity: 5000,
   // 7. Participantes e convites
   allowMemberInvitesDefault: true,
   maxInviteLinksPerCommunity: 10,
@@ -103,6 +115,8 @@ export const DEFAULT_COMMUNITIES_SETTINGS = {
   allowInternalModerators: true,
   maxModeratorsPerCommunity: 20,
   requireModerationReason: true,
+  editorialGuidelines: 'Todas as comunidades e publicações devem respeitar a finalidade coletiva, os direitos autorais e os protocolos culturais de cada povo.',
+  reportRules: 'Toda advertência, bloqueio ou suspensão exige justificativa registrada em auditoria. Denúncias nunca geram suspensão automática.',
   // 9. Notificações
   notifyApprovalDecisions: true,
   notifyAdminMeasures: true,
@@ -190,15 +204,25 @@ export function activeCommunityCategoriesOf(state) {
     }));
 }
 
-export function communityStatusOf(c) {
+export function isCommunitySuspendedActive(c, now = Date.now()) {
+  return !!(c?.suspended && (!c.suspended.until || c.suspended.until > now));
+}
+
+export function isCommunityBlockedOrSuspended(c, now = Date.now()) {
+  return !!c?.blocked || isCommunitySuspendedActive(c, now);
+}
+
+export function communityStatusOf(c, now = Date.now()) {
   if (!c) return 'ativa';
-  if (c.suspended) return 'suspensa';
+  if (c.blocked) return 'bloqueada';
+  if (isCommunitySuspendedActive(c, now)) return 'suspensa';
+  if (c.status === 'suspensa' && !isCommunitySuspendedActive(c, now)) return c.prevStatus || 'ativa';
   return c.status || 'ativa';
 }
 
-export function isCommunityPubliclyVisible(c) {
-  if (!c || c.suspended) return false;
-  const st = c.status || 'ativa';
+export function isCommunityPubliclyVisible(c, now = Date.now()) {
+  if (!c || isCommunityBlockedOrSuspended(c, now)) return false;
+  const st = communityStatusOf(c, now);
   return ['ativa', 'aprovada'].includes(st);
 }
 
@@ -271,12 +295,14 @@ function ownerInfo(state, c) {
   };
 }
 
-function mapAdminCommunity(state, c) {
-  const postsCount = (state.posts || []).filter(p => p.communityId === c.id).length;
+function mapAdminCommunity(state, c, now = Date.now()) {
+  const posts = (state.posts || []).filter(p => p.communityId === c.id);
+  const postsCount = posts.length;
   const allReports = (state.communityReports || []).filter(r => r.communityId === c.id);
   const openReports = allReports.filter(r => !['arquivada', 'suspensa', 'resolvida'].includes(r.status)).length;
   const totalViews = Object.values(c.views || {}).reduce((s, n) => s + Number(n || 0), 0);
-  const status = communityStatusOf(c);
+  const status = communityStatusOf(c, now);
+  const suspendedActive = isCommunitySuspendedActive(c, now) ? c.suspended : null;
   const ownerKey = c.createdBy || c.admins?.[0] || '';
   const membersList = (c.members || []).slice(0, 60).map(k => {
     const a = accountByKey(state, k);
@@ -289,6 +315,15 @@ function mapAdminCommunity(state, c) {
       joinedAt: c.memberJoinedAt?.[k] || c.createdAt || 0
     };
   });
+  const recentPosts = posts.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 15).map(p => ({
+    id: p.id,
+    author: p.author || 'Participante',
+    authorKey: p.authorId ? `id:${p.authorId}` : '',
+    text: (p.text || 'Publicação com mídia').slice(0, 220),
+    createdAt: p.createdAt || 0,
+    hidden: !!p.communityHidden,
+    visibility: p.communityVisibility || 'public'
+  }));
   return {
     id: c.id,
     slug: c.slug || c.id,
@@ -305,12 +340,16 @@ function mapAdminCommunity(state, c) {
     avatar: avatarUrl(c.avatarId),
     cover: avatarUrl(c.coverId),
     coverTone: c.coverTone || 'terracotta',
+    featured: !!c.featured,
+    analystNote: c.analystNote || '',
     status,
     statusLabel: COMMUNITY_STATUS_LABELS[status] || status,
-    functioningStatus: c.suspended ? 'Suspensa' : isCommunityPubliclyVisible(c) ? 'Em funcionamento' : 'Aguardando liberação',
+    functioningStatus: c.blocked ? 'Bloqueada' : suspendedActive ? 'Suspensa' : isCommunityPubliclyVisible(c, now) ? 'Em funcionamento' : 'Aguardando liberação',
     correctionNote: c.correctionNote || '',
     rejectedReason: c.rejectedReason || '',
-    suspended: c.suspended || null,
+    blocked: c.blocked || null,
+    suspended: suspendedActive,
+    suspensionHistory: (c.suspensionHistory || []).slice().reverse(),
     createdAt: c.createdAt || 0,
     submittedAt: c.submittedAt || c.createdAt || 0,
     approvedAt: c.approvedAt || 0,
@@ -319,6 +358,7 @@ function mapAdminCommunity(state, c) {
     membersCount: (c.members || []).length,
     membersList,
     postsCount,
+    recentPosts,
     totalViews,
     reportsCount: allReports.length,
     openReports,
@@ -436,21 +476,44 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       return {};
     }
 
+    case 'opy_comm_analyst_note': {
+      if (!hasPerm(state, actor, 'communities_analyze_requests', env) && !hasPerm(state, actor, 'communities_view', env)) {
+        fail(403, 'Sem permissão para registrar parecer administrativo.');
+      }
+      const note = clean(body.note || body.reason, 600, true, 'o parecer de análise');
+      const c = findComm();
+      const prev = communityStatusOf(c, now);
+      c.analystNote = note;
+      recordCommunityAdminHistory(c, actor, 'Parecer técnico registrado', prev, prev, note);
+      recordCommunityAudit(state, actor, 'Parecer técnico em comunidade', c.id, c.name, 'parecer', note, {
+        operationType: 'solicitacao',
+        before: prev,
+        after: prev,
+        result: 'Parecer salvo'
+      });
+      return {};
+    }
+
     case 'opy_comm_suspend': {
       requirePerm(state, actor, 'communities_suspend', env);
       if (!reason) fail(400, 'Informe o motivo da suspensão.');
+      const days = body.days === undefined ? 0 : Number(body.days);
+      if (!Number.isInteger(days) || days < 0 || days > 365) fail(400, 'Escolha o prazo entre 0 (sem prazo) e 365 dias.');
       const c = findComm();
-      if (c.suspended) fail(409, 'Esta comunidade já está suspensa.');
-      const prev = communityStatusOf(c);
+      if (isCommunitySuspendedActive(c, now)) fail(409, 'Esta comunidade já está suspensa.');
+      const prev = communityStatusOf(c, now);
       c.prevStatus = prev !== 'suspensa' ? prev : 'ativa';
       c.status = 'suspensa';
-      c.suspended = { reason, at: now, by: `id:${actor.id}`, byName: actor.name };
-      recordCommunityAdminHistory(c, actor, 'Comunidade suspensa', prev, 'suspensa', reason);
-      recordCommunityAudit(state, actor, 'Comunidade suspensa', c.id, c.name, 'suspensa', reason, {
+      const until = days > 0 ? now + days * DAY : 0;
+      c.suspended = { reason, at: now, until, days, by: `id:${actor.id}`, byName: actor.name };
+      c.suspensionHistory ||= [];
+      c.suspensionHistory.push({ id: randomUUID(), type: days > 0 ? `Suspensão (${days}d)` : 'Suspensão sem prazo', reason, at: now, until, by: actor.name });
+      recordCommunityAdminHistory(c, actor, days > 0 ? `Comunidade suspensa por ${days} dia(s)` : 'Comunidade suspensa sem prazo', prev, 'suspensa', reason);
+      recordCommunityAudit(state, actor, days > 0 ? `Comunidade suspensa (${days}d)` : 'Comunidade suspensa', c.id, c.name, 'suspensa', reason, {
         operationType: 'gerenciamento',
         before: prev,
         after: 'suspensa',
-        result: 'Comunidade suspensa'
+        result: days > 0 ? `Suspensa até ${new Date(until).toLocaleDateString('pt-BR')}` : 'Suspensa sem prazo'
       });
       const ownerKey = c.createdBy || c.admins?.[0];
       if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
@@ -467,6 +530,8 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       c.status = next;
       delete c.suspended;
       delete c.prevStatus;
+      c.suspensionHistory ||= [];
+      c.suspensionHistory.push({ id: randomUUID(), type: 'Reativação', reason: reason || 'Suspensão encerrada', at: now, by: actor.name });
       recordCommunityAdminHistory(c, actor, 'Comunidade reativada', 'suspensa', next, reason);
       recordCommunityAudit(state, actor, 'Comunidade reativada', c.id, c.name, next, reason, {
         operationType: 'gerenciamento',
@@ -479,6 +544,111 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
         pushCommunityNotice(state, ownerKey, `Comunidade reativada: "${c.name}"`, 'Sua comunidade voltou a ficar ativa.', `/grupos/?c=${encodeURIComponent(c.id)}`);
       }
       return {};
+    }
+
+    case 'opy_comm_block': {
+      requirePerm(state, actor, 'communities_block', env);
+      if (!reason) fail(400, 'Informe o motivo do bloqueio administrativo.');
+      const c = findComm();
+      if (c.blocked) fail(409, 'Esta comunidade já está bloqueada.');
+      const prev = communityStatusOf(c, now);
+      c.blocked = { reason, at: now, by: actor.name };
+      c.suspensionHistory ||= [];
+      c.suspensionHistory.push({ id: randomUUID(), type: 'Bloqueio', reason, at: now, by: actor.name });
+      recordCommunityAdminHistory(c, actor, 'Comunidade bloqueada', prev, 'bloqueada', reason);
+      recordCommunityAudit(state, actor, 'Comunidade bloqueada', c.id, c.name, 'bloqueada', reason, {
+        operationType: 'gerenciamento',
+        before: prev,
+        after: 'bloqueada',
+        result: 'Comunidade bloqueada'
+      });
+      const ownerKey = c.createdBy || c.admins?.[0];
+      if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
+        pushCommunityNotice(state, ownerKey, `Comunidade bloqueada: "${c.name}"`, reason, '/grupos/');
+      }
+      return {};
+    }
+
+    case 'opy_comm_unblock': {
+      requirePerm(state, actor, 'communities_block', env);
+      const c = findComm();
+      if (!c.blocked) fail(409, 'Esta comunidade não está bloqueada.');
+      delete c.blocked;
+      const next = communityStatusOf(c, now);
+      c.suspensionHistory ||= [];
+      c.suspensionHistory.push({ id: randomUUID(), type: 'Desbloqueio', reason: reason || 'Desbloqueio administrativo', at: now, by: actor.name });
+      recordCommunityAdminHistory(c, actor, 'Comunidade desbloqueada', 'bloqueada', next, reason);
+      recordCommunityAudit(state, actor, 'Comunidade desbloqueada', c.id, c.name, next, reason, {
+        operationType: 'gerenciamento',
+        before: 'bloqueada',
+        after: next,
+        result: 'Comunidade desbloqueada'
+      });
+      const ownerKey = c.createdBy || c.admins?.[0];
+      if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
+        pushCommunityNotice(state, ownerKey, `Comunidade desbloqueada: "${c.name}"`, 'O bloqueio administrativo desta comunidade foi removido.', `/grupos/?c=${encodeURIComponent(c.id)}`);
+      }
+      return {};
+    }
+
+    case 'opy_comm_feature': {
+      requirePerm(state, actor, 'communities_feature', env);
+      const c = findComm();
+      if (!isCommunityPubliclyVisible(c, now)) fail(409, 'Apenas comunidades ativas podem ser destacadas na vitrine.');
+      const prev = c.featured ? 'destacada' : 'normal';
+      c.featured = !c.featured;
+      const next = c.featured ? 'destacada' : 'normal';
+      recordCommunityAdminHistory(c, actor, c.featured ? 'Comunidade destacada na vitrine' : 'Destaque removido', prev, next, reason);
+      recordCommunityAudit(state, actor, c.featured ? 'Comunidade destacada na vitrine' : 'Destaque da comunidade removido', c.id, c.name, next, reason, {
+        operationType: 'gerenciamento',
+        before: prev,
+        after: next,
+        result: c.featured ? 'Em destaque' : 'Destaque removido'
+      });
+      return {};
+    }
+
+    case 'opy_comm_post_toggle_hide': {
+      if (!hasPerm(state, actor, 'communities_reports_manage', env) && !hasPerm(state, actor, 'communities_suspend', env)) {
+        fail(403, 'Sem permissão para moderar publicações de comunidades.');
+      }
+      const post = (state.posts || []).find(p => p.id === String(body.postId || '') && p.communityId);
+      if (!post) fail(404, 'Publicação de comunidade não encontrada.');
+      const prev = post.communityHidden ? 'oculta' : 'visivel';
+      post.communityHidden = !post.communityHidden;
+      const next = post.communityHidden ? 'oculta' : 'visivel';
+      const c = list.find(x => x.id === post.communityId);
+      recordCommunityAudit(state, actor, post.communityHidden ? 'Publicação ocultada pela administração' : 'Publicação exibida novamente', post.communityId, c?.name || 'Comunidade', next, reason, {
+        operationType: 'gerenciamento',
+        before: prev,
+        after: next,
+        result: post.communityHidden ? 'Ocultada' : 'Visível'
+      });
+      return {};
+    }
+
+    case 'opy_comm_post_remove': {
+      if (!hasPerm(state, actor, 'communities_reports_manage', env) && !hasPerm(state, actor, 'communities_suspend', env)) {
+        fail(403, 'Sem permissão para remover publicações de comunidades.');
+      }
+      if (!reason) fail(400, 'Informe a justificativa para remover a publicação.');
+      const post = (state.posts || []).find(p => p.id === String(body.postId || '') && p.communityId);
+      if (!post) fail(404, 'Publicação de comunidade não encontrada.');
+      const c = list.find(x => x.id === post.communityId);
+      const remaining = state.posts.filter(p => p.id !== post.id);
+      const removedIds = orphanMediaIds(post, remaining);
+      state.posts = remaining;
+      if (c && c.pinnedPostId === post.id) delete c.pinnedPostId;
+      recordCommunityAudit(state, actor, 'Publicação removida pela administração', post.communityId, c?.name || 'Comunidade', 'removida', reason, {
+        operationType: 'gerenciamento',
+        before: post.author || 'Publicação',
+        after: 'removida',
+        result: 'Publicação removida'
+      });
+      if (post.authorId) {
+        pushCommunityNotice(state, post.authorId, `Publicação removida em "${c?.name || 'Comunidade'}"`, reason, '/grupos/');
+      }
+      return { removedIds };
     }
 
     case 'opy_comm_admin_edit': {
@@ -735,12 +905,17 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
         } else if (decision === 'encaminhar_superior') {
           rep.escalatedToCentral = true;
           recordCommunityAdminHistory(c, actor, 'Caso grave encaminhado para análise superior', communityStatusOf(c), communityStatusOf(c), reason);
-        } else if (decision === 'suspender' && !c.suspended) {
-          const prevC = communityStatusOf(c);
+        } else if (decision === 'suspender' && !isCommunitySuspendedActive(c, now)) {
+          const days = body.days === undefined ? 0 : Number(body.days);
+          if (!Number.isInteger(days) || days < 0 || days > 365) fail(400, 'Escolha o prazo entre 0 (sem prazo) e 365 dias.');
+          const until = days > 0 ? now + days * DAY : 0;
+          const prevC = communityStatusOf(c, now);
           c.prevStatus = prevC;
           c.status = 'suspensa';
-          c.suspended = { reason, at: now, by: `id:${actor.id}`, byName: actor.name };
-          recordCommunityAdminHistory(c, actor, 'Comunidade suspensa via avaliação de denúncia', prevC, 'suspensa', reason);
+          c.suspended = { reason, at: now, until, days, by: `id:${actor.id}`, byName: actor.name };
+          c.suspensionHistory ||= [];
+          c.suspensionHistory.push({ id: randomUUID(), type: days > 0 ? `Suspensão por denúncia (${days}d)` : 'Suspensão por denúncia (sem prazo)', reason, at: now, until, by: actor.name });
+          recordCommunityAdminHistory(c, actor, days > 0 ? `Comunidade suspensa por ${days}d via avaliação de denúncia` : 'Comunidade suspensa via avaliação de denúncia', prevC, 'suspensa', reason);
           if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
             pushCommunityNotice(state, ownerKey, `Comunidade suspensa: "${c.name}"`, reason, '/grupos/');
           }
@@ -772,6 +947,7 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       s.minNameLength = intClamp(body.minNameLength, 2, 15, 'Tamanho mínimo do nome', s.minNameLength);
       if (body.requireDescription !== undefined) s.requireDescription = !!body.requireDescription;
       if (body.requireApproval !== undefined) s.requireApproval = !!body.requireApproval;
+      if (body.autoApproveAdmins !== undefined) s.autoApproveAdmins = !!body.autoApproveAdmins;
       s.approvalSlaDays = intClamp(body.approvalSlaDays, 1, 60, 'Prazo estimado de análise (dias)', s.approvalSlaDays);
       if (body.approvalGuidelines !== undefined) s.approvalGuidelines = clean(body.approvalGuidelines, 600, false, 'critérios de aprovação');
       if (body.requireActiveCategory !== undefined) s.requireActiveCategory = !!body.requireActiveCategory;
@@ -779,17 +955,22 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
       if (body.allowPrivateCommunities !== undefined) s.allowPrivateCommunities = !!body.allowPrivateCommunities;
       if (body.defaultRequireJoinApproval !== undefined) s.defaultRequireJoinApproval = !!body.defaultRequireJoinApproval;
       if (body.allowInviteLinks !== undefined) s.allowInviteLinks = !!body.allowInviteLinks;
+      if (body.allowGuestRead !== undefined) s.allowGuestRead = !!body.allowGuestRead;
       if (body.defaultPostingMode !== undefined) {
         if (!['open', 'staff'].includes(body.defaultPostingMode)) fail(400, 'Modo padrão de publicação inválido.');
         s.defaultPostingMode = body.defaultPostingMode;
       }
       if (body.allowCommentsDefault !== undefined) s.allowCommentsDefault = !!body.allowCommentsDefault;
       if (body.allowPrivatePostsInPublic !== undefined) s.allowPrivatePostsInPublic = !!body.allowPrivatePostsInPublic;
+      if (body.allowShareToFeed !== undefined) s.allowShareToFeed = !!body.allowShareToFeed;
+      s.maxPostsPerCommunity = intClamp(body.maxPostsPerCommunity, 10, 50000, 'Limite técnico de publicações por comunidade', s.maxPostsPerCommunity);
       if (body.allowMemberInvitesDefault !== undefined) s.allowMemberInvitesDefault = !!body.allowMemberInvitesDefault;
       s.maxInviteLinksPerCommunity = intClamp(body.maxInviteLinksPerCommunity, 1, 50, 'Limite de links de convite por comunidade', s.maxInviteLinksPerCommunity);
       if (body.allowInternalModerators !== undefined) s.allowInternalModerators = !!body.allowInternalModerators;
       s.maxModeratorsPerCommunity = intClamp(body.maxModeratorsPerCommunity, 1, 100, 'Limite de moderadores por comunidade', s.maxModeratorsPerCommunity);
       if (body.requireModerationReason !== undefined) s.requireModerationReason = !!body.requireModerationReason;
+      if (body.editorialGuidelines !== undefined) s.editorialGuidelines = clean(body.editorialGuidelines, 1200, false, 'diretrizes editoriais e comunitárias');
+      if (body.reportRules !== undefined) s.reportRules = clean(body.reportRules, 1200, false, 'regras de denúncia e moderação');
       if (body.notifyApprovalDecisions !== undefined) s.notifyApprovalDecisions = !!body.notifyApprovalDecisions;
       if (body.notifyAdminMeasures !== undefined) s.notifyAdminMeasures = !!body.notifyAdminMeasures;
       if (body.trackVisits !== undefined) s.trackVisits = !!body.trackVisits;
@@ -880,7 +1061,7 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
   const cfg = ensureCommunitiesConfig(state);
   const list = state.communities || [];
   const canView = hasPerm(state, viewer, 'communities_view', env);
-  const mapped = canView ? list.map(c => mapAdminCommunity(state, c)).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0)) : [];
+  const mapped = canView ? list.map(c => mapAdminCommunity(state, c, now)).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0)) : [];
 
   const pendingStatuses = new Set(['aguardando_aprovacao', 'em_analise', 'correcao_solicitada']);
   // §16.3: permite consultar fila pendente e solicitações anteriores (aprovadas/recusadas).
@@ -888,7 +1069,57 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
     .filter(c => pendingStatuses.has(c.status) || c.submittedAt || c.approvedAt || c.rejectedReason)
     .sort((a, b) => Number(pendingStatuses.has(b.status)) - Number(pendingStatuses.has(a.status)) || (b.submittedAt || 0) - (a.submittedAt || 0));
 
+  const suspensions = mapped.filter(c => c.suspended || c.blocked || (c.suspensionHistory && c.suspensionHistory.length));
+
+  const creatorMap = new Map();
+  for (const mc of mapped) {
+    const ck = mc.owner.key || `name:${mc.owner.name}`;
+    const cur = creatorMap.get(ck) || {
+      key: mc.owner.key,
+      name: mc.owner.name,
+      username: mc.owner.username || '',
+      communitiesCount: 0,
+      activeCount: 0,
+      pendingCount: 0,
+      suspendedOrBlockedCount: 0,
+      totalMembers: 0,
+      totalPosts: 0,
+      totalViews: 0
+    };
+    cur.communitiesCount += 1;
+    if (['ativa', 'aprovada'].includes(mc.status)) cur.activeCount += 1;
+    if (pendingStatuses.has(mc.status)) cur.pendingCount += 1;
+    if (mc.suspended || mc.blocked) cur.suspendedOrBlockedCount += 1;
+    cur.totalMembers += mc.membersCount || 0;
+    cur.totalPosts += mc.postsCount || 0;
+    cur.totalViews += mc.totalViews || 0;
+    creatorMap.set(ck, cur);
+  }
+  const creators = [...creatorMap.values()].sort((a, b) => b.communitiesCount - a.communitiesCount || b.totalMembers - a.totalMembers);
+
+  const commById = new Map(list.map(c => [c.id, c]));
   const rawReports = state.communityReports || [];
+  const reportedPostIds = new Set(rawReports.map(r => r.postId).filter(Boolean));
+  const posts = canView ? (state.posts || [])
+    .filter(p => p.communityId)
+    .slice()
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, 100)
+    .map(p => ({
+      id: p.id,
+      communityId: p.communityId,
+      communityName: commById.get(p.communityId)?.name || 'Comunidade removida',
+      author: p.author || 'Participante',
+      authorKey: p.authorId ? `id:${p.authorId}` : '',
+      text: (p.text || 'Publicação com mídia').slice(0, 240),
+      createdAt: p.createdAt || 0,
+      hidden: !!p.communityHidden,
+      visibility: p.communityVisibility || 'public',
+      reactionsCount: Object.values(p.reactions || {}).filter(Boolean).length,
+      commentsCount: (p.comments || []).length,
+      reported: reportedPostIds.has(p.id)
+    })) : [];
+
   const reports = canView ? rawReports.slice().reverse().map(r => {
     const c = list.find(x => x.id === r.communityId);
     const repAcc = accountByKey(state, r.authorKey);
@@ -897,8 +1128,9 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
       id: r.id,
       communityId: r.communityId,
       communityName: c?.name || 'Comunidade removida',
-      communityStatus: c ? communityStatusOf(c) : 'removida',
-      communitySuspended: !!c?.suspended,
+      communityStatus: c ? communityStatusOf(c, now) : 'removida',
+      communitySuspended: isCommunitySuspendedActive(c, now),
+      communityBlocked: !!c?.blocked,
       owner: c ? ownerInfo(state, c) : { key: '', name: '—', username: '' },
       communityReportsCount: rawReports.filter(x => x.communityId === r.communityId).length,
       communityWarningsCount: (c?.warnings || []).length,
@@ -969,6 +1201,8 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
       reject: hasPerm(state, viewer, 'communities_reject', env),
       requestCorrection: hasPerm(state, viewer, 'communities_request_correction', env),
       suspend: hasPerm(state, viewer, 'communities_suspend', env),
+      block: hasPerm(state, viewer, 'communities_block', env),
+      feature: hasPerm(state, viewer, 'communities_feature', env),
       categories: hasPerm(state, viewer, 'communities_categories_manage', env),
       reports: hasPerm(state, viewer, 'communities_reports_manage', env),
       stats: hasPerm(state, viewer, 'communities_stats_view', env),
@@ -985,16 +1219,23 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
       total: list.length,
       publicCount: list.filter(c => c.visibility !== 'private').length,
       privateCount: list.filter(c => c.visibility === 'private').length,
-      activeCount: list.filter(c => isCommunityPubliclyVisible(c)).length,
-      pendingCount: list.filter(c => ['aguardando_aprovacao', 'em_analise'].includes(communityStatusOf(c))).length,
-      correctionCount: list.filter(c => communityStatusOf(c) === 'correcao_solicitada').length,
-      rejectedCount: list.filter(c => communityStatusOf(c) === 'rejeitada').length,
-      suspendedCount: list.filter(c => communityStatusOf(c) === 'suspensa').length,
+      activeCount: list.filter(c => isCommunityPubliclyVisible(c, now)).length,
+      pendingCount: list.filter(c => ['aguardando_aprovacao', 'em_analise'].includes(communityStatusOf(c, now))).length,
+      correctionCount: list.filter(c => communityStatusOf(c, now) === 'correcao_solicitada').length,
+      rejectedCount: list.filter(c => communityStatusOf(c, now) === 'rejeitada').length,
+      suspendedCount: list.filter(c => isCommunitySuspendedActive(c, now)).length,
+      blockedCount: list.filter(c => !!c.blocked).length,
+      featuredCount: list.filter(c => !!c.featured && isCommunityPubliclyVisible(c, now)).length,
+      postsTotal: (state.posts || []).filter(p => p.communityId).length,
+      creatorsCount: creators.length,
       totalMembers: list.reduce((s, c) => s + (c.members || []).length, 0),
       openReports: rawReports.filter(r => !r.status || r.status === 'aberta' || r.status === 'em_analise' || r.escalatedToCentral).length
     },
     requests,
     communities: mapped,
+    suspensions,
+    creators,
+    posts,
     categories: cfg.categories.slice().sort((a, b) => (a.order || 0) - (b.order || 0)).map(c => ({
       ...c,
       linkedCount: list.filter(x => x.category === c.name).length

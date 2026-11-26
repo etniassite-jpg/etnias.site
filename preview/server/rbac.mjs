@@ -98,7 +98,9 @@ export const ADMIN_PERMISSION_GROUPS = [
       { id: 'communities_categories_manage', label: 'Gerenciar categorias e temas de comunidades' },
       { id: 'communities_reports_manage', label: 'Analisar denúncias e advertir responsáveis' },
       { id: 'communities_stats_view', label: 'Consultar estatísticas e auditoria de comunidades' },
-      { id: 'communities_settings_manage', label: 'Gerenciar configurações gerais de comunidades' }
+      { id: 'communities_settings_manage', label: 'Gerenciar configurações gerais de comunidades' },
+      { id: 'communities_block', label: 'Bloquear e desbloquear comunidades' },
+      { id: 'communities_feature', label: 'Destacar comunidades na vitrine' }
     ]
   }
 ];
@@ -118,7 +120,7 @@ export const LEVEL_PRESETS = {
     'stats_view', 'reports_export_view', 'data_export',
     'team_view', 'audit_view',
     'blogs_view', 'blogs_approve', 'blogs_request_correction', 'blogs_reject', 'blogs_suspend', 'blogs_feature', 'blogs_categories_manage', 'blogs_reports_manage', 'blogs_settings_manage',
-    'communities_view', 'communities_analyze_requests', 'communities_approve', 'communities_reject', 'communities_request_correction', 'communities_suspend', 'communities_categories_manage', 'communities_reports_manage', 'communities_stats_view', 'communities_settings_manage'
+    'communities_view', 'communities_analyze_requests', 'communities_approve', 'communities_reject', 'communities_request_correction', 'communities_suspend', 'communities_categories_manage', 'communities_reports_manage', 'communities_stats_view', 'communities_settings_manage', 'communities_block', 'communities_feature'
   ]),
   moderator: permsFrom([
     'pages_view',

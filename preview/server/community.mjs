@@ -215,6 +215,7 @@ function feedContext(state, me) {
   return {
     myKey, communities,
     communityNames: new Map(communities.map(c => [c.id, c.name])),
+    commAllowShareToFeed: state.communitiesConfig?.settings?.allowShareToFeed !== false,
     reactionIds: reactionIds(state),
     followed: new Set(Array.isArray(state.follows?.[me.id]) ? state.follows[me.id] : []),
     friends: new Set(state.friends?.[myKey] || []),
@@ -291,6 +292,7 @@ function postMatches(p, params, me, ctx) {
   const page = params.get('page'); if (page && p.pageId !== page) return false;
   const community = params.get('community');
   if (community && p.communityId !== community) return false;
+  if (!community && p.communityId && ctx.commAllowShareToFeed === false) return false;
   if (!community && (p.communityVisibility === 'private' || p.communityApproval === 'pending' || p.communityHidden)) return false;
   const origin = params.get('origin'); if (origin && origin !== 'all' && (p.origin || 'preview') !== origin) return false;
   const kind = params.get('kind'); if (kind && !matchesKind(p, kind)) return false;

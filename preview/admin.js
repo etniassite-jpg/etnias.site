@@ -8,7 +8,7 @@ const fmtDate = t => t ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', 
 const fmtDay = t => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' }).format(new Date(t));
 const rel = t => { if (!t) return 'sem atividade'; const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`; };
 let data = null, tab = location.hash.replace('#', '') || 'visao', query = '', busy = false;
-const tabs = [['visao', 'Visão geral'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunidades', 'Comunidades'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
+const tabs = [['visao', 'Visão geral'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
 // Painel de traduções (GET /api/community?view=i18n). Quem só traduz entra direto nele.
 let idata = null, ilang = '', ifilter = 'faltando', iquery = '', ipage = 0, translatorOnly = false;
 // Rascunhos de tradução por frase: sobrevivem ao redesenho da lista ao enviar uma sugestão ou buscar.
@@ -640,7 +640,7 @@ function render() {
   const nav = el('nav', undefined, 'adm-tabs'); nav.setAttribute('aria-label', 'Áreas do centro de gestão');
   const opyPending = (data.opyPages?.overview?.pending || 0) + (data.opyPages?.overview?.pendingReports || 0);
   const blogsPending = (data.opyBlogs?.overview?.pendingBlogs || 0) + (data.opyBlogs?.overview?.pendingArticles || 0) + (data.opyBlogs?.overview?.pendingRevisions || 0) + (data.opyBlogs?.overview?.openReports || 0);
-  const commPending = (data.opyCommunities?.overview?.pendingCount || 0) + (data.opyCommunities?.overview?.correctionCount || 0) + (data.opyCommunities?.overview?.openReports || 0);
+  const commPending = (data.opyCommunities?.overview?.pendingCount || 0) + (data.opyCommunities?.overview?.correctionCount || 0) + (data.opyCommunities?.overview?.openReports || 0) + (data.opyCommunities?.overview?.suspendedCount || 0) + (data.opyCommunities?.overview?.blockedCount || 0);
   (translatorOnly ? tabs.filter(x => x[0] === 'traducoes') : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding))).forEach(([id, label]) => { const b = btn(label, () => go(id), 'adm-tab'); b.setAttribute('aria-current', String(tab === id)); if (id === 'alertas' && data.openAlerts) b.append(el('span', String(data.openAlerts), 'adm-count')); if (id === 'opy-paginas' && opyPending) b.append(el('span', String(opyPending), 'adm-count')); if (id === 'opy-blogs' && blogsPending) b.append(el('span', String(blogsPending), 'adm-count')); if (id === 'comunidades' && commPending) b.append(el('span', String(commPending), 'adm-count')); nav.append(b); });
   const main = el('section', undefined, 'adm-main'); main.tabIndex = -1; main.setAttribute('aria-label', tabs.find(x => x[0] === tab)?.[1] || ''); main.append((views[tab] || views.visao)());
   root.replaceChildren(head, nav, main);

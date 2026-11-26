@@ -226,6 +226,7 @@ function buildCard(c) {
   }
   const pills = make('div', undefined, 'cm-card-pills');
   pills.append(make('span', isPriv ? 'Privada' : 'Pública', 'community-badge ' + (isPriv ? 'is-private' : 'is-public')));
+  if (c.featured) pills.append(make('span', '★ Em destaque', 'pg-status-pill is-ok'));
   if (c.category) pills.append(make('span', c.category, 'community-badge is-category'));
   const st = statusPill(c); if (st) pills.append(st);
   cov.append(pills);

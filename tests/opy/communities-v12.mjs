@@ -269,4 +269,80 @@ assert.equal(hasPerm(state, analystAcc, 'communities_view', env), false);
 const auditAfterRevoke = opyCommunitiesAdminView(state, superAcc, env, now).audit.filter(l => l.by === `id:${analystAcc.id}`).length;
 assert.equal(auditAfterRevoke, auditBeforeRevoke, 'Histórico preservado após revogação de permissões');
 
+// 8. Paridade com OPY Páginas e OPY Blogs: bloqueio, suspensão com prazo, destaque, parecer técnico, moderação de posts e novas configs
+assert.equal(hasPerm(state, superAcc, 'communities_block', env), true);
+assert.equal(hasPerm(state, superAcc, 'communities_feature', env), true);
+assert.equal(hasPerm(state, analystAcc, 'communities_block', env), false);
+
+// 8.1 Parecer técnico de análise em solicitação pendente
+const pendRes = communityAction(state, ownerAcc, {
+  action: 'community_create',
+  name: 'Comunidade Para Parecer',
+  category: 'Saberes & Educação',
+  visibility: 'public',
+  description: 'Aguardando parecer de análise técnica.'
+});
+opyCommunitiesAdminAction(state, superAcc, {
+  action: 'opy_comm_analyst_note',
+  communityId: pendRes.createdId,
+  note: 'Documentação inicial coerente.'
+}, env, now);
+assert.equal(opyCommunitiesAdminView(state, superAcc, env, now).requests.find(x => x.id === pendRes.createdId).analystNote, 'Documentação inicial coerente.');
+
+// 8.2 Destacar comunidade (vitrine / grupos ordenados primeiro)
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_feature', communityId: lid }, env, now);
+const listWithFeature = projectCommunities(state, memberAcc, env);
+assert.equal(listWithFeature[0].id, lid);
+assert.equal(listWithFeature[0].featured, true);
+
+// 8.3 Suspensão com prazo (7d) + histórico de suspensões + reativação
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_suspend', communityId: lid, days: 7, reason: 'Revisão temporária de 7 dias' }, env, now);
+assert.equal(projectCommunities(state, memberAcc, env).some(x => x.id === lid), false);
+assert.ok(opyCommunitiesAdminView(state, superAcc, env, now).suspensions.some(x => x.id === lid && x.suspended?.days === 7));
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_reactivate', communityId: lid, reason: 'Prazo encerrado' }, env, now);
+assert.equal(projectCommunities(state, memberAcc, env).some(x => x.id === lid), true);
+
+// 8.4 Bloqueio e desbloqueio administrativo
+expectFail(() => opyCommunitiesAdminAction(state, analystAcc, { action: 'opy_comm_block', communityId: lid, reason: 'x' }, env, now), 403);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_block', communityId: lid, reason: 'Violação grave das regras' }, env, now);
+assert.equal(opyCommunitiesAdminView(state, superAcc, env, now).overview.blockedCount, 1);
+assert.equal(projectCommunities(state, memberAcc, env).some(x => x.id === lid), false);
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_unblock', communityId: lid, reason: 'Situação regularizada' }, env, now);
+assert.equal(projectCommunities(state, memberAcc, env).some(x => x.id === lid), true);
+
+// 8.5 Controle central de publicações, aba Responsáveis e aba Publicações
+state.posts.push({ id: 'post-adm-1', communityId: lid, authorId: ownerAcc.id, author: ownerAcc.name, text: 'Publicação de teste para moderação central.', createdAt: now });
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_post_toggle_hide', postId: 'post-adm-1' }, env, now);
+assert.equal(state.posts.find(p => p.id === 'post-adm-1').communityHidden, true);
+assert.ok(opyCommunitiesAdminView(state, superAcc, env, now).creators.some(cr => cr.key === ownerKey));
+assert.ok(opyCommunitiesAdminView(state, superAcc, env, now).posts.some(p => p.id === 'post-adm-1' && p.hidden === true));
+
+// 8.6 Novas configurações de paridade (autoApproveAdmins, allowShareToFeed, maxPostsPerCommunity, editorialGuidelines, reportRules)
+opyCommunitiesAdminAction(state, superAcc, {
+  action: 'opy_comm_settings_save',
+  autoApproveAdmins: true,
+  allowShareToFeed: false,
+  maxPostsPerCommunity: 10,
+  editorialGuidelines: 'Diretrizes unificadas.',
+  reportRules: 'Regras unificadas.'
+}, env, now);
+const autoAdmCreated = communityAction(state, superAcc, {
+  action: 'community_create',
+  name: 'Comunidade Aprovada Auto',
+  category: 'Projeto & Rede',
+  visibility: 'public',
+  description: 'Criada por admin com autoApproveAdmins ativo.'
+}, null, env);
+assert.equal(autoAdmCreated.status, 'ativa');
+
+// Restaura limite padrão e remove post-adm-1 via moderação central
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_post_remove', postId: 'post-adm-1', reason: 'Limpeza de teste' }, env, now);
+assert.equal(state.posts.some(p => p.id === 'post-adm-1'), false);
+
+// Valida maxPostsPerCommunity bloqueando criação quando limite atingido
+state.posts.push({ id: 'post-cap-1', communityId: lid, authorId: ownerAcc.id, author: ownerAcc.name, text: 'Limite 1', createdAt: now });
+opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_settings_save', maxPostsPerCommunity: 10 }, env, now);
+state.communitiesConfig.settings.maxPostsPerCommunity = 1;
+expectFail(() => canPostInCommunity(state, ownerAcc, lid, now), 409);
+
 console.log('OPY_COMMUNITIES_V12_ALL_TESTS_PASS');

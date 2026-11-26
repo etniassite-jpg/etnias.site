@@ -772,6 +772,21 @@ document.addEventListener('keydown',e=>{
  else if(e.key.toLowerCase()==='f'){e.preventDefault();doFavorite(current);}
 });
 
+async function toggleParticipateFromProfile(nextVal){
+ try{
+  await change({action:'conexao_prefs_save',participate:nextVal});
+  toast(nextVal?'Você agora participa do Conexão e suas fotos de perfil aparecem nas descobertas.':'Participação no Conexão desativada. Seu perfil não aparece mais nas descobertas.');
+ }catch(e){showError(e.message);}
+}
+
+async function uploadSingleProfilePhoto(file){
+ if(!file)return;
+ const f=await shrinkPhoto(file);
+ const data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(Error('Erro ao ler imagem.'));r.readAsDataURL(f);});
+ await change({action:'profile_photo_add',media:{name:f.name,data}});
+ toast('Fotografia adicionada ao perfil e ao Conexão.');
+}
+
 // Helper: Galeria de até 3 fotografias no modal Editar Perfil (/conta/).
 async function renderProfilePhotosManager(slot){
  if(!slot)return;
@@ -781,7 +796,7 @@ async function renderProfilePhotosManager(slot){
   const photos=acc?.profilePhotos||[];
   const box=make('div',undefined,'pf-photo-mgr');
   const head=make('div',undefined,'pf-photo-mgr-head');
-  head.append(make('strong',`Fotografias do perfil (${photos.length}/3)`),make('small','A principal aparece no avatar, feed e no cartão de descoberta.'));
+  head.append(make('strong',`Fotografias do perfil (${photos.length}/3)`),make('small','Essas até 3 fotos são exibidas no seu perfil e no módulo Conexão.'));
   box.append(head);
 
   const list=make('div',undefined,'pf-photo-mgr-grid');
@@ -794,12 +809,12 @@ async function renderProfilePhotosManager(slot){
     acts.append(make('span','Principal','cx-aff-pill'));
    }else{
     const setBtn=button('Definir principal',async()=>{
-     try{await api({action:'profile_photo_set_primary',photoId:ph.id});toast('Fotografia principal atualizada.');await S.refresh();renderProfilePhotosManager(slot);}catch(e){showError(e.message);}
+     try{await change({action:'profile_photo_set_primary',photoId:ph.id});toast('Fotografia principal atualizada.');renderProfilePhotosManager(slot);}catch(e){showError(e.message);}
     },acts);
     setBtn.className='preview-secondary cx-mini-btn';
    }
    const rmBtn=button('Remover',async()=>{
-    try{await api({action:'profile_photo_remove',photoId:ph.id});toast('Fotografia removida.');await S.refresh();renderProfilePhotosManager(slot);}catch(e){showError(e.message);}
+    try{await change({action:'profile_photo_remove',photoId:ph.id});toast('Fotografia removida.');renderProfilePhotosManager(slot);}catch(e){showError(e.message);}
    },acts);
    rmBtn.className='preview-secondary cx-mini-btn cx-danger-btn';
    item.append(acts);
@@ -813,14 +828,7 @@ async function renderProfilePhotosManager(slot){
    inp.onchange=async()=>{
     let f=inp.files[0];inp.value='';
     if(!f)return;
-    try{
-     f=await shrinkPhoto(f);
-     const data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(Error('Erro ao ler imagem.'));r.readAsDataURL(f);});
-     await api({action:'profile_photo_add',media:{name:f.name,data}});
-     toast('Fotografia adicionada ao perfil.');
-     await S.refresh();
-     renderProfilePhotosManager(slot);
-    }catch(e){showError(e.message);}
+    try{await uploadSingleProfilePhoto(f);renderProfilePhotosManager(slot);}catch(e){showError(e.message);}
    };
    lab.append(inp);
    box.append(lab);
@@ -835,82 +843,151 @@ async function renderProfilePhotosManager(slot){
 function renderProfileActions(person,own,actions){
  if(!actions)return;
  if(own){
+  const participating=person.conexao?.participate!==false;
+  const partBtn=button(participating?'No Conexão: Ativo':'Participar do Conexão',async()=>{
+   partBtn.disabled=true;
+   try{await toggleParticipateFromProfile(!participating);}finally{partBtn.disabled=false;}
+  },actions);
+  partBtn.className=(participating?'pf-pill pf-pill-green':'pf-pill pf-pill-line')+' cx-part-toggle';
+  partBtn.setAttribute('aria-pressed',String(participating));
+  partBtn.title=participating?'Seu perfil aparece no Conexão. Toque para pausar sua participação.':'Toque para participar do módulo Conexão.';
   const cxLink=make('a','Abrir Conexão','pf-pill pf-pill-line');
   cxLink.href='/conexao/';
   actions.append(cxLink);
  }else if(person.key?.startsWith('id:')){
-  const likeB=button(person.conexaoLiked?'Curtido no Conexão':'Curtir no Conexão',async()=>{
+  const likeB=button(person.isLiked?'Curtido no Conexão':'Curtir no Conexão',async()=>{
    try{
-    const r=await api({action:'conexao_like',targetKey:person.key,like:!person.conexaoLiked});
-    person.conexaoLiked=!!r.liked;
-    likeB.textContent=person.conexaoLiked?'Curtido no Conexão':'Curtir no Conexão';
-    likeB.setAttribute('aria-pressed',String(person.conexaoLiked));
-    toast(person.conexaoLiked?'Você curtiu '+person.name+' no Conexão.':'Curtida removida.');
+    const r=await api({action:'conexao_like',targetKey:person.key,like:!person.isLiked});
+    person.isLiked=!!r.liked;
+    likeB.textContent=person.isLiked?'Curtido no Conexão':'Curtir no Conexão';
+    likeB.setAttribute('aria-pressed',String(person.isLiked));
+    toast(person.isLiked?'Você curtiu '+person.name+' no Conexão.':'Curtida removida.');
    }catch(e){showError(e.message);}
   },actions);
-  likeB.className='pf-pill pf-pill-line';likeB.setAttribute('aria-pressed',String(!!person.conexaoLiked));
+  likeB.className='pf-pill pf-pill-line';likeB.setAttribute('aria-pressed',String(!!person.isLiked));
 
-  const favB=button(person.conexaoFavorited?'Favoritado ★':'Favoritar ★',async()=>{
+  const favB=button(person.isFavorite?'Favoritado ★':'Favoritar ★',async()=>{
    try{
-    const r=await api({action:'conexao_favorite',targetKey:person.key,favorited:!person.conexaoFavorited});
-    person.conexaoFavorited=!!r.favorited;
-    favB.textContent=person.conexaoFavorited?'Favoritado ★':'Favoritar ★';
-    favB.setAttribute('aria-pressed',String(!!person.conexaoFavorited));
-    toast(person.conexaoFavorited?'Salvo nos seus favoritos privados.':'Removido dos favoritos.');
+    const r=await api({action:'conexao_favorite',targetKey:person.key,favorited:!person.isFavorite});
+    person.isFavorite=!!r.favorited;
+    favB.textContent=person.isFavorite?'Favoritado ★':'Favoritar ★';
+    favB.setAttribute('aria-pressed',String(person.isFavorite));
+    toast(person.isFavorite?'Salvo nos seus favoritos privados.':'Removido dos favoritos.');
    }catch(e){showError(e.message);}
   },actions);
-  favB.className='pf-pill pf-pill-line';favB.setAttribute('aria-pressed',String(!!person.conexaoFavorited));
+  favB.className='pf-pill pf-pill-line';favB.setAttribute('aria-pressed',String(!!person.isFavorite));
  }
 }
 
-// Helper: Cartões na lateral de /conta/ e /perfil/ (galeria 3 fotos + Conexão/Interesses/Modo viagem + cidade + visitas)
+// Helper: Cartões na lateral de /conta/ e /perfil/ (galeria 3 fotos + participação no Conexão + interesses/cidade/visitas)
 function renderProfileSide(side,person,own,facts){
+ const cx=person.conexao||{};
  if(facts){
-  if(person.location)facts.append(make('li',`Cidade: ${person.location}${person.traveling?' (em viagem)':''}`));
+  if(person.location)facts.append(make('li',`Cidade: ${person.location}${cx.traveling?' (em viagem)':''}`));
   if(typeof person.profileVisits==='number')facts.append(make('li',`Visitas ao perfil: ${person.profileVisits}`));
  }
  if(!side)return;
- const photos=person.profilePhotos||[];
- if(photos.length>1||(own&&photos.length>=1)){
+ const photos=person.photos||person.profilePhotos||[];
+ if(own||photos.length){
   const gCard=make('section',undefined,'pf-card');
   const h=make('div',undefined,'pf-card-head');
-  h.append(make('h2',`Fotografias (${photos.length}/3)`));
+  h.append(make('h2',own?`Fotos do perfil e do Conexão (${photos.length}/3)`:`Fotos do perfil (${photos.length}/3)`));
+  gCard.append(h);
   if(own){
-   const ed=button('Gerenciar',()=>$('.pf-pill-brown')?.click(),h);ed.className='pf-link';
+   gCard.append(make('p','Essas até 3 fotos são exibidas no seu perfil e no módulo Conexão.','pf-empty'));
+   const slots=make('div',undefined,'pf-3slots');
+   for(let i=0;i<3;i++){
+    const ph=photos[i];
+    if(ph){
+     const slotEl=make('div',undefined,'pf-slot');
+     const imgBtn=button('',()=>openLightbox?.(ph.url,'Fotografia de '+person.name),slotEl);
+     imgBtn.className='pf-slot-img';
+     const im=make('img');im.src=ph.url;im.alt='Fotografia '+(i+1)+' de '+person.name;
+     imgBtn.append(im);
+     const bar=make('div',undefined,'pf-slot-bar');
+     if(ph.primary){
+      bar.append(make('span','Principal','pf-slot-tag'));
+     }else{
+      const primB=button('Principal',async()=>{
+       primB.disabled=true;
+       try{await change({action:'profile_photo_set_primary',photoId:ph.id});toast('Fotografia principal atualizada.');}catch(e){showError(e.message);primB.disabled=false;}
+      },bar);
+      primB.className='pf-slot-btn';
+     }
+     const rmB=button('✕',async()=>{
+      rmB.disabled=true;
+      try{await change({action:'profile_photo_remove',photoId:ph.id});toast('Fotografia removida.');}catch(e){showError(e.message);rmB.disabled=false;}
+     },bar);
+     rmB.className='pf-slot-rm';rmB.setAttribute('aria-label','Remover fotografia '+(i+1));
+     slotEl.append(bar);
+     slots.append(slotEl);
+    }else{
+     const addLab=make('label',undefined,'pf-slot pf-slot-add');
+     addLab.append(make('span',`+ Foto ${i+1}`));
+     const inp=make('input');inp.type='file';inp.accept='image/png,image/jpeg,image/webp';inp.hidden=true;
+     inp.onchange=async()=>{
+      const f=inp.files[0];inp.value='';
+      if(!f)return;
+      try{await uploadSingleProfilePhoto(f);}catch(e){showError(e.message);}
+     };
+     addLab.append(inp);
+     slots.append(addLab);
+    }
+   }
+   gCard.append(slots);
+  }else{
+   const strip=make('div',undefined,'pf-3photos');
+   for(const ph of photos){
+    const b=button('',()=>openLightbox?.(ph.url,'Fotografia de '+person.name),strip);
+    b.className='pf-3photo-btn';
+    const im=make('img');im.src=ph.url;im.alt='Foto de '+person.name;
+    b.append(im);
+   }
+   gCard.append(strip);
   }
-  const strip=make('div',undefined,'pf-3photos');
-  for(const ph of photos){
-   const b=button('',()=>openLightbox?.(ph.url,'Fotografia de '+person.name),strip);
-   b.className='pf-3photo-btn';
-   const im=make('img');im.src=ph.url;im.alt='Foto de '+person.name;
-   b.append(im);
-  }
-  gCard.append(h,strip);
   side.append(gCard);
  }
- if(person.interests?.length||person.goals?.length||person.traveling||own){
-  const cx=make('section',undefined,'pf-card');
+
+ const interests=cx.interests||person.interests||[];
+ const goals=cx.goals||person.goals||[];
+ if(own||interests.length||goals.length||cx.traveling){
+  const cxCard=make('section',undefined,'pf-card');
   const ch=make('div',undefined,'pf-card-head');
   ch.append(make('h2','Conexão'));
-  if(own){const cfg=make('a','Editar interesses','pf-link');cfg.href='/configuracoes/#conexao-prefs';ch.append(cfg);}
-  cx.append(ch);
-  if(person.traveling&&person.location){
-   cx.append(make('p',`Em viagem por ${person.location}`,'cx-travel-note'));
+  if(own){const cfg=make('a','Interesses e modo viagem','pf-link');cfg.href='/configuracoes/#conexao-prefs';ch.append(cfg);}
+  cxCard.append(ch);
+  if(own){
+   const participating=cx.participate!==false;
+   const sw=make('label',undefined,'set-switch pf-cx-switch');
+   const chk=make('input');chk.type='checkbox';chk.checked=participating;
+   chk.onchange=async()=>{
+    chk.disabled=true;
+    try{await toggleParticipateFromProfile(chk.checked);}
+    catch{chk.checked=participating;}
+    finally{chk.disabled=false;}
+   };
+   const txt=make('span');
+   txt.append(make('strong','Participar do Conexão'),make('small',participating?'Ativo: seu perfil e até 3 fotos aparecem no Conexão.':'Pausado: seu perfil está oculto na descoberta do Conexão.'));
+   sw.append(chk,txt);
+   cxCard.append(sw);
   }
-  if(person.interests?.length){
+  if(cx.traveling&&person.location){
+   cxCard.append(make('p',`Em viagem por ${person.location}`,'cx-travel-note'));
+  }
+  if(interests.length){
    const t=make('div',undefined,'cx-tags');
-   for(const it of person.interests)t.append(make('span',it,'cx-tag'));
-   cx.append(t);
+   for(const it of interests)t.append(make('span',it,'cx-tag'));
+   cxCard.append(t);
   }
-  if(person.goals?.length){
+  if(goals.length){
    const gt=make('div',undefined,'cx-tags');
-   for(const g of person.goals)gt.append(make('span',g,'cx-tag is-goal'));
-   cx.append(gt);
+   for(const g of goals)gt.append(make('span',g,'cx-tag is-goal'));
+   cxCard.append(gt);
   }
-  if(own&&!person.interests?.length&&!person.goals?.length){
-   cx.append(make('p','Defina interesses, objetivos e cidade em Configurações para descobrir pessoas com afinidade.','pf-empty'));
+  if(own&&!interests.length&&!goals.length){
+   cxCard.append(make('p','Defina interesses, objetivos e cidade em Configurações para descobrir pessoas com afinidade.','pf-empty'));
   }
-  side.append(cx);
+  side.append(cxCard);
  }
 }
 

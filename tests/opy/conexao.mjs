@@ -201,7 +201,23 @@ assert.equal(recordProfileVisit(state, accA, accB, now + 2 * HOUR), false, 'Mesm
 assert.equal(recordProfileVisit(state, accA, accB, now + 7 * HOUR), true, 'Após 6h contabiliza nova visita');
 assert.equal(accB.profileVisits.total, 2);
 
-// 11. Busca geral continua independente e intacta
+// 11. Toggle de participação no Conexão pelo perfil e espelhamento das 3 fotos no cartão de descoberta
+const p1 = makeId(7), p2 = makeId(8), p3 = makeId(9);
+conexaoAction(state, accB, { action: 'profile_photo_add' }, { id: p1 }, now);
+conexaoAction(state, accB, { action: 'profile_photo_add' }, { id: p2 }, now);
+conexaoAction(state, accB, { action: 'profile_photo_add' }, { id: p3 }, now);
+assert.equal(profilePhotosOf(accB).length, 3);
+assert.equal(conexaoDiscoveryView(state, accA, new URLSearchParams({ radiusKm: '100' }), null, now).profiles.find(p => p.id === idB).photos.length, 3);
+
+conexaoAction(state, accB, { action: 'conexao_prefs_save', participate: false }, null, now);
+assert.equal(conexaoDiscoveryView(state, accA, new URLSearchParams({ radiusKm: '100' }), null, now).profiles.some(p => p.id === idB), false, 'Desativar participação no perfil oculta do Conexão');
+
+conexaoAction(state, accB, { action: 'conexao_prefs_save', participate: true }, null, now);
+const restoredB = conexaoDiscoveryView(state, accA, new URLSearchParams({ radiusKm: '100' }), null, now).profiles.find(p => p.id === idB);
+assert.ok(restoredB, 'Reativar participação no perfil volta a aparecer no Conexão');
+assert.equal(restoredB.photos.length, 3, 'As 3 fotos do perfil permanecem visíveis no Conexão');
+
+// 12. Busca geral continua independente e intacta
 assert.equal(typeof searchBlogs, 'function');
 
-console.log('✓ Conexão ok — 11 blocos de critérios §17 e §14.1 validados com 0 falhas.');
+console.log('✓ Conexão ok — 12 blocos de critérios §17 e §14.1 validados com 0 falhas.');

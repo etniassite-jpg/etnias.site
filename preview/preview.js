@@ -1103,7 +1103,7 @@ function renderProfile(){
  }
  if(profileData.loading&&!profileData.person)return;
  const base=profileData.person||personByKey(key);
- const person=own?{...base,name:state.me.name,username:state.me.username,bio:state.me.bio,affiliation:state.me.affiliation,pronouns:state.me.pronouns,belonging:state.me.belonging,povo:state.me.povo,avatar:state.me.avatar,cover:state.me.cover,joinedAt:state.me.joinedAt,own:true}:base;
+ const person=own?{...base,name:state.me.name,username:state.me.username,bio:state.me.bio,affiliation:state.me.affiliation,pronouns:state.me.pronouns,belonging:state.me.belonging,povo:state.me.povo,avatar:state.me.avatar,cover:state.me.cover,photos:state.me.photos||base?.photos||[],conexao:state.me.conexao||base?.conexao||{},location:state.me.location??base?.location??'',profileVisits:state.me.profileVisits??base?.profileVisits??0,joinedAt:state.me.joinedAt,own:true}:base;
  const posts=profileData.posts;
  const photoItems=posts.flatMap(p=>[p.media?.kind==='image'?p.media.url:'',p.image||''].filter(Boolean).map(url=>({url,postId:p.id,own:p.own,author:p.author})));const photos=photoItems.map(i=>i.url);
  const comms=own?(state.communities||[]).filter(c=>c.joined):(profileData.communities||(state.communities||[]).filter(c=>(c.members||[]).some(m=>m.key===key)));

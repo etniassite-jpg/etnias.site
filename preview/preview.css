@@ -2547,6 +2547,18 @@ body[data-preview-route=conexao] main{max-width:1240px!important}
 .pf-3photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
 .pf-3photo-btn{padding:0;border:0;border-radius:10px;overflow:hidden;aspect-ratio:1/1;background:var(--color-surface-muted);cursor:pointer}
 .pf-3photo-btn img{width:100%;height:100%;object-fit:cover;display:block}
+.pf-3slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.pf-slot{border-radius:12px;border:1px solid var(--color-border-subtle);background:var(--color-surface-subtle);overflow:hidden;display:grid;grid-template-rows:1fr auto;min-width:0}
+.pf-slot-img{aspect-ratio:1/1;width:100%;border:0;padding:0;background:var(--color-surface-muted);cursor:pointer;overflow:hidden}
+.pf-slot-img img{width:100%;height:100%;object-fit:cover;display:block}
+.pf-slot-bar{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:5px 6px;font-size:11px;min-width:0}
+.pf-slot-tag{padding:2px 6px;border-radius:999px;background:var(--color-terracotta);color:#fff;font-weight:700;font-size:10px}
+.pf-slot-btn,.pf-slot-rm{padding:2px 6px;border-radius:6px;border:1px solid var(--color-border-strong);background:var(--color-surface);color:var(--color-text-primary);font-size:10px;font-weight:700;cursor:pointer}
+.pf-slot-rm{color:var(--color-terracotta-text,#963b1f);margin-left:auto}
+.pf-slot-add{aspect-ratio:1/1;border:2px dashed var(--color-border-strong);border-radius:12px;display:grid;place-items:center;text-align:center;padding:8px;cursor:pointer;color:var(--color-text-secondary);font-size:12px;font-weight:700;background:var(--color-surface-subtle)}
+.pf-slot-add:hover,.pf-slot-add:focus-within{border-color:var(--color-terracotta);color:var(--color-text-primary)}
+.pf-cx-switch{margin:8px 0 4px}
+.cx-part-toggle{min-height:40px}
 .cx-travel-note{margin:6px 0;padding:6px 10px;border-radius:8px;background:var(--color-surface-subtle);font-size:12px;font-weight:700;color:var(--color-text-primary)}
 .cx-set-form{display:grid;gap:12px}
 .cx-set-2col{display:grid;grid-template-columns:1fr 1fr;gap:10px}

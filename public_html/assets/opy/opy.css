@@ -343,7 +343,7 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 .opy-enabled .opy-member-controls #head_menu_rght > li > a { position: relative; justify-content: center; padding: 6px; }
 .opy-control-label { display: none; }
 /* Badge sobre o ícone, no canto superior direito: não ocupa largura nem desloca o ícone. */
-.opy-enabled .opy-member-controls .opy-header-badge { position: absolute; top: 2px; right: 0; margin: 0; min-width: 18px; height: 18px; padding: 0 5px; display: grid; place-items: center; border: 2px solid var(--opy-paper); box-sizing: content-box; border-radius: 999px; background: var(--opy-red); color: #fff; font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; pointer-events: none; }
+.opy-enabled .opy-topbar .opy-header-badge { position: absolute; top: 2px; right: 0; margin: 0; min-width: 18px; height: 18px; padding: 0 5px; display: grid; place-items: center; border: 2px solid var(--opy-paper); box-sizing: content-box; border-radius: 999px; background: var(--opy-red); color: #fff; font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; pointer-events: none; }
 .opy-tools > summary { list-style: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--opy-ink); cursor: pointer; }
 .opy-tools > summary::-webkit-details-marker { display: none; }
 .opy-tools > summary svg { width: 22px; height: 22px; }
@@ -417,8 +417,8 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
     .opy-enabled .opy-member-controls #head_menu_rght > li > a, .opy-enabled .opy-member-controls .opy-account > summary { min-width: 34px; }
 }
 
-.opy-enabled .opy-member-controls .opy-requests .opy-header-badge,
-.opy-enabled .opy-member-controls .opy-notifs .opy-header-badge { right: -4px; top: 0; }
+.opy-enabled .opy-topbar .opy-requests .opy-header-badge,
+.opy-enabled .opy-topbar .opy-notifs .opy-header-badge { right: -4px; top: 0; }
 .opy-req-done { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--opy-line); background: var(--opy-ground); color: var(--opy-ochre-text, var(--opy-ink)); font-size: 12px; font-weight: 700; white-space: nowrap; }
 /* NOTIF-001: Pop-up exclusivo de notificações (Maracá) no cabeçalho, desktop e mobile. */
 .opy-notifs { position: relative; }
@@ -499,19 +499,20 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 .opy-bottom .opy-nav-item svg.opy-icon { width: 24px; height: 24px; flex: 0 0 24px; }
 /* Postagem: o "+" numa pílula urucum, o único item preenchido da barra. */
 .opy-bottom .opy-create svg.opy-icon { box-sizing: border-box; width: 40px; height: 26px; flex: 0 0 26px; padding: 3px 10px; border-radius: 9px; background: var(--opy-red); color: #fff; stroke-width: 2.4; }
-.opy-topbar-start .opy-tools .opy-account-menu { left: 0; right: auto; }
+.opy-topbar-start .opy-tools .opy-account-menu,
+.opy-topbar-start .opy-requests .opy-account-menu { left: 0; right: auto; }
 @media (max-width: 700px) {
+    .opy-topbar-start { gap: 0; }
     .opy-topbar-start .opy-tools .opy-account-menu { left: 8px; right: auto; }
+    .opy-topbar-start .opy-requests .opy-account-menu { left: 8px; right: 8px; width: auto; max-width: none; }
 }
-/* Barra (gerência 08/11): Recursos e Interativo à direita, antes da pesquisa. Menu Opy com logo no topo e tema/gestão no rodapé. */
+/* Barra superior: esquerda = Menu Etnias + Amizades + Interatividade + Recursos; centro = Pesquisa; direita = Chat + Maracá + Perfil. */
 .opy-topbar-interact { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--opy-ink); cursor: pointer; }
 .opy-topbar-interact:hover, .opy-topbar-interact[aria-expanded="true"] { background: var(--opy-hover, #efe6da); }
 .opy-topbar-interact svg, .opy-topbar-interact img.opy-picture { width: 24px; height: 24px; flex: 0 0 24px; }
-.opy-topbar-inner > .opy-tools { flex-shrink: 0; }
 @media (max-width: 700px) {
-    .opy-topbar-inner > .opy-tools { margin-left: auto; }
-    .opy-search-open { margin-left: 0; }
-    .opy-topbar-interact { width: 40px; height: 44px; flex-basis: 40px; }
+    .opy-search-open { margin-left: auto; }
+    .opy-topbar-interact { width: 36px; height: 44px; flex-basis: 36px; }
 }
 @media (max-width: 359px) { .opy-topbar-interact { width: 34px; flex-basis: 34px; } }
 .opy-menu-logo { margin: 0; line-height: 0; }

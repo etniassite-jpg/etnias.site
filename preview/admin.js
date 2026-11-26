@@ -628,7 +628,7 @@ function go(next) { tab = next; history.replaceState(null, '', '#' + next); rend
 function render() {
   if (!data) return;
   const levelNames = { superadmin: 'Superadministrador', admin: 'Administração', moderator: 'Moderação', analyst: 'Analista', support: 'Suporte' };
-  const head = el('header', undefined, 'adm-head'); const t = el('div'); t.append(el('h1', translatorOnly ? 'Traduções' : 'Centro de gestão'), el('p', translatorOnly ? 'Ajude a levar o Etnias para a sua língua.' : `${data.viewer.name} · ${levelNames[data.level] || levelNames[data.role] || 'Equipe'} · atualizado ${fmtDate(Date.now())}`, 'adm-muted'));
+  const head = el('header', undefined, 'adm-head'); const t = el('div'); t.append(el('h1', translatorOnly ? 'Traduções' : 'Maloca dos Caciques'), el('p', translatorOnly ? 'Ajude a levar o Etnias para a sua língua.' : `${data.viewer.name} · ${levelNames[data.level] || levelNames[data.role] || 'Equipe'} · atualizado ${fmtDate(Date.now())}`, 'adm-muted'));
   head.append(t, btn('Atualizar', load));
   const nav = el('nav', undefined, 'adm-tabs'); nav.setAttribute('aria-label', 'Áreas do centro de gestão');
   const opyPending = (data.opyPages?.overview?.pending || 0) + (data.opyPages?.overview?.pendingReports || 0);

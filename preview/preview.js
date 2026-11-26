@@ -790,7 +790,7 @@ function welcomeCard(){
 function paintAnnouncements(){
  const staff=$('[data-opy-staff-links]');
  if(staff&&!staff.dataset.ready&&(state?.me?.role||state?.i18n?.translates?.length)){staff.dataset.ready='1';staff.hidden=false;const hr=make('hr');staff.append(hr);
-  if(state.me.role){const a=make('a','Centro de gestão');a.href='/admin/';a.setAttribute('role','menuitem');staff.append(a);}
+  if(state.me.role){const a=make('a','Maloca dos Caciques');a.href='/admin/';a.setAttribute('role','menuitem');staff.append(a);}
   if(state.i18n?.translates?.length){const a=make('a','Traduções');a.href='/admin/#traducoes';a.setAttribute('role','menuitem');staff.append(a);}}
  const liveLink=$('[data-opy-live-link]');if(liveLink)liveLink.hidden=!state?.liveEnabled;
  for(const m of document.querySelectorAll('[data-opy-admin-link]'))m.hidden=!state?.me?.role;

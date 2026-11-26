@@ -69,6 +69,21 @@ export const ADMIN_PERMISSION_GROUPS = [
       { id: 'team_reactivate', label: 'Reativar acessos' },
       { id: 'audit_view', label: 'Consultar histórico administrativo' }
     ]
+  },
+  {
+    id: 'blogs',
+    label: 'F. OPY Blogs',
+    items: [
+      { id: 'blogs_view', label: 'Consultar Blogs e artigos' },
+      { id: 'blogs_approve', label: 'Aprovar Blogs, artigos e revisões' },
+      { id: 'blogs_request_correction', label: 'Solicitar correções em Blogs e artigos' },
+      { id: 'blogs_reject', label: 'Recusar Blogs, artigos e revisões' },
+      { id: 'blogs_suspend', label: 'Suspender e reativar Blogs e artigos' },
+      { id: 'blogs_feature', label: 'Destacar Blogs na página inicial' },
+      { id: 'blogs_categories_manage', label: 'Gerenciar categorias de Blogs' },
+      { id: 'blogs_reports_manage', label: 'Analisar denúncias de Blogs' },
+      { id: 'blogs_settings_manage', label: 'Gerenciar configurações do módulo Blogs' }
+    ]
   }
 ];
 
@@ -85,23 +100,27 @@ export const LEVEL_PRESETS = {
     'reports_view', 'reports_analyze', 'pages_warn', 'pages_suspend', 'pages_unsuspend', 'reports_escalate',
     'categories_view', 'categories_create', 'categories_edit', 'categories_toggle', 'themes_manage',
     'stats_view', 'reports_export_view', 'data_export',
-    'team_view', 'audit_view'
+    'team_view', 'audit_view',
+    'blogs_view', 'blogs_approve', 'blogs_request_correction', 'blogs_reject', 'blogs_suspend', 'blogs_feature', 'blogs_categories_manage', 'blogs_reports_manage', 'blogs_settings_manage'
   ]),
   moderator: permsFrom([
     'pages_view',
     'reports_view', 'reports_analyze', 'pages_warn', 'pages_suspend', 'reports_escalate',
     'categories_view',
     'stats_view',
-    'audit_view'
+    'audit_view',
+    'blogs_view', 'blogs_suspend', 'blogs_reports_manage'
   ]),
   analyst: permsFrom([
     'pages_view', 'pages_request_correction',
     'categories_view',
-    'stats_view'
+    'stats_view',
+    'blogs_view', 'blogs_request_correction'
   ]),
   support: permsFrom([
     'pages_view',
-    'categories_view'
+    'categories_view',
+    'blogs_view'
   ])
 };
 

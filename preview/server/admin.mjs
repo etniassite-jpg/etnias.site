@@ -6,12 +6,13 @@ import { decideBoost, boostQueue } from './impulsos.mjs';
 import { brandingActions, adminBrandingView, brandingAction } from './auth-branding.mjs';
 import { rbacActions, rbacAction, activeTeamEntry, effectiveLevel, effectivePerms, touchAdminAccess, isEnvAdmin } from './rbac.mjs';
 import { opyPagesAdminActions, opyPagesAdminAction, opyPagesAdminView } from './opy-pages-admin.mjs';
+import { opyBlogsAdminActions, opyBlogsAdminAction, opyBlogsAdminView } from './blogs-admin.mjs';
 // Prestação de contas do desenvolvimento (contrato × entregas). Só administradores veem; atualizado a cada entrega.
 import development from './desenvolvimento.json' with { type: 'json' };
 
 // Centro de gestão do Etnias: indicadores, alertas de moderação, pessoas, conteúdo, comunidades,
-// OPY Páginas, equipe/RBAC, comunicados e registro de transparência.
-export const adminActions = ['admin_suspend_space', 'admin_reactivate_space', 'admin_resolve_alert', 'admin_remove_post', 'admin_suspend', 'admin_reactivate', 'admin_role', 'admin_reset_password', 'admin_announce', 'admin_announce_end', 'admin_verify', 'admin_verification_decide', 'admin_plan_decide', 'admin_boost_decide', ...brandingActions, ...rbacActions, ...opyPagesAdminActions];
+// OPY Páginas, OPY Blogs, equipe/RBAC, comunicados e registro de transparência.
+export const adminActions = ['admin_suspend_space', 'admin_reactivate_space', 'admin_resolve_alert', 'admin_remove_post', 'admin_suspend', 'admin_reactivate', 'admin_role', 'admin_reset_password', 'admin_announce', 'admin_announce_end', 'admin_verify', 'admin_verification_decide', 'admin_plan_decide', 'admin_boost_decide', ...brandingActions, ...rbacActions, ...opyPagesAdminActions, ...opyBlogsAdminActions];
 const DAY = 864e5;
 // Senha provisória fácil de ditar por telefone (sem 0/O/1/I); a pessoa é obrigada a trocá-la na primeira entrada.
 function temporaryPassword() {
@@ -140,7 +141,8 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
   const announcements = (state.announcements || []).slice().sort((a, b) => b.createdAt - a.createdAt).map(a => ({ ...a, active: !a.endedAt && (!a.until || a.until > now) }));
   const health = { accounts: accounts.length, posts: posts.length, messages: dms.length, media: new Set([...posts.flatMap(ownMediaIds), ...dms.map(m => m.media?.id), ...accounts.flatMap(a => [a.avatarId, a.coverId])].filter(Boolean)).size, dataKb: Math.round(JSON.stringify(state).length / 1024) };
   const opyPages = opyPagesAdminView(state, viewer, env, now);
-  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: alerts.filter(a => a.status === 'aberto').length, people, content, communities, pages, opyPages, announcements, log: (state.adminLog || []).slice(-150).reverse(), health, filas: { ...adminQueues(state), campanhas: boostQueue(state), contratacaoAberta: plansOpen(env), pagamentoTeste: testPayments(env) } };
+  const opyBlogs = opyBlogsAdminView(state, viewer, env, now);
+  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: alerts.filter(a => a.status === 'aberto').length, people, content, communities, pages, opyPages, opyBlogs, announcements, log: (state.adminLog || []).slice(-150).reverse(), health, filas: { ...adminQueues(state), campanhas: boostQueue(state), contratacaoAberta: plansOpen(env), pagamentoTeste: testPayments(env) } };
 }
 
 export function adminAction(state, actor, body, env = process.env, now = Date.now(), upload = null) {
@@ -153,6 +155,7 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
   touchAdminAccess(state, actor, now);
   if (rbacActions.includes(body.action)) return rbacAction(state, actor, body, env, now);
   if (opyPagesAdminActions.includes(body.action)) return opyPagesAdminAction(state, actor, body, env, now);
+  if (opyBlogsAdminActions.includes(body.action)) return opyBlogsAdminAction(state, actor, body, env, now);
   if (!['admin', 'moderator'].includes(role)) fail(403, 'Esta ação exige nível de moderação ou administração geral.');
   const adminOnly = () => { if (role !== 'admin') fail(403, 'Só administradores podem fazer isso.'); };
   const reason = text(String(body.reason ?? ''), 300, false);

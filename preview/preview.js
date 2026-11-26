@@ -1094,9 +1094,9 @@ function renderProfile(){
  const root=$('#profile-page');if(!root||!state)return;
  const key=profileKey();if(!key)return;
  const own=key==='id:'+state.me.id;
- if(profileData.key!==key){profileData.key=key;profileData.person=null;profileData.communities=null;profileData.posts=[];profileData.hasMore=false;profileData.loading=true;profileSignature='';
+ if(profileData.key!==key){profileData.key=key;profileData.person=null;profileData.communities=null;profileData.blog=null;profileData.posts=[];profileData.hasMore=false;profileData.loading=true;profileSignature='';
   const profileReq=profilePrefetch&&profilePrefetch.key===key&&!profilePrefetch.used?(profilePrefetch.used=true,profilePrefetch.req):apiGet({view:'profile',key});
-  profileReq.then(d=>{if(profileData.key!==key)return;profileData.person=d.person;profileData.communities=d.communities||null;profileData.posts=d.posts;profileData.hasMore=d.hasMore;profileData.loading=false;renderProfile();}).catch(e=>{profileData.loading=false;root.replaceChildren(emptyState(e.status===404?'Pessoa não encontrada':'Não foi possível carregar o perfil',e.status===404?'Este perfil não existe ou não está disponível.':e.message,[['Voltar ao feed','/']]));});
+  profileReq.then(d=>{if(profileData.key!==key)return;profileData.person=d.person;profileData.communities=d.communities||null;profileData.blog=d.blog||null;profileData.posts=d.posts;profileData.hasMore=d.hasMore;profileData.loading=false;renderProfile();}).catch(e=>{profileData.loading=false;root.replaceChildren(emptyState(e.status===404?'Pessoa não encontrada':'Não foi possível carregar o perfil',e.status===404?'Este perfil não existe ou não está disponível.':e.message,[['Voltar ao feed','/']]));});
   return;
  }
  if(profileData.loading&&!profileData.person)return;
@@ -1107,7 +1107,7 @@ function renderProfile(){
  const comms=own?(state.communities||[]).filter(c=>c.joined):(profileData.communities||(state.communities||[]).filter(c=>(c.members||[]).some(m=>m.key===key)));
  const ea=$('#profile-edit-avatar');if(ea)ea.replaceChildren(avatarNode(state.me.name,state.me.avatar,72));
  const ec=$('#profile-edit-cover');if(ec){ec.replaceChildren();if(state.me.cover){const im=make('img');im.src=state.me.cover;im.alt='';ec.append(im);}}
- const signature=JSON.stringify([person,posts.map(p=>[p.id,p.reaction,p.reactions,p.comments?.length,p.comments?.map(c=>[c.id,c.likes,c.liked,c.text]),p.saved,p.editedAt,expandedComments.has(p.id),replyTargets.has(p.id),openCommentForms.has(p.id)]),comms.map(c=>c.id),profileTab,profileData.hasMore]);
+ const signature=JSON.stringify([person,posts.map(p=>[p.id,p.reaction,p.reactions,p.comments?.length,p.comments?.map(c=>[c.id,c.likes,c.liked,c.text]),p.saved,p.editedAt,expandedComments.has(p.id),replyTargets.has(p.id),openCommentForms.has(p.id)]),comms.map(c=>c.id),profileData.blog?.id,profileTab,profileData.hasMore]);
  if(signature===profileSignature)return;profileSignature=signature;
  document.title=person.name+' · Etnias';
  const cover=make('div',undefined,'pf-cover');
@@ -1155,6 +1155,7 @@ function renderProfile(){
  facts.append(make('li',comms.length+(comms.length===1?' comunidade':' comunidades')));
  intro.append(facts);side.append(intro);
  const pagesCard=window.OpyPages?.profileCard?.(key,own);if(pagesCard)side.append(pagesCard);
+ if(profileData.blog){const bc=make('section',undefined,'pf-card');bc.append(make('h2','Blog pessoal'));const ba=make('a',undefined,'pf-blog-link');ba.href='/blogs/?b='+encodeURIComponent(profileData.blog.slug||profileData.blog.id);ba.append(make('strong',profileData.blog.title),make('small',`${plural(profileData.blog.articlesCount||0,'artigo','artigos')} · ${plural(profileData.blog.followersCount||0,'seguidor','seguidores')}`));bc.append(ba);side.append(bc);}
  if(photos.length){const pc=make('section',undefined,'pf-card');const h=make('div',undefined,'pf-card-head');h.append(make('h2','Fotos'));const more=button('Ver todas',()=>{profileTab='photos';renderProfile();},h);more.className='pf-link';pc.append(h,photoGrid(photoItems.slice(0,9)));side.append(pc);}
  const main=make('div',undefined,'pf-main');
  if(profileTab==='posts'){
@@ -1998,7 +1999,7 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
    }
    results.append(sec);
   }
-  if(searchData.q!==rawQuery){searchData.q=rawQuery;searchData.people=[];searchData.posts=[];if(rawQuery.trim()){searchData.loading=true;apiGet({view:'search',q:rawQuery}).then(d=>{if(searchData.q!==rawQuery)return;searchData.people=d.people;searchData.posts=d.posts;searchData.loading=false;render();}).catch(e=>{searchData.loading=false;showError(e.message);});}}
+  if(searchData.q!==rawQuery){searchData.q=rawQuery;searchData.people=[];searchData.posts=[];searchData.blogs=[];searchData.blogArticles=[];if(rawQuery.trim()){searchData.loading=true;apiGet({view:'search',q:rawQuery}).then(d=>{if(searchData.q!==rawQuery)return;searchData.people=d.people;searchData.posts=d.posts;searchData.blogs=d.blogs||[];searchData.blogArticles=d.blogArticles||[];searchData.loading=false;render();}).catch(e=>{searchData.loading=false;showError(e.message);});}}
   const matchedPeople=searchData.people;
   if(matchedPeople.length){
    const sec=make('section',undefined,'search-result-group');sec.append(make('h2','Pessoas na comunidade'));
@@ -2010,6 +2011,18 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
    }
    results.append(sec);
   }
+  const matchedBlogs=searchData.blogs||[];
+  if(matchedBlogs.length){
+   const sec=make('section',undefined,'search-result-group');sec.append(make('h2','Blogs'));
+   for(const b of matchedBlogs){const a=make('a',undefined,'search-community-link');a.href='/blogs/?b='+encodeURIComponent(b.slug||b.id);a.append(make('strong',b.title),make('p',b.description),make('small','Por '+b.author));sec.append(a);}
+   results.append(sec);
+  }
+  const matchedArticles=searchData.blogArticles||[];
+  if(matchedArticles.length){
+   const sec=make('section',undefined,'search-result-group');sec.append(make('h2','Artigos de Blogs'));
+   for(const aItem of matchedArticles){const a=make('a',undefined,'search-community-link');a.href='/blogs/?a='+encodeURIComponent(aItem.id);a.append(make('strong',aItem.title),aItem.subtitle?make('p',aItem.subtitle):'',make('small',`${aItem.author} · ${aItem.blogTitle}`));sec.append(a);}
+   results.append(sec);
+  }
   const posts=searchData.posts;
   if(posts.length){
    const sec=make('section',undefined,'search-result-group');sec.append(make('h2','Publicações'));
@@ -2017,7 +2030,7 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
    results.append(sec);
   }
   if(searchData.loading)results.append(make('p','Buscando…','pf-empty'));
-  else if(!matchedComms.length&&!matchedPeople.length&&!posts.length)results.append(emptyState('Nada encontrado para “'+rawQuery+'”','Confira a grafia ou tente uma palavra mais curta, como o nome de uma pessoa, povo ou tema.',[['Ver comunidades','/grupos/']]));
+  else if(!matchedComms.length&&!matchedPeople.length&&!posts.length&&!matchedBlogs.length&&!matchedArticles.length)results.append(emptyState('Nada encontrado para “'+rawQuery+'”','Confira a grafia ou tente uma palavra mais curta, como o nome de uma pessoa, povo ou tema.',[['Ver comunidades','/grupos/']]));
 
   }
  }

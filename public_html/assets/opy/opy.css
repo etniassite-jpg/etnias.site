@@ -303,6 +303,7 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 .opy-enabled .opy-member-controls .opy-account[open] > summary, .opy-enabled .opy-member-controls .opy-account > summary:hover { background: var(--opy-hover, #efe6da); }
 .opy-account-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 60; min-width: 250px; padding: 8px; border: 1px solid var(--opy-line); border-radius: 14px; background: var(--opy-paper); box-shadow: 0 12px 32px rgba(24, 44, 52, .16); }
 .opy-account-menu a, .opy-account-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: var(--opy-ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.opy-account-menu [hidden] { display: none !important; }
 .opy-account-menu a:hover, .opy-account-menu button:hover, .opy-account-menu a:focus-visible, .opy-account-menu button:focus-visible { background: var(--opy-hover, #efe6da); }
 .opy-account-menu hr { margin: 6px 0; border: 0; border-top: 1px solid var(--opy-line); }
 .opy-account-menu .opy-account-head strong { display: block; }

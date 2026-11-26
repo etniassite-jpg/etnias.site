@@ -35,7 +35,9 @@ import { boostActions, boostAction, sponsoredFor, financeView, settleBoosts } fr
 import { areaView } from './areas.mjs';
 import { saberesActions, saberesAction, saberesView, saberMedia } from './saberes.mjs';
 import { marketActions, marketAction, marketMedia, MAX_MARKET_PHOTOS } from './mercado.mjs';
-import { pageActions, pageUploadActions, pageAction, pagesPrepareUpload, pagesList, pageView, pageMedia, upcomingEvents, canPostAsPage, postablePages, pageAvatar } from './pages.mjs';
+import { pageActions, pageUploadActions, pageAction, pagesPrepareUpload, pagesList, pageView, pageMedia, upcomingEvents, canPostAsPage, postablePages, pageAvatar, pageRole } from './pages.mjs';
+import { isPagePublic } from './opy-pages-admin.mjs';
+import { effectiveLevel } from './rbac.mjs';
 import { markStaffUsername, extrasActions, extrasUploadActions, extrasAction, extrasPrepareUpload, extrasMedia, reactionConfig, reactionIds, reactionSet, reactionAllowed, usernameCheck, usernameCheckAllowed, usernameInfo, reverseGeocode, stickerCatalog, stickerById } from './extras.mjs';
 import { verifyCode, useBackup, createTwoFactorChallenge, verifyTwoFactorChallenge } from './totp.mjs';
 import { accountActions, accountAction, accountView, profileAccess, isBlockedPair, isInactive, stampSession, reactivateOnLogin, canComment, canSeeStory, canReplyStory, followNeedsApproval, wantsNotice, wantsPush, recordSecurityEvent } from './account.mjs';
@@ -166,8 +168,8 @@ function authorKeyOf(post) {
 }
 function visible(post, me, state) {
   if (post.audience === 'private' && post.authorId !== me.id) return false;
-  // Publicação de Página: pública como a Página; some se ela for suspensa ou apagada (quem escreveu ainda vê).
-  if (post.pageId && state) { const pg = (state.pages || []).find(p => p.id === post.pageId); if (post.authorId !== me.id && (!pg || pg.suspended)) return false; }
+  // Publicação de Página: pública como a Página; some se ela não estiver aprovada/ativa (quem escreveu ainda vê).
+  if (post.pageId && state) { const pg = (state.pages || []).find(p => p.id === post.pageId); if (post.authorId !== me.id && (!pg || !isPagePublic(pg))) return false; }
   else if (state && post.authorId && post.authorId !== me.id && profileAccess(state, me.id, post.authorId) !== 'full') return false;
   // "Amigos": só o autor e quem tem amizade confirmada com ele.
   if (post.audience === 'friends' && post.authorId !== me.id && !(state?.friends?.['id:' + post.authorId] || []).includes('id:' + me.id)) return false;
@@ -228,7 +230,7 @@ function projectPost(p, me, state, ctx) {
   const author = ctx.accountsById.get(p.authorId);
   const page = p.pageId ? (state.pages || []).find(x => x.id === p.pageId) : null;
   return {
-    ...(page ? { page: { id: page.id, name: page.name, avatar: pageAvatar(page) } } : {}),
+    ...(page ? { page: { id: page.id, name: page.name, avatar: pageAvatar(page) }, ...(p.visitorPost ? { pageVisitorPost: true } : {}) } : {}),
     id: p.id, text: p.text, mentions: mentionKeys(p.mentions, ctx), author: p.author, authorKey: aKey, following: ctx.followed.has(aKey), friendStatus: friendStatusOf(state, ctx.myKey, aKey),
     origin: p.origin || 'preview', createdAt: p.createdAt, alt: p.alt || '', image: p.image || '', images: p.photos?.length > 1 ? p.photos.map(m => `/api/media?id=${m.id}`) : Array.isArray(p.images) && p.images.length > 1 ? p.images : [],
     avatar: archiveAvatar(p) || personAvatar(author), verified: !!author?.verified, attachmentMissing: !!p.attachmentMissing,
@@ -241,7 +243,7 @@ function projectPost(p, me, state, ctx) {
     reactedBy: reactorNames(p, me, ctx),
     comments: (p.comments || []).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), text: c.text, media: c.media ? { url: `/api/media?id=${c.media.id}`, kind: 'image' } : null, sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
       parentId: c.parentId || '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), own: c.authorKey === ctx.myKey })),
-    editedAt: p.editedAt || 0, saved: (p.saves || []).includes(me.id), commentsClosed: !!p.authorId && !canComment(state, me.id, p.authorId),
+    editedAt: p.editedAt || 0, saved: (p.saves || []).includes(me.id), commentsClosed: (!!p.authorId && !canComment(state, me.id, p.authorId)) || (!!page && page.allowComments === false && !pageRole(page, ctx.accountsById.get(me.id))),
     poll: p.poll ? { options: p.poll.options, counts: p.poll.options.map((_, i) => Object.values(p.poll.votes).filter(v => v === i).length), voted: p.poll.votes[me.id] ?? null } : null
   };
 }
@@ -393,6 +395,10 @@ function notificationItems(state, me, ctx) {
       if (replies.length) { const last = replies.at(-1); items.push({ id: `reply:${p.id}`, kind: 'reply', text: `${nameOf(last.authorKey)} respondeu seu comentário: "${last.text.slice(0, 80)}"`, avatar: avatarOfKey(ctx, last.authorKey), href, createdAt: last.createdAt }); }
     }
   }
+  for (const pn of state.pageNotices || []) {
+    if (pn.userId !== me.id) continue;
+    items.push({ id: `page:${pn.id}`, kind: 'page', text: `${pn.title} — ${pn.body}`, avatar: '', href: pn.href || '/paginas/', createdAt: pn.createdAt });
+  }
   const mine = ctx.accountsById.get(me.id);
   items.sort((a, b) => Number(!!b.actionable) - Number(!!a.actionable) || b.createdAt - a.createdAt);
   return items.filter(i => i.actionable || wantsNotice(mine, i.kind)).slice(0, 60).map(i => ({ ...i, unread: !!i.actionable || i.createdAt > seenAt }));
@@ -477,7 +483,8 @@ function snapshot(state, me) {
   const primaryGroup = communities.find(c => c.id === 'avaliacao-casa-opy');
   if (pick?.inPage) { const inPage = posts.find(p => p.id === pick.post.id); if (inPage) inPage.sponsored = tag; }
   const presence = presenceMap(new Set([myKey, ...posts.map(p => p.authorKey), ...(directory || []).map(d => d.key), ...(chatView.conversations || []).map(c => c.key)]), ctx.accountsById);
-  return { presence, me: { ...me, availability: (ctx.accountsById.get(me.id)?.availability) || '', muted: state.mutes?.[myKey] || [] }, reactionSet: reactionSet(state), reactionAll: reactionConfig(state).map(r => ({ id: r.id, label: r.label, ...(r.mediaId ? { mediaId: r.mediaId } : {}) })), usernameInfo: usernameInfo((state.accounts || []).find(a => a.id === me.id) || {}, state), i18n: i18nFor(state, (state.accounts || []).find(a => a.id === me.id)), announcements: announcementsFor(state, me), posts, postsHasMore: page.hasMore, stories, dms, directory, communities, unreadChatCount, unreadNotifications: notificationItems(state, me, ctx).filter(i => i.unread).length, pushPublicKey: pushPublicKey(), liveEnabled: liveEnabled(), lives: liveNow(state, me), povos: povosOf(state), sponsored, group: { joined: primaryGroup ? primaryGroup.joined : !!state.interests[me.id], count: primaryGroup ? primaryGroup.membersCount : Object.values(state.interests).filter(Boolean).length }, saberes, music, submissions, etnia, iaraTickets: iaraTickets(state, me.id),
+  const activeLvl = effectiveLevel(state, ctx.accountsById.get(me.id));
+  return { presence, me: { ...me, role: activeLvl || me.role, availability: (ctx.accountsById.get(me.id)?.availability) || '', muted: state.mutes?.[myKey] || [] }, reactionSet: reactionSet(state), reactionAll: reactionConfig(state).map(r => ({ id: r.id, label: r.label, ...(r.mediaId ? { mediaId: r.mediaId } : {}) })), usernameInfo: usernameInfo((state.accounts || []).find(a => a.id === me.id) || {}, state), i18n: i18nFor(state, (state.accounts || []).find(a => a.id === me.id)), announcements: announcementsFor(state, me), posts, postsHasMore: page.hasMore, stories, dms, directory, communities, unreadChatCount, unreadNotifications: notificationItems(state, me, ctx).filter(i => i.unread).length, pushPublicKey: pushPublicKey(), liveEnabled: liveEnabled(), lives: liveNow(state, me), povos: povosOf(state), sponsored, group: { joined: primaryGroup ? primaryGroup.joined : !!state.interests[me.id], count: primaryGroup ? primaryGroup.membersCount : Object.values(state.interests).filter(Boolean).length }, saberes, music, submissions, etnia, iaraTickets: iaraTickets(state, me.id),
     myPages: postablePages(state, (state.accounts || []).find(a => a.id === me.id)),
     rail: { events: upcomingEvents(state), saberes: (saberesView(state, me, new URLSearchParams()).trilhas || []).slice(0, 3).map(t => ({ id: t.id, title: t.title, povo: t.povo || '', cover: t.cover, lessonsCount: t.lessonsCount })) } };
 }
@@ -1019,7 +1026,7 @@ export default async function handler(req, res) {
     const rotateActions = ['contact_update'];
     const rotatedSession = rotateActions.includes(body.action) ? await createSession(signedIn.id, secret) : null;
     if (rotatedSession) stampSession(rotatedSession.session, req.headers['user-agent']);
-    let removedIds = [], saberResult = null, marketResult = null, callResult = null, adminResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
+    let removedIds = [], saberResult = null, marketResult = null, callResult = null, adminResult = null, pageResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
     const idOf = key => /^id:/.test(key || '') ? key.slice(3) : null;
     const { data } = await transact(state => {
       removedIds = [];
@@ -1037,7 +1044,7 @@ export default async function handler(req, res) {
       if (adminActions.includes(body.action)) { adminResult = adminAction(state, currentAccount, body, process.env, Date.now(), upload); if (adminResult.removedIds) removedIds.push(...adminResult.removedIds); return; }
       if (i18nActions.includes(body.action)) { i18nAction(state, currentAccount, body); return; }
       if (pushActions.includes(body.action)) { pushAction(state, me, body); return; }
-      if (pageActions.includes(body.action)) { const r = pageAction(state, currentAccount, body, upload); if (r.removedIds) removedIds.push(...r.removedIds); return; }
+      if (pageActions.includes(body.action)) { pageResult = pageAction(state, currentAccount, body, upload); if (pageResult?.removedIds) removedIds.push(...pageResult.removedIds); return; }
       if (extrasActions.includes(body.action)) { const r = extrasAction(state, currentAccount, body, upload); if (r.removedIds) removedIds.push(...r.removedIds); activeMe = member(currentAccount); return; }
       if (accountActions.includes(body.action)) {
         accountResult = accountAction(state, currentAccount, body, session.id);
@@ -1155,14 +1162,20 @@ export default async function handler(req, res) {
         case 'publish': {
           if (capacity('publicações', state.posts.length, Number(process.env.OPY_MAX_POSTS) || 500000)) fail(409, 'A rede atingiu o limite de publicações deste servidor. Remova uma publicação sua para continuar.');
           postBudget(state, me);
-          let targetCommunity = null, asPage = null;
+          let targetCommunity = null, asPage = null, visitorPagePost = false;
           if (typeof body.pageId === 'string' && body.pageId) {
             asPage = (state.pages || []).find(p => p.id === body.pageId);
-            if (!canPostAsPage(asPage, currentAccount)) fail(403, 'Só quem cria ou administra a Página publica em nome dela.');
+            if (body.visitorPost) {
+              if (!asPage || !isPagePublic(asPage)) fail(404, 'Página não encontrada.');
+              if (!asPage.allowVisitorPosts && !canPostAsPage(asPage, currentAccount)) fail(403, 'Esta página não permite publicações de visitantes.');
+              visitorPagePost = !canPostAsPage(asPage, currentAccount);
+            } else {
+              if (!canPostAsPage(asPage, currentAccount)) fail(403, 'Só quem cria ou administra uma Página aprovada publica em nome dela.');
+            }
           } else if (typeof body.communityId === 'string' && body.communityId.trim()) {
             targetCommunity = canPostInCommunity(state, me, body.communityId.trim());
           }
-          state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', feeling: body.feeling || '', location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
+          state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', feeling: body.feeling || '', location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
           { const created = state.posts[0]; const ids = mentionsIn(state, created.text, me.id).filter(id => visible(created, { id }, state));
             if (ids.length) { created.mentions = ids; mentionNotice = { to: ids, payload: { title: `${me.name} mencionou você`, body: created.text.slice(0, 120), href: `/#post-${created.id}`, tag: `mention-${created.id}` } }; } }
           break;
@@ -1216,7 +1229,9 @@ export default async function handler(req, res) {
         }
         case 'comment':
           { const cc = post.communityId && (state.communities || []).find(x => x.id === post.communityId);
-            if (cc?.commentsOff && !(cc.admins || []).includes(`id:${me.id}`) && !(cc.moderators || []).includes(`id:${me.id}`)) fail(403, 'Os comentários estão desligados nesta comunidade.'); }
+            if (cc?.commentsOff && !(cc.admins || []).includes(`id:${me.id}`) && !(cc.moderators || []).includes(`id:${me.id}`)) fail(403, 'Os comentários estão desligados nesta comunidade.');
+            const pg = post.pageId && (state.pages || []).find(x => x.id === post.pageId);
+            if (pg && pg.allowComments === false && !pageRole(pg, currentAccount)) fail(403, 'Os comentários estão bloqueados nesta página.'); }
           if (post.authorId && !canComment(state, me.id, post.authorId)) fail(403, 'Quem publicou limitou quem pode comentar.');
           if (post.comments.length >= 60) fail(409, 'Esta publicação atingiu o limite de comentários na homologação.');
           {
@@ -1442,7 +1457,8 @@ export default async function handler(req, res) {
     if (accountResult?.deliver) deliverCode(accountResult.deliver).catch(() => {});
     if (accountResult?.exportData) { res.setHeader('Cache-Control', 'no-store'); return res.end(JSON.stringify({ export: accountResult.exportData })); }
     if (accountResult?.signOut) { res.setHeader('Set-Cookie', `opy_visitor=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookie()}`); return res.end(JSON.stringify({ signedOut: true })); }
-    if (boostResult?.silent) return res.end('{"ok":true}');
+    if (boostResult?.silent || pageResult?.silent) return res.end('{"ok":true}');
+    if (pageResult && pageActions.includes(body.action)) return res.end(JSON.stringify({ ok: true, ...pageResult }));
     if (planActions.includes(body.action) || boostActions.includes(body.action)) { const acc = data.accounts.find(a => a.id === activeMe.id); return res.end(JSON.stringify({ ...snapshot(data, activeMe), plans: { ...plansView(data, acc), finance: financeView(data, activeMe) } })); }
     if (accountActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ...(accountResult?.totp ? { totp: accountResult.totp } : {}), account: accountView(data, data.accounts.find(a => a.id === activeMe.id), activeSessionId) }));
     if (i18nActions.includes(body.action) && body.action !== 'set_locale') return res.end(JSON.stringify(i18nView(data, data.accounts.find(a => a.id === activeMe.id))));

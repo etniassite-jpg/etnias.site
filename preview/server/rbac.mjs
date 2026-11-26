@@ -1,0 +1,487 @@
+// RBAC administrativo (OPY Páginas v1.2 — Parte II §2.14 e §2.15):
+// 5 níveis hierárquicos + permissões individuais configuráveis + bloqueio administrativo independente da conta pessoal.
+import { randomUUID } from 'node:crypto';
+
+export const ADMIN_LEVELS = [
+  { id: 'superadmin', label: 'Superadministrador', rank: 5, description: 'Controle total do painel central e da equipe administrativa.' },
+  { id: 'admin', label: 'Administrador', rank: 4, description: 'Gestão administrativa geral, aprovação de páginas, categorias, denúncias e suspensões.' },
+  { id: 'moderator', label: 'Moderador', rank: 3, description: 'Moderação, análise de denúncias, advertências e suspensões autorizadas.' },
+  { id: 'analyst', label: 'Analista', rank: 2, description: 'Análise de solicitações de criação, pedido de correções e emissão de parecer.' },
+  { id: 'support', label: 'Suporte', rank: 1, description: 'Atendimento, consulta de solicitações e acompanhamento de correções.' }
+];
+
+export const ADMIN_PERMISSION_GROUPS = [
+  {
+    id: 'pages',
+    label: 'A. Gestão de páginas',
+    items: [
+      { id: 'pages_view', label: 'Consultar páginas cadastradas' },
+      { id: 'pages_edit_admin', label: 'Editar informações administrativas' },
+      { id: 'pages_approve', label: 'Aprovar solicitações' },
+      { id: 'pages_reject', label: 'Rejeitar solicitações' },
+      { id: 'pages_request_correction', label: 'Solicitar correções' },
+      { id: 'pages_activate', label: 'Ativar páginas' },
+      { id: 'pages_block', label: 'Bloquear páginas' },
+      { id: 'pages_unblock', label: 'Desbloquear páginas' }
+    ]
+  },
+  {
+    id: 'moderation',
+    label: 'B. Moderação',
+    items: [
+      { id: 'reports_view', label: 'Consultar denúncias' },
+      { id: 'reports_analyze', label: 'Analisar denúncias' },
+      { id: 'pages_warn', label: 'Aplicar advertências' },
+      { id: 'pages_suspend', label: 'Suspender páginas' },
+      { id: 'pages_unsuspend', label: 'Encerrar suspensões' },
+      { id: 'reports_escalate', label: 'Encaminhar ocorrências para análise superior' }
+    ]
+  },
+  {
+    id: 'categories',
+    label: 'C. Categorias e temas',
+    items: [
+      { id: 'categories_view', label: 'Consultar categorias' },
+      { id: 'categories_create', label: 'Criar categorias' },
+      { id: 'categories_edit', label: 'Editar categorias' },
+      { id: 'categories_toggle', label: 'Ativar ou desativar categorias' },
+      { id: 'themes_manage', label: 'Criar e editar temas' }
+    ]
+  },
+  {
+    id: 'stats',
+    label: 'D. Estatísticas e relatórios',
+    items: [
+      { id: 'stats_view', label: 'Consultar estatísticas gerais' },
+      { id: 'reports_export_view', label: 'Consultar relatórios' },
+      { id: 'data_export', label: 'Exportar dados' }
+    ]
+  },
+  {
+    id: 'team',
+    label: 'E. Equipe e permissões',
+    items: [
+      { id: 'team_view', label: 'Consultar integrantes' },
+      { id: 'team_add', label: 'Cadastrar integrantes' },
+      { id: 'team_edit_level', label: 'Alterar níveis' },
+      { id: 'team_grant_permissions', label: 'Conceder permissões' },
+      { id: 'team_block', label: 'Bloquear acessos' },
+      { id: 'team_reactivate', label: 'Reativar acessos' },
+      { id: 'audit_view', label: 'Consultar histórico administrativo' }
+    ]
+  }
+];
+
+export const ALL_PERMISSIONS = ADMIN_PERMISSION_GROUPS.flatMap(g => g.items.map(i => i.id));
+const PERM_SET = new Set(ALL_PERMISSIONS);
+const LEVEL_MAP = new Map(ADMIN_LEVELS.map(l => [l.id, l]));
+
+const permsFrom = list => Object.fromEntries(ALL_PERMISSIONS.map(p => [p, list.includes(p)]));
+
+export const LEVEL_PRESETS = {
+  superadmin: permsFrom(ALL_PERMISSIONS),
+  admin: permsFrom([
+    'pages_view', 'pages_edit_admin', 'pages_approve', 'pages_reject', 'pages_request_correction', 'pages_activate', 'pages_block', 'pages_unblock',
+    'reports_view', 'reports_analyze', 'pages_warn', 'pages_suspend', 'pages_unsuspend', 'reports_escalate',
+    'categories_view', 'categories_create', 'categories_edit', 'categories_toggle', 'themes_manage',
+    'stats_view', 'reports_export_view', 'data_export',
+    'team_view', 'audit_view'
+  ]),
+  moderator: permsFrom([
+    'pages_view',
+    'reports_view', 'reports_analyze', 'pages_warn', 'pages_suspend', 'reports_escalate',
+    'categories_view',
+    'stats_view',
+    'audit_view'
+  ]),
+  analyst: permsFrom([
+    'pages_view', 'pages_request_correction',
+    'categories_view',
+    'stats_view'
+  ]),
+  support: permsFrom([
+    'pages_view',
+    'categories_view'
+  ])
+};
+
+export const rbacActions = ['admin_team_add', 'admin_team_update', 'admin_team_block', 'admin_team_reactivate'];
+
+const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
+const cleanText = (v, max, required = false, label = 'campo') => {
+  const s = typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f<>]/g, ' ').replace(/[ \t]+/g, ' ').trim() : '';
+  if (required && !s) fail(400, `Preencha ${label}.`);
+  if (s.length > max) fail(400, `Use até ${max} caracteres em ${label}.`);
+  return s;
+};
+
+export const envAdmins = (env = process.env) =>
+  String(env?.OPY_ADMIN_USERNAMES || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+
+export const isEnvAdmin = (account, env = process.env) =>
+  !!account && envAdmins(env).includes(String(account.username || '').toLowerCase());
+
+export const levelRank = level => LEVEL_MAP.get(level)?.rank || 0;
+export const levelLabel = level => LEVEL_MAP.get(level)?.label || 'Membro';
+
+// Retorna registro administrativo efetivo da conta, respeitando bloqueio administrativo independente da conta pessoal.
+export function teamEntryOf(state, account, env = process.env) {
+  if (!account) return null;
+  const saved = state?.adminTeam?.[account.id] || null;
+  if (isEnvAdmin(account, env)) {
+    return {
+      accountId: account.id,
+      level: 'superadmin',
+      roleTitle: saved?.roleTitle || 'Superadministrador do servidor',
+      status: 'ativo',
+      perms: { ...LEVEL_PRESETS.superadmin },
+      overrides: {},
+      note: saved?.note || '',
+      addedAt: saved?.addedAt || account.createdAt || 0,
+      addedBy: saved?.addedBy || 'Servidor',
+      lastAccessAt: saved?.lastAccessAt || 0,
+      envAdmin: true
+    };
+  }
+  if (saved) {
+    const level = LEVEL_MAP.has(saved.level) ? saved.level : 'support';
+    const base = LEVEL_PRESETS[level] || LEVEL_PRESETS.support;
+    const overrides = saved.overrides && typeof saved.overrides === 'object' ? saved.overrides : {};
+    const perms = Object.fromEntries(ALL_PERMISSIONS.map(p => [p, typeof overrides[p] === 'boolean' ? overrides[p] : !!base[p]]));
+    return {
+      accountId: account.id,
+      level,
+      roleTitle: saved.roleTitle || levelLabel(level),
+      status: saved.status === 'bloqueado' ? 'bloqueado' : saved.status === 'convite' ? 'convite' : 'ativo',
+      perms,
+      overrides,
+      note: saved.note || '',
+      addedAt: saved.addedAt || account.createdAt || 0,
+      addedBy: saved.addedBy || '',
+      lastAccessAt: saved.lastAccessAt || 0,
+      blockedReason: saved.blockedReason || '',
+      blockedAt: saved.blockedAt || 0,
+      blockedBy: saved.blockedBy || '',
+      envAdmin: false
+    };
+  }
+  if (account.role === 'admin' || account.role === 'moderator') {
+    const level = account.role === 'admin' ? 'admin' : 'moderator';
+    return {
+      accountId: account.id,
+      level,
+      roleTitle: levelLabel(level),
+      status: 'ativo',
+      perms: { ...LEVEL_PRESETS[level] },
+      overrides: {},
+      note: '',
+      addedAt: account.createdAt || 0,
+      addedBy: 'Legado',
+      lastAccessAt: 0,
+      envAdmin: false
+    };
+  }
+  return null;
+}
+
+export function activeTeamEntry(state, account, env = process.env) {
+  const entry = teamEntryOf(state, account, env);
+  if (!entry || entry.status === 'bloqueado') return null;
+  return entry;
+}
+
+export function effectiveLevel(state, account, env = process.env) {
+  return activeTeamEntry(state, account, env)?.level || '';
+}
+
+export function effectivePerms(state, account, env = process.env) {
+  const entry = activeTeamEntry(state, account, env);
+  return entry ? entry.perms : Object.fromEntries(ALL_PERMISSIONS.map(p => [p, false]));
+}
+
+export function hasPerm(state, account, perm, env = process.env) {
+  const entry = activeTeamEntry(state, account, env);
+  if (!entry) return false;
+  if (entry.level === 'superadmin') return true;
+  return !!entry.perms[perm];
+}
+
+export function requirePerm(state, account, perm, env = process.env, message = 'Você não tem permissão para executar esta ação.') {
+  if (!hasPerm(state, account, perm, env)) fail(403, message);
+}
+
+export function touchAdminAccess(state, account, now = Date.now()) {
+  if (!state || !account) return;
+  if (state.adminTeam?.[account.id]) state.adminTeam[account.id].lastAccessAt = now;
+}
+
+export function countActiveSuperadmins(state, env = process.env) {
+  let count = 0;
+  for (const a of state.accounts || []) {
+    const entry = activeTeamEntry(state, a, env);
+    if (entry?.level === 'superadmin') count++;
+  }
+  return count;
+}
+
+function appendLog(state, actor, action, target, reason, extra = {}) {
+  state.adminLog ||= [];
+  state.adminLog.push({
+    id: randomUUID(),
+    at: Date.now(),
+    by: `id:${actor.id}`,
+    byName: actor.name,
+    action,
+    target,
+    reason,
+    scope: 'team',
+    ...extra
+  });
+  if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
+}
+
+function sanitizeOverrides(raw, actorEntry) {
+  if (!raw || typeof raw !== 'object') return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!PERM_SET.has(k) || typeof v !== 'boolean') continue;
+    // Princípio do menor acesso: ninguém concede um poder que não possui.
+    if (v && actorEntry.level !== 'superadmin' && !actorEntry.perms[k]) {
+      fail(403, 'Você não pode conceder uma permissão que não possui.');
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+export function teamView(state, viewer, env = process.env) {
+  const accounts = state.accounts || [];
+  const members = [];
+  for (const acc of accounts) {
+    const entry = teamEntryOf(state, acc, env);
+    if (!entry) continue;
+    const enabledCount = Object.values(entry.perms).filter(Boolean).length;
+    const history = (state.adminLog || [])
+      .filter(l => l.by === `id:${acc.id}`)
+      .slice(-30)
+      .reverse();
+    members.push({
+      accountId: acc.id,
+      userKey: `id:${acc.id}`,
+      name: acc.name,
+      username: acc.username || '',
+      avatar: acc.avatarUrl || (acc.avatarId ? `/api/media?id=${acc.avatarId}` : ''),
+      level: entry.level,
+      levelLabel: levelLabel(entry.level),
+      roleTitle: entry.roleTitle,
+      status: entry.status,
+      perms: entry.perms,
+      overrides: entry.overrides,
+      enabledPermsCount: enabledCount,
+      totalPermsCount: ALL_PERMISSIONS.length,
+      note: entry.note,
+      addedAt: entry.addedAt,
+      addedBy: entry.addedBy,
+      lastAccessAt: entry.lastAccessAt,
+      blockedReason: entry.blockedReason || '',
+      blockedAt: entry.blockedAt || 0,
+      blockedBy: entry.blockedBy || '',
+      envAdmin: entry.envAdmin,
+      history
+    });
+  }
+  members.sort((a, b) => levelRank(b.level) - levelRank(a.level) || a.name.localeCompare(b.name, 'pt-BR'));
+  const candidates = accounts
+    .filter(a => !teamEntryOf(state, a, env))
+    .slice(0, 120)
+    .map(a => ({ id: a.id, userKey: `id:${a.id}`, name: a.name, username: a.username || '' }));
+  return {
+    levels: ADMIN_LEVELS,
+    permissionGroups: ADMIN_PERMISSION_GROUPS,
+    presets: LEVEL_PRESETS,
+    members,
+    candidates,
+    viewerLevel: effectiveLevel(state, viewer, env),
+    viewerPerms: effectivePerms(state, viewer, env)
+  };
+}
+
+export function rbacAction(state, actor, body, env = process.env, now = Date.now()) {
+  const actorEntry = activeTeamEntry(state, actor, env);
+  if (!actorEntry) fail(403, 'Acesso administrativo necessário.');
+  state.adminTeam ||= {};
+
+  const resolveAccount = () => {
+    const id = String(body.accountId || '').trim() || String(body.userKey || '').replace(/^id:/, '').trim();
+    const username = String(body.username || '').replace(/^@+/, '').trim().toLowerCase();
+    const acc = (state.accounts || []).find(a => (id && a.id === id) || (username && (a.username || '').toLowerCase() === username));
+    if (!acc) fail(404, 'Usuário não encontrado no Etnias.');
+    return acc;
+  };
+
+  if (body.action === 'admin_team_add') {
+    requirePerm(state, actor, 'team_add', env, 'Você não tem permissão para cadastrar integrantes na equipe.');
+    const target = resolveAccount();
+    if (target.id === actor.id) fail(400, 'Você não pode alterar as próprias permissões administrativas.');
+    if (isEnvAdmin(target, env)) fail(409, 'Esta conta já é superadministradora do servidor.');
+    const existing = teamEntryOf(state, target, env);
+    if (existing && state.adminTeam[target.id]) fail(409, 'Esta pessoa já faz parte da equipe administrativa. Use Editar integrante.');
+
+    const level = String(body.level || '');
+    if (!LEVEL_MAP.has(level)) fail(400, 'Selecione um nível administrativo válido.');
+    if (levelRank(level) >= levelRank(actorEntry.level) && actorEntry.level !== 'superadmin') {
+      fail(403, 'Você só pode atribuir níveis inferiores ao seu.');
+    }
+    if (level === 'superadmin' && actorEntry.level !== 'superadmin') {
+      fail(403, 'Somente um superadministrador pode adicionar outro superadministrador.');
+    }
+    const status = ['ativo', 'convite'].includes(body.status) ? body.status : 'ativo';
+    const roleTitle = cleanText(body.roleTitle, 80, false, 'função') || levelLabel(level);
+    const note = cleanText(body.note, 300, false, 'observação interna');
+    const overrides = sanitizeOverrides(body.overrides, actorEntry);
+    if (Object.keys(overrides).length && !hasPerm(state, actor, 'team_grant_permissions', env)) {
+      fail(403, 'Você não tem permissão para personalizar poderes individuais.');
+    }
+
+    state.adminTeam[target.id] = {
+      level,
+      roleTitle,
+      status,
+      overrides,
+      note,
+      addedAt: now,
+      addedBy: actor.name,
+      lastAccessAt: 0
+    };
+    // Mantém compatibilidade com campos legados para rotas existentes.
+    if (level === 'superadmin' || level === 'admin') target.role = 'admin';
+    else if (level === 'moderator') target.role = 'moderator';
+    else delete target.role;
+
+    appendLog(state, actor, 'Integrante adicionado à equipe', target.name, note || `Nível: ${levelLabel(level)}`, {
+      targetId: target.id, before: existing?.level || 'membro', after: level
+    });
+    return {};
+  }
+
+  if (body.action === 'admin_team_update') {
+    const target = resolveAccount();
+    if (target.id === actor.id) fail(400, 'Nenhum integrante pode alterar ou elevar as próprias permissões.');
+    if (isEnvAdmin(target, env)) fail(403, 'Superadministradores definidos no servidor não podem ser editados pelo painel.');
+    const prev = teamEntryOf(state, target, env);
+    if (!prev) fail(404, 'Integrante não encontrado na equipe administrativa.');
+    if (levelRank(prev.level) >= levelRank(actorEntry.level) && actorEntry.level !== 'superadmin') {
+      fail(403, 'Você não pode alterar um integrante de nível igual ou superior ao seu.');
+    }
+
+    const nextLevel = body.level !== undefined ? String(body.level) : prev.level;
+    if (!LEVEL_MAP.has(nextLevel)) fail(400, 'Nível administrativo inválido.');
+    if (nextLevel !== prev.level) {
+      requirePerm(state, actor, 'team_edit_level', env, 'Você não tem permissão para alterar níveis administrativos.');
+      if (nextLevel === 'superadmin' && actorEntry.level !== 'superadmin') fail(403, 'Somente superadministradores podem promover a superadministrador.');
+      if (levelRank(nextLevel) >= levelRank(actorEntry.level) && actorEntry.level !== 'superadmin') fail(403, 'Não é possível atribuir um nível igual ou superior ao seu.');
+      if (prev.level === 'superadmin' && nextLevel !== 'superadmin' && countActiveSuperadmins(state, env) <= 1) {
+        fail(400, 'Não é possível rebaixar o último superadministrador ativo.');
+      }
+    }
+
+    let overrides = prev.overrides || {};
+    if (body.overrides !== undefined) {
+      requirePerm(state, actor, 'team_grant_permissions', env, 'Você não tem permissão para alterar permissões individuais.');
+      overrides = sanitizeOverrides(body.overrides, actorEntry);
+    }
+    const roleTitle = body.roleTitle !== undefined ? (cleanText(body.roleTitle, 80, false, 'função') || levelLabel(nextLevel)) : prev.roleTitle;
+    const note = body.note !== undefined ? cleanText(body.note, 300, false, 'observação interna') : prev.note;
+    const reason = cleanText(body.reason, 300, false, 'justificativa');
+
+    state.adminTeam[target.id] = {
+      level: nextLevel,
+      roleTitle,
+      status: prev.status,
+      overrides,
+      note,
+      addedAt: prev.addedAt || now,
+      addedBy: prev.addedBy || actor.name,
+      lastAccessAt: prev.lastAccessAt || 0,
+      ...(prev.blockedReason ? { blockedReason: prev.blockedReason, blockedAt: prev.blockedAt, blockedBy: prev.blockedBy } : {})
+    };
+    if (prev.status !== 'bloqueado') {
+      if (nextLevel === 'superadmin' || nextLevel === 'admin') target.role = 'admin';
+      else if (nextLevel === 'moderator') target.role = 'moderator';
+      else delete target.role;
+    }
+
+    appendLog(state, actor, 'Permissões de integrante atualizadas', target.name, reason || `Nível: ${levelLabel(nextLevel)}`, {
+      targetId: target.id, before: prev.level, after: nextLevel
+    });
+    return {};
+  }
+
+  if (body.action === 'admin_team_block') {
+    requirePerm(state, actor, 'team_block', env, 'Você não tem permissão para bloquear acessos administrativos.');
+    const target = resolveAccount();
+    if (target.id === actor.id) fail(400, 'Você não pode bloquear o próprio acesso administrativo.');
+    if (isEnvAdmin(target, env)) fail(403, 'Superadministradores definidos no servidor não podem ser bloqueados pelo painel.');
+    const prev = teamEntryOf(state, target, env);
+    if (!prev) fail(404, 'Integrante não encontrado na equipe administrativa.');
+    if (prev.status === 'bloqueado') fail(409, 'O acesso administrativo desta pessoa já está bloqueado.');
+    if (levelRank(prev.level) >= levelRank(actorEntry.level) && actorEntry.level !== 'superadmin') {
+      fail(403, 'Você não pode bloquear um integrante de nível igual ou superior ao seu.');
+    }
+    if (prev.level === 'superadmin' && countActiveSuperadmins(state, env) <= 1) {
+      fail(400, 'Não é possível bloquear o último superadministrador ativo.');
+    }
+    const reason = cleanText(body.reason, 300, true, 'o motivo do bloqueio administrativo');
+
+    state.adminTeam[target.id] = {
+      level: prev.level,
+      roleTitle: prev.roleTitle,
+      status: 'bloqueado',
+      overrides: prev.overrides || {},
+      note: prev.note || '',
+      addedAt: prev.addedAt || now,
+      addedBy: prev.addedBy || actor.name,
+      lastAccessAt: prev.lastAccessAt || 0,
+      blockedReason: reason,
+      blockedAt: now,
+      blockedBy: actor.name
+    };
+    // Remove papel legado imediatamente sem suspender a conta pessoal da rede social!
+    delete target.role;
+
+    appendLog(state, actor, 'Acesso administrativo bloqueado', target.name, reason, {
+      targetId: target.id, before: 'ativo', after: 'bloqueado'
+    });
+    return {};
+  }
+
+  if (body.action === 'admin_team_reactivate') {
+    requirePerm(state, actor, 'team_reactivate', env, 'Você não tem permissão para reativar acessos administrativos.');
+    const target = resolveAccount();
+    const prev = teamEntryOf(state, target, env);
+    if (!prev || prev.status !== 'bloqueado') fail(409, 'Este integrante não está com o acesso bloqueado.');
+    if (levelRank(prev.level) >= levelRank(actorEntry.level) && actorEntry.level !== 'superadmin') {
+      fail(403, 'Você não pode reativar um integrante de nível igual ou superior ao seu.');
+    }
+    const reason = cleanText(body.reason, 300, false, 'justificativa');
+    state.adminTeam[target.id] = {
+      level: prev.level,
+      roleTitle: prev.roleTitle,
+      status: 'ativo',
+      overrides: prev.overrides || {},
+      note: prev.note || '',
+      addedAt: prev.addedAt || now,
+      addedBy: prev.addedBy || actor.name,
+      lastAccessAt: prev.lastAccessAt || 0
+    };
+    if (prev.level === 'superadmin' || prev.level === 'admin') target.role = 'admin';
+    else if (prev.level === 'moderator') target.role = 'moderator';
+
+    appendLog(state, actor, 'Acesso administrativo reativado', target.name, reason || 'Acesso reativado', {
+      targetId: target.id, before: 'bloqueado', after: 'ativo'
+    });
+    return {};
+  }
+
+  fail(400, 'Ação de equipe desconhecida.');
+}

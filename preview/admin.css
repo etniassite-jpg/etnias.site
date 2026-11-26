@@ -130,3 +130,39 @@ body[data-preview-route=admin] .preview-page>h1{display:none}
 :root[data-theme=dark] .adm-table th{background:var(--color-surface-subtle);color:var(--color-text-secondary)}
 :root[data-theme=dark] .adm-code{background:var(--color-surface-subtle);color:var(--color-text-primary)}
 :root[data-theme=dark] .adm-btn.is-primary,:root[data-theme=dark] .adm-tab[aria-current=true]{background:#b07c4f;color:#1b140f;border-color:#b07c4f}
+/* Painel Administrativo Central — OPY Páginas v1.2 */
+.opy-adm-subnav{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px;padding:8px;border:1px solid var(--color-border-subtle);border-radius:14px;background:var(--color-surface)}
+.opy-adm-subtab{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:999px;background:var(--color-surface-subtle);color:var(--color-text-secondary);font-size:13px;font-weight:600;cursor:pointer}
+.opy-adm-subtab:hover{background:var(--color-surface-muted);color:var(--color-text-primary)}
+.opy-adm-subtab[aria-current=true]{background:#b84a27;border-color:#b84a27;color:#fff}
+.opy-req-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(300px,1fr);gap:14px;margin-top:12px;align-items:start}
+@media(max-width:960px){.opy-req-grid{grid-template-columns:1fr}}
+.opy-req-col{display:grid;gap:12px}
+.opy-req-block h3{margin:0 0 10px}
+.opy-dl{margin:0;display:grid;gap:8px}
+.opy-dl>div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;padding-bottom:6px;border-bottom:1px solid var(--color-border-subtle);font-size:14px}
+.opy-dl>div:last-child{border-bottom:0;padding-bottom:0}
+.opy-dl dt{color:var(--color-text-secondary);font-weight:600}
+.opy-dl dd{margin:0;color:var(--color-text-primary);overflow-wrap:anywhere}
+@media(max-width:560px){.opy-dl>div{grid-template-columns:1fr;gap:2px}}
+.opy-page-preview{border:1px solid var(--color-border-strong);border-radius:14px;overflow:hidden;background:var(--color-surface-subtle);padding-bottom:12px}
+.opy-prev-cover{height:108px;background:linear-gradient(135deg,#31261d,#b07c4f);overflow:hidden}
+.opy-prev-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.opy-prev-head{display:flex;align-items:center;gap:12px;padding:0 14px;margin-top:-24px}
+.opy-prev-av{width:56px;height:56px;flex:0 0 56px;border-radius:50%;border:3px solid var(--color-surface);background:#b84a27;color:#fff;display:grid;place-items:center;font-weight:700;font-size:20px;overflow:hidden}
+.opy-prev-av img{width:100%;height:100%;object-fit:cover}
+.opy-prev-bio{margin:10px 14px 4px;font-weight:600;color:var(--color-text-primary)}
+.opy-page-preview .adm-muted{margin:4px 14px 0}
+.opy-cat-card{margin-bottom:12px}
+.opy-theme-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.opy-theme-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--color-border-strong);border-radius:999px;background:var(--color-surface-subtle);font-size:13px;font-weight:600;color:var(--color-text-primary)}
+.opy-theme-chip.is-off{opacity:.55;text-decoration:line-through}
+.opy-mini-btn{min-height:24px!important;padding:2px 6px!important;font-size:12px!important;border-radius:999px!important}
+.opy-team-dialog{width:min(760px,96vw);max-height:90dvh;overflow:auto;background:var(--color-surface)}
+.opy-perms-box{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.opy-perm-group{margin:0;padding:10px 12px;border:1px solid var(--color-border-subtle);border-radius:12px;background:var(--color-surface-subtle);display:grid;gap:6px}
+.opy-perm-group legend{padding:0 6px;font-size:12px;font-weight:700;color:var(--color-text-secondary);text-transform:uppercase}
+.opy-perm-item{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;font-size:13px!important;font-weight:500!important;cursor:pointer}
+.opy-perm-item input[type=checkbox]{width:18px;height:18px;accent-color:#b84a27;flex:0 0 18px}
+:root[data-theme=dark] .adm-dialog{background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border-strong)}
+:root[data-theme=dark] .adm-form input,:root[data-theme=dark] .adm-form textarea,:root[data-theme=dark] .adm-form select,:root[data-theme=dark] .adm-dialog input,:root[data-theme=dark] .adm-dialog textarea,:root[data-theme=dark] .adm-dialog select,:root[data-theme=dark] .adm-inline input,:root[data-theme=dark] .adm-inline select{background:var(--color-surface-subtle);color:var(--color-text-primary);border-color:var(--color-border-strong)}

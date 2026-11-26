@@ -4,6 +4,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { profileAccess } from './account.mjs';
 import { marketList, marketDetail, MARKET_CATEGORIES } from './mercado.mjs';
+import { allPageEvents } from './pages.mjs';
 
 const file = new URL('legado-areas.json', import.meta.url);
 const data = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
@@ -23,10 +24,10 @@ export function areaView(state, me, params) {
   const allowed = item => { const a = authorOf(item); return !a || profileAccess(state, me.id, a.id) !== 'none'; };
   const strip = ({ id, ...a }) => a;
   const items = (data[type] || []).filter(allowed);
-  // Mercado: anúncios dos membros (id texto) vêm antes dos recuperados do 1.0 (id numérico), com a mesma busca e categorias.
+  // Mercado: anúncios dos membros; Eventos: eventos das Páginas aprovadas integrados à área geral de Eventos.
   const rawId = String(params.get('id') || '');
   if (type === 'mercado' && rawId && !/^\d+$/.test(rawId)) return { type, ...marketDetail(state, me, rawId) };
-  const members = type === 'mercado' ? marketList(state, me) : [];
+  const members = type === 'mercado' ? marketList(state, me) : type === 'eventos' ? allPageEvents(state) : [];
   const id = Number(rawId);
   if (id) {
     const item = items.find(x => x.id === id);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pageAction, pageView, pagesList } from '../../preview/server/pages.mjs';
+import { opyPagesAdminAction } from '../../preview/server/opy-pages-admin.mjs';
 
 const mk = (username, extra = {}) => ({ id: crypto.randomUUID(), username, name: username, ...extra });
 const fresh = () => { const dono = mk('dono'), admin = mk('adm'), mod = mk('mod'), fora = mk('fora'); return { dono, admin, mod, fora, state: { accounts: [dono, admin, mod, fora], posts: [], pages: [] } }; };
@@ -38,7 +39,11 @@ test('página: quem não administra não edita, não muda equipe nem apaga (IDOR
 });
 test('página: seguidores, estatísticas só para a equipe, agenda e RSVP', () => {
   const { dono, fora, state } = fresh();
+  const chefe = mk('chefe', { role: 'admin' }); state.accounts.push(chefe);
   const { pageId } = pageAction(state, dono, { action: 'page_create', name: 'Coletivo Maracá' });
+  // Antes da aprovação central (v1.2), visitantes não seguem nem veem a página.
+  rejects(() => pageAction(state, fora, { action: 'page_follow', pageId }), 404);
+  opyPagesAdminAction(state, chefe, { action: 'opy_page_approve', pageId, reason: 'Aprovada no teste' });
   pageAction(state, fora, { action: 'page_follow', pageId });
   pageAction(state, dono, { action: 'page_event_save', pageId, title: 'Festival', startsAt: Date.now() + 864e5, place: 'Praça' });
   const eid = pageView(state, me(dono), pageId).events[0].id;

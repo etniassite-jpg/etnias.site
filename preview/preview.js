@@ -792,6 +792,7 @@ function paintAnnouncements(){
   if(state.me.role){const a=make('a','Centro de gestão');a.href='/admin/';a.setAttribute('role','menuitem');staff.append(a);}
   if(state.i18n?.translates?.length){const a=make('a','Traduções');a.href='/admin/#traducoes';a.setAttribute('role','menuitem');staff.append(a);}}
  const liveLink=$('[data-opy-live-link]');if(liveLink)liveLink.hidden=!state?.liveEnabled;
+ for(const m of document.querySelectorAll('[data-opy-admin-link]'))m.hidden=!state?.me?.role;
  const feed=$('#preview-feed');if(!feed)return;
  let box=$('#opy-announcements');if(!box){box=make('div');box.id='opy-announcements';const host=$('.feed-chips')||feed;host.before(box);}
  box.replaceChildren(...(state.announcements||[]).map(a=>{const card=make('aside',undefined,'opy-announcement');card.setAttribute('aria-label','Comunicado');const body=make('div');body.append(make('strong',a.title),make('p',a.text));if(a.link){const l=make('a','Saiba mais');l.href=a.link;body.append(l);}const close=make('button','✕');close.type='button';close.setAttribute('aria-label','Fechar comunicado');close.onclick=()=>change({action:'announcement_dismiss',id:a.id}).catch(e=>showError(e.message));card.append(body,close);return card;}));
@@ -1759,11 +1760,11 @@ function areaList(type,meta,d,q,cat){
  box.append(head);
  if(!d.items.length){box.append(emptyState(meta.vazio,q?'Tente outra palavra.':'Ainda não há itens nesta área.',[]));return box;}
  const grid=make('div',undefined,'area-grid area-grid-'+type);
- for(const x of d.items){const a=make('a',undefined,'area-card');a.href=areaLink(type,{id:String(x.id),q:'',categoria:''});
+ for(const x of d.items){const a=make('a',undefined,'area-card');a.href=x.pageEvent&&x.href?x.href:areaLink(type,{id:String(x.id),q:'',categoria:''});
   const cover=areaCover(x);const fig=make('div',undefined,'area-card-cover');const noCover=()=>{fig.classList.add('is-empty');fig.replaceChildren(make('span',(x.title||'?').trim().slice(0,1).toLocaleUpperCase('pt-BR'),'area-card-initial'));};if(cover){const img=make('img');img.src=cover;img.alt='';img.loading='lazy';img.decoding='async';img.onerror=noCover;fig.append(img);}else noCover();
-  if(type==='mercado'&&x.sold)fig.append(make('span','Vendido','area-badge'));if(type==='empregos'&&!x.open)fig.append(make('span','Encerrada','area-badge'));
+  if(type==='mercado'&&x.sold)fig.append(make('span','Vendido','area-badge'));if(type==='mercado'&&x.page)fig.append(make('span','Loja · '+x.page.name,'area-badge'));if(type==='eventos'&&x.pageEvent)fig.append(make('span','Página · '+x.pageName,'area-badge'));if(type==='empregos'&&!x.open)fig.append(make('span','Encerrada','area-badge'));
   const body=make('div',undefined,'area-card-body');
-  const line=type==='mercado'?(x.member?x.price:areaMoney(x.price,x.currency)):type==='eventos'?areaDate(x.start):type==='coletas'?'Meta '+areaMoney(x.goal,'BRL'):type==='filmes'?[x.genre,x.release].filter(Boolean).join(' · '):type==='empregos'?[x.type,x.location].filter(Boolean).join(' · '):[x.category,x.createdAt?areaDate(x.createdAt):''].filter(Boolean).join(' · ');
+  const line=type==='mercado'?(x.member?x.price:areaMoney(x.price,x.currency)):type==='eventos'?areaDate(x.startsAt||x.start):type==='coletas'?'Meta '+areaMoney(x.goal,'BRL'):type==='filmes'?[x.genre,x.release].filter(Boolean).join(' · '):type==='empregos'?[x.type,x.location].filter(Boolean).join(' · '):[x.category,x.createdAt?areaDate(x.createdAt):''].filter(Boolean).join(' · ');
   if(line)body.append(noI18n(make('small',line,'area-card-meta')));body.append(noI18n(make('strong',x.title)));if(x.excerpt)body.append(noI18n(make('p',x.excerpt,'area-card-excerpt')));
   if(x.rating?.count)body.append(make('small',marketStars(x.rating),'area-card-rating'));
   if(x.author)body.append(make('small',x.author.name,'area-card-who'));

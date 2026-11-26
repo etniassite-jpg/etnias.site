@@ -5,6 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import { profileAccess } from './account.mjs';
 import { log } from './admin.mjs';
+import { canPostAsPage, pageAvatar } from './pages.mjs';
+import { isPagePublic } from './opy-pages-admin.mjs';
 
 export const marketActions = ['market_save', 'market_delete', 'market_review'];
 export const MARKET_CATEGORIES = ['Artesanato', 'Arte e grafismo', 'Alimentos', 'Livros e música', 'Serviços', 'Outros'];
@@ -20,7 +22,12 @@ function text(value, max, label, required = true) {
 }
 const listOf = state => (state.market ||= []);
 const isStaff = me => me.role === 'admin' || me.role === 'moderator';
-const visible = (state, me, x) => profileAccess(state, me.id, x.sellerId) !== 'none';
+const pageOfListing = (state, x) => x.pageId ? (state.pages || []).find(p => p.id === x.pageId) : null;
+const visible = (state, me, x) => {
+  if (x.pageId) { const pg = pageOfListing(state, x); if (!pg || !isPagePublic(pg)) return false; }
+  return profileAccess(state, me.id, x.sellerId) !== 'none';
+};
+const pageBadge = (state, x) => { const pg = pageOfListing(state, x); return pg ? { id: pg.id, name: pg.name, avatar: pageAvatar(pg), href: `/paginas/?p=${encodeURIComponent(pg.id)}` } : null; };
 const photoUrl = m => `/api/media?id=${m.id}`;
 function person(state, id) {
   const a = (state.accounts || []).find(x => x.id === id);
@@ -39,7 +46,7 @@ function findVisible(state, me, id) {
 export function marketList(state, me) {
   return listOf(state).filter(x => visible(state, me, x)).map(x => ({
     id: x.id, member: true, title: x.title, excerpt: x.description.replace(/\s+/g, ' ').slice(0, 180), description: x.description, category: x.category, price: x.price, location: x.location,
-    images: x.photos.map(photoUrl), createdAt: x.createdAt, author: person(state, x.sellerId), rating: rating(x)
+    images: x.photos.map(photoUrl), createdAt: x.createdAt, author: person(state, x.sellerId), page: pageBadge(state, x), rating: rating(x)
   }));
 }
 export function marketDetail(state, me, id) {
@@ -48,7 +55,7 @@ export function marketDetail(state, me, id) {
   const reviews = Object.entries(x.reviews || {}).filter(([who]) => profileAccess(state, me.id, who) !== 'none')
     .map(([who, r]) => ({ ...person(state, who), stars: r.stars, text: r.text, at: r.at, own: who === me.id })).filter(r => r.key).sort((a, b) => b.at - a.at);
   return {
-    item: { id: x.id, member: true, title: x.title, description: x.description, price: x.price, category: x.category, location: x.location, images: x.photos.map(photoUrl), photoIds: own ? x.photos.map(m => m.id) : [], createdAt: x.createdAt, updatedAt: x.updatedAt },
+    item: { id: x.id, member: true, title: x.title, description: x.description, price: x.price, category: x.category, location: x.location, pageId: x.pageId || '', page: pageBadge(state, x), images: x.photos.map(photoUrl), photoIds: own ? x.photos.map(m => m.id) : [], createdAt: x.createdAt, updatedAt: x.updatedAt },
     author: person(state, x.sellerId), own, canRemove: own || isStaff(me), rating: rating(x), reviews, myReview: x.reviews?.[me.id] || null, categoriesFixed: MARKET_CATEGORIES
   };
 }
@@ -69,9 +76,20 @@ export function marketAction(state, me, body, uploads = []) {
     if (body.keepPhotos != null && !Array.isArray(body.keepPhotos)) fail(400, 'Confira as fotos do anúncio.');
     const kept = editing ? editing.photos.filter(m => (body.keepPhotos || []).includes(m.id)) : [];
     if (kept.length + uploads.length > MAX_MARKET_PHOTOS) fail(400, `Escolha até ${MAX_MARKET_PHOTOS} fotos por anúncio.`);
+    let pageId = editing?.pageId || '';
+    if (body.pageId !== undefined) {
+      const pid = String(body.pageId || '').trim();
+      if (pid) {
+        const pg = (state.pages || []).find(p => p.id === pid);
+        const acc = (state.accounts || []).find(a => a.id === me.id);
+        if (!pg || !canPostAsPage(pg, acc)) fail(403, 'Só quem administra uma Página aprovada pode vincular produtos a ela.');
+        if (!pg.shopEnabled) fail(400, 'Ative o modo Loja nas configurações da página antes de cadastrar produtos.');
+        pageId = pg.id;
+      } else pageId = '';
+    }
     const fields = {
       title: text(body.title, 100, 'título'), description: text(body.description, 2000, 'descrição'), price: text(body.price, 40, 'preço'),
-      category, location: text(body.location, 80, 'cidade/UF', false),
+      category, location: text(body.location, 80, 'cidade/UF', false), ...(pageId ? { pageId } : { pageId: '' }),
       photos: [...kept, ...uploads.map(u => ({ id: u.id, kind: u.kind, name: u.name }))]
     };
     const now = Date.now();

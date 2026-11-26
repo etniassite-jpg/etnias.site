@@ -1580,10 +1580,16 @@ function syncThemeButtons(theme){
  $('#opy-theme-toggle')?.setAttribute('aria-checked',String(dark));
  const wt=$('#welcome-theme-toggle');
  if(wt){wt.setAttribute('aria-pressed',String(dark));wt.setAttribute('aria-label',dark?'Mudar para modo claro':'Mudar para modo escuro');const lbl=$('#welcome-theme-label');if(lbl)lbl.textContent=dark?'Modo claro':'Modo escuro';}
+ for(const btn of document.querySelectorAll('[data-theme-toggle]')){
+  btn.setAttribute('aria-pressed',String(dark));
+  btn.setAttribute('aria-label',dark?'Mudar para modo claro':'Mudar para modo escuro');
+  const lbl=btn.querySelector('[data-theme-label]');if(lbl)lbl.textContent=dark?'Modo claro':'Modo escuro';
+ }
  $('meta[name=theme-color]')?.setAttribute('content',dark?'#1b140f':'#f6f0e8');
 }
 function applyTheme(theme){document.documentElement.dataset.theme=theme;try{localStorage.setItem('opy-theme',theme);}catch{}syncThemeButtons(theme);if(lastAuthBranding)applyAuthBranding(lastAuthBranding);}
 $('#opy-theme-toggle')?.addEventListener('click',()=>applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
+for(const btn of document.querySelectorAll('[data-theme-toggle]'))btn.addEventListener('click',()=>applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
 syncThemeButtons(document.documentElement.dataset.theme||'light');
 // Contas deste aparelho (só nome, @ e foto; nunca senha): trocar exige entrar de novo, por segurança.
 const knownAccounts=()=>{try{return JSON.parse(localStorage.getItem('opy-accounts')||'[]');}catch{return [];}};

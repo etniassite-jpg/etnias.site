@@ -2167,6 +2167,9 @@ body.opy-welcome .welcome{position:relative;overflow:hidden;background:var(--aut
 .welcome-theme-btn .wt-moon{color:var(--color-brand-black4c,#31261d);display:block}
 :root[data-theme=dark] .welcome-theme-btn .wt-sun{display:block;color:#f3c68f}
 :root[data-theme=dark] .welcome-theme-btn .wt-moon{display:none}
+.opy-tools-theme{margin:6px 4px 2px;padding-top:8px;border-top:1px solid var(--opy-line)}
+.opy-account-menu .opy-tools-theme .welcome-theme-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid var(--color-border-strong);background:var(--color-surface-subtle);color:var(--color-text-primary);font-size:13px;font-weight:700;cursor:pointer}
+.opy-account-menu .opy-tools-theme .welcome-theme-btn:hover{background:var(--color-surface-muted);border-color:var(--color-brand-729c,#b07c4f)}
 .welcome-tabs{background:var(--color-surface-subtle);border:1px solid var(--color-border-subtle)}
 .welcome-tabs button{color:var(--color-text-secondary)}
 .welcome-tabs button[aria-selected="true"]{background:var(--color-surface);color:var(--auth-link,var(--color-terracotta-text,#963b1f));box-shadow:0 1px 4px rgba(49,38,29,.18)}

@@ -788,11 +788,11 @@ function openForm(pg, meta) {
       toast('Página atualizada.');
       await paintPage(pg.id);
     } else {
-      const msg = res.status === 'rascunho' ? 'Rascunho salvo! Você pode completar e enviar quando quiser.'
-        : res.status === 'aprovada' ? 'Página criada e publicada!'
+      const msg = res?.status === 'rascunho' ? 'Rascunho salvo! Você pode completar e enviar quando quiser.'
+        : res?.status === 'aprovada' ? 'Página criada e publicada!'
         : 'Solicitação enviada! A equipe do Etnias vai analisar sua página.';
       toast(msg);
-      if (res.pageId) location.href = '/paginas/?p=' + encodeURIComponent(res.pageId);
+      if (res?.pageId) location.href = '/paginas/?p=' + encodeURIComponent(res.pageId);
       else { scope = 'mine'; paintList(); }
     }
   };

@@ -99,20 +99,20 @@ async function optimistic(post,patch,body){
  finally{if(isReact)reactBusy.delete(post.id);}
 }
 function reactPatch(post,next){const reactions={...post.reactions};if(post.reaction)reactions[post.reaction]=Math.max(0,(reactions[post.reaction]||1)-1);if(next)reactions[next]=(reactions[next]||0)+1;return {reaction:next,reactions};}
-async function change(body,opts){const next=await api(body,'',opts);feedGen++;const touched=next.touched;delete next.touched;const followReq=next.follow;delete next.follow;state=next;
+async function change(body,opts){const next=await api(body,'',opts);feedGen++;if(!next||!next.me){const msg=toastFor(body);if(msg)toast(msg);return next;}const touched=next.touched;delete next.touched;const followReq=next.follow;delete next.follow;state=next;
  if(touched){for(const l of [feed.posts,profileData.posts,communityPosts.posts])upsertPost(l,touched);syncStandalonePost(touched);}
  else if(body.action==='delete'||body.action==='community_moderate_post'){dropPost(body.postId);if(feed.pinned?.id===body.postId)feed.pinned=null;}
  if(['friend','follow','community_accept_invite','community_decline_invite','community_approve','community_reject'].includes(body.action))notifData.loaded=false;
  // Só a publicação própria volta ao topo do feed; excluir e repostar já atualizam o que está carregado (sem perder a paginação).
  if(body.action==='publish'||body.action==='mute_set'){feed.key='';profileData.key='';communityPosts.id='';}
  // Conta que aprova seguidores: o toque vira (ou cancela) um pedido, sem seguir ainda.
- if(body.action==='follow'&&followReq){for(const l of [feed.posts,profileData.posts,communityPosts.posts])(l||[]).forEach(p=>{if(p.authorKey===body.authorKey)p.following=false;});const person=profileData.key===body.authorKey?profileData.person:null;if(person){person.following=false;person.followRequested=followReq.requested;profileSignature='';}render();toast(followReq.requested?'Pedido para seguir enviado. A pessoa precisa aprovar.':'Pedido para seguir cancelado.');return;}
+ if(body.action==='follow'&&followReq){for(const l of [feed.posts,profileData.posts,communityPosts.posts])(l||[]).forEach(p=>{if(p.authorKey===body.authorKey)p.following=false;});const person=profileData.key===body.authorKey?profileData.person:null;if(person){person.following=false;person.followRequested=followReq.requested;profileSignature='';}render();toast(followReq.requested?'Pedido para seguir enviado. A pessoa precisa aprovar.':'Pedido para seguir cancelado.');return next;}
  if(body.action==='follow'){const d=(state.directory||[]).find(p=>p.key===body.authorKey);const person=profileData.key===body.authorKey?profileData.person:null;
   // A pessoa pode não estar no diretório (top 20): sem ela, a resposta do servidor é o inverso do estado anterior.
   const following=d?d.following:person?!person.following:undefined;
   if(following!==undefined){for(const l of [feed.posts,profileData.posts,communityPosts.posts])(l||[]).forEach(p=>{if(p.authorKey===body.authorKey)p.following=following;});
    if(person&&person.following!==following){person.following=following;person.followersCount=Math.max(0,(person.followersCount||0)+(following?1:-1));profileSignature='';}}}
- render();const msg=toastFor(body);if(msg)toast(msg);}
+ render();const msg=toastFor(body);if(msg)toast(msg);return next;}
 // Seguir/deixar de seguir muda na tela na hora e o pedido segue em segundo plano; se falhar, volta ao que era. Um toque por pessoa de cada vez.
 const followPending=new Set();
 function isFollowingKey(key){const d=(state?.directory||[]).find(p=>p.key===key);if(d)return !!d.following;for(const l of [feed.posts,profileData.posts,communityPosts.posts]){const p=(l||[]).find(x=>x.authorKey===key);if(p)return !!p.following;}return profileData.key===key&&profileData.person?!!profileData.person.following:false;}

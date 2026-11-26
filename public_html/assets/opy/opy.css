@@ -444,7 +444,10 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 .opy-notifs-list .opy-push-card button.preview-secondary,
 .opy-notifs-list .notification-card button.preview-secondary { width: auto; align-self: flex-start; min-height: 38px; padding: 8px 14px; border: 1px solid var(--opy-line); border-radius: 999px; background: var(--opy-ground); color: var(--opy-ink); font-size: 13px; font-weight: 600; justify-content: center; }
 .opy-notifs-list .notification-card a { width: auto; min-height: 36px; padding: 6px 12px; font-size: 13px; }
-@media (max-width: 700px) { .opy-notifs > summary { width: 36px; height: 44px; } }
+@media (max-width: 700px) {
+    .opy-notifs > summary { width: 36px; height: 44px; }
+    .opy-requests-menu, .opy-notifs-menu { position: fixed; top: calc(56px + env(safe-area-inset-top)); left: 8px; right: 8px; width: auto; max-width: none; }
+}
 @media (max-width: 359px) { .opy-notifs > summary { width: 34px; } }
 .opy-req-actions button.opy-primary { background: var(--opy-red); color: #fff; font-weight: 600; justify-content: center; }
 .opy-req-actions button.opy-primary:hover { background: var(--opy-red-hover, #963b1f); }

@@ -879,7 +879,7 @@ html.i18n-pending body{visibility:hidden}
 .post-more{position:relative;margin-left:auto}
 .preview-follow+.post-more{margin-left:4px}
 .post-more-btn{width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:var(--color-text-secondary);font-size:22px;line-height:1;cursor:pointer}
-.post-more-btn:hover,.post-more-btn[aria-expanded="true"]{background:#eef1ef;color:var(--color-text-primary)}
+.post-more-btn:hover,.post-more-btn[aria-expanded="true"]{background:var(--color-surface-muted);color:var(--color-text-primary)}
 .post-menu{position:absolute;right:0;top:46px;z-index:20;min-width:230px;padding:6px;border:1px solid var(--color-border-subtle);border-radius:12px;background:var(--color-surface);box-shadow:0 8px 24px #182c3426}
 .post-menu-item{display:block;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:8px;background:none;color:var(--color-text-primary);font:inherit;font-size:15px;text-align:left;cursor:pointer}
 .post-menu-item:hover{background:var(--color-surface-subtle)}
@@ -1652,10 +1652,10 @@ body:not(.opy-welcome) .install-bar .install-apk.preview-secondary{display:none}
 .opy-preview .story-list .story-create{background:transparent;box-shadow:none}
 .feed-chips.is-stuck{background:var(--color-canvas)}
 @media(max-width:700px){
- /* Compositor: fechado = 4 colunas com nome; aberto = 1 linha de 7 ícones */
- #opy-compose .compose-bar{gap:0}
- #opy-compose .compose-tools{flex:3 1 0;flex-wrap:nowrap;gap:0;min-width:0}
- #opy-compose .compose-tools button,#opy-compose .compose-story-shortcut{flex:1 1 0;min-width:0;padding:6px 2px;gap:5px;font-size:13px;white-space:nowrap}
+ /* Compositor: rolável suavemente sem sobreposição em telas estreitas (375 px) */
+ #opy-compose .compose-bar{gap:4px;overflow-x:auto;scrollbar-width:none}
+ #opy-compose .compose-tools{flex:1 0 auto;flex-wrap:nowrap;gap:4px;min-width:0}
+ #opy-compose .compose-tools button,#opy-compose .compose-story-shortcut{flex:0 0 auto;min-width:0;padding:6px 8px;gap:5px;font-size:13px;white-space:nowrap}
  #opy-compose .compose-story-shortcut{margin-left:0}
  #opy-compose:not(.is-open) .compose-tool-label{display:inline}
  #opy-compose.is-open .compose-story-shortcut{display:none}
@@ -1688,8 +1688,8 @@ body:not(.opy-welcome) .install-bar .install-apk.preview-secondary{display:none}
  .pf-tabs{gap:0;padding:0 4px}
  .pf-tab{flex:1 0 auto;padding:0 6px;font-size:14px}
 }
-/* Ações do post com nome quando cabem */
-@media(min-width:375px) and (max-width:520px){
+/* Ações do post com nome quando cabem sem truncar (a partir de 440 px; abaixo disso, 4 ícones limpos e simétricos) */
+@media(min-width:440px) and (max-width:520px){
  .preview-post-actions .post-action{gap:5px;padding-inline:2px}
  .preview-post-actions .post-action span{position:static;width:auto;height:auto;margin:0;clip:auto;font-size:13px}
 }
@@ -1903,7 +1903,7 @@ body.opy-preview .opy-search-results a{min-height:44px!important;padding:6px 12p
 .opy-fab:hover,.opy-fab:focus-visible{filter:brightness(1.08);color:#fff}
 .opy-fab .opy-mini-icon{width:22px;height:22px;stroke-width:2.4}
 @media(min-width:992px){.opy-fab{display:inline-flex}.opy-fab span{display:inline}}
-@media(max-width:991px){body.opy-bar-hidden .opy-fab{display:inline-flex;width:56px;padding:0;justify-content:center}body.opy-bar-hidden .opy-fab span{display:none}}
+@media(max-width:991px){.opy-fab{display:none!important}}
 @media(prefers-reduced-motion:no-preference){.opy-fab{transition:transform .15s}.opy-fab:active{transform:scale(.95)}}
 
 #opy-compose .preview-publish-row label[for=preview-audience]{flex:0 0 auto}
@@ -2078,7 +2078,8 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,[contenteditable
 /* Quem reagiu (CURTIDA-001) */
 .post-reactors-link{cursor:pointer;border-radius:6px}
 .post-reactors-link:hover{text-decoration:underline}
-.reactors-dialog{width:min(420px,calc(100vw - 32px))}
+.reactors-dialog{width:min(420px,calc(100vw - 32px));background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border-subtle)}
+.reactors-dialog[open]>*{animation:none!important;opacity:1!important}
 .reactors-head{display:flex;align-items:center;justify-content:space-between}
 .reactors-head h2{margin:0;font-size:18px}
 .reactors-list{list-style:none;margin:8px 0;padding:0;max-height:60vh;overflow:auto}

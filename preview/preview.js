@@ -123,17 +123,27 @@ function paintFollowing(key,following){
 }
 // Quem reagiu: janela com foto, nome, a reação e o botão de seguir (40 por vez, "Ver mais" carrega o resto).
 function openReactors(post){
+ document.querySelectorAll('dialog.reactors-dialog').forEach(d=>{try{d.close();}catch{}d.remove();});
  const dlg=make('dialog');dlg.className='opy-dialog live-dialog reactors-dialog';dlg.setAttribute('aria-label','Reações');
  const head=make('div',undefined,'reactors-head');head.append(make('h2','Reações'));const x=make('button','✕','post-more-btn');x.type='button';x.setAttribute('aria-label','Fechar');x.onclick=()=>dlg.close();head.append(x);
- const list=make('ul',undefined,'reactors-list');const more=make('button','Ver mais','preview-secondary');more.type='button';more.hidden=true;
- dlg.append(head,list,more);document.body.append(dlg);dlg.addEventListener('close',()=>dlg.remove());dlg.showModal();
- const label=id=>(reactions.find(([r])=>r===id)||[])[2]||'';
+ const list=make('ul',undefined,'reactors-list');const loadingLi=make('li','Carregando reações…','pf-empty');list.append(loadingLi);
+ const more=make('button','Ver mais','preview-secondary');more.type='button';more.hidden=true;
+ dlg.append(head,list,more);document.body.append(dlg);
+ dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
+ dlg.addEventListener('close',()=>dlg.remove());dlg.showModal();
+ const label=id=>(reactions.find(([r])=>r===id)||[])[2]||'Curti';
  let offset=0;
- const load=async()=>{more.disabled=true;try{const d=await apiGet({view:'reactors',postId:post.id,offset});offset+=d.people.length;
-   for(const p of d.people){const li=make('li',undefined,'reactors-item');const a=make('a',undefined,'reactors-who');a.href=p.me?'/conta/':'/perfil/?u='+encodeURIComponent(p.key);a.append(avatarNode(p.name,p.avatar,40));const t=make('span');t.append(make('strong',p.name),make('small',label(p.reaction)));a.append(t);li.append(a);
+ const load=async()=>{more.disabled=true;try{
+   const d=await apiGet({view:'reactors',postId:post.id,offset});
+   if(loadingLi.isConnected)loadingLi.remove();
+   const people=Array.isArray(d?.people)?d.people:[];
+   offset+=people.length;
+   for(const p of people){const li=make('li',undefined,'reactors-item');const a=make('a',undefined,'reactors-who');a.href=p.me?'/conta/':'/perfil/?u='+encodeURIComponent(p.key);a.append(avatarNode(p.name,p.avatar,40));const t=make('span');t.append(make('strong',p.name),make('small',label(p.reaction)));a.append(t);li.append(a);
     if(!p.me){let on=!!p.following;const f=make('button');f.type='button';const paint=()=>{f.textContent=on?'Seguindo':'Seguir';f.className=on?'preview-secondary':'opy-primary';};paint();f.onclick=async()=>{f.disabled=true;try{await change({action:'follow',authorKey:p.key,following:!on});on=!on;paintFollowing(p.key,on);paint();}catch(e){showError(e.message);}finally{f.disabled=false;}};li.append(f);}
     list.append(li);}
-   more.hidden=!d.hasMore;}catch(e){list.append(make('li',e.message,'pf-empty'));}finally{more.disabled=false;}};
+   if(!list.children.length)list.append(make('li','Nenhuma reação encontrada.','pf-empty'));
+   more.hidden=!d?.hasMore;
+  }catch(e){if(loadingLi.isConnected)loadingLi.remove();list.append(make('li',e.message,'pf-empty'));}finally{more.disabled=false;}};
  more.onclick=load;load();
 }
 // PRESENÇA-001: verde = online (automático); azul = ocupado; vermelho = não incomodar. Offline não mostra nada.
@@ -2038,7 +2048,8 @@ function pushCard(){
   else{
    if(await Notification.requestPermission()!=='granted')throw Error('Permita as notificações para ativar os avisos.');
    const key=Uint8Array.from(atob(state.pushPublicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-   pushSub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+   try{pushSub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});}
+   catch{toast('Este navegador não oferece suporte ao serviço de push no momento. Use Chrome, Edge ou Safari na tela inicial.');return;}
    await api({action:'push_subscribe',subscription:pushSub.toJSON()});toast('Avisos ativados neste aparelho');
   }
   render();

@@ -472,11 +472,12 @@ function renderPost(post, communityContext=null){
  const head=make('div',undefined,'preview-author');
  const pKey=post.authorKey||`name:${post.author}`;
  // Publicação em nome de uma Página: a Página aparece como autora e o toque abre a Página.
- const pg=post.page;const openAuthor=pg?()=>{location.href='/paginas/?p='+encodeURIComponent(pg.id);}:()=>openProfile(pKey,post.author,post.avatar);
+ const pg=post.page&&!post.pageVisitorPost?post.page:null;const openAuthor=pg?()=>{location.href='/paginas/?p='+encodeURIComponent(pg.id);}:()=>openProfile(pKey,post.author,post.avatar);
  const avBtn=make('button',undefined,'author-trigger');avBtn.type='button';avBtn.setAttribute('aria-label',pg?'Abrir a Página '+pg.name:'Abrir perfil de '+post.author);avBtn.append(pg?avatarNode(pg.name,pg.avatar,42):avatarNode(post.author,post.avatar,42));if(!pg){avBtn.append(presenceDot(post.authorKey));avBtn.classList.add('has-presence');}avBtn.onclick=openAuthor;
  const who=make('div');
  const nameBtn=make('button',pg?pg.name:post.author,'author-name-btn');nameBtn.type='button';nameBtn.onclick=openAuthor;
  if(post.verified){const v=make('span','✓','opy-verified');v.setAttribute('role','img');v.setAttribute('aria-label','Conta verificada');nameBtn.append(v);}
+ if(post.page&&post.pageVisitorPost){const pLink=make('a','na página '+post.page.name,'post-community-badge');pLink.href='/paginas/?p='+encodeURIComponent(post.page.id);nameBtn.append(' ',pLink);}
  const metaLine=make('small');metaLine.title=fullDate(post.createdAt);
  // "Acervo público" só para publicações do acervo sem conta por trás; o Etnias antigo faz parte da rede.
  if(post.origin==='legacy'&&!pKey.startsWith('id:'))metaLine.append(make('span','Acervo público'),' · ');
@@ -661,7 +662,7 @@ function renderPost(post, communityContext=null){
   body.append(bubble,bar);block.append(avatar,body);card.append(block);
  };
  for(const top of visibleTops){renderComment(top,false);for(const r of post.comments.filter(c=>c.parentId===top.id))renderComment(r,true);}
- if(communityContext?.commentsOff&&!communityContext.canModerate&&post.communityId===communityContext.id)card.append(make('p','Os comentários estão desligados nesta comunidade.','pf-empty'));else if(post.commentsClosed)card.append(make('p','Quem publicou limitou quem pode comentar.','pf-empty'));else card.append(form);return card;
+ if(communityContext?.commentsOff&&!communityContext.canModerate&&post.communityId===communityContext.id)card.append(make('p','Os comentários estão desligados nesta comunidade.','pf-empty'));else if(post.commentsClosed)card.append(make('p',post.page?'Os comentários estão bloqueados nesta página.':'Quem publicou limitou quem pode comentar.','pf-empty'));else card.append(form);return card;
 }
 // Coluna direita (desktop): pessoas para conectar, próximos eventos das Páginas e trilhas de Saberes. Seção vazia fica escondida.
 function paintRail(){

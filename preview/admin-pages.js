@@ -6,10 +6,12 @@ let sub = 'visao';
 let selectedRequestId = '';
 let reqFilterStatus = '';
 let reqFilterCat = '';
+let reqFilterPeriod = '';
 let reqQuery = '';
 let pageQuery = '';
 let pageFilterCat = '';
 let pageFilterStatus = '';
+let pageFilterPeriod = '';
 let teamQuery = '';
 let teamFilterLevel = '';
 let teamFilterStatus = '';
@@ -71,6 +73,22 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
 
   const body = el('div', undefined, 'opy-adm-body');
   root.append(body);
+
+  function redrawKeepingFocus() {
+    const ae = document.activeElement;
+    const focusInfo = ae && ['opy-req-q', 'opy-page-q', 'opy-team-q'].includes(ae.id)
+      ? { id: ae.id, start: ae.selectionStart, end: ae.selectionEnd } : null;
+    render();
+    if (focusInfo) {
+      requestAnimationFrame(() => {
+        const next = document.getElementById(focusInfo.id);
+        if (next) {
+          next.focus();
+          if (typeof focusInfo.start === 'number') try { next.setSelectionRange(focusInfo.start, focusInfo.end); } catch {}
+        }
+      });
+    }
+  }
 
   function kpi(title, value, note) {
     const c = el('section', undefined, 'adm-kpi');
@@ -280,8 +298,8 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
       selectedRequestId = '';
     }
     const bar = el('div', undefined, 'adm-inline');
-    const q = Object.assign(el('input'), { type: 'search', placeholder: 'Buscar página ou responsável…', value: reqQuery });
-    q.oninput = () => { reqQuery = q.value; render(); };
+    const q = Object.assign(el('input'), { id: 'opy-req-q', type: 'search', placeholder: 'Buscar página ou responsável…', value: reqQuery });
+    q.oninput = () => { reqQuery = q.value; redrawKeepingFocus(); };
     const st = el('select');
     for (const [v, l] of [['', 'Todas as situações'], ['aguardando_aprovacao', 'Aguardando aprovação'], ['em_analise', 'Em análise'], ['correcao_solicitada', 'Correção solicitada'], ['rejeitada', 'Rejeitada']]) st.append(new Option(l, v));
     st.value = reqFilterStatus; st.onchange = () => { reqFilterStatus = st.value; render(); };
@@ -289,13 +307,18 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
     ct.append(new Option('Todas as categorias', ''));
     op.categories.forEach(c => ct.append(new Option(c.name, c.name)));
     ct.value = reqFilterCat; ct.onchange = () => { reqFilterCat = ct.value; render(); };
-    bar.append(q, st, ct);
+    const per = el('select');
+    for (const [v, l] of [['', 'Qualquer período'], ['7', 'Últimos 7 dias'], ['30', 'Últimos 30 dias'], ['90', 'Últimos 90 dias']]) per.append(new Option(l, v));
+    per.value = reqFilterPeriod; per.onchange = () => { reqFilterPeriod = per.value; render(); };
+    bar.append(q, st, ct, per);
     body.append(bar);
 
     const nq = reqQuery.trim().toLowerCase();
+    const minReqAt = reqFilterPeriod ? Date.now() - Number(reqFilterPeriod) * 864e5 : 0;
     const list = op.requests.filter(p =>
       (!reqFilterStatus || p.status === reqFilterStatus) &&
       (!reqFilterCat || p.category === reqFilterCat) &&
+      (!minReqAt || (p.submittedAt || p.createdAt) >= minReqAt) &&
       (!nq || `${p.name} ${p.owner.name} ${p.category}`.toLowerCase().includes(nq))
     );
 
@@ -303,30 +326,71 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
     body.append(table(['Página', 'Responsável', 'Categoria / Tema', 'Enviada em', 'Situação', 'Ação'], list.map(p => {
       const who = el('div'); who.append(el('strong', p.name), p.tagline ? el('small', ' · ' + p.tagline, 'adm-muted') : '');
       const pending = ['aguardando_aprovacao', 'em_analise'].includes(p.status);
+      const stCell = el('div', undefined, 'adm-actions');
+      stCell.append(statusBadge(p));
+      if (pending) stCell.append(pill('Pendente', 'is-warn'));
       const cell = el('div', undefined, 'adm-actions');
       cell.append(btn(pending ? 'Analisar' : 'Abrir detalhes', () => { selectedRequestId = p.id; render(); }, pending ? 'is-primary' : ''));
-      return [who, personLink(p.owner.name, p.owner.key), `${p.category}${p.theme ? ' / ' + p.theme : ''}`, fmtDate(p.submittedAt), statusBadge(p), cell];
+      return [who, personLink(p.owner.name, p.owner.key), `${p.category}${p.theme ? ' / ' + p.theme : ''}`, fmtDate(p.submittedAt), stCell, cell];
     })));
   }
 
   /* ================= 3. PÁGINAS CADASTRADAS (§2.6) ================= */
+  function openAdminEditDialog(p) {
+    const d = el('dialog', undefined, 'adm-dialog');
+    const form = el('form'); form.method = 'dialog';
+    form.append(el('h2', 'Editar classificação administrativa: ' + p.name));
+    const lCat = el('label', 'Categoria');
+    const catSel = el('select');
+    op.categories.filter(c => c.active !== false || c.name === p.category).forEach(c => catSel.append(new Option(c.name, c.name)));
+    catSel.value = p.category;
+    lCat.append(catSel);
+    const lTh = el('label', 'Tema');
+    const thSel = el('select');
+    const syncTh = () => {
+      const found = op.categories.find(c => c.name === catSel.value);
+      const list = (found?.themes || []).filter(t => t.active !== false).map(t => t.name);
+      thSel.replaceChildren(new Option('Sem tema específico', ''), ...list.map(t => new Option(t, t)));
+      if (p.theme && list.includes(p.theme)) thSel.value = p.theme;
+    };
+    catSel.onchange = syncTh; syncTh();
+    lTh.append(thSel);
+    const lReason = el('label', 'Observação administrativa');
+    const reason = Object.assign(el('textarea'), { rows: 2, maxLength: 300, placeholder: 'Motivo do ajuste administrativo…' });
+    lReason.append(reason);
+    const row = el('div', undefined, 'adm-dialog-actions');
+    row.append(btn('Cancelar', () => d.close()), Object.assign(el('button', 'Salvar', 'adm-btn is-primary'), { type: 'submit' }));
+    form.append(lCat, lTh, lReason, row);
+    form.onsubmit = async e => {
+      e.preventDefault(); d.close();
+      await act({ action: 'opy_page_admin_edit', pageId: p.id, category: catSel.value, theme: thSel.value, reason: reason.value }, 'Classificação da página atualizada.');
+    };
+    d.addEventListener('close', () => d.remove());
+    d.append(form); document.body.append(d); d.showModal();
+  }
+
   function renderPages() {
     const bar = el('div', undefined, 'adm-inline');
-    const q = Object.assign(el('input'), { type: 'search', placeholder: 'Filtrar por nome ou responsável…', value: pageQuery });
-    q.oninput = () => { pageQuery = q.value; render(); };
+    const q = Object.assign(el('input'), { id: 'opy-page-q', type: 'search', placeholder: 'Filtrar por nome ou responsável…', value: pageQuery });
+    q.oninput = () => { pageQuery = q.value; redrawKeepingFocus(); };
     const ct = el('select'); ct.append(new Option('Todas as categorias', ''));
     op.categories.forEach(c => ct.append(new Option(c.name, c.name)));
     ct.value = pageFilterCat; ct.onchange = () => { pageFilterCat = ct.value; render(); };
     const st = el('select');
     for (const [v, l] of [['', 'Todas as situações'], ['aprovada', 'Aprovadas'], ['aguardando_aprovacao', 'Aguardando'], ['suspensa', 'Suspensas/Bloqueadas'], ['rejeitada', 'Rejeitadas']]) st.append(new Option(l, v));
     st.value = pageFilterStatus; st.onchange = () => { pageFilterStatus = st.value; render(); };
-    bar.append(q, ct, st);
+    const per = el('select');
+    for (const [v, l] of [['', 'Qualquer período'], ['7', 'Últimos 7 dias'], ['30', 'Últimos 30 dias'], ['90', 'Últimos 90 dias']]) per.append(new Option(l, v));
+    per.value = pageFilterPeriod; per.onchange = () => { pageFilterPeriod = per.value; render(); };
+    bar.append(q, ct, st, per);
     body.append(bar);
 
     const nq = pageQuery.trim().toLowerCase();
+    const minPageAt = pageFilterPeriod ? Date.now() - Number(pageFilterPeriod) * 864e5 : 0;
     const list = op.pages.filter(p =>
       (!pageFilterCat || p.category === pageFilterCat) &&
       (!pageFilterStatus || (pageFilterStatus === 'suspensa' ? (p.suspended || p.blocked) : p.status === pageFilterStatus)) &&
+      (!minPageAt || p.createdAt >= minPageAt) &&
       (!nq || `${p.name} ${p.owner.name} ${p.category} ${p.theme}`.toLowerCase().includes(nq))
     );
     if (!list.length) { body.append(el('p', 'Nenhuma página encontrada.', 'adm-empty')); return; }
@@ -335,6 +399,7 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
       const link = el('a', p.name); link.href = '/paginas/?p=' + encodeURIComponent(p.id);
       const acts = el('div', undefined, 'adm-actions');
       acts.append(btn('Detalhes', () => { sub = 'solicitacoes'; selectedRequestId = p.id; render(); }));
+      if (can('pages_edit_admin')) acts.append(btn('Editar categoria', () => openAdminEditDialog(p)));
       if (p.blocked && can('pages_unblock')) acts.append(btn('Desbloquear', async () => { const r = await ask({ title: 'Desbloquear ' + p.name, confirm: 'Desbloquear' }); if (r) act({ action: 'opy_page_unblock', pageId: p.id, reason: r.reason }, 'Página desbloqueada.'); }));
       else if (!p.blocked && can('pages_block')) acts.append(btn('Bloquear', async () => { const r = await ask({ title: 'Bloquear ' + p.name, help: 'Exige justificativa registrada no histórico.', confirm: 'Bloquear', danger: true }); if (r) act({ action: 'opy_page_block', pageId: p.id, reason: r.reason }, 'Página bloqueada.'); }, 'is-danger-ghost'));
       if (p.suspended && can('pages_unsuspend')) acts.append(btn('Reativar', async () => { const r = await ask({ title: 'Encerrar suspensão de ' + p.name, confirm: 'Reativar' }); if (r) act({ action: 'opy_page_unsuspend', pageId: p.id, reason: r.reason }, 'Suspensão encerrada.'); }));
@@ -472,6 +537,20 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
   function renderStats() {
     if (!can('stats_view')) { body.append(el('p', 'Sem permissão para consultar estatísticas gerais.', 'adm-empty')); return; }
     const s = op.stats;
+    if (can('data_export')) {
+      const expBar = el('div', undefined, 'adm-actions');
+      expBar.append(btn('Exportar relatório CSV', () => {
+        const csvEsc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+        const rows = [['Página', 'Responsável', 'Categoria', 'Tema', 'Situação', 'Seguidores', 'Posts', 'Interações', 'Acessos 30d', 'Criada em']];
+        op.pages.forEach(p => rows.push([p.name, p.owner.name, p.category, p.theme, p.statusLabel, p.followers, p.postsCount, p.interactions, p.viewsMonth, fmtDay(p.createdAt)]));
+        const csv = '\uFEFF' + rows.map(r => r.map(csvEsc).join(',')).join('\r\n');
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+        const a = document.createElement('a'); a.href = url; a.download = 'opy-paginas-estatisticas.csv';
+        document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+        toast('Relatório CSV exportado.');
+      }));
+      body.append(expBar);
+    }
     const g = el('div', undefined, 'adm-kpis');
     g.append(
       kpi('Total de páginas', s.total),
@@ -480,6 +559,22 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
       kpi('Publicações e interações', s.totalPosts, `${s.totalInteractions} reações, comentários e compartilhamentos`)
     );
     body.append(g);
+
+    const evCard = el('section', undefined, 'adm-card');
+    evCard.append(el('h3', 'Evolução de novas páginas (últimos 14 dias)'));
+    const series = s.evolution14d || [];
+    const maxEv = Math.max(1, ...series.map(x => x.count));
+    const chart = el('div', undefined, 'pg-chart');
+    chart.setAttribute('role', 'img');
+    chart.setAttribute('aria-label', 'Evolução de novas páginas nos últimos 14 dias');
+    series.forEach(x => {
+      const b = el('span');
+      b.style.setProperty('--h', Math.round(x.count / maxEv * 100) + '%');
+      b.title = fmtDay(x.day) + ': ' + x.count + ' página(s)';
+      chart.append(b);
+    });
+    evCard.append(chart);
+    body.append(evCard);
 
     const two = el('div', undefined, 'adm-two');
     const c1 = el('section', undefined, 'adm-card');
@@ -524,11 +619,20 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
     const roleTitle = Object.assign(el('input'), { maxLength: 80, value: existing?.roleTitle || '', placeholder: 'Ex.: Analista de Páginas Culturais' });
     lRole.append(roleTitle);
 
+    let initStatusSel = null;
+    if (!existing) {
+      const lSt = el('label', 'Situação inicial do acesso');
+      initStatusSel = el('select');
+      initStatusSel.append(new Option('Ativo imediatamente', 'ativo'), new Option('Convite pendente', 'convite'));
+      lSt.append(initStatusSel);
+      form.append(lLvl, lRole, lSt);
+    } else {
+      form.append(lLvl, lRole);
+    }
+
     const lNote = el('label', existing ? 'Justificativa / observação interna' : 'Observação interna (opcional)');
     const note = Object.assign(el('textarea'), { maxLength: 300, rows: 2, value: existing?.note || '' });
     lNote.append(note);
-
-    form.append(lLvl, lRole);
 
     // Matriz de permissões individuais por grupos A–E (§2.15.5)
     const permsBox = el('div', undefined, 'opy-perms-box');
@@ -566,7 +670,7 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
       for (const [pid, cb] of checkboxes) if (cb.checked !== !!base[pid]) overrides[pid] = cb.checked;
       const payload = existing
         ? { action: 'admin_team_update', accountId: existing.accountId, level: lvl.value, roleTitle: roleTitle.value, overrides, note: note.value, reason: note.value }
-        : { action: 'admin_team_add', ...(userSel ? { accountId: userSel.value } : { username: userInput.value }), level: lvl.value, roleTitle: roleTitle.value, overrides, note: note.value };
+        : { action: 'admin_team_add', ...(userSel ? { accountId: userSel.value } : { username: userInput.value }), level: lvl.value, status: initStatusSel?.value || 'ativo', roleTitle: roleTitle.value, overrides, note: note.value };
       d.close();
       await act(payload, existing ? 'Integrante atualizado.' : 'Integrante adicionado à equipe.');
     };
@@ -626,8 +730,8 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
 
     // Lista de integrantes (§2.15.2)
     const bar = el('div', undefined, 'adm-inline');
-    const q = Object.assign(el('input'), { type: 'search', placeholder: 'Buscar integrante por nome ou @…', value: teamQuery });
-    q.oninput = () => { teamQuery = q.value; render(); };
+    const q = Object.assign(el('input'), { id: 'opy-team-q', type: 'search', placeholder: 'Buscar integrante por nome ou @…', value: teamQuery });
+    q.oninput = () => { teamQuery = q.value; redrawKeepingFocus(); };
     const lv = el('select'); lv.append(new Option('Todos os níveis', ''));
     t.levels.forEach(x => lv.append(new Option(x.label, x.id)));
     lv.value = teamFilterLevel; lv.onchange = () => { teamFilterLevel = lv.value; render(); };

@@ -306,14 +306,14 @@ function feedSection(pg) {
     ta.rows = 3; ta.maxLength = 5000; ta.required = true;
     ta.placeholder = pg.canPostOfficial ? 'Compartilhe novidades, avisos, links ou eventos com quem acompanha a página…' : 'Compartilhe uma mensagem ou pergunta nesta página…';
     const foot = make('div', undefined, 'pg-composer-foot');
-    let fileInput = null, chosenFile = null, photoLabel = null;
+    let fileInput = null, chosenFile = null, mediaLabel = null;
     if (pg.canPostOfficial) {
-      fileInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
-      photoLabel = make('span', '', 'pg-file-name');
-      const pick = make('button', 'Anexar foto', 'preview-secondary'); pick.type = 'button';
+      fileInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime', hidden: true });
+      mediaLabel = make('span', '', 'pg-file-name');
+      const pick = make('button', 'Anexar foto ou vídeo', 'preview-secondary'); pick.type = 'button';
       pick.onclick = () => fileInput.click();
-      fileInput.onchange = () => { chosenFile = fileInput.files[0] || null; photoLabel.textContent = chosenFile ? chosenFile.name : ''; };
-      foot.append(pick, photoLabel, fileInput);
+      fileInput.onchange = () => { chosenFile = fileInput.files[0] || null; mediaLabel.textContent = chosenFile ? chosenFile.name : ''; };
+      foot.append(pick, mediaLabel, fileInput);
     }
     const pub = make('button', pg.canPostOfficial ? 'Publicar como Página' : 'Publicar na Página', 'opy-primary'); pub.type = 'submit';
     foot.append(pub);
@@ -324,13 +324,18 @@ function feedSection(pg) {
       try {
         const body = { action: 'publish', text: ta.value.trim(), pageId: pg.id, audience: 'public', ...(pg.canPostVisitor ? { visitorPost: true } : {}) };
         if (chosenFile) {
-          const shrunk = await S.shrinkPhoto(chosenFile, 1.5 * 1024 * 1024);
-          const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(Error('Erro ao ler foto.')); r.readAsDataURL(shrunk); });
-          body.media = { name: shrunk.name, data };
+          let fileToSend = chosenFile;
+          if (chosenFile.type.startsWith('video/')) {
+            if (chosenFile.size > 20 * 1024 * 1024) throw Error('Escolha um vídeo de até 20 MB.');
+          } else {
+            fileToSend = await S.shrinkPhoto(chosenFile, 1.5 * 1024 * 1024);
+          }
+          const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(Error('Erro ao ler mídia.')); r.readAsDataURL(fileToSend); });
+          body.media = { name: fileToSend.name, data };
         }
         await change(body);
         toast('Publicação enviada!');
-        ta.value = ''; chosenFile = null; if (photoLabel) photoLabel.textContent = '';
+        ta.value = ''; chosenFile = null; if (mediaLabel) mediaLabel.textContent = '';
         await paintPage(pg.id);
       } catch (er) { showError(er.message); pub.disabled = false; }
     };
@@ -636,12 +641,17 @@ function manageSection(pg) {
     const cComments = toggle('Permitir comentários nas publicações da página', pg.allowComments);
     const cVisitors = toggle('Permitir que visitantes publiquem na página', pg.allowVisitorPosts);
     const cShop = toggle('Habilitar espaço de Loja comercial (integrado ao Mercado)', pg.shopEnabled);
+    const [visLabel, visSel] = input('Visibilidade das publicações da página', 'visibility', {
+      select: [['public', 'Todos na plataforma'], ['followers', 'Apenas seguidores da página']],
+      value: pg.visibility || 'public'
+    });
+    f.append(visLabel);
     const save = make('button', 'Salvar configurações da página', 'opy-primary'); save.type = 'submit';
     f.append(save);
     f.onsubmit = async e => {
       e.preventDefault(); save.disabled = true;
       try {
-        await change({ action: 'page_settings', pageId: pg.id, allowComments: cComments.checked, allowVisitorPosts: cVisitors.checked, shopEnabled: cShop.checked });
+        await change({ action: 'page_settings', pageId: pg.id, allowComments: cComments.checked, allowVisitorPosts: cVisitors.checked, shopEnabled: cShop.checked, visibility: visSel.value });
         toast('Configurações da página atualizadas.');
         await paintPage(pg.id);
       } catch (er) { showError(er.message); save.disabled = false; }
@@ -741,7 +751,10 @@ function openForm(pg, meta) {
     mk('WhatsApp', 'whatsapp', { type: 'tel', max: 24, value: pg?.whatsapp || '', placeholder: '+55 (11) 90000-0000' }),
     mk('Site externo', 'website', { max: 200, value: pg?.website || '', placeholder: 'https://exemplo.org' }),
     mk('Instagram (link ou @usuario)', 'instagram', { max: 160, value: pg?.socials?.instagram || '' }),
-    mk('YouTube / Facebook (link ou @)', 'youtube', { max: 160, value: pg?.socials?.youtube || '' }),
+    mk('Facebook (link ou @)', 'facebook', { max: 160, value: pg?.socials?.facebook || '' }),
+    mk('YouTube (link ou @)', 'youtube', { max: 160, value: pg?.socials?.youtube || '' }),
+    mk('TikTok (link ou @)', 'tiktok', { max: 160, value: pg?.socials?.tiktok || '' }),
+    mk('X / Twitter (link ou @)', 'x', { max: 160, value: pg?.socials?.x || '' }),
     mk('Cidade / Território', 'city', { max: 60, value: pg?.city || '' }),
     mk('Localização / endereço (opcional)', 'location', { max: 120, value: pg?.location || '' }),
     ...(!pg ? [shopRow] : [])
@@ -762,7 +775,7 @@ function openForm(pg, meta) {
     phone: f.phone.value,
     whatsapp: f.whatsapp.value,
     website: f.website.value,
-    socials: { instagram: f.instagram.value, youtube: f.youtube.value },
+    socials: { instagram: f.instagram.value, facebook: f.facebook.value, youtube: f.youtube.value, tiktok: f.tiktok.value, x: f.x.value },
     city: f.city.value,
     location: f.location.value,
     ...(!pg ? { shopEnabled: shopCb.checked } : {}),

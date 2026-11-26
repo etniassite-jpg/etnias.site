@@ -169,7 +169,15 @@ function authorKeyOf(post) {
 function visible(post, me, state) {
   if (post.audience === 'private' && post.authorId !== me.id) return false;
   // Publicação de Página: pública como a Página; some se ela não estiver aprovada/ativa (quem escreveu ainda vê).
-  if (post.pageId && state) { const pg = (state.pages || []).find(p => p.id === post.pageId); if (post.authorId !== me.id && (!pg || !isPagePublic(pg))) return false; }
+  if (post.pageId && state) {
+    const pg = (state.pages || []).find(p => p.id === post.pageId);
+    if (post.authorId !== me.id && (!pg || !isPagePublic(pg))) return false;
+    if (pg?.visibility === 'followers' && post.authorId !== me.id) {
+      const acc = (state.accounts || []).find(a => a.id === me.id);
+      const isFollower = (pg.followers || []).some(f => f.id === me.id);
+      if (!isFollower && !pageRole(pg, acc)) return false;
+    }
+  }
   else if (state && post.authorId && post.authorId !== me.id && profileAccess(state, me.id, post.authorId) !== 'full') return false;
   // "Amigos": só o autor e quem tem amizade confirmada com ele.
   if (post.audience === 'friends' && post.authorId !== me.id && !(state?.friends?.['id:' + post.authorId] || []).includes('id:' + me.id)) return false;

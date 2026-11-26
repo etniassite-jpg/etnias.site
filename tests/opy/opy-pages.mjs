@@ -38,11 +38,17 @@ assert.equal(effectiveLevel(state, superAcc, env), 'superadmin');
 assert.equal(hasPerm(state, superAcc, 'pages_approve', env), true);
 
 rbacAction(state, superAcc, { action: 'admin_team_add', accountId: analystAcc.id, level: 'analyst', roleTitle: 'Analista de Páginas' }, env, now);
-rbacAction(state, superAcc, { action: 'admin_team_add', accountId: supportAcc.id, level: 'support', roleTitle: 'Atendimento' }, env, now);
+rbacAction(state, superAcc, { action: 'admin_team_add', accountId: supportAcc.id, level: 'support', status: 'convite', roleTitle: 'Atendimento' }, env, now);
+assert.equal(state.adminTeam[supportAcc.id].status, 'convite');
 assert.equal(effectiveLevel(state, analystAcc, env), 'analyst');
 assert.equal(hasPerm(state, analystAcc, 'pages_request_correction', env), true);
 assert.equal(hasPerm(state, analystAcc, 'pages_approve', env), false);
 assert.equal(hasPerm(state, supportAcc, 'pages_approve', env), false);
+
+// Proteção do último superadministrador ativo (§2.15.9 item 6): não se autobloqueia (400) e nível inferior com team_block não bloqueia superadmin (403)
+const onlySuperState = { accounts: [{ id: '99999999-9999-4999-8999-999999999999', name: 'Sole Super', username: 'sole_super' }, analystAcc], adminTeam: { '99999999-9999-4999-8999-999999999999': { level: 'superadmin', status: 'ativo' }, [analystAcc.id]: { level: 'admin', status: 'ativo', overrides: { team_block: true } } } };
+expectFail(() => rbacAction(onlySuperState, onlySuperState.accounts[0], { action: 'admin_team_block', accountId: '99999999-9999-4999-8999-999999999999', reason: 'Teste' }, { OPY_ADMIN_USERNAMES: '' }, now), 400, 'último superadmin não se bloqueia');
+expectFail(() => rbacAction(onlySuperState, analystAcc, { action: 'admin_team_block', accountId: '99999999-9999-4999-8999-999999999999', reason: 'Teste' }, { OPY_ADMIN_USERNAMES: '' }, now), 403, 'admin inferior não bloqueia superadmin');
 
 // Ninguém pode alterar as próprias permissões ou promover além do próprio nível
 expectFail(() => rbacAction(state, analystAcc, { action: 'admin_team_update', accountId: analystAcc.id, level: 'superadmin' }, env, now), 400, 'auto-promoção');
@@ -78,7 +84,7 @@ const created = pageAction(state, creatorAcc, {
   about: 'Coletivo de artesãos da aldeia.',
   email: 'contato@artefloresta.org',
   whatsapp: '+55 11 98888-7777',
-  socials: { instagram: '@artefloresta' },
+  socials: { instagram: '@artefloresta', facebook: 'artefloresta', youtube: '@arteflorestacanal', tiktok: '@artetiktok', x: '@artex' },
   shopEnabled: true,
   asDraft: true
 });
@@ -122,12 +128,22 @@ expectFail(() => opyPagesAdminAction(state, superAcc, { action: 'opy_page_reject
 opyPagesAdminAction(state, superAcc, { action: 'opy_page_reject', pageId: second.pageId, reason: 'Duplicada' }, env, now);
 assert.equal(state.pages[1].status, 'rejeitada');
 
-// 4. Participação, Agenda → Eventos, Loja → Mercado, Denúncia e Estatísticas
-pageAction(state, creatorAcc, { action: 'page_settings', pageId: created.pageId, allowComments: false, allowVisitorPosts: true, shopEnabled: true });
+// 4. Participação, todas as 5 redes sociais, visibilidade, Agenda → Eventos, Loja → Mercado, Denúncia e Estatísticas
+pageAction(state, creatorAcc, { action: 'page_settings', pageId: created.pageId, allowComments: false, allowVisitorPosts: true, shopEnabled: true, visibility: 'followers' });
 const pv = pageView(state, visitorAcc, created.pageId);
 assert.equal(pv.allowComments, false);
 assert.equal(pv.allowVisitorPosts, true);
 assert.equal(pv.canPostVisitor, true);
+assert.equal(pv.visibility, 'followers');
+assert.equal(pv.socials.instagram, '@artefloresta');
+assert.equal(pv.socials.facebook, 'artefloresta');
+assert.equal(pv.socials.youtube, '@arteflorestacanal');
+assert.equal(pv.socials.tiktok, '@artetiktok');
+assert.equal(pv.socials.x, '@artex');
+
+// Edição administrativa de categoria/tema com registro no histórico (§2.15.5 A)
+opyPagesAdminAction(state, superAcc, { action: 'opy_page_admin_edit', pageId: created.pageId, category: 'Turismo de Base Comunitária', theme: 'Gastronomia Ancestral', reason: 'Ajuste de taxonomia' }, env, now);
+assert.equal(state.pages[0].theme, 'Gastronomia Ancestral');
 
 // Evento criado na página aparece na área geral de Eventos
 pageAction(state, creatorAcc, { action: 'page_event_save', pageId: created.pageId, title: 'Feira Cultural na Aldeia', startsAt: now + 864e5, place: 'Praça Central', description: 'Exposição aberta' });

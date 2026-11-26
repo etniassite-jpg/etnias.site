@@ -451,11 +451,14 @@
     function closeAll(except) { document.querySelectorAll('details.opy-pop[open], details.opy-account[open]').forEach(function (d) { if (d !== except) d.open = false; }); }
     window.etniasOpyClosePopovers = closeAll;
     document.addEventListener('click', function (event) {
-        var pop = event.target.closest('details.opy-pop, details.opy-account');
+        var path = event.composedPath ? event.composedPath() : [];
+        var pop = (event.target && event.target.closest && event.target.closest('details.opy-pop, details.opy-account'))
+            || path.find(function (node) { return node instanceof HTMLDetailsElement && node.matches('.opy-pop, .opy-account'); })
+            || null;
         closeAll(pop);
-        // Escolher uma opção fecha o menu (o tema escuro fica aberto para ver a troca).
-        var choice = event.target.closest('.opy-account-menu a, .opy-account-menu button:not([role="menuitemcheckbox"]):not([data-keep-open])');
-        if (pop && choice) pop.open = false;
+        // Escolher uma opção fecha o menu (tema escuro, solicitações de amizade e notificações mantêm o pop-up aberto).
+        var choice = event.target && event.target.closest && event.target.closest('.opy-account-menu a, .opy-account-menu button:not([role="menuitemcheckbox"]):not([data-keep-open])');
+        if (pop && choice && !choice.hasAttribute('data-keep-open')) pop.open = false;
     });
     document.addEventListener('toggle', function (event) {
         var pop = event.target;

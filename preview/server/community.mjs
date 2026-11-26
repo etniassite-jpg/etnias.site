@@ -1352,7 +1352,7 @@ export default async function handler(req, res) {
             state.friendRequests[key] = outgoing.filter(k => k !== myKey);
           } else {
             state.friendRequests[key] = [...outgoing, myKey].slice(-200);
-            pushNotice = { to: [key.slice(3)], payload: { title: 'Pedido de amizade', body: `${me.name} pediu sua amizade`, href: '/notificacoes/', tag: `friend-${me.id}` } };
+            pushNotice = { to: [key.slice(3)], payload: { title: 'Pedido de amizade', body: `${me.name} pediu sua amizade`, href: '/#avisos', tag: `friend-${me.id}` } };
           }
           break;
         }

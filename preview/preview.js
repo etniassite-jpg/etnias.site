@@ -151,10 +151,10 @@ function notificationCard(i){
    card.append(avatarNode(i.text.split(' ')[0],i.avatar,44));
    const body=make('div',undefined,'notification-body');body.append(make('p',i.text));
    if(!i.actionable&&i.createdAt)body.append(make('small',date(i.createdAt)));
-   if(i.kind==='friend'){const acts=make('div',undefined,'community-member-actions');const acc=button('Aceitar amizade',async()=>{await change({action:'friend',authorKey:i.key});toast('Pedido aceito: agora vocês são amigos.');},acts);acc.className='opy-primary';button('Ver perfil',()=>openProfile(i.key),acts);body.append(acts);}
-   else if(i.kind==='invite'){const acts=make('div',undefined,'community-member-actions');const acc=button('Aceitar convite',()=>change({action:'community_accept_invite',communityId:i.communityId}),acts);acc.className='opy-primary';button('Recusar',()=>change({action:'community_decline_invite',communityId:i.communityId}),acts);body.append(acts);}
-   else if(i.kind==='pending'){const a=make('a','Ver pedidos','preview-text-link');a.href=i.href;body.append(a);}
-   else if(followBack){const acts=make('div',undefined,'community-member-actions');const f=button('Seguir de volta',async()=>{await change({action:'follow',authorKey:i.key});i.following=true;render();},acts);f.className='opy-primary';button('Ver perfil',()=>openProfile(i.key),acts);body.append(acts);}
+   if(i.kind==='friend'){const acts=make('div',undefined,'community-member-actions');const acc=button('Aceitar amizade',async()=>{await change({action:'friend',authorKey:i.key});loadNotifications(true);toast('Pedido aceito: agora vocês são amigos.');},acts);acc.className='opy-primary';acc.dataset.keepOpen='1';const vp=button('Ver perfil',()=>openProfile(i.key),acts);vp.dataset.keepOpen='1';body.append(acts);}
+   else if(i.kind==='invite'){const acts=make('div',undefined,'community-member-actions');const acc=button('Aceitar convite',async()=>{await change({action:'community_accept_invite',communityId:i.communityId});loadNotifications(true);},acts);acc.className='opy-primary';acc.dataset.keepOpen='1';const dec=button('Recusar',async()=>{await change({action:'community_decline_invite',communityId:i.communityId});loadNotifications(true);},acts);dec.dataset.keepOpen='1';body.append(acts);}
+   else if(i.kind==='pending'||i.kind==='follow_request'){const a=make('a',i.kind==='follow_request'?'Ver pedido':'Ver pedidos','preview-text-link');a.href=i.href;body.append(a);}
+   else if(followBack){const acts=make('div',undefined,'community-member-actions');const f=button('Seguir de volta',async()=>{await change({action:'follow',authorKey:i.key});i.following=true;render();},acts);f.className='opy-primary';f.dataset.keepOpen='1';const vp=button('Ver perfil',()=>openProfile(i.key),acts);vp.dataset.keepOpen='1';body.append(acts);}
    card.append(body);return card;
 }
 function loadNotifications(force){if(notifData.loaded&&!force)return;notifData.loaded=true;notifData.loading=true;notifData.lastCount=state?.unreadNotifications||0;apiGet({view:'notifications'}).then(d=>{notifData.items=d.items||[];notifData.loading=false;const hasUnseen=notifData.items.some(i=>i.unread&&!i.actionable);const actionableCount=notifData.items.filter(i=>i.actionable).length;if(hasUnseen&&state){state.unreadNotifications=actionableCount;notifData.lastCount=actionableCount;}render();if(hasUnseen)change({action:'notifications_seen'}).catch(()=>{});}).catch(e=>{notifData.loading=false;showError(e.message);});}
@@ -1603,6 +1603,7 @@ function handleHashActions(){
  else if(route==='home'&&h==='#opy-compose'&&matchMedia('(max-width:700px)').matches&&window.OpyCreator)window.OpyCreator.open('post');
  else if(route==='suggested-groups'&&h==='#criar')$('#community-create-open')?.click();
  else if(route==='account'&&h==='#editar')openProfileEdit();
+ else if(h==='#avisos'){const pop=$('.opy-notifs');if(pop){pop.open=true;loadNotifications(true);}}
  else done=false;
  if(done)history.replaceState(null,'',location.pathname+location.search);
 }
@@ -1635,24 +1636,72 @@ function handleHashActions(){
  });
  document.addEventListener('click',e=>{if(!form.contains(e.target))hide();});
 })();
-// Botão de conexões no cabeçalho (como no Etnias antigo): pedidos de amizade com Aceitar/Recusar e pessoas para seguir.
+// Botão de conexões no cabeçalho (AMIZADE-001): pedidos de amizade e sugestões sem fechar o pop-up ao interagir.
+const requestFeedback=new Map(), requestInFlight=new Set();
 function paintRequests(){
  const box=$('[data-opy-requests]'),toggle=$('.opy-requests-toggle');if(!box||!toggle||!state)return;
  const people=state.directory||[];
  const incoming=people.filter(p=>p.friendStatus==='incoming');
  const suggest=people.filter(p=>p.suggested&&!p.following&&p.friendStatus==='none').slice(0,5);
+ const popOpen=!!toggle.closest('details')?.open;
+ if(!popOpen&&requestFeedback.size)requestFeedback.clear();
  let badge=$('.opy-header-badge',toggle);
  if(incoming.length){if(!badge){badge=make('span',undefined,'opy-header-badge');toggle.append(badge);}badge.textContent=incoming.length>99?'99+':String(incoming.length);toggle.setAttribute('aria-label',`Solicitações e pessoas para seguir (${plural(incoming.length,'pedido','pedidos')} de amizade)`);}
  else{badge?.remove();toggle.setAttribute('aria-label','Solicitações e pessoas para seguir');}
- const sig=JSON.stringify([incoming.map(p=>p.key),suggest.map(p=>[p.key,p.following])]);if(box.dataset.sig===sig)return;box.dataset.sig=sig;
+ const fbEntries=[...requestFeedback.entries()];
+ const sig=JSON.stringify([incoming.map(p=>p.key),suggest.map(p=>[p.key,p.following]),fbEntries]);
+ if(box.dataset.sig===sig)return;box.dataset.sig=sig;
  const row=(p,actions)=>{const li=make('div',undefined,'opy-req-row');const who=make('a',undefined,'opy-req-who');who.href='/perfil/?u='+encodeURIComponent(p.key);who.append(avatarNode(p.name,p.avatar,40));const t=make('span');t.append(make('strong',p.name),make('small',p.reason||(p.username?'@'+p.username:p.affiliation||'')));who.append(t);li.append(who,actions);return li;};
- const act=(label,cls,fn,optimistic)=>{const b=make('button',label,cls);b.type='button';b.dataset.keepOpen='1';b.onclick=async()=>{b.disabled=true;const rowEl=b.closest('.opy-req-row');if(optimistic)optimistic(b);try{await fn();}catch(e){showError(e.message);b.disabled=false;box.dataset.sig='';paintRequests();}};return b;};
+ const act=(key,label,cls,fn)=>{const b=make('button',label,cls);b.type='button';b.dataset.keepOpen='1';b.onclick=async e=>{e.stopPropagation();if(requestInFlight.has(key))return;requestInFlight.add(key);b.disabled=true;const acts=b.closest('.opy-req-actions');if(acts)all('button',acts).forEach(x=>x.disabled=true);try{await fn();box.dataset.sig='';paintRequests();}catch(err){showError(err.message);if(acts)all('button',acts).forEach(x=>x.disabled=false);}finally{requestInFlight.delete(key);}};return b;};
  const nodes=[make('p','Pedidos de amizade','opy-pop-title')];
- if(!incoming.length)nodes.push(make('p','Nenhum pedido no momento.','opy-req-empty'));
- for(const p of incoming){const a=make('div',undefined,'opy-req-actions');a.append(act('Aceitar','opy-primary',async()=>{await change({action:'friend',authorKey:p.key});toast('Pedido aceito: agora você e '+p.name+' são amigos.');}),act('Recusar','preview-secondary',()=>change({action:'friend_decline',authorKey:p.key})));nodes.push(row(p,a));}
- if(suggest.length){nodes.push(make('p','Pessoas para seguir','opy-pop-title'));for(const p of suggest){const a=make('div',undefined,'opy-req-actions');const gone=b=>{b.closest('.opy-req-row')?.remove();};a.append(act('Seguir','opy-primary',()=>toggleFollow(p.key),gone),act('Agora não','preview-secondary',()=>change({action:'suggestion_dismiss',authorKey:p.key}),gone));nodes.push(row(p,a));}}
+ const incomingDone=fbEntries.filter(([,v])=>v.kind==='friend');
+ if(!incoming.length&&!incomingDone.length)nodes.push(make('p','Nenhum pedido no momento.','opy-req-empty'));
+ for(const p of incoming){
+  const a=make('div',undefined,'opy-req-actions');
+  const bAcc=act('req:'+p.key,'Aceitar','opy-primary',async()=>{await change({action:'friend',authorKey:p.key});requestFeedback.set('req:'+p.key,{name:p.name,avatar:p.avatar,key:p.key,kind:'friend',label:'Amigos ✓'});toast('Pedido aceito: agora você e '+p.name+' são amigos.');},'Amigos ✓');bAcc.dataset.who=p.name;
+  const bDec=act('req:'+p.key,'Recusar','preview-secondary',async()=>{await change({action:'friend_decline',authorKey:p.key});requestFeedback.set('req:'+p.key,{name:p.name,avatar:p.avatar,key:p.key,kind:'friend',label:'Recusado'});},'Recusado');bDec.dataset.who=p.name;
+  a.append(bAcc,bDec);nodes.push(row(p,a));
+ }
+ for(const [,fb] of incomingDone){if(incoming.some(p=>p.key===fb.key))continue;const pill=make('span',fb.label,'opy-req-done');nodes.push(row({key:fb.key,name:fb.name,avatar:fb.avatar,reason:fb.label},pill));}
+ const suggestDone=fbEntries.filter(([,v])=>v.kind==='sug');
+ if(suggest.length||suggestDone.length){
+  nodes.push(make('p','Pessoas para seguir','opy-pop-title'));
+  for(const p of suggest){
+   const a=make('div',undefined,'opy-req-actions');
+   const bFol=act('sug:'+p.key,'Seguir','opy-primary',async()=>{await toggleFollow(p.key);requestFeedback.set('sug:'+p.key,{name:p.name,avatar:p.avatar,key:p.key,kind:'sug',label:'Seguindo ✓'});},'Seguindo ✓');bFol.dataset.who=p.name;
+   const bDis=act('sug:'+p.key,'Agora não','preview-secondary',async()=>{await change({action:'suggestion_dismiss',authorKey:p.key});requestFeedback.set('sug:'+p.key,{name:p.name,avatar:p.avatar,key:p.key,kind:'sug',label:'Dispensado'});},'Dispensado');bDis.dataset.who=p.name;
+   a.append(bFol,bDis);nodes.push(row(p,a));
+  }
+  for(const [,fb] of suggestDone){if(suggest.some(p=>p.key===fb.key))continue;const pill=make('span',fb.label,'opy-req-done');nodes.push(row({key:fb.key,name:fb.name,avatar:fb.avatar,reason:fb.label},pill));}
+ }
  const all_=make('a','Encontrar mais pessoas','opy-req-more');all_.href='/search/';nodes.push(all_);
  box.replaceChildren(...nodes);
+}
+// NOTIF-001: Notificações exclusivamente em Pop-up no cabeçalho, atualizando ao vivo sem sair da tela atual.
+function paintNotifsPopover(){
+ const pop=$('.opy-notifs'),box=$('[data-opy-notifs]');if(!pop||!box||!state)return;
+ if(!pop.dataset.bound){
+  pop.dataset.bound='1';
+  pop.addEventListener('toggle',()=>{if(pop.open)loadNotifications(true);});
+ }
+ if(!pop.open)return;
+ const head=make('div',undefined,'opy-notifs-head');
+ head.append(make('p','Avisos','opy-pop-title'));
+ const headActs=make('div',undefined,'opy-notifs-head-acts');
+ const hasUnread=notifData.items.some(i=>i.unread&&!i.actionable);
+ if(hasUnread){
+  const mr=make('button','Marcar lidas','opy-notifs-mark');mr.type='button';mr.dataset.keepOpen='1';
+  mr.onclick=async e=>{e.stopPropagation();mr.disabled=true;try{await change({action:'notifications_seen'});notifData.items.forEach(i=>{if(!i.actionable)i.unread=false;});render();}catch(err){showError(err.message);}finally{mr.disabled=false;}};
+  headActs.append(mr);
+ }
+ const closeBtn=make('button','✕','opy-notifs-close');closeBtn.type='button';closeBtn.setAttribute('aria-label','Fechar avisos');closeBtn.onclick=()=>{pop.open=false;};
+ headActs.append(closeBtn);head.append(headActs);
+ const list=make('div',undefined,'opy-notifs-list');
+ if(state.pushPublicKey&&'serviceWorker' in navigator&&'PushManager' in window)list.append(pushCard());
+ if(notifData.loading&&!notifData.items.length){list.append(make('p','Carregando avisos…','opy-req-empty'));}
+ else if(!notifData.items.length){list.append(make('p','Tudo em silêncio por aqui. Quando alguém interagir com você, o Maracá avisa aqui.','opy-req-empty'));}
+ else{for(const item of notifData.items)list.append(notificationCard(item));}
+ box.replaceChildren(head,list);
 }
 const boostSeen=new Set();
 const boostObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{for(const en of entries){const id=en.target.dataset.boost;if(!id||boostSeen.has(id))continue;
@@ -1812,12 +1861,14 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
  const notifCount=state.unreadNotifications||0;
  // Número no ícone do app instalado (avisos + conversas), onde o sistema oferece.
  {const n=notifCount+(state.unreadChatCount||0);try{if(n&&navigator.setAppBadge)navigator.setAppBadge(n).catch(()=>{});else if(!n&&navigator.clearAppBadge)navigator.clearAppBadge().catch(()=>{});}catch{}}
- const notifHeaderLink=$('.notification-container a');
+ const notifHeaderLink=$('.opy-notifs-toggle')||$('.notification-container a');
  if(notifHeaderLink){
   let badge=$('.opy-header-badge',notifHeaderLink);
   if(notifCount>0){if(!badge){badge=make('span',undefined,'opy-header-badge');notifHeaderLink.append(badge);}badge.textContent=notifCount>99?'99+':String(notifCount);const lbl=`Avisos (${plural(notifCount,'não lido','não lidos')})`;notifHeaderLink.setAttribute('aria-label',lbl);notifHeaderLink.title=lbl;}
   else{if(badge)badge.remove();notifHeaderLink.setAttribute('aria-label','Avisos (maracá)');notifHeaderLink.title='Avisos (maracá)';}
  }
+ if($('.opy-notifs')?.open&&notifData.loaded&&notifData.lastCount!==notifCount)loadNotifications(true);
+ paintNotifsPopover();
  paintCommunity();paintRail();
  paintAvailability();
  paintAnnouncements();
@@ -1992,6 +2043,7 @@ function pushCard(){
   }
   render();
  },card);
+ b.dataset.keepOpen='1';
  b.className=pushSub?'preview-secondary':'opy-primary';
  return card;
 }

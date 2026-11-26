@@ -819,7 +819,7 @@ async function addProfilePhoto(input){
   await change({action:'publish',text:'',audience:'public',communityId:'',media:{name:file.name,data},file:null,location:''});profileData.key='';render();toast('Foto adicionada ao seu perfil.');}
  catch(e){showError(e.message);}finally{input.value='';}
 }
-function openProfileEdit(){const d=$('#profile-edit-dialog');if(d&&!d.open)d.showModal();}
+function openProfileEdit(){const d=$('#profile-edit-dialog');if(d&&!d.open){window.OpyConexao?.renderProfilePhotosManager?.($('#profile-edit-photos-slot'));d.showModal();}}
 let profileSignature='';
 // Perfil no padrão de rede social: capa, foto, identidade, ações, abas e apresentação.
 // Configurações da própria conta (missão "Conta e experiência", P2). Tudo o que muda aqui é aplicado no servidor;
@@ -1085,6 +1085,7 @@ function renderSettings(){
  const off=button('Desativar conta',()=>confirmPasswordDialog('Desativar conta','Seu perfil, suas publicações e seus comentários somem da rede até você entrar de novo. Nada é apagado. Todos os aparelhos saem.','Desativar',p=>leaveAccount('account_deactivate',p,'Sua conta foi desativada. Para voltar, é só entrar de novo.')),row);off.className='preview-secondary';
  const del=button('Excluir conta',()=>confirmPasswordDialog('Excluir conta','A conta fica desativada agora e é apagada de vez depois de '+d.deletionGraceDays+' dias: perfil, publicações, comentários, mensagens e arquivos. Não dá para desfazer depois do prazo. Se mudar de ideia, entre de novo antes do prazo e confirme o cancelamento. Cópias de segurança são substituídas em até 14 dias.','Pedir exclusão',p=>leaveAccount('account_delete_request',p,'Pedido de exclusão registrado. Se mudar de ideia, entre de novo em até '+d.deletionGraceDays+' dias e confirme o cancelamento.')),row);del.className='pf-danger';
  acc.append(row);
+ window.OpyConexao?.renderSettingsBlocks?.(page,d,{card,accountChange,showError,toast,openProfile});
  root.replaceChildren(page);
  window.OpyI18n?.mountPickers?.();
  // Vindo do menu pessoal (Privacidade, Segurança, Verificação): leva à seção pedida uma vez.
@@ -1122,6 +1123,7 @@ function renderProfile(){
  const actions=make('div',undefined,'pf-actions');
  if(own){const e=button('Editar perfil',openProfileEdit,actions);e.className='pf-pill pf-pill-brown';}
  else{
+  window.OpyConexao?.recordVisitOnce?.(key);
   const liveOn=(state.lives||[]).find(l=>l.authorKey===key);if(liveOn){const w=button('Assistir ao vivo',()=>openLiveViewer({id:liveOn.postId,author:person.name,avatar:person.avatar,live:{format:liveOn.format}}),actions);w.className='pf-pill pf-pill-live live-profile-btn';}
   const f=button(person.following?'Seguindo':person.followRequested?'Pedido enviado':'Seguir',()=>toggleFollow(key),actions);f.className='pf-pill pf-pill-green';f.setAttribute('aria-pressed',String(!!person.following));
   if(key.startsWith('id:')){
@@ -1129,6 +1131,7 @@ function renderProfile(){
    const fr=button(friendLabel(person.friendStatus),()=>change({action:'friend',authorKey:key}),actions);fr.className='pf-pill pf-pill-line';fr.setAttribute('aria-pressed',String(person.friendStatus==='friends'));
   }
  }
+ window.OpyConexao?.renderProfileActions?.(person,own,actions);
  const info=button('',()=>{profileTab='about';renderProfile();$('.pf-tabs')?.scrollIntoView({block:'nearest'});},actions);info.className='pf-info';info.setAttribute('aria-label','Ver informações do perfil');info.title='Sobre';
  id.append(actions);
  // Linha do modelo: "● online | @usuario" (online só aparece para amizades ou quem se segue mutuamente).
@@ -1154,7 +1157,9 @@ function renderProfile(){
  if(person.affiliation)facts.append(make('li',person.affiliation));
  if(person.joinedAt)facts.append(make('li','Na rede desde '+new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric'}).format(new Date(person.joinedAt))));
  facts.append(make('li',comms.length+(comms.length===1?' comunidade':' comunidades')));
+ window.OpyConexao?.renderProfileSide?.(null,person,own,facts);
  intro.append(facts);side.append(intro);
+ window.OpyConexao?.renderProfileSide?.(side,person,own,null);
  const pagesCard=window.OpyPages?.profileCard?.(key,own);if(pagesCard)side.append(pagesCard);
  if(profileData.blog){const bc=make('section',undefined,'pf-card');bc.append(make('h2','Blog pessoal'));const ba=make('a',undefined,'pf-blog-link');ba.href='/blogs/?b='+encodeURIComponent(profileData.blog.slug||profileData.blog.id);ba.append(make('strong',profileData.blog.title),make('small',`${plural(profileData.blog.articlesCount||0,'artigo','artigos')} · ${plural(profileData.blog.followersCount||0,'seguidor','seguidores')}`));bc.append(ba);side.append(bc);}
  if(photos.length){const pc=make('section',undefined,'pf-card');const h=make('div',undefined,'pf-card-head');h.append(make('h2','Fotos'));const more=button('Ver todas',()=>{profileTab='photos';renderProfile();},h);more.className='pf-link';pc.append(h,photoGrid(photoItems.slice(0,9)));side.append(pc);}
@@ -1852,7 +1857,7 @@ function marketForm(d,editing){
  f.onsubmit=async e=>{e.preventDefault();save.disabled=true;st.textContent='Salvando…';try{const r=await api({action:'market_save',...(editing?{id:x.id,keepPhotos:kept.map(p=>p.id)}:{}),title:title.value,description:description.value,price:price.value,category:cat.value,location:place.value,photos:added.map(p=>({name:p.name,data:p.data}))});location.href=location.pathname+'?id='+encodeURIComponent(r.item.id);}catch(err){st.textContent=err.message;showError(err.message);save.disabled=false;}};
  return f;
 }
-function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0);const areaApp=$('#area-app');if(areaApp)renderArea(areaApp);window.OpyI18n?.sync(state.i18n);liveUi(liveMode);rememberAccount(state.me);
+function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0);const areaApp=$('#area-app');if(areaApp)renderArea(areaApp);window.OpyI18n?.sync(state.i18n);liveUi(liveMode);rememberAccount(state.me);window.OpyConexao?.mount?.();
  all('[data-community-name]').forEach(el=>el.textContent=state.me.name);all('[data-community-username]').forEach(el=>el.textContent='@'+state.me.username);all('[data-community-avatar]').forEach(el=>{if(state.me.avatar){if(el.querySelector('img')?.getAttribute('src')!==state.me.avatar){const im=make('img');im.src=state.me.avatar;im.alt='';el.replaceChildren(im);}}else if(el.querySelector('img')?.getAttribute('src')!==defaultAvatarUrl(state.me.name)){const im=make('img');im.src=defaultAvatarUrl(state.me.name);im.alt='';el.replaceChildren(im);}el.title=state.me.name;});all('[data-community-contact]').forEach(el=>{const digits=state.me.phone||'';const phone=digits.length>=10?digits.replace(/(\d{2})(\d{4,5})(\d{4})/,'($1) $2-$3'):'não informado nesta conta';el.textContent='Chave Google: '+(state.me.googleKey||'não informada nesta conta')+' · Telefone: '+phone;});
  const pForm=$('#profile-edit-form');
  if(pForm&&!pForm.contains(document.activeElement)){
@@ -1860,6 +1865,7 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
   if($('#profile-edit-povo')){const b=state.me.belonging||'';all('#profile-edit-form input[name=belonging]').forEach(r=>{r.checked=r.value===b;r.onchange=()=>{$('#profile-edit-povo-label').hidden=r.value!=='indigena';if(r.value==='indigena')$('#profile-edit-povo').focus();};});$('#profile-edit-povo').value=state.me.povo||'';$('#profile-edit-povo-label').hidden=b!=='indigena';const dl=$('#povos-list');if(dl&&dl.children.length!==(state.povos||[]).length)dl.replaceChildren(...(state.povos||[]).map(n=>new Option(n)));}
   if($('#profile-edit-affiliation'))$('#profile-edit-affiliation').value=state.me.affiliation||'';
   if($('#profile-edit-pronouns'))$('#profile-edit-pronouns').value=state.me.pronouns||'';
+  if($('#profile-edit-city')&&state.me.location!==undefined){const [ct='',uf='']=String(state.me.location||'').split(',').map(s=>s.trim());$('#profile-edit-city').value=ct;if($('#profile-edit-uf'))$('#profile-edit-uf').value=uf;}
   if($('#profile-edit-bio'))$('#profile-edit-bio').value=state.me.bio||'';
  }
  const cList=communitiesList();
@@ -2405,7 +2411,7 @@ $('#profile-edit-form')?.addEventListener('submit',async e=>{
    if(!confirm('Povo e pertencimento são dados pessoais sensíveis. Você concorda que o Etnias guarde e mostre essa informação no seu perfil, para quem pode ver o seu perfil? Você pode retirar esse consentimento a qualquer momento em Configurações > Seus dados.')){submit.disabled=false;if(status)status.textContent='Perfil não salvo: sem o consentimento, deixe povo e pertencimento em branco.';return;}
    consentSensitive=true;
   }
-  await change({consentSensitive,action:'profile_update',name:$('#profile-edit-name').value,affiliation:$('#profile-edit-affiliation').value,pronouns:$('#profile-edit-pronouns')?.value||'',bio:$('#profile-edit-bio').value,belonging,povo:belonging==='indigena'?$('#profile-edit-povo').value:''});
+  await change({consentSensitive,action:'profile_update',name:$('#profile-edit-name').value,affiliation:$('#profile-edit-affiliation').value,pronouns:$('#profile-edit-pronouns')?.value||'',city:$('#profile-edit-city')?.value||'',uf:$('#profile-edit-uf')?.value||'',bio:$('#profile-edit-bio').value,belonging,povo:belonging==='indigena'?$('#profile-edit-povo').value:''});
   if(status)status.textContent='Perfil atualizado com sucesso.';
  }catch(err){if(status)status.textContent=err.message;else showError(err.message);}
  finally{submit.disabled=false;}

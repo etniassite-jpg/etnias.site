@@ -8,6 +8,7 @@ import { providerConfigured, contactOf, issueCode, checkCode, recoveryChannelsSt
 import { newSecret, otpauthUri, verifyCode, newBackupCodes } from './totp.mjs';
 import { COUNTRIES, legacyPhoneToE164, maskEmail, maskPhone, normalizePhone, validCountry } from './phone.mjs';
 import { pageRole } from './pages.mjs';
+import { conexaoPrefsOf, profilePhotosOf, conexaoFavoritesFor, CONEXAO_INTERESTS, CONEXAO_GOALS } from './conexao.mjs';
 
 export const accountActions = ['video_prefs', 'privacy_update', 'session_revoke', 'sessions_revoke_others', 'follower_remove', 'block_set', 'mute_set', 'account_deactivate', 'account_delete_request', 'data_export', 'consent_update', 'contact_verify_request', 'contact_verify_confirm', 'follow_request_accept', 'follow_request_decline', 'notify_prefs', 'totp_setup', 'totp_enable', 'totp_disable', 'totp_recovery_regenerate', 'contact_update', 'language_prefs_update'];
 export const DELETION_GRACE_DAYS = GRACE;
@@ -153,7 +154,13 @@ export function accountView(state, account, currentSessionId, now = Date.now()) 
     securityLog: (account.securityLog || []).slice(-10).reverse(),
     recoveryAvailable: providerConfigured(),
     recoveryChannels: recoveryChannelsStatus(),
-    deletionGraceDays: DELETION_GRACE_DAYS
+    deletionGraceDays: DELETION_GRACE_DAYS,
+    city: account.location?.city || '',
+    uf: account.location?.uf || '',
+    profilePhotos: profilePhotosOf(account),
+    conexao: conexaoPrefsOf(account, now),
+    favorites: conexaoFavoritesFor(state, account),
+    conexaoCatalog: { interests: CONEXAO_INTERESTS, goals: CONEXAO_GOALS }
   };
 }
 

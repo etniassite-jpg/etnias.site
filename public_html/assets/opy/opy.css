@@ -21,18 +21,18 @@
     font-family: 'Krub', 'Roboto', system-ui, sans-serif;
 }
 :root[data-theme=dark] .opy-enabled {
-    --opy-red: #c85630;
-    --opy-red-hover: #df6941;
-    --opy-ink: #f5efe8;
-    --opy-muted: #c8b7a6;
-    --opy-paper: #261d16;
-    --opy-ground: #1b140f;
-    --opy-line: #46362a;
-    --opy-hover: #3e3025;
-    --opy-tint: #462519;
-    --opy-ochre: #b07c4f;
-    --opy-ochre-text: #d4a173;
-    scrollbar-color: #6b5340 var(--opy-ground);
+    --opy-red: #C85A32;
+    --opy-red-hover: #DF6B41;
+    --opy-ink: #F5F0EB;
+    --opy-muted: #A39891;
+    --opy-paper: #1F1916;
+    --opy-ground: #120E0C;
+    --opy-line: rgba(255, 255, 255, 0.08);
+    --opy-hover: #29211D;
+    --opy-tint: rgba(200, 90, 50, 0.16);
+    --opy-ochre: #B07C4F;
+    --opy-ochre-text: #D4A173;
+    scrollbar-color: #3D322B var(--opy-ground);
 }
 .opy-enabled ::selection { color: #fff; background: #8a361c; }
 .opy-enabled a { text-underline-offset: 3px; }
@@ -103,11 +103,15 @@
 .opy-enabled .publisher-box .sun_pub_mid_foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .opy-enabled .btn-main { background-color: var(--opy-red); color: white; }
 .opy-enabled .btn-main:hover { background-color: var(--opy-red-hover); color: white; }
-.opy-enabled .opy-bottom { position: fixed; z-index: 1035; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: min(440px, calc(100% - 24px)); padding: 8px 12px; border-radius: 16px; background: var(--opy-paper); box-shadow: 0 6px 28px #182c3424; color: var(--opy-ink); }
-.opy-bottom .opy-nav-item { flex: 1 1 0; width: 0; display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 8px 2px; min-height: 56px; font-size: 11px; position: relative; text-align: center; }
-.opy-bottom .opy-nav-item[aria-current="page"] { background: var(--opy-tint, #f6e3d9); color: var(--opy-red-hover); }
-.opy-bottom .opy-pending { position: absolute; top: 4px; right: 14px; width: 5px; height: 5px; }
-.opy-bottom .opy-soon { position: absolute; top: 2px; right: 4px; margin: 0; padding: 1px 5px; font-size: 9px; }
+/* Barra inferior flutuante centralizada (glassmorphism, 3 ações: Home, +, EtnIA) */
+body.opy-enabled .opy-bottom { position: fixed; z-index: 1035; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: space-around; gap: 8px; width: min(244px, calc(100% - 48px)); height: 56px; padding: 6px 14px; border-radius: 999px; background: rgba(255, 253, 249, 0.84); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid rgba(49, 38, 29, 0.12); box-shadow: 0 12px 32px rgba(49, 38, 29, 0.16); color: var(--opy-ink); }
+:root[data-theme=dark] body.opy-enabled .opy-bottom { background: rgba(31, 25, 22, 0.72); border-color: rgba(255, 255, 255, 0.14); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52); color: #F5F0EB; }
+body.opy-enabled .opy-bottom .opy-nav-item { flex: 1 1 0; width: 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; flex-direction: row; gap: 0; padding: 0; border-radius: 999px; background: transparent; color: var(--opy-muted); }
+body.opy-enabled .opy-bottom .opy-nav-item:hover { background: rgba(200, 90, 50, 0.12); color: #F5F0EB; }
+body.opy-enabled .opy-bottom .opy-nav-item[aria-current="page"],
+body.opy-enabled[data-preview-route="home"] .opy-bottom [data-opy-feed] { background: transparent; color: #C85A32; }
+body.opy-enabled .opy-bottom .opy-nav-item .opy-icon { width: 23px; height: 23px; flex-basis: 23px; }
+body.opy-enabled .opy-bottom .opy-nav-item.opy-create { color: var(--opy-ink); }
 .opy-dialog { color: var(--opy-ink); background: var(--opy-paper); width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding: 28px; border: 0; border-radius: 16px; box-shadow: 0 12px 60px #142a3433; overscroll-behavior: contain; font: inherit; }
 .opy-dialog::backdrop { background: #132b3c80; }
 .opy-dialog-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; }
@@ -167,8 +171,8 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
     .opy-feed-heading img.opy-picture { width: 52px; height: 52px; flex-basis: 52px; }
     .opy-feed-intro h1 { font-size: 26px; }
     .opy-feed-intro p { font-size: 13px; }
-    .opy-enabled .opy-bottom { bottom: 0; left: 0; transform: none; width: 100%; gap: 4px; padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); border-radius: 0; box-shadow: 0 -4px 20px #182c3414; }
-    .opy-bottom .opy-nav-item { font-size: 11px; min-height: 52px; }
+    .opy-enabled .opy-bottom { bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(244px, calc(100% - 48px)); height: 56px; gap: 8px; padding: 6px 14px; border-radius: 999px; }
+    .opy-bottom .opy-nav-item { min-height: 44px; padding: 0; }
     .opy-keyboard-open.opy-enabled { padding-bottom: 24px; }
     .opy-enabled .publisher-box { scroll-margin-top: 160px; }
     .opy-enabled .publisher-box textarea.postText,
@@ -226,7 +230,7 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 @media (max-width: 991px) {
     .opy-enabled { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
     .opy-enabled .publisher-box { scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom)); }
-    .opy-enabled .opy-bottom { bottom: 0; left: 0; transform: none; width: 100%; border-radius: 0; box-shadow: 0 -4px 20px #182c3414; padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+    .opy-enabled .opy-bottom { bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(244px, calc(100% - 48px)); border-radius: 999px; padding: 6px 14px; }
 }
 .opy-keyboard-open .opy-bottom { display: none; }
 .opy-keyboard-open.opy-enabled { padding-bottom: 16px; }
@@ -310,7 +314,7 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 .opy-account-menu .opy-account-head small { color: var(--opy-muted); font-size: 12px; }
 
 /* Tema escuro para a camada compartilhada (cabeçalho, menu, diálogos). */
-[data-theme=dark] .opy-enabled { --opy-ink: #f5efe6; --opy-muted: #b8a99a; --opy-paper: #231c15; --opy-ground: #120d08; --opy-line: #3a2f25; --opy-hover: #3e3227; color-scheme: dark; }
+[data-theme=dark] .opy-enabled { --opy-ink: #F5F0EB; --opy-muted: #A39891; --opy-paper: #1F1916; --opy-ground: #120E0C; --opy-line: rgba(255, 255, 255, 0.08); --opy-hover: #29211D; color-scheme: dark; }
 [data-theme=dark] .opy-enabled .opy-topbar, [data-theme=dark] .opy-enabled .opy-account-menu { background: var(--opy-paper); }
 [data-theme=dark] .opy-enabled .opy-member-controls .user-avatar { background: #3e3227; color: #f5efe6; }
 [data-theme=dark] .opy-enabled .opy-member-controls #head_menu_rght > li > a:hover, [data-theme=dark] .opy-account-menu a:hover, [data-theme=dark] .opy-account-menu button:hover { background: var(--opy-hover); }
@@ -480,8 +484,8 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 .opy-search-open { color: var(--opy-ink); }
 .opy-search-open svg { width: 22px; height: 22px; }
 .opy-bottom .opy-nav-item svg.opy-icon { width: 24px; height: 24px; flex: 0 0 24px; }
-/* Postagem: o "+" numa pílula urucum, o único item preenchido da barra. */
-.opy-bottom .opy-create svg.opy-icon { box-sizing: border-box; width: 40px; height: 26px; flex: 0 0 26px; padding: 3px 10px; border-radius: 9px; background: var(--opy-red); color: #fff; stroke-width: 2.4; }
+/* Botão + padronizado na pílula inferior glassmorphism */
+.opy-bottom .opy-create svg.opy-icon { width: 24px; height: 24px; flex: 0 0 24px; padding: 0; border: 0; margin: 0; border-radius: 0; background: transparent; color: currentColor; stroke-width: 2.2; }
 .opy-topbar-start .opy-tools .opy-account-menu { left: 0; right: auto; }
 @media (max-width: 700px) {
     .opy-topbar-start { gap: 2px; }
@@ -496,4 +500,5 @@ body.opy-scroll-lock { position: fixed; left: 0; right: 0; width: 100%; overflow
 .opy-menu-foot .opy-theme-toggle svg { width: 22px; height: 22px; flex: 0 0 22px; }
 .opy-menu-foot .opy-tools-staff hr { display: none; }
 /* Barra inferior (referências Projeto Opy e Design de Interface): "+" circular, vermelho e elevado acima da barra. */
-.opy-bottom .opy-create svg.opy-icon { width: 48px; height: 48px; flex: 0 0 48px; padding: 12px; margin-top: -22px; border-radius: 50%; border: 3px solid var(--opy-paper, #fff); box-shadow: 0 4px 12px rgba(184, 74, 39, .35); }
+/* Mantém barra flutuante compacta (3 ícones) também no modo escuro e mobile */
+body.opy-enabled .opy-bottom .opy-create svg.opy-icon { width: 24px; height: 24px; flex: 0 0 24px; padding: 0; margin: 0; border: 0; background: transparent; box-shadow: none; }

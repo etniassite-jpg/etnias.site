@@ -3,12 +3,10 @@ if (!Etnias_OpyEnabled()) { return; }
 $opyItems = Etnias_OpyItems();
 $opyConfig = Etnias_OpyConfig();
 ?>
-<nav class="opy-bottom" aria-label="Ações frequentes">
-    <a class="opy-nav-item" href="<?php echo Etnias_OpyEscape(Etnias_OpyUrl('home')); ?>" data-opy-feed aria-label="Voltar ao feed e atualizar"><?php echo Etnias_OpyIcon('home'); ?><span>Feed</span></a>
-    <?php $opyGruposBarra = $opyItems['grupos']; $opyGruposBarra['label'] = 'Comunidades'; $opyGruposBarra['icon'] = 'people'; echo Etnias_OpyItem('grupos', $opyGruposBarra); ?>
-    <a class="opy-nav-item opy-create" href="<?php echo Etnias_OpyEscape(Etnias_OpyUrl('home')); ?>#opy-compose" data-opy-compose><?php echo Etnias_OpyIcon('plus'); ?><span>Postagem</span></a>
-    <?php $opySaberesBarra = $opyItems['saberes']; $opySaberesBarra['icon'] = 'book'; echo Etnias_OpyItem('saberes', $opySaberesBarra); ?>
-    <?php $opyEtniaBarra = $opyItems['etnia']; $opyEtniaBarra['icon'] = 'intelligence'; echo Etnias_OpyItem('etnia', $opyEtniaBarra); ?>
+<nav class="opy-bottom" aria-label="Navegação rápida">
+    <a class="opy-nav-item" href="<?php echo Etnias_OpyEscape(Etnias_OpyUrl('home')); ?>" data-opy-feed aria-label="Início"><svg class="opy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 10.6L12 3.5l8.5 7.1V20a1 1 0 0 1-1 1h-5v-6.2h-5V21h-5a1 1 0 0 1-1-1z" fill="currentColor"/></svg><span class="opy-sr-only">Início</span></a>
+    <a class="opy-nav-item opy-create" href="<?php echo Etnias_OpyEscape(Etnias_OpyUrl('home')); ?>#opy-compose" data-opy-compose aria-label="Criar publicação"><svg class="opy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg><span class="opy-sr-only">Criar</span></a>
+    <a class="opy-nav-item opy-nav-etnia" href="<?php echo Etnias_OpyEscape(Etnias_OpyUrl('etnia')); ?>" data-opy-destination="etnia" aria-label="EtnIA"><svg class="opy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.35 6.65L21 12l-6.65 2.35L12 21l-2.35-6.65L3 12l6.65-2.35z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="opy-sr-only">EtnIA</span></a>
 </nav>
 <dialog id="opy-menu" class="opy-dialog opy-drawer" aria-labelledby="opy-menu-title">
     <div class="opy-dialog-heading"><div><h2 id="opy-menu-title" class="opy-menu-logo"><img src="<?php echo Etnias_OpyEscape(Etnias_OpyAsset('etnias-logo.png')); ?>" alt="Etnias" width="150" height="40"></h2><p>Encontre seu caminho no Etnias.</p></div><button type="button" data-opy-close aria-label="Fechar Etnias"><?php echo Etnias_OpyIcon('close'); ?></button></div>

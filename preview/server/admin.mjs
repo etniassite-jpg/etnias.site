@@ -1,4 +1,5 @@
 import { randomUUID, randomBytes } from 'node:crypto';
+import { loadavg, totalmem, freemem, cpus } from 'node:os';
 import { ownMediaIds, orphanMediaIds } from './post-media.mjs';
 import { hashPassword } from './session.mjs';
 import { decidePlanRequest, decideVerification, adminQueues, plansOpen, testPayments } from './planos.mjs';
@@ -96,7 +97,14 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
   const msgs = dms.filter(m => !m.call), calls = dms.filter(m => m.call);
   const range = (list, field, from, to) => list.filter(x => between(x[field] || 0, from, to)).length;
   const kpi = (list, field) => ({ now: range(list, field, now - 7 * DAY, now + 1), before: range(list, field, now - 14 * DAY, now - 7 * DAY) });
-  const activeKeys = (from, to = now + 1) => new Set([...posts.filter(p => between(p.createdAt, from, to) && p.authorId).map(p => 'id:' + p.authorId), ...comments.filter(c => between(c.createdAt, from, to)).map(c => c.authorKey), ...msgs.filter(m => between(m.createdAt, from, to)).map(m => m.fromKey)]);
+  const activeKeys = (from, to = now + 1) => new Set([
+    ...posts.filter(p => between(p.createdAt, from, to) && p.authorId).map(p => 'id:' + p.authorId),
+    ...posts.filter(p => between(p.updatedAt || p.createdAt, from, to)).flatMap(p => Object.entries(p.reactions || {}).filter(([, v]) => Boolean(v)).map(([k]) => k)),
+    ...comments.filter(c => between(c.createdAt, from, to)).map(c => c.authorKey),
+    ...msgs.filter(m => between(m.createdAt, from, to)).map(m => m.fromKey),
+    ...msgs.filter(m => between(m.createdAt, from, to)).flatMap(m => Object.entries(m.reactions || {}).filter(([, v]) => Boolean(v)).map(([k]) => k)),
+    ...(state.stories || []).filter(s => between(s.createdAt || 0, from, to) && s.authorId).map(s => 'id:' + s.authorId)
+  ]);
   const newPosts = posts.filter(p => p.origin !== 'legacy');
   const belonging = { indigena: accounts.filter(a => a.belonging === 'indigena').length, naoIndigena: accounts.filter(a => a.belonging === 'nao_indigena').length };
   belonging.semInfo = accounts.length - belonging.indigena - belonging.naoIndigena;
@@ -141,7 +149,23 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     posts: posts.filter(p => p.communityId === c.id).length, reports: (state.communityReports || []).filter(r => r.communityId === c.id).length, suspended: c.suspended ? { reason: c.suspended.reason, at: c.suspended.at } : null }));
   const pages = (state.pages || []).map(p => ({ id: p.id, name: p.name, category: p.category, followers: (p.followers || []).length, events: (p.events || []).length, suspended: p.suspended ? { reason: p.suspended.reason, at: p.suspended.at } : null }));
   const announcements = (state.announcements || []).slice().sort((a, b) => b.createdAt - a.createdAt).map(a => ({ ...a, active: !a.endedAt && (!a.until || a.until > now) }));
-  const health = { accounts: accounts.length, posts: posts.length, messages: dms.length, media: new Set([...posts.flatMap(ownMediaIds), ...dms.map(m => m.media?.id), ...accounts.flatMap(a => [a.avatarId, a.coverId])].filter(Boolean)).size, dataKb: Math.round(JSON.stringify(state).length / 1024) };
+  const totalMem = totalmem() || 1;
+  const memUsedPct = Math.max(0, Math.min(100, Math.round(((totalMem - freemem()) / totalMem) * 100)));
+  const heapMb = Math.round((process.memoryUsage?.().rss || 0) / 1048576);
+  const cpuCores = cpus()?.length || 1;
+  const cpuLoadPct = Math.max(0, Math.min(100, Math.round(((loadavg?.()[0] || 0) / cpuCores) * 100)));
+  const health = {
+    accounts: accounts.length,
+    posts: posts.length,
+    messages: dms.length,
+    media: new Set([...posts.flatMap(ownMediaIds), ...dms.map(m => m.media?.id), ...accounts.flatMap(a => [a.avatarId, a.coverId])].filter(Boolean)).size,
+    dataKb: Math.round(JSON.stringify(state).length / 1024),
+    uptimeSeconds: Math.round(process.uptime?.() || 0),
+    memUsedPct,
+    heapMb,
+    cpuLoadPct,
+    monitored: true
+  };
   const opyPages = opyPagesAdminView(state, viewer, env, now);
   const opyBlogs = opyBlogsAdminView(state, viewer, env, now);
   const opyCommunities = opyCommunitiesAdminView(state, viewer, env, now);
@@ -157,7 +181,44 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
       opyPages: { team: opyPages.team }
     };
   }
-  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: alerts.filter(a => a.status === 'aberto').length, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, announcements, log: (state.adminLog || []).slice(-150).reverse(), health, filas: { ...adminQueues(state), campanhas: boostQueue(state), contratacaoAberta: plansOpen(env), pagamentoTeste: testPayments(env) } };
+  Object.assign(kpis, {
+    active30d: { now: activeKeys(now - 30 * DAY).size, before: activeKeys(now - 60 * DAY, now - 30 * DAY).size },
+    new30d: range(accounts, 'createdAt', now - 30 * DAY, now + 1),
+    pagesTotal: opyPages?.overview?.totalPages ?? (state.pages || []).length,
+    blogsTotal: opyBlogs?.overview?.totalBlogs ?? (state.opyBlogs || []).length,
+    articlesTotal: opyBlogs?.overview?.totalArticles ?? 0,
+    productsTotal: marketAdmin?.kpis?.productsTotal ?? (state.marketProducts || []).length,
+    ordersTotal: marketAdmin?.kpis?.ordersTotal ?? (state.marketOrders || []).length,
+    salesCents: marketAdmin?.kpis?.salesCents ?? 0
+  });
+  const filas = { ...adminQueues(state), campanhas: boostQueue(state), contratacaoAberta: plansOpen(env), pagamentoTeste: testPayments(env) };
+  const openAlertsCount = alerts.filter(a => a.status === 'aberto').length;
+  const verifCount = (filas.verificacoes || []).length;
+  const plansCount = (filas.planos || []).length;
+  const boostsCount = (filas.campanhas || []).length;
+  const pagesCount = (opyPages?.overview?.pending || 0) + (opyPages?.overview?.pendingReports || 0);
+  const blogsCount = (opyBlogs?.overview?.pendingBlogs || 0) + (opyBlogs?.overview?.pendingArticles || 0) + (opyBlogs?.overview?.pendingRevisions || 0) + (opyBlogs?.overview?.openReports || 0);
+  const commCount = (opyCommunities?.overview?.pendingCount || 0) + (opyCommunities?.overview?.correctionCount || 0) + (opyCommunities?.overview?.openReports || 0);
+  const marketCount = (marketAdmin?.kpis?.storesPending || 0) + (marketAdmin?.kpis?.storesCorrection || 0) + (marketAdmin?.kpis?.commissionsPending || 0);
+  const pendingSummary = {
+    total: openAlertsCount + verifCount + plansCount + boostsCount + pagesCount + blogsCount + commCount + marketCount,
+    alerts: openAlertsCount,
+    verifications: verifCount,
+    plans: plansCount,
+    boosts: boostsCount,
+    pages: pagesCount,
+    blogs: blogsCount,
+    communities: commCount,
+    market: marketCount
+  };
+  const recentActivity = [
+    ...(state.adminLog || []).slice(-12).map(l => ({ kind: 'admin', icon: '🛡️', title: l.summary || l.action || 'Ação administrativa', actor: l.actorName || 'Equipe', at: l.at || 0, tab: 'registro' })),
+    ...alerts.slice(0, 6).map(a => ({ kind: 'alerta', icon: '⚠️', title: `${a.kind || 'Alerta'}: ${a.reason || a.target || 'Revisão pendente'}`, actor: a.reporter || 'Sistema', at: a.at || 0, tab: 'alertas' })),
+    ...accounts.slice(-8).map(a => ({ kind: 'conta', icon: '👤', title: `Nova conta cadastrada: ${a.name || a.username || 'Membro'}`, actor: a.povo || a.city || 'Etnias.site', at: a.createdAt || 0, tab: 'pessoas' })),
+    ...newPosts.slice(-8).map(p => ({ kind: 'post', icon: '📝', title: `Nova publicação${p.communityName ? ` em ${p.communityName}` : ''}`, actor: p.author || 'Membro', at: p.createdAt || 0, tab: 'conteudo' })),
+    ...(state.marketOrders || []).slice(-5).map(o => ({ kind: 'mercado', icon: '🛍️', title: `Pedido #${o.code || String(o.id || '').slice(0, 6)} · ${(Number(o.totalCents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`, actor: o.buyerName || 'Cliente', at: o.createdAt || 0, tab: 'mercado' }))
+  ].filter(e => e.at > 0).sort((a, b) => b.at - a.at).slice(0, 10);
+  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, announcements, log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
 }
 
 export function adminAction(state, actor, body, env = process.env, now = Date.now(), upload = null) {

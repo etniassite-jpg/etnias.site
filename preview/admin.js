@@ -8,7 +8,32 @@ const fmtDate = t => t ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', 
 const fmtDay = t => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' }).format(new Date(t));
 const rel = t => { if (!t) return 'sem atividade'; const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`; };
 let data = null, tab = location.hash.replace('#', '') || 'visao', query = '', busy = false;
-const tabs = [['visao', 'Visão geral'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['mercado', 'Mercado'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
+let dashRange = '7d', dashMetric = 'members', drawerOpen = false, pendingCat = 'todas';
+const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['mercado', 'Mercado'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
+const tabMeta = {
+  visao: { icon: '📊', label: 'Visão geral' },
+  pendencias: { icon: '🔔', label: 'Central de pendências' },
+  'opy-paginas': { icon: '📄', label: 'OPY Páginas' },
+  'opy-blogs': { icon: '✍️', label: 'OPY Blogs' },
+  comunidades: { icon: '🌿', label: 'OPY Comunidades' },
+  mercado: { icon: '🛍️', label: 'Mercado' },
+  decisoes: { icon: '⚖️', label: 'Decisões' },
+  alertas: { icon: '🚨', label: 'Alertas' },
+  pessoas: { icon: '👥', label: 'Pessoas' },
+  conteudo: { icon: '📝', label: 'Conteúdo' },
+  comunicados: { icon: '📢', label: 'Comunicados' },
+  registro: { icon: '📜', label: 'Registro' },
+  midia: { icon: '🎨', label: 'Reações e figurinhas' },
+  branding: { icon: '🔐', label: 'Cadastro e login' },
+  traducoes: { icon: '🌎', label: 'Traduções' },
+  desenvolvimento: { icon: '🛠️', label: 'Desenvolvimento' }
+};
+const navGroups = [
+  { id: 'principal', title: 'Principal', items: ['visao', 'pendencias'] },
+  { id: 'ecossistema', title: 'Ecossistema Opy', items: ['opy-paginas', 'opy-blogs', 'comunidades', 'mercado'] },
+  { id: 'moderacao', title: 'Moderação & Pessoas', items: ['decisoes', 'alertas', 'pessoas', 'conteudo', 'comunicados', 'registro'] },
+  { id: 'sistema', title: 'Identidade & Sistema', items: ['midia', 'branding', 'traducoes', 'desenvolvimento'] }
+];
 // Painel de traduções (GET /api/community?view=i18n). Quem só traduz entra direto nele.
 let idata = null, ilang = '', ifilter = 'faltando', iquery = '', ipage = 0, translatorOnly = false;
 // Rascunhos de tradução por frase: sobrevivem ao redesenho da lista ao enviar uma sugestão ou buscar.
@@ -149,26 +174,279 @@ const views = {
     return box;
   },
   visao() {
-    const k = data.kpis, box = el('div');
-    const grid = el('div', undefined, 'adm-kpis');
-    grid.append(kpiCard('Membros', k.members.total, k.members.now, k.members.before), kpiCard('Pessoas ativas', k.active.now, k.active.now, k.active.before, 'publicaram, comentaram ou conversaram em 7 dias'),
-      kpiCard('Publicações', k.posts.total, k.posts.now, k.posts.before), kpiCard('Comentários', k.comments.total, k.comments.now, k.comments.before),
-      kpiCard('Mensagens', k.messages.total, k.messages.now, k.messages.before), kpiCard('Chamadas', k.calls.total, k.calls.now, k.calls.before, k.calls.minutes + ' min no total'),
-      kpiCard('Comunidades', k.communities.total, undefined, undefined, k.communities.members + ' participações'), kpiCard('Stories no ar', k.stories.active));
-    box.append(grid);
-    // Quem está na rede: pertencimento autodeclarado e povos mais presentes (dado do perfil, opcional).
-    const b = k.belonging || { indigena: 0, naoIndigena: 0, semInfo: 0 }; const bc = el('section', undefined, 'adm-card'); bc.append(el('h3', 'Quem está na rede (autodeclaração no perfil)'));
+    const k = data.kpis, h = data.health || {}, ps = data.pendingSummary || {};
+    const fmtN = n => new Intl.NumberFormat('pt-BR').format(Number(n || 0));
+    const fmtCur = c => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(c || 0) / 100);
+    const fmtUp = sec => { const s = Number(sec || 0); const d = Math.floor(s / 86400), hh = Math.floor((s % 86400) / 3600), mm = Math.floor((s % 3600) / 60); return d > 0 ? `${d}d ${hh}h` : hh > 0 ? `${hh}h ${mm}m` : `${mm}m`; };
+    const deltaLabel = (nowV, prevV) => {
+      if (nowV === undefined || prevV === undefined) return '';
+      if (!prevV) return nowV > 0 ? `+${fmtN(nowV)} recente` : 'estável';
+      const pct = Math.round(((nowV - prevV) / prevV) * 100);
+      return pct === 0 ? 'estável' : `${pct > 0 ? '+' : ''}${pct}%`;
+    };
+    const execTile = ({ icon, label, value, sub, delta, deltaUp, targetTab }) => {
+      const tile = el(targetTab ? 'button' : 'div', undefined, 'adm-kpi-tile');
+      if (targetTab) { tile.type = 'button'; tile.onclick = () => go(targetTab); }
+      const top = el('div', undefined, 'adm-kpi-tile-top');
+      top.append(el('span', icon, 'adm-kpi-icon'));
+      if (delta) top.append(el('span', delta, 'adm-kpi-delta' + (deltaUp > 0 ? ' is-up' : deltaUp < 0 ? ' is-down' : '')));
+      tile.append(top, el('strong', value, 'adm-kpi-num'), el('span', label, 'adm-kpi-lbl'));
+      if (sub) tile.append(el('small', sub, 'adm-muted'));
+      return tile;
+    };
+
+    const box = el('div', undefined, 'adm-dash');
+    const activeKpi = dashRange === '30d' && k.active30d ? k.active30d : k.active;
+    const activeSub = dashRange === '30d' ? 'interagiram em 30 dias' : 'interagiram em 7 dias';
+
+    // Banner executivo de boas-vindas
+    const hero = el('section', undefined, 'adm-hero');
+    const heroText = el('div', undefined, 'adm-hero-text');
+    heroText.append(
+      el('span', 'Centro Administrativo · Grande Aldeia Digital', 'adm-hero-eyebrow'),
+      el('h2', `Boas-vindas, ${data.viewer?.name || 'Administração'}`),
+      el('p', `${fmtN(activeKpi?.now)} pessoas ativas (${activeSub}) · ${fmtN(ps.total || 0)} pendências aguardando atenção · ${fmtN(k.stories?.active)} stories no ar.`)
+    );
+    const heroActs = el('div', undefined, 'adm-hero-actions');
+    const bPend = btn(`Revisar pendências (${ps.total || 0})`, () => go('pendencias'), 'is-primary');
+    const bCom = btn('Novo comunicado', () => go('comunicados'));
+    const bRed = el('a', 'Ver rede pública', 'adm-btn'); bRed.href = '/';
+    heroActs.append(bPend, bCom, bRed);
+    hero.append(heroText, heroActs);
+    box.append(hero);
+
+    // 5 KPI cards clicáveis
+    const kpiRow = el('section', undefined, 'adm-kpi-row');
+    kpiRow.setAttribute('aria-label', 'Indicadores principais');
+    kpiRow.append(
+      execTile({ icon: '👥', label: 'Membros totais', value: fmtN(k.members?.total), sub: `+${fmtN(dashRange === '30d' ? (k.new30d ?? k.members?.now) : k.members?.now)} no período`, delta: deltaLabel(k.members?.now, k.members?.before), deltaUp: (k.members?.now || 0) - (k.members?.before || 0), targetTab: 'pessoas' }),
+      execTile({ icon: '🔥', label: 'Pessoas ativas', value: fmtN(activeKpi?.now), sub: activeSub, delta: deltaLabel(activeKpi?.now, activeKpi?.before), deltaUp: (activeKpi?.now || 0) - (activeKpi?.before || 0), targetTab: 'pessoas' }),
+      execTile({ icon: '📝', label: 'Publicações', value: fmtN(k.posts?.total), sub: `${fmtN(k.comments?.total)} comentários · ${fmtN(k.messages?.total)} DMs`, delta: deltaLabel(k.posts?.now, k.posts?.before), deltaUp: (k.posts?.now || 0) - (k.posts?.before || 0), targetTab: 'conteudo' }),
+      execTile({ icon: '🌿', label: 'Ecossistema', value: fmtN((k.communities?.total || 0) + (k.pagesTotal || 0) + (k.blogsTotal || 0)), sub: `${fmtN(k.communities?.total)} com. · ${fmtN(k.pagesTotal)} pág. · ${fmtN(k.blogsTotal)} blogs`, delta: 'ativo', deltaUp: 1, targetTab: 'comunidades' }),
+      execTile({ icon: '🛍️', label: 'Mercado & Pedidos', value: fmtN(k.productsTotal ?? data.marketAdmin?.kpis?.productsTotal ?? 0), sub: `${fmtN(k.ordersTotal || 0)} pedidos · ${fmtCur(k.salesCents)}`, delta: `${fmtN(ps.market || 0)} pend.`, deltaUp: (ps.market || 0) > 0 ? -1 : 1, targetTab: 'mercado' })
+    );
+    box.append(kpiRow);
+
+    // Linha intermediária: Gráfico SVG de crescimento + Rosca do ecossistema
+    const mid = el('div', undefined, 'adm-dash-mid');
+
+    // Gráfico Área + Polyline
+    const growthCard = el('section', undefined, 'adm-card adm-chart-panel');
+    const gHead = el('div', undefined, 'adm-card-head');
+    const gTitle = el('div'); gTitle.append(el('h3', 'Crescimento da rede'), el('p', 'Evolução diária real baseada nos registros do servidor.', 'adm-muted'));
+    const gCtrls = el('div', undefined, 'adm-seg-wrap');
+    const mGroup = el('div', undefined, 'adm-seg');
+    [['members', 'Membros'], ['posts', 'Publicações'], ['messages', 'Mensagens']].forEach(([mKey, mLbl]) => {
+      const b = btn(mLbl, () => { dashMetric = mKey; render(); }, dashMetric === mKey ? 'is-active' : '');
+      mGroup.append(b);
+    });
+    const rGroup = el('div', undefined, 'adm-seg');
+    [['7d', '7 dias'], ['30d', '30 dias']].forEach(([rKey, rLbl]) => {
+      const b = btn(rLbl, () => { dashRange = rKey; render(); }, dashRange === rKey ? 'is-active' : '');
+      rGroup.append(b);
+    });
+    gCtrls.append(mGroup, rGroup);
+    gHead.append(gTitle, gCtrls);
+
+    const allDays = data.series?.days || [];
+    const allVals = data.series?.[dashMetric] || [];
+    const sliceLen = dashRange === '7d' ? 7 : Math.min(30, allVals.length);
+    const sDays = allDays.slice(-sliceLen);
+    const sVals = allVals.slice(-sliceLen);
+    const sMax = Math.max(1, ...sVals);
+    const sSum = sVals.reduce((a, b) => a + b, 0);
+
+    const svgW = 580, svgH = 175, padL = 30, padR = 12, padT = 16, padB = 26;
+    const plotW = svgW - padL - padR, plotH = svgH - padT - padB;
+    const svg = svgEl('svg'); svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`); svg.classList.add('adm-area-svg');
+    [0, 0.5, 1].forEach(frac => {
+      const y = padT + plotH * (1 - frac);
+      const gl = svgEl('line'); gl.setAttribute('x1', String(padL)); gl.setAttribute('x2', String(svgW - padR)); gl.setAttribute('y1', y.toFixed(1)); gl.setAttribute('y2', y.toFixed(1)); gl.setAttribute('class', 'adm-gridline'); svg.append(gl);
+      const lbl = svgEl('text'); lbl.setAttribute('x', String(padL - 6)); lbl.setAttribute('y', (y + 3).toFixed(1)); lbl.setAttribute('text-anchor', 'end'); lbl.setAttribute('class', 'adm-axis-lbl'); lbl.textContent = String(Math.round(sMax * frac)); svg.append(lbl);
+    });
+    if (sVals.length) {
+      const pts = sVals.map((v, idx) => {
+        const x = sVals.length === 1 ? padL + plotW / 2 : padL + (idx / (sVals.length - 1)) * plotW;
+        const y = padT + plotH - (v / sMax) * plotH;
+        return [x, y, v, sDays[idx]];
+      });
+      const areaD = `M ${pts[0][0].toFixed(1)},${(padT + plotH).toFixed(1)} ` + pts.map(p => `L ${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ') + ` L ${pts[pts.length - 1][0].toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+      const area = svgEl('path'); area.setAttribute('d', areaD); area.setAttribute('class', 'adm-area-fill');
+      const poly = svgEl('polyline'); poly.setAttribute('fill', 'none'); poly.setAttribute('points', pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')); poly.setAttribute('class', 'adm-area-line');
+      svg.append(area, poly);
+      pts.forEach(([x, y, v, dayTs]) => {
+        const dot = svgEl('circle'); dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', y.toFixed(1)); dot.setAttribute('r', sVals.length <= 10 ? '4' : '2.8'); dot.setAttribute('class', 'adm-area-dot');
+        const tip = svgEl('title'); tip.textContent = `${fmtDay(dayTs)} · ${v}`; dot.append(tip); svg.append(dot);
+      });
+      const labelIndices = sDays.length <= 7 ? sDays.map((_, i) => i) : [0, Math.floor(sDays.length / 2), sDays.length - 1];
+      labelIndices.forEach(idx => {
+        const tx = svgEl('text'); tx.setAttribute('x', pts[idx][0].toFixed(1)); tx.setAttribute('y', String(svgH - 6)); tx.setAttribute('text-anchor', idx === 0 ? 'start' : idx === sDays.length - 1 ? 'end' : 'middle'); tx.setAttribute('class', 'adm-axis-lbl'); tx.textContent = fmtDay(sDays[idx]); svg.append(tx);
+      });
+    }
+    growthCard.append(gHead, el('div', `Total nos últimos ${sliceLen} dias: ${fmtN(sSum)} · pico diário: ${fmtN(sMax)}`, 'adm-chart-meta'), svg);
+
+    // Rosca do Ecossistema
+    const ecoCard = el('section', undefined, 'adm-card adm-donut-panel');
+    ecoCard.append(el('h3', 'Distribuição do ecossistema'), el('p', 'Espaços e catálogos ativos no Etnias.site.', 'adm-muted'));
+    const slices = [
+      { label: 'Páginas', count: k.pagesTotal ?? data.pages?.length ?? 0, color: '#B84A27', tab: 'opy-paginas' },
+      { label: 'Blogs & Artigos', count: (k.blogsTotal || 0) + (k.articlesTotal || 0), color: '#B07C4F', tab: 'opy-blogs' },
+      { label: 'Comunidades', count: k.communities?.total || 0, color: '#2D5A3C', tab: 'comunidades' },
+      { label: 'Produtos', count: k.productsTotal ?? 0, color: '#7A4E2D', tab: 'mercado' }
+    ];
+    const ecoTotal = slices.reduce((s, x) => s + x.count, 0);
+    const donutWrap = el('div', undefined, 'adm-donut-wrap');
+    const dSvg = svgEl('svg'); dSvg.setAttribute('viewBox', '0 0 120 120'); dSvg.classList.add('adm-donut-svg');
+    const radius = 42, circ = 2 * Math.PI * radius;
+    const bgRing = svgEl('circle'); bgRing.setAttribute('cx', '60'); bgRing.setAttribute('cy', '60'); bgRing.setAttribute('r', String(radius)); bgRing.setAttribute('fill', 'none'); bgRing.setAttribute('stroke-width', '14'); bgRing.setAttribute('class', 'adm-donut-track'); dSvg.append(bgRing);
+    if (ecoTotal > 0) {
+      let acc = 0;
+      slices.filter(s => s.count > 0).forEach(s => {
+        const len = (s.count / ecoTotal) * circ;
+        const arc = svgEl('circle'); arc.setAttribute('cx', '60'); arc.setAttribute('cy', '60'); arc.setAttribute('r', String(radius)); arc.setAttribute('fill', 'none');
+        arc.setAttribute('stroke', s.color); arc.setAttribute('stroke-width', '14');
+        arc.setAttribute('stroke-dasharray', `${len.toFixed(2)} ${(circ - len).toFixed(2)}`);
+        arc.setAttribute('stroke-dashoffset', (-acc + circ * 0.25).toFixed(2));
+        dSvg.append(arc);
+        acc += len;
+      });
+    }
+    const cNum = svgEl('text'); cNum.setAttribute('x', '60'); cNum.setAttribute('y', '58'); cNum.setAttribute('text-anchor', 'middle'); cNum.setAttribute('class', 'adm-donut-num'); cNum.textContent = fmtN(ecoTotal);
+    const cSub = svgEl('text'); cSub.setAttribute('x', '60'); cSub.setAttribute('y', '72'); cSub.setAttribute('text-anchor', 'middle'); cSub.setAttribute('class', 'adm-donut-sub'); cSub.textContent = 'registros';
+    dSvg.append(cNum, cSub);
+    const legend = el('ul', undefined, 'adm-donut-legend');
+    slices.forEach(s => {
+      const li = el('li');
+      const b = btn('', () => go(s.tab), 'adm-legend-btn');
+      const sw = el('span', '', 'adm-swatch'); sw.style.backgroundColor = s.color;
+      b.append(sw, el('span', s.label, 'adm-legend-lbl'), el('strong', fmtN(s.count)));
+      li.append(b); legend.append(li);
+    });
+    donutWrap.append(dSvg, legend);
+    ecoCard.append(donutWrap);
+
+    mid.append(growthCard, ecoCard);
+    box.append(mid);
+
+    // Linha inferior: Atividades Recentes + Pendências + Saúde Técnica
+    const bot = el('div', undefined, 'adm-dash-bottom');
+
+    const actCard = el('section', undefined, 'adm-card');
+    const aHead = el('div', undefined, 'adm-card-head'); aHead.append(el('h3', 'Atividades recentes'), btn('Registro', () => go('registro')));
+    actCard.append(aHead);
+    const acts = (data.recentActivity || []).slice(0, 6);
+    if (!acts.length) actCard.append(el('p', 'Nenhuma atividade recente registrada.', 'adm-empty'));
+    else {
+      const ul = el('ul', undefined, 'adm-activity-list');
+      acts.forEach(a => {
+        const li = el('li');
+        const itemBtn = btn('', () => go(a.tab || 'registro'), 'adm-activity-item');
+        const info = el('div', undefined, 'adm-activity-info');
+        info.append(el('strong', a.title), el('small', `${a.actor || 'Sistema'} · ${rel(a.at)}`, 'adm-muted'));
+        itemBtn.append(el('span', a.icon || '•', 'adm-activity-ico'), info);
+        li.append(itemBtn); ul.append(li);
+      });
+      actCard.append(ul);
+    }
+
+    const pendCard = el('section', undefined, 'adm-card');
+    const pHead = el('div', undefined, 'adm-card-head'); pHead.append(el('h3', 'Pendências por área'), btn('Central', () => go('pendencias'), 'is-primary'));
+    pendCard.append(pHead);
+    const queueRows = [
+      ['Alertas de moderação', ps.alerts || 0, 'alertas', (ps.alerts || 0) > 0 ? 'is-danger' : 'is-ok'],
+      ['OPY Páginas', ps.pages || 0, 'opy-paginas', (ps.pages || 0) > 0 ? 'is-warn' : 'is-ok'],
+      ['OPY Blogs', ps.blogs || 0, 'opy-blogs', (ps.blogs || 0) > 0 ? 'is-warn' : 'is-ok'],
+      ['OPY Comunidades', ps.communities || 0, 'comunidades', (ps.communities || 0) > 0 ? 'is-warn' : 'is-ok'],
+      ['Mercado (lojas/comissões)', ps.market || 0, 'mercado', (ps.market || 0) > 0 ? 'is-warn' : 'is-ok'],
+      ['Decisões (selos/planos)', (ps.verifications || 0) + (ps.plans || 0) + (ps.boosts || 0), 'decisoes', ((ps.verifications || 0) + (ps.plans || 0) + (ps.boosts || 0)) > 0 ? 'is-warn' : 'is-ok']
+    ];
+    const pList = el('ul', undefined, 'adm-pending-list');
+    queueRows.forEach(([qLbl, qNum, qTab, qCls]) => {
+      const li = el('li');
+      const qb = btn('', () => go(qTab), 'adm-pending-row');
+      qb.append(el('span', qLbl), pill(String(qNum), qCls));
+      li.append(qb); pList.append(li);
+    });
+    pendCard.append(pList);
+
+    const hc = el('section', undefined, 'adm-card');
+    hc.append(el('h3', 'Saúde técnica do servidor'), el('p', h.monitored ? `Uptime ativo: ${fmtUp(h.uptimeSeconds)} · ${fmtN(h.media)} mídias indexadas.` : 'Indicadores locais da instância.', 'adm-muted'));
+    const meter = (lbl, pct, detail) => {
+      const wrap = el('div', undefined, 'adm-meter');
+      const top = el('div', undefined, 'adm-meter-top'); top.append(el('span', lbl), el('strong', detail));
+      const track = el('div', undefined, 'adm-meter-track');
+      const fill = el('div', undefined, 'adm-meter-fill' + (pct >= 85 ? ' is-danger' : pct >= 65 ? ' is-warn' : ''));
+      fill.style.width = `${Math.max(4, Math.min(100, pct))}%`;
+      track.append(fill); wrap.append(top, track); return wrap;
+    };
+    hc.append(
+      meter('Memória do servidor', h.memUsedPct || 0, `${h.memUsedPct || 0}% (${h.heapMb || 0} MB RSS)`),
+      meter('Carga de CPU', h.cpuLoadPct || 0, `${h.cpuLoadPct || 0}%`),
+      meter('Armazenamento JSON', Math.min(100, Math.round(((h.dataKb || 0) / 10240) * 100)), `${fmtN(h.dataKb || 0)} KB`)
+    );
+    hc.append(el('p', `Contas: ${fmtN(h.accounts)} · Posts: ${fmtN(h.posts)} · Mensagens: ${fmtN(h.messages)} · Backup diário 03:30`, 'adm-muted adm-health-foot'));
+
+    bot.append(actCard, pendCard, hc);
+    box.append(bot);
+
+    // Atalhos rápidos + Pertencimento / Povos preservado
+    const extras = el('div', undefined, 'adm-two');
+    const sc = el('section', undefined, 'adm-card');
+    sc.append(el('h3', 'Atalhos rápidos da equipe'), el('p', 'Acesse diretamente as áreas de configuração e publicação.', 'adm-muted'));
+    const scGrid = el('div', undefined, 'adm-shortcuts');
+    [['opy-paginas', '📄 Páginas'], ['opy-blogs', '✍️ Blogs'], ['comunidades', '🌿 Comunidades'], ['mercado', '🛍️ Mercado'], ['comunicados', '📢 Comunicados'], ['branding', '🔐 Login & Cadastro'], ['traducoes', '🌎 Traduções'], ['pessoas', '👥 Pessoas']].forEach(([tId, tLbl]) => {
+      if (tId === 'branding' && !data.branding) return;
+      if (tId === 'mercado' && !data.marketAdmin) return;
+      scGrid.append(btn(tLbl, () => go(tId), 'adm-shortcut-btn'));
+    });
+    sc.append(scGrid);
+
+    const b = k.belonging || { indigena: 0, naoIndigena: 0, semInfo: 0 };
+    const bc = el('section', undefined, 'adm-card'); bc.append(el('h3', 'Quem está na rede (autodeclaração no perfil)'));
     bc.append(table(['Pertencimento', 'Pessoas'], [['Indígenas', b.indigena], ['Não indígenas', b.naoIndigena], ['Não informaram', b.semInfo]]));
     if (k.povos?.length) { bc.append(el('h4', 'Povos mais presentes')); bc.append(table(['Povo / etnia', 'Pessoas'], k.povos.map(p => [p.name, p.count]))); } else bc.append(el('p', 'Ninguém informou o povo ainda. O campo está em Editar perfil → Pertencimento.', 'adm-muted'));
-    box.append(bc);
-    const charts = el('div', undefined, 'adm-charts'); charts.append(chart('Novos membros', data.series.members, data.series.days), chart('Publicações', data.series.posts, data.series.days), chart('Mensagens', data.series.messages, data.series.days)); box.append(charts);
-    const lower = el('div', undefined, 'adm-two');
-    const al = el('section', undefined, 'adm-card'); al.append(el('h3', 'Alertas que pedem atenção'));
-    const open = data.alerts.filter(a => a.status === 'aberto').slice(0, 3); if (!open.length) al.append(el('p', 'Nenhum alerta aberto. A comunidade está tranquila.', 'adm-empty')); open.forEach(a => al.append(alertCard(a)));
-    if (data.openAlerts > 3) al.append(btn(`Ver todos os ${data.openAlerts} alertas`, () => go('alertas')));
-    const h = data.health, hc = el('section', undefined, 'adm-card'); hc.append(el('h3', 'Saúde da plataforma'));
-    hc.append(table(['Item', 'Valor'], [['Contas', h.accounts], ['Publicações (com acervo)', h.posts], ['Mensagens', h.messages], ['Fotos e anexos', h.media], ['Tamanho dos dados', h.dataKb + ' KB'], ['Backup', 'diário e criptografado (03:30)']]));
-    lower.append(al, hc); box.append(lower); return box;
+    extras.append(sc, bc);
+    box.append(extras);
+    return box;
+  },
+  pendencias() {
+    const ps = data.pendingSummary || {};
+    const box = el('div', undefined, 'adm-pendencias');
+    const bar = el('div', undefined, 'adm-filter-bar');
+    [['todas', `Todas (${ps.total || 0})`], ['seguranca', 'Segurança & Moderação'], ['conteudo', 'Conteúdo & Espaços'], ['comercial', 'Comercial & Mercado']].forEach(([fId, fLbl]) => {
+      bar.append(btn(fLbl, () => { pendingCat = fId; render(); }, pendingCat === fId ? 'is-primary' : ''));
+    });
+    box.append(bar);
+
+    const items = [
+      { cat: 'seguranca', title: 'Alertas e denúncias abertas', desc: 'Denúncias de publicações, usuários ou bloqueios múltiplos.', count: ps.alerts || 0, tab: 'alertas', cta: 'Abrir Alertas' },
+      { cat: 'seguranca', title: 'Selos de verificação e pedidos', desc: 'Solicitações de verificação de identidade e contas especiais.', count: ps.verifications || 0, tab: 'decisoes', cta: 'Abrir Decisões' },
+      { cat: 'conteudo', title: 'OPY Páginas pendentes', desc: 'Novas páginas e denúncias aguardando análise editorial.', count: ps.pages || 0, tab: 'opy-paginas', cta: 'Abrir OPY Páginas' },
+      { cat: 'conteudo', title: 'OPY Blogs & Artigos', desc: 'Blogs, artigos e revisões pendentes de publicação.', count: ps.blogs || 0, tab: 'opy-blogs', cta: 'Abrir OPY Blogs' },
+      { cat: 'conteudo', title: 'OPY Comunidades', desc: 'Solicitações de criação, correções e denúncias em comunidades.', count: ps.communities || 0, tab: 'comunidades', cta: 'Abrir Comunidades' },
+      { cat: 'comercial', title: 'Mercado (Lojas & Comissões)', desc: 'Lojas em aprovação ou correção e comissões propostas.', count: ps.market || 0, tab: 'mercado', cta: 'Abrir Mercado' },
+      { cat: 'comercial', title: 'Planos & Campanhas', desc: 'Contratações de planos e pagamentos de impulsionamento.', count: (ps.plans || 0) + (ps.boosts || 0), tab: 'decisoes', cta: 'Abrir Decisões' }
+    ].filter(x => pendingCat === 'todas' || x.cat === pendingCat);
+
+    const grid = el('div', undefined, 'adm-pend-grid');
+    items.forEach(item => {
+      const c = el('article', undefined, 'adm-card adm-pend-card');
+      const top = el('div', undefined, 'adm-card-head');
+      top.append(el('h3', item.title), pill(String(item.count), item.count > 0 ? 'is-warn' : 'is-ok'));
+      c.append(top, el('p', item.desc, 'adm-muted'), btn(item.cta, () => go(item.tab), item.count > 0 ? 'is-primary' : ''));
+      grid.append(c);
+    });
+    box.append(grid);
+
+    if (pendingCat === 'todas' || pendingCat === 'seguranca') {
+      const openAlerts = (data.alerts || []).filter(a => a.status === 'aberto').slice(0, 5);
+      const sec = el('section', undefined, 'adm-card');
+      sec.append(el('h3', `Últimos alertas abertos (${openAlerts.length})`));
+      if (!openAlerts.length) sec.append(el('p', 'Nenhum alerta de segurança ou denúncia aberto.', 'adm-empty'));
+      else openAlerts.forEach(a => sec.append(alertCard(a)));
+      box.append(sec);
+    }
+    return box;
   },
   alertas() {
     const box = el('div'); box.append(el('p', 'Denúncias de pessoas e sinais automáticos (por exemplo, alguém bloqueado por várias pessoas). Toda decisão fica no registro.', 'adm-muted'));
@@ -635,25 +913,103 @@ views.mercado = function () {
   if (typeof window.OpyAdminMarketView !== 'function') return el('p', 'Carregando Mercado…', 'adm-muted');
   return window.OpyAdminMarketView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
 };
-function go(next) { tab = next; history.replaceState(null, '', '#' + next); render(); root.querySelector('.adm-main')?.focus(); }
+function go(next) { tab = next; drawerOpen = false; history.replaceState(null, '', '#' + next); render(); root.querySelector('.adm-main')?.focus(); }
 function render() {
   if (!data) return;
   const levelNames = { superadmin: 'Superadministrador', admin: 'Administração', moderator: 'Moderação', analyst: 'Analista', marketing_manager: 'Gestor de Marketing', support: 'Suporte' };
   const marketOnly = data.level === 'marketing_manager' && !data.perms?.pages_view && !data.perms?.team_view;
   if (marketOnly) tab = 'mercado';
-  const head = el('header', undefined, 'adm-head'); const t = el('div'); t.append(el('h1', translatorOnly ? 'Traduções' : marketOnly ? 'Gestão Comercial · Mercado' : 'Maloca dos Caciques'), el('p', translatorOnly ? 'Ajude a levar o Etnias para a sua língua.' : `${data.viewer.name} · ${levelNames[data.level] || levelNames[data.role] || 'Equipe'} · atualizado ${fmtDate(Date.now())}`, 'adm-muted'));
-  head.append(t, btn('Atualizar', load));
-  const nav = el('nav', undefined, 'adm-tabs'); nav.setAttribute('aria-label', 'Áreas do centro de gestão');
   const opyPending = (data.opyPages?.overview?.pending || 0) + (data.opyPages?.overview?.pendingReports || 0);
   const blogsPending = (data.opyBlogs?.overview?.pendingBlogs || 0) + (data.opyBlogs?.overview?.pendingArticles || 0) + (data.opyBlogs?.overview?.pendingRevisions || 0) + (data.opyBlogs?.overview?.openReports || 0);
   const commPending = (data.opyCommunities?.overview?.pendingCount || 0) + (data.opyCommunities?.overview?.correctionCount || 0) + (data.opyCommunities?.overview?.openReports || 0) + (data.opyCommunities?.overview?.suspendedCount || 0) + (data.opyCommunities?.overview?.blockedCount || 0);
   const mkPending = (data.marketAdmin?.kpis?.storesPending || 0) + (data.marketAdmin?.kpis?.storesCorrection || 0) + (data.marketAdmin?.kpis?.commissionsPending || 0);
-  const visibleTabs = translatorOnly ? tabs.filter(x => x[0] === 'traducoes')
-    : marketOnly ? tabs.filter(x => x[0] === 'mercado')
-    : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding) && (x[0] !== 'mercado' || data.marketAdmin));
-  visibleTabs.forEach(([id, label]) => { const b = btn(label, () => go(id), 'adm-tab'); b.setAttribute('aria-current', String(tab === id)); if (id === 'alertas' && data.openAlerts) b.append(el('span', String(data.openAlerts), 'adm-count')); if (id === 'opy-paginas' && opyPending) b.append(el('span', String(opyPending), 'adm-count')); if (id === 'opy-blogs' && blogsPending) b.append(el('span', String(blogsPending), 'adm-count')); if (id === 'comunidades' && commPending) b.append(el('span', String(commPending), 'adm-count')); if (id === 'mercado' && mkPending) b.append(el('span', String(mkPending), 'adm-count')); nav.append(b); });
-  const main = el('section', undefined, 'adm-main'); main.tabIndex = -1; main.setAttribute('aria-label', tabs.find(x => x[0] === tab)?.[1] || ''); main.append((views[tab] || views.visao)());
-  root.replaceChildren(head, nav, main);
+  const badgeFor = id => id === 'pendencias' ? (data.pendingSummary?.total || 0)
+    : id === 'alertas' ? (data.openAlerts || 0)
+    : id === 'opy-paginas' ? opyPending
+    : id === 'opy-blogs' ? blogsPending
+    : id === 'comunidades' ? commPending
+    : id === 'mercado' ? mkPending : 0;
+  const visibleIds = new Set(
+    (translatorOnly ? tabs.filter(x => x[0] === 'traducoes')
+      : marketOnly ? tabs.filter(x => x[0] === 'mercado')
+      : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding) && (x[0] !== 'mercado' || data.marketAdmin))
+    ).map(x => x[0])
+  );
+
+  const shell = el('div', undefined, 'adm-shell' + (drawerOpen ? ' is-drawer-open' : ''));
+  const backdrop = el('div', undefined, 'adm-backdrop');
+  backdrop.onclick = () => { drawerOpen = false; render(); };
+
+  const sidebar = el('aside', undefined, 'adm-sidebar');
+  sidebar.setAttribute('aria-label', 'Navegação administrativa');
+  const sBrand = el('div', undefined, 'adm-side-brand');
+  const sBrandTxt = el('div');
+  sBrandTxt.append(el('strong', translatorOnly ? 'Traduções' : marketOnly ? 'Mercado Admin' : 'Maloca dos Caciques'), el('small', 'Etnias.site · Gestão'));
+  const sClose = btn('✕', () => { drawerOpen = false; render(); }, 'adm-side-close');
+  sClose.setAttribute('aria-label', 'Fechar menu');
+  sBrand.append(sBrandTxt, sClose);
+  sidebar.append(sBrand);
+
+  const sNav = el('nav', undefined, 'adm-side-nav');
+  navGroups.forEach(g => {
+    const groupItems = g.items.filter(id => visibleIds.has(id));
+    if (!groupItems.length) return;
+    const gWrap = el('div', undefined, 'adm-side-group');
+    gWrap.append(el('div', g.title, 'adm-side-group-title'));
+    groupItems.forEach(id => {
+      const m = tabMeta[id] || { icon: '•', label: id };
+      const b = btn('', () => go(id), 'adm-side-btn');
+      b.setAttribute('aria-current', tab === id ? 'page' : 'false');
+      b.append(el('span', m.icon, 'adm-side-ico'), el('span', m.label, 'adm-side-lbl'));
+      const cnt = badgeFor(id);
+      if (cnt > 0) b.append(el('span', String(cnt), 'adm-count'));
+      gWrap.append(b);
+    });
+    sNav.append(gWrap);
+  });
+  sidebar.append(sNav);
+
+  const sFoot = el('div', undefined, 'adm-side-foot');
+  const backLink = el('a', '← Voltar para a rede', 'adm-side-back'); backLink.href = '/';
+  sFoot.append(backLink, el('small', `${data.viewer.name || 'Equipe'} · ${levelNames[data.level] || levelNames[data.role] || 'Equipe'}`, 'adm-muted'));
+  sidebar.append(sFoot);
+
+  const workspace = el('div', undefined, 'adm-workspace');
+  const topbar = el('header', undefined, 'adm-topbar');
+  const topLeft = el('div', undefined, 'adm-top-left');
+  const burger = btn('☰', () => { drawerOpen = !drawerOpen; render(); }, 'adm-burger');
+  burger.setAttribute('aria-label', 'Abrir menu administrativo');
+  const activeMeta = tabMeta[tab] || { icon: '', label: 'Painel' };
+  const t = el('div', undefined, 'adm-top-title');
+  t.append(el('h1', translatorOnly ? 'Traduções' : marketOnly ? 'Gestão Comercial · Mercado' : activeMeta.label), el('p', translatorOnly ? 'Ajude a levar o Etnias para a sua língua.' : `${data.viewer.name} · ${levelNames[data.level] || levelNames[data.role] || 'Equipe'} · ${fmtDate(Date.now())}`, 'adm-muted'));
+  topLeft.append(burger, t);
+
+  const topRight = el('div', undefined, 'adm-top-right');
+  if (!translatorOnly && !marketOnly) {
+    const sf = el('form', undefined, 'adm-top-search');
+    const si = el('input'); si.type = 'search'; si.placeholder = 'Buscar pessoa…'; si.value = query; si.setAttribute('aria-label', 'Buscar pessoa na rede');
+    const sb = el('button', '🔍', 'adm-btn'); sb.type = 'submit'; sb.setAttribute('aria-label', 'Buscar');
+    sf.onsubmit = async e => {
+      e.preventDefault();
+      query = si.value.trim();
+      tab = 'pessoas';
+      history.replaceState(null, '', '#pessoas');
+      try { data = await api(); render(); } catch (err) { toast(err.message, true); }
+    };
+    sf.append(si, sb);
+    const bellCnt = data.pendingSummary?.total || 0;
+    const bell = btn('🔔', () => go('pendencias'), 'adm-bell-btn');
+    bell.setAttribute('aria-label', 'Central de pendências');
+    if (bellCnt > 0) bell.append(el('span', String(bellCnt), 'adm-count'));
+    topRight.append(sf, bell);
+  }
+  topRight.append(btn('Atualizar', load, 'is-primary'));
+  topbar.append(topLeft, topRight);
+
+  const main = el('section', undefined, 'adm-main'); main.tabIndex = -1; main.setAttribute('aria-label', activeMeta.label); main.append((views[tab] || views.visao)());
+  workspace.append(topbar, main);
+  shell.append(backdrop, sidebar, workspace);
+  root.replaceChildren(shell);
 }
 const tabFromHash = () => { const next = location.hash.replace('#', '') || 'visao'; if (translatorOnly) return 'traducoes'; if (data?.level === 'marketing_manager' && !data?.perms?.pages_view && !data?.perms?.team_view) return 'mercado'; if (next === 'desenvolvimento' && !data?.development) return 'visao'; if (next === 'branding' && !data?.branding) return 'visao'; return views[next] ? next : 'visao'; };
 window.addEventListener('hashchange', () => { tab = tabFromHash(); render(); });

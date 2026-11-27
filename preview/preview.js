@@ -26,6 +26,15 @@ const communityPosts={id:'',posts:[],hasMore:false,loading:false};
 const communityAttach={communityId:'',photo:null,video:null,file:null};
 const searchData={q:null,people:[],posts:[],loading:false};
 const notifData={loaded:false,items:[],loading:true};
+let lastNotifCount=null, maracaRingTimer=0;
+function ringMaraca(el){
+ if(!el)return;
+ el.classList.remove('is-ringing');
+ void el.offsetWidth;
+ el.classList.add('is-ringing');
+ clearTimeout(maracaRingTimer);
+ maracaRingTimer=setTimeout(()=>el.classList.remove('is-ringing'),1800);
+}
 const exploreData={loaded:false,posts:[]};
 let suggestionsClosed=(()=>{try{return sessionStorage.getItem('opy_suggest_closed')==='1';}catch{return false;}})();
 function findPost(id){return feed.posts.find(p=>p.id===id)||profileData.posts.find(p=>p.id===id)||communityPosts.posts.find(p=>p.id===id)||(feed.pinned?.id===id?feed.pinned:null)||(state?.posts||[]).find(p=>p.id===id);}
@@ -1927,8 +1936,19 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
  const notifHeaderLink=$('.opy-notifs-toggle')||$('.notification-container a');
  if(notifHeaderLink){
   let badge=$('.opy-header-badge',notifHeaderLink);
-  if(notifCount>0){if(!badge){badge=make('span',undefined,'opy-header-badge');notifHeaderLink.append(badge);}badge.textContent=notifCount>99?'99+':String(notifCount);const lbl=`Avisos (${plural(notifCount,'não lido','não lidos')})`;notifHeaderLink.setAttribute('aria-label',lbl);notifHeaderLink.title=lbl;}
-  else{if(badge)badge.remove();notifHeaderLink.setAttribute('aria-label','Avisos (maracá)');notifHeaderLink.title='Avisos (maracá)';}
+  notifHeaderLink.classList.toggle('has-notifs',notifCount>0);
+  if(notifCount>0){
+   if(!badge){badge=make('span',undefined,'opy-header-badge');notifHeaderLink.append(badge);}
+   badge.textContent=notifCount>99?'99+':String(notifCount);
+   const lbl=`Avisos (${plural(notifCount,'não lido','não lidos')})`;notifHeaderLink.setAttribute('aria-label',lbl);notifHeaderLink.title=lbl;
+   if((lastNotifCount!==null&&notifCount>lastNotifCount)||(lastNotifCount===null&&notifCount>0))ringMaraca(notifHeaderLink);
+  }
+  else{
+   if(badge)badge.remove();
+   notifHeaderLink.classList.remove('is-ringing');
+   notifHeaderLink.setAttribute('aria-label','Avisos (maracá)');notifHeaderLink.title='Avisos (maracá)';
+  }
+  lastNotifCount=notifCount;
  }
  if($('.opy-notifs')?.open&&notifData.loaded&&notifData.lastCount!==notifCount)loadNotifications(true);
  paintNotifsPopover();

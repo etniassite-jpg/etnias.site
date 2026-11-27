@@ -355,8 +355,11 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
     const n = Number(body.interval);
     if (!Number.isInteger(n) || n < 3 || n > 50) fail(400, 'Escolha uma frequência entre 3 e 50 publicações.');
     const enabled = body.enabled !== false;
-    state.feedCampaignConfig = { interval: n, enabled, updatedAt: now, updatedBy: actor.name };
-    log(state, actor, 'Configuração do banner de feed', `A cada ${n} publicações · ${enabled ? 'ativo' : 'pausado'}`, '');
+    const position = body.position !== undefined ? String(body.position) : feedCampaignConfigOf(state).position;
+    if (!['feed_only', 'below_stories', 'below_stories_and_feed'].includes(position)) fail(400, 'Escolha uma posição válida para o banner.');
+    state.feedCampaignConfig = { interval: n, enabled, position, updatedAt: now, updatedBy: actor.name };
+    const posLabel = position === 'below_stories' ? 'logo abaixo dos Stories' : position === 'below_stories_and_feed' ? 'abaixo dos Stories + feed' : 'intercalado no feed';
+    log(state, actor, 'Configuração do banner de feed', `A cada ${n} publicações · ${posLabel} · ${enabled ? 'ativo' : 'pausado'}`, '');
     return { config: feedCampaignConfigOf(state) };
   }
   if (body.action === 'admin_feed_campaign_save') {
@@ -409,7 +412,8 @@ function feedCampaignConfigOf(state) {
   const cfg = state.feedCampaignConfig || {};
   const n = Number(cfg.interval);
   const interval = Number.isInteger(n) && n >= 3 && n <= 50 ? n : 10;
-  return { interval, enabled: cfg.enabled !== false };
+  const position = ['feed_only', 'below_stories', 'below_stories_and_feed'].includes(cfg.position) ? cfg.position : 'feed_only';
+  return { interval, enabled: cfg.enabled !== false, position };
 }
 
 function feedCampaignsAdminView(state) {
@@ -429,7 +433,7 @@ function feedCampaignsAdminView(state) {
   return { config, items };
 }
 
-// Banners rotativos ativos para exibição intercalada no feed (padrão a cada 10 posts).
+// Banners rotativos ativos para exibição no feed (topo abaixo dos Stories e/ou a cada N posts).
 export function feedCampaignsFor(state) {
   const config = feedCampaignConfigOf(state);
   const items = config.enabled ? (state.feedCampaigns || []).filter(c => c.active !== false).map(c => ({
@@ -441,7 +445,7 @@ export function feedCampaignsFor(state) {
     link: c.link || '',
     mediaUrl: c.mediaId ? `/api/media?id=${c.mediaId}` : ''
   })) : [];
-  return { interval: config.interval, enabled: config.enabled, items };
+  return { interval: config.interval, enabled: config.enabled, position: config.position, items };
 }
 
 // Comunicados ativos que a pessoa ainda não fechou.

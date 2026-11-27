@@ -16,6 +16,7 @@ test('campanhas rotativas no feed: padrão a cada 10 posts, RBAC admin, CRUD e f
   const def = feedCampaignsFor(state);
   assert.equal(def.interval, 10);
   assert.equal(def.enabled, true);
+  assert.equal(def.position, 'feed_only');
   assert.deepEqual(def.items, []);
 
   assert.throws(() => adminAction(state, userAcc, { action: 'admin_feed_campaign_config', interval: 5 }, env), e => e.status === 403);
@@ -24,6 +25,7 @@ test('campanhas rotativas no feed: padrão a cada 10 posts, RBAC admin, CRUD e f
 
   assert.throws(() => adminAction(state, adminAcc, { action: 'admin_feed_campaign_config', interval: 2 }, env), e => e.status === 400);
   assert.throws(() => adminAction(state, adminAcc, { action: 'admin_feed_campaign_config', interval: 51 }, env), e => e.status === 400);
+  assert.throws(() => adminAction(state, adminAcc, { action: 'admin_feed_campaign_config', interval: 10, position: 'rodape' }, env), e => e.status === 400);
   assert.throws(() => adminAction(state, adminAcc, { action: 'admin_feed_campaign_save', title: 'Ruim', link: 'http://inseguro.test' }, env), e => e.status === 400);
 
   const c1 = adminAction(
@@ -38,11 +40,16 @@ test('campanhas rotativas no feed: padrão a cada 10 posts, RBAC admin, CRUD e f
   assert.equal(feedCampaignsFor(state).items.length, 1);
   assert.equal(feedCampaignsFor(state).items[0].mediaUrl, '/api/media?id=camp-img-1');
 
-  adminAction(state, adminAcc, { action: 'admin_feed_campaign_config', interval: 6, enabled: true }, env, 6000);
+  adminAction(state, adminAcc, { action: 'admin_feed_campaign_config', interval: 6, enabled: true, position: 'below_stories' }, env, 6000);
   assert.equal(feedCampaignsFor(state).interval, 6);
+  assert.equal(feedCampaignsFor(state).position, 'below_stories');
+
+  adminAction(state, adminAcc, { action: 'admin_feed_campaign_config', interval: 10, enabled: true, position: 'below_stories_and_feed' }, env, 6500);
+  assert.equal(feedCampaignsFor(state).position, 'below_stories_and_feed');
 
   const av = adminView(state, adminAcc, undefined, env, 7000);
-  assert.equal(av.feedCampaignsAdmin.config.interval, 6);
+  assert.equal(av.feedCampaignsAdmin.config.interval, 10);
+  assert.equal(av.feedCampaignsAdmin.config.position, 'below_stories_and_feed');
   assert.equal(av.feedCampaignsAdmin.items.length, 1);
 
   adminAction(state, adminAcc, { action: 'admin_feed_campaign_toggle', id: c1.campaignId, active: false }, env, 8000);
@@ -99,6 +106,7 @@ test('servidor: filtros Textos/Menções (text) e Arquivados/Áudio (archive_aud
     assert.equal(snap.status, 200);
     assert.equal(snap.data.feedCampaigns.interval, 10);
     assert.equal(snap.data.feedCampaigns.enabled, true);
+    assert.equal(snap.data.feedCampaigns.position, 'feed_only');
     assert.equal(snap.data.feedCampaigns.items.length, 1);
     assert.equal(snap.data.feedCampaigns.items[0].title, 'Semana dos Povos');
     assert.ok(snap.data.feedCampaigns.items[0].mediaUrl.startsWith('/api/media?id='));

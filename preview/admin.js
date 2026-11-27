@@ -489,19 +489,26 @@ const views = {
   },
   comunicados() {
     const box = el('div');
-    const fc = data.feedCampaignsAdmin || { config: { interval: 10, enabled: true }, items: [] };
+    const fc = data.feedCampaignsAdmin || { config: { interval: 10, enabled: true, position: 'feed_only' }, items: [] };
     if (data.role === 'admin') {
       const cfgForm = el('form', undefined, 'adm-card adm-form');
-      cfgForm.append(el('h3', 'Banner rotativo de campanhas no feed'), el('p', 'Controla a exibição das campanhas institucionais intercaladas entre as publicações do feed (padrão: a cada 10 posts).', 'adm-muted'));
+      cfgForm.append(el('h3', 'Banner rotativo de campanhas no feed'), el('p', 'Controla onde e com que frequência as campanhas institucionais aparecem no feed (abaixo dos Stories e/ou a cada N posts).', 'adm-muted'));
       const cfgField = (label, input) => { const l = el('label', label); l.append(input); cfgForm.append(l); return input; };
+      const posSel = cfgField('Posição no feed', el('select'));
+      posSel.append(
+        new Option('Logo abaixo dos Stories (topo do feed)', 'below_stories'),
+        new Option('Logo abaixo dos Stories e também a cada N posts', 'below_stories_and_feed'),
+        new Option('Apenas intercalado a cada N posts', 'feed_only')
+      );
+      posSel.value = ['feed_only', 'below_stories', 'below_stories_and_feed'].includes(fc.config?.position) ? fc.config.position : 'feed_only';
       const intervalInp = cfgField('Exibir banner a cada quantos posts (3 a 50)', Object.assign(el('input'), { type: 'number', min: 3, max: 50, required: true, value: String(fc.config?.interval ?? 10) }));
       const statusSel = cfgField('Exibição no feed', el('select'));
       statusSel.append(new Option('Ativo (exibir no feed)', '1'), new Option('Pausado (ocultar no feed)', '0'));
       statusSel.value = fc.config?.enabled === false ? '0' : '1';
-      const saveCfg = el('button', 'Salvar frequência', 'adm-btn is-primary'); saveCfg.type = 'submit'; cfgForm.append(saveCfg);
+      const saveCfg = el('button', 'Salvar configuração', 'adm-btn is-primary'); saveCfg.type = 'submit'; cfgForm.append(saveCfg);
       cfgForm.onsubmit = e => {
         e.preventDefault();
-        act({ action: 'admin_feed_campaign_config', interval: Number(intervalInp.value), enabled: statusSel.value === '1' }, 'Frequência do banner atualizada.');
+        act({ action: 'admin_feed_campaign_config', position: posSel.value, interval: Number(intervalInp.value), enabled: statusSel.value === '1' }, 'Configuração do banner atualizada.');
       };
       box.append(cfgForm);
 

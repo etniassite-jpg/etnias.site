@@ -2009,15 +2009,21 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
   const vgrid=view==='videos'&&!saved&&posts.length&&window.OpyVideos;
   const cards=vgrid?[window.OpyVideos.grid(posts)]:posts.map(p=>renderPost(p));
   const fc=state.feedCampaigns;
-  const fcItems=!vgrid&&!key&&!saved&&fc?.enabled!==false&&Array.isArray(fc?.items)?fc.items:[];
+  const fcItems=!vgrid&&!saved&&fc?.enabled!==false&&Array.isArray(fc?.items)?fc.items:[];
+  const fcPos=fc?.position||'feed_only';
   const fcEvery=Number(fc?.interval)>=3?Number(fc.interval):10;
-  if(fcItems.length&&cards.length>=fcEvery){
+  if(fcItems.length&&!key&&(fcPos==='feed_only'||fcPos==='below_stories_and_feed')&&cards.length>=fcEvery){
    const totalSlots=Math.floor(cards.length/fcEvery);
-   for(let s=totalSlots;s>=1;s--)cards.splice(s*fcEvery,0,renderCampaignBanner(fcItems,s-1));
+   for(let s=totalSlots;s>=1;s--)cards.splice(s*fcEvery,0,renderCampaignBanner(fcItems,fcPos==='below_stories_and_feed'?s:s-1));
   }
   if(!vgrid&&!key&&!saved&&!suggestionsClosed){const sug=suggestionsRow();if(sug)cards.splice(Math.min(2,cards.length),0,sug);}
   if(!vgrid&&sponsoredPost&&!posts.some(p=>p.id===sponsoredPost.id)){const sp=renderPost(sponsoredPost);sp.id='sponsored-'+sponsoredPost.id;cards.splice(Math.min(4,cards.length),0,sp);}
   if(welcome)cards.unshift(welcome);
+  if(fcItems.length&&(fcPos==='below_stories'||fcPos==='below_stories_and_feed')&&['news','following'].includes(view)){
+   const topBanner=renderCampaignBanner(fcItems,0);
+   topBanner.classList.add('is-top-banner');
+   cards.unshift(topBanner);
+  }
   if(fs.pinned&&!posts.some(p=>p.id===fs.pinned.id)){const wrap=make('section',undefined,'opy-pinned');wrap.setAttribute('aria-label','Publicação aberta pelo link');const bar=make('div',undefined,'opy-pinned-bar');bar.append(make('strong','Publicação'));const back=button('Ver feed',()=>{fs.pinned=null;history.replaceState(null,'',location.pathname+location.search);render();},bar);back.className='pf-link';wrap.append(bar,renderPost(fs.pinned));cards.unshift(wrap);}
   feed.replaceChildren(...cards);
   if(fs.loading&&!posts.length)feed.append(make('div',undefined,'opy-skeleton'),make('div',undefined,'opy-skeleton'));

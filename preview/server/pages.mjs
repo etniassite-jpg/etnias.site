@@ -7,6 +7,15 @@ import { activeTeamEntry, effectiveLevel } from './rbac.mjs';
 import { ensureOpyPagesConfig, activeCategoriesOf, pageStatusOf, isPagePublic, PAGE_STATUS_LABELS, pushPageNotice } from './opy-pages-admin.mjs';
 import { COMMERCIAL_STATUS_LABELS, DOC_TYPES, RESPONSIBLE_TYPES, isStoreCommerciallyApproved, storeStatusOf } from './market-admin.mjs';
 import { readState } from './store.mjs';
+import {
+  allPublicEventsLegacyShape,
+  deleteEventsOfPage,
+  deletePageEventCompat,
+  eventsForPage,
+  rsvpPageEventCompat,
+  savePageEventCompat,
+  upcomingEventsUnified
+} from './events.mjs';
 
 export const pageActions = [
   'page_create', 'page_update', 'page_submit', 'page_settings', 'page_media',
@@ -90,46 +99,14 @@ function recordHistory(page, actor, action, fromStatus, toStatus, note = '') {
   page.history.push({ id: randomUUID(), at: Date.now(), byKey: `id:${actor.id}`, byName: actor.name, action, fromStatus, toStatus, note });
 }
 
-// Coluna lateral do desktop: próximos eventos das Páginas ativas, do mais perto ao mais longe.
+// Coluna lateral do desktop: próximos eventos unificados (Páginas + Perfis), do mais perto ao mais longe.
 export function upcomingEvents(state, limit = 3, now = Date.now()) {
-  return pagesOf(state)
-    .filter(p => isPagePublic(p, now))
-    .flatMap(p => (p.events || []).filter(e => e.startsAt > now).map(e => ({
-      id: e.id, title: e.title, startsAt: e.startsAt, place: e.place || '', page: p.name, pageId: p.id,
-      href: `/paginas/?p=${encodeURIComponent(p.id)}`
-    })))
-    .sort((a, b) => a.startsAt - b.startsAt)
-    .slice(0, limit);
+  return upcomingEventsUnified(state, limit, now);
 }
 
-// Integração OPY Páginas → aba /eventos/ (Parte I §5.2): todos os eventos das Páginas aprovadas e ativas.
+// Integração OPY Páginas → aba /eventos/ (Parte I §5.2): todos os eventos públicos da base unificada.
 export function allPageEvents(state, now = Date.now()) {
-  return pagesOf(state)
-    .filter(p => isPagePublic(p, now))
-    .flatMap(p => (p.events || []).map(e => ({
-      id: `pg-ev-${e.id}`,
-      pageEvent: true,
-      pageId: p.id,
-      pageName: p.name,
-      pageAvatar: avatarUrl(p.avatarId),
-      title: e.title,
-      excerpt: [
-        new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(e.startsAt)),
-        e.place || '',
-        e.description || ''
-      ].filter(Boolean).join(' · ').slice(0, 180),
-      description: e.description || '',
-      category: p.category || 'Evento de página',
-      location: e.place || p.city || '',
-      startsAt: e.startsAt,
-      goingCount: (e.going || []).length,
-      past: e.startsAt < now - 6 * 3600e3,
-      createdAt: e.createdAt || p.createdAt,
-      href: `/paginas/?p=${encodeURIComponent(p.id)}#agenda`,
-      images: p.coverId ? [avatarUrl(p.coverId)] : p.avatarId ? [avatarUrl(p.avatarId)] : [],
-      author: { key: '', name: p.name, avatar: avatarUrl(p.avatarId) }
-    })))
-    .sort((a, b) => Number(a.past) - Number(b.past) || a.startsAt - b.startsAt);
+  return allPublicEventsLegacyShape(state, now);
 }
 
 // Publicar em nome da Página: só quem cria ou administra e somente quando a página está aprovada e ativa.
@@ -209,10 +186,7 @@ export function pageView(state, me, id) {
   const status = pageStatusOf(page);
   const suspendedActive = !!(page.suspended && (!page.suspended.until || page.suspended.until > now));
 
-  const events = (page.events || []).slice().sort((a, b) => a.startsAt - b.startsAt).map(e => ({
-    id: e.id, title: e.title, startsAt: e.startsAt, place: e.place || '', description: e.description || '',
-    goingCount: (e.going || []).length, iGo: (e.going || []).includes(me.id), past: e.startsAt < now - 6 * 3600e3
-  }));
+  const events = eventsForPage(state, page.id, mine, now);
 
   const storeStatus = storeStatusOf(page);
   const storeApproved = isStoreCommerciallyApproved(page);
@@ -324,9 +298,9 @@ export function pageView(state, me, id) {
       comments: totalComments,
       shares: totalShares,
       interactions: totalReactions + totalComments + totalShares,
-      events: (page.events || []).length,
+      events: events.length,
       upcoming: events.filter(e => !e.past).length,
-      interested: (page.events || []).reduce((n, e) => n + (e.going || []).length, 0),
+      interested: events.reduce((n, e) => n + (e.goingCount || 0), 0),
       products: products.length,
       series,
       viewsSeries
@@ -554,37 +528,21 @@ export function pageAction(state, account, body, upload) {
     case 'page_event_save': {
       const p = findAny();
       if (!canEvents(state, p, account)) fail(403, 'Só a equipe da página cria eventos.');
-      const startsAt = Number(body.startsAt);
-      if (!Number.isFinite(startsAt) || startsAt < now - 365 * DAY || startsAt > now + 3 * 365 * DAY) fail(400, 'Escolha uma data válida para o evento.');
-      const fields = { title: clean(body.title, 80, true, 'o título do evento'), startsAt, place: clean(body.place, 100), description: clean(body.description, 400) };
-      p.events ||= [];
-      if (body.id) {
-        const e = p.events.find(x => x.id === body.id);
-        if (!e) fail(404, 'Evento não encontrado.');
-        Object.assign(e, fields);
-      } else {
-        if (p.events.length >= MAX_EVENTS) fail(400, 'Limite de eventos da página atingido.');
-        p.events.push({ id: randomUUID(), ...fields, going: [], createdAt: now, createdBy: account.id });
-      }
+      savePageEventCompat(state, p, account, body, now);
       return {};
     }
 
     case 'page_event_delete': {
       const p = findAny();
       if (!canEvents(state, p, account)) fail(403, 'Só a equipe da página apaga eventos.');
-      const before = (p.events || []).length;
-      p.events = (p.events || []).filter(e => e.id !== body.id);
-      if (p.events.length === before) fail(404, 'Evento não encontrado.');
-      return {};
+      const rem = deletePageEventCompat(state, p, body.id);
+      if (rem.length) removedIds.push(...rem);
+      return { removedIds };
     }
 
     case 'page_event_rsvp': {
       const p = findPublic();
-      const e = (p.events || []).find(x => x.id === body.id);
-      if (!e) fail(404, 'Evento não encontrado.');
-      const going = (e.going ||= []);
-      const i = going.indexOf(account.id);
-      if (i >= 0) going.splice(i, 1); else going.push(account.id);
+      rsvpPageEventCompat(state, p, account, body.id, now);
       return {};
     }
 
@@ -629,6 +587,7 @@ export function pageAction(state, account, body, upload) {
       if (p.avatarId) removedIds.push(p.avatarId);
       if (p.coverId) removedIds.push(p.coverId);
       if (Array.isArray(state.chatGroups)) state.chatGroups = state.chatGroups.filter(g => g.pageId !== p.id);
+      removedIds.push(...deleteEventsOfPage(state, p.id));
       state.pages = pages.filter(x => x !== p);
       return { removedIds };
     }

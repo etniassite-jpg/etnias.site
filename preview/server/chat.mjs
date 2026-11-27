@@ -18,7 +18,7 @@ function person(state, key) {
   return account;
 }
 function groupOf(state, key) { return state.chatGroups?.find(g => `group:${g.id}` === key); }
-const isPublicRoom = g => !!(g?.communityId || g?.pageId || g?.conexaoRoom);
+const isPublicRoom = g => !!(g?.communityId || g?.pageId || g?.conexaoRoom || g?.eventId);
 function blocked(state, a, b) { return !!(state.chatBlocks?.[a]?.includes(b) || state.chatBlocks?.[b]?.includes(a)); }
 const pairKey = (a, b) => [a, b].sort().join('|');
 const follows = (state, who, target) => !!state.follows?.[who.slice(3)]?.includes(target);
@@ -249,7 +249,7 @@ export function chatAction(state, me, body, upload) {
   thread(state,me,key);
   if(g.communityId)fail(409,'Esta conversa segue a comunidade: entre, saia ou gerencie pela página da comunidade.');
   if(body.action==='chat_group_leave') {
-    if(g.pageId || g.conexaoRoom) { g.members=g.members.filter(k=>k!==mine); g.admins=g.admins.filter(k=>k!==mine); return {}; }
+    if(g.pageId || g.conexaoRoom || g.eventId) { g.members=g.members.filter(k=>k!==mine); g.admins=g.admins.filter(k=>k!==mine); return {}; }
     if(g.admins.includes(mine) && g.admins.length===1 && g.members.length>1)fail(409,'Defina outra pessoa administradora antes de sair.');
     g.members=g.members.filter(k=>k!==mine);g.admins=g.admins.filter(k=>k!==mine);g.invited=g.members.length ? g.invited : [];return {};
   }

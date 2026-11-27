@@ -499,12 +499,22 @@ function agendaSection(pg) {
 function eventItem(pg, e) {
   const li = make('li');
   const when = make('time', fmtDate(e.startsAt)); when.dateTime = new Date(e.startsAt).toISOString();
-  const t = make('div'); t.append(make('strong', e.title), when);
-  if (e.place) t.append(make('span', e.place));
+  const t = make('div');
+  const titleRow = make('div', undefined, 'pg-event-head');
+  const href = e.href || ('/eventos/?e=' + encodeURIComponent(e.id));
+  const titleLink = make('a', e.title, 'pg-event-title'); titleLink.href = href;
+  titleRow.append(titleLink);
+  if (e.live) titleRow.append(make('span', 'AO VIVO', 'pg-badge pg-badge-live'));
+  else if (e.status && e.status !== 'aprovado') titleRow.append(make('span', e.statusLabel || e.status, 'pg-badge'));
+  t.append(titleRow, when);
+  const metaBits = [e.place, e.city, e.modality === 'online' ? 'Online' : e.modality === 'hibrido' ? 'Híbrido' : ''].filter(Boolean);
+  if (metaBits.length) t.append(make('span', metaBits.join(' · ')));
   if (e.description) t.append(make('p', e.description));
   li.append(t);
   const acts = make('div', undefined, 'pg-event-actions');
-  if (pg.isPublic) {
+  const openFull = make('a', 'Abrir página do evento →', 'pg-link'); openFull.href = href;
+  acts.append(openFull);
+  if (pg.isPublic && (!e.status || e.status === 'aprovado')) {
     const go = make('button', e.iGo ? 'Vou' : 'Tenho interesse', e.iGo ? 'opy-primary' : 'preview-secondary');
     go.type = 'button'; go.setAttribute('aria-pressed', String(e.iGo));
     go.onclick = async () => { go.disabled = true; try { await change({ action: 'page_event_rsvp', pageId: pg.id, id: e.id }); await paintPage(pg.id); } catch (er) { showError(er.message); go.disabled = false; } };
@@ -821,6 +831,18 @@ function openForm(pg, meta) {
 }
 
 function openEvent(pg, e) {
+  if (window.OpyEvents?.openCreateModal) {
+    if (e?.id) {
+      S.apiGet({ view: 'event', id: e.id }).then(d => {
+        window.OpyEvents.openCreateModal({ pageId: pg.id, ev: d?.id ? d : e, onSaved: () => paintPage(pg.id) });
+      }).catch(() => {
+        window.OpyEvents.openCreateModal({ pageId: pg.id, ev: e, onSaved: () => paintPage(pg.id) });
+      });
+      return;
+    }
+    window.OpyEvents.openCreateModal({ pageId: pg.id, onSaved: () => paintPage(pg.id) });
+    return;
+  }
   const f = {}; const mk = (...a) => { const [l, el] = input(...a); f[a[1]] = el; return l; };
   const local = e ? new Date(e.startsAt - new Date(e.startsAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
   dialog(e ? 'Editar evento' : 'Novo evento', async () => {

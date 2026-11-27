@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { isBlockedPair, isInactive, profileAccess, canMessage, areFriends } from './account.mjs';
 import { isSuspended } from './admin.mjs';
 import { chatAction, relationOf } from './chat.mjs';
-import { isPagePublic } from './opy-pages-admin.mjs';
+import { activeEventsForConexao } from './events.mjs';
 
 const DAY = 864e5;
 const VISIT_DEDUPE_MS = 6 * 3600e3;
@@ -529,16 +529,8 @@ export function conexaoDiscoveryView(state, me, params = new URLSearchParams(), 
   const likedIds = new Set(likesArr.filter(l => l.fromId === me.id).map(l => l.toId));
   const likedMeIds = new Set(likesArr.filter(l => l.toId === me.id).map(l => l.fromId));
 
-  // Eventos públicos ativos para filtro e afinidade de encontros (§13).
-  const activeEvents = [];
-  for (const p of state.pages || []) {
-    if (!isPagePublic(p, now)) continue;
-    for (const ev of p.events || []) {
-      if (ev.startsAt > now - DAY) {
-        activeEvents.push({ id: ev.id, title: ev.title, startsAt: ev.startsAt, place: ev.place || '', pageName: p.name, going: new Set(ev.going || []) });
-      }
-    }
-  }
+  // Eventos públicos ativos (base unificada de Eventos) para filtro e afinidade de encontros (§13).
+  const activeEvents = activeEventsForConexao(state, now);
   const myEventIds = new Set(activeEvents.filter(ev => ev.going.has(me.id)).map(ev => ev.id));
 
   // Contagem de seguidores e contagem de passados recentes.

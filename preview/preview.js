@@ -47,7 +47,7 @@ const lastRead=new Map(), notModified=new WeakSet();
 const apiGet=params=>api(null,'?'+new URLSearchParams(params));
 const profilePrefetch=(()=>{if(document.body.dataset.previewRoute!=='profile')return null;const key=new URLSearchParams(location.search).get('u');if(!key)return null;const req=apiGet({view:'profile',key});req.catch(()=>{});return {key,req};})();
 const expandedComments=new Set(), openCommentForms=new Set(), replyTargets=new Map();
-let profileTab='posts', dockChatKey='';
+let profileTab=location.hash==='#agenda'?'agenda':'posts', dockChatKey='';
 const seenStories=new Set((()=>{try{return JSON.parse(localStorage.getItem('opy_seen_stories')||'[]');}catch{return[];}})());
 const markStorySeen=id=>{seenStories.add(id);try{localStorage.setItem('opy_seen_stories',JSON.stringify([...seenStories].slice(-200)));}catch{}};
 const fullDate=value=>new Intl.DateTimeFormat('pt-BR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
@@ -1184,11 +1184,14 @@ function renderProfile(){
   posts:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></svg>',
   about:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7.5h.01"/></svg>',
   photos:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="m4 17 5-4 3 2.5 3-3 5 4.5"/></svg>',
-  communities:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
+  communities:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  agenda:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>'
  };
- const tabs=make('nav',undefined,'pf-tabs');tabs.setAttribute('aria-label','Seções do perfil');
- for(const [k,label] of [['posts','Publicações'],['about','Sobre'],['photos','Fotos'],['communities','Comunidades']]){
-  const b=button('',()=>{profileTab=k;renderProfile();},tabs);b.className='pf-tab';b.setAttribute('aria-pressed',String(profileTab===k));b.setAttribute('aria-label',label);b.title=label;
+ if(!own&&profileTab==='agenda')profileTab='posts';
+ const profTabList=[['posts','Publicações'],['about','Sobre'],['photos','Fotos'],['communities','Comunidades'],...(own?[['agenda','Agenda']]:[])];
+ const tabs=make('nav',undefined,'pf-tabs'+(profTabList.length===5?' is-5':''));tabs.setAttribute('aria-label','Seções do perfil');
+ for(const [k,label] of profTabList){
+  const b=button('',()=>{profileTab=k;if(k==='agenda')history.replaceState(null,'','#agenda');else if(location.hash==='#agenda')history.replaceState(null,'','#');renderProfile();},tabs);b.className='pf-tab';b.setAttribute('aria-pressed',String(profileTab===k));b.setAttribute('aria-label',label);b.title=label;
   b.innerHTML=(tabIcons[k]||'')+`<span class="pf-tab-lbl">${label}</span>`;
  }
  const top=make('section',undefined,'pf-top');
@@ -1225,6 +1228,11 @@ function renderProfile(){
   const c=make('section',undefined,'pf-card');const head=make('div',undefined,'pf-card-head');head.append(make('h2','Fotos'));
   if(own){const lab=make('label','Adicionar foto','preview-secondary pf-file');const inp=make('input');inp.type='file';inp.accept='image/jpeg,image/png,image/webp,image/gif';inp.hidden=true;inp.onchange=()=>addProfilePhoto(inp);lab.append(inp);head.append(lab);}
   c.append(head,photos.length?photoGrid(photoItems,{manage:own}):make('p',own?'Você ainda não publicou fotos. Toque em "Adicionar foto".':'Nenhuma foto publicada.','pf-empty'));main.append(c);
+ }else if(profileTab==='agenda'&&own){
+  const agSlot=make('div');
+  if(window.OpyEvents?.renderMyAgenda)window.OpyEvents.renderMyAgenda(agSlot);
+  else agSlot.append(make('section',undefined,'pf-card'),emptyState('Agenda carregando…','Abra a página de Eventos para gerenciar sua agenda.',[['Ir para Eventos','/eventos/']]));
+  main.append(agSlot);
  }else{
   const c=make('section',undefined,'pf-card');c.append(make('h2','Comunidades'));
   if(!comms.length)c.append(make('p',own?'Você ainda não participa de comunidades.':'Nenhuma comunidade pública.','pf-empty'));
@@ -1800,8 +1808,9 @@ function renderArea(root){
  const params=new URLSearchParams(location.search),id=params.get('id')||'',q=params.get('q')||'',cat=params.get('categoria')||'';
  // Mercado: ?anunciar=novo abre o formulário de anúncio; ?anunciar=ID edita um anúncio próprio.
  const sell=type==='mercado'?params.get('anunciar')||'':'',target=sell&&sell!=='novo'?sell:id;
- const key=[type,id,q,cat,sell].join('|');if(root.dataset.key===key)return;root.dataset.key=key;
+ const key=[type,id,q,cat,sell,params.get('e')||''].join('|');if(root.dataset.key===key)return;root.dataset.key=key;
  if(type==='mercado'&&!sell&&!id&&!q&&!cat&&window.OpyMarket?.renderMarketPage){window.OpyMarket.renderMarketPage(root);return;}
+ if(type==='eventos'&&!id&&!q&&!cat&&!params.get('legacy')&&window.OpyEvents?.renderEventsPage){window.OpyEvents.renderEventsPage(root);return;}
  apiGet({view:'area',type,...(target?{id:target}:{}),...(q?{q}:{}),...(cat?{category:cat}:{})}).then(d=>{if(root.dataset.key!==key)return;root.replaceChildren(sell?marketForm(d,sell!=='novo'):id?areaDetail(type,meta,d):areaList(type,meta,d,q,cat));if(id)document.title=d.item.title+' · Etnias';}).catch(e=>{root.replaceChildren(emptyState('Não foi possível abrir',e.message,[['Voltar para '+meta.titulo,location.pathname]]));});
 }
 function areaList(type,meta,d,q,cat){
@@ -2129,7 +2138,7 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
    }
    results.append(sec);
   }
-  if(searchData.q!==rawQuery){searchData.q=rawQuery;searchData.people=[];searchData.posts=[];searchData.blogs=[];searchData.blogArticles=[];if(rawQuery.trim()){searchData.loading=true;apiGet({view:'search',q:rawQuery}).then(d=>{if(searchData.q!==rawQuery)return;searchData.people=d.people;searchData.posts=d.posts;searchData.blogs=d.blogs||[];searchData.blogArticles=d.blogArticles||[];searchData.loading=false;render();}).catch(e=>{searchData.loading=false;showError(e.message);});}}
+  if(searchData.q!==rawQuery){searchData.q=rawQuery;searchData.people=[];searchData.posts=[];searchData.blogs=[];searchData.blogArticles=[];searchData.events=[];if(rawQuery.trim()){searchData.loading=true;apiGet({view:'search',q:rawQuery}).then(d=>{if(searchData.q!==rawQuery)return;searchData.people=d.people;searchData.posts=d.posts;searchData.blogs=d.blogs||[];searchData.blogArticles=d.blogArticles||[];searchData.events=d.events||[];searchData.loading=false;render();}).catch(e=>{searchData.loading=false;showError(e.message);});}}
   const matchedPeople=searchData.people;
   if(matchedPeople.length){
    const sec=make('section',undefined,'search-result-group');sec.append(make('h2','Pessoas na comunidade'));
@@ -2153,6 +2162,12 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
    for(const aItem of matchedArticles){const a=make('a',undefined,'search-community-link');a.href='/blogs/?a='+encodeURIComponent(aItem.id);a.append(make('strong',aItem.title),aItem.subtitle?make('p',aItem.subtitle):'',make('small',`${aItem.author} · ${aItem.blogTitle}`));sec.append(a);}
    results.append(sec);
   }
+  const matchedEvents=searchData.events||[];
+  if(matchedEvents.length){
+   const sec=make('section',undefined,'search-result-group');sec.append(make('h2','Eventos'));
+   for(const ev of matchedEvents){const a=make('a',undefined,'search-community-link');a.href=ev.href||('/eventos/?e='+encodeURIComponent(ev.id));a.append(make('strong',ev.title),ev.placeLabel?make('p',ev.placeLabel):'',make('small',[ev.category,ev.organizer?.name||ev.pageName||ev.authorName].filter(Boolean).join(' · ')));sec.append(a);}
+   results.append(sec);
+  }
   const posts=searchData.posts;
   if(posts.length){
    const sec=make('section',undefined,'search-result-group');sec.append(make('h2','Publicações'));
@@ -2160,7 +2175,7 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
    results.append(sec);
   }
   if(searchData.loading)results.append(make('p','Buscando…','pf-empty'));
-  else if(!matchedComms.length&&!matchedPeople.length&&!posts.length&&!matchedBlogs.length&&!matchedArticles.length)results.append(emptyState('Nada encontrado para “'+rawQuery+'”','Confira a grafia ou tente uma palavra mais curta, como o nome de uma pessoa, povo ou tema.',[['Ver comunidades','/grupos/']]));
+  else if(!matchedComms.length&&!matchedPeople.length&&!posts.length&&!matchedBlogs.length&&!matchedArticles.length&&!matchedEvents.length)results.append(emptyState('Nada encontrado para “'+rawQuery+'”','Confira a grafia ou tente uma palavra mais curta, como o nome de uma pessoa, povo ou tema.',[['Ver comunidades','/grupos/']]));
 
   }
  }

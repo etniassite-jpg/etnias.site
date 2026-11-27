@@ -10,6 +10,7 @@ export const ffmpegAvailable = () => available ??= spawnSync('ffmpeg', ['-versio
 const queue = []; let running = false;
 const pending = new Set(); // ids na fila ou em andamento: o feed mostra "processando"
 export const transcoding = id => pending.has(id);
+export const transcodeQueueLength = () => queue.length + pending.size;
 export const transcodeStats = { done: 0, skipped: 0, failed: 0 };
 
 function run(args, timeoutMs) {

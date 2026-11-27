@@ -42,7 +42,7 @@ foreach (glob($root . '/public_html/assets/opy/icons/*.png') as $file) {
     if (strpos($base, 'cluster-') === 0) continue;
     copy($file, $iconDest . '/' . $base);
 }
-foreach (array('preview.css','preview.js','chat.js','calls.js','live.js','stories.js','creator.js','videos.js','theme.js','admin.js','admin-pages.js','admin-blogs.js','admin-communities.js','admin-market.js','admin.css','saberes.js','i18n.js','fase3.js','panels.js','pages.js','blogs.js','communities.js','conexao.js','market.js','emojis.json') as $file) copy($root . '/preview/' . $file, $destination . '/assets/' . $file);
+foreach (array('preview.css','preview.js','chat.js','calls.js','live.js','stories.js','creator.js','videos.js','theme.js','admin.js','admin-pages.js','admin-blogs.js','admin-communities.js','admin-market.js','admin-momentos.js','admin.css','saberes.js','i18n.js','fase3.js','panels.js','pages.js','blogs.js','communities.js','conexao.js','market.js','emojis.json') as $file) copy($root . '/preview/' . $file, $destination . '/assets/' . $file);
 $folder = $destination . '/assets/i18n'; if (!is_dir($folder)) mkdir($folder, 0755, true);
 foreach (glob($root . '/preview/i18n/*.json') as $file) if (basename($file) !== 'source.json') copy($file, $folder . '/' . basename($file));
 $folder = $destination . '/assets/fonts'; if (!is_dir($folder)) mkdir($folder, 0755, true);

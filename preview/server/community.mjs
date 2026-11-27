@@ -36,6 +36,7 @@ import { areaView } from './areas.mjs';
 import { saberesActions, saberesAction, saberesView, saberMedia } from './saberes.mjs';
 import { marketActions, marketAction, marketMedia, MAX_MARKET_PHOTOS } from './mercado.mjs';
 import { marketStoreActions, marketUploadActions, marketHubView, marketStoreAction, marketPrepareUpload, marketDocMedia, marketMaracaItems } from './market-admin.mjs';
+import { momentosConfigOf, normalizeSubtitles } from './momentos-admin.mjs';
 import { pageActions, pageUploadActions, pageAction, pagesPrepareUpload, pagesList, pageView, pageMedia, upcomingEvents, canPostAsPage, postablePages, pageAvatar, pageRole } from './pages.mjs';
 import { blogActions, blogUploadActions, blogAction, blogsPrepareUpload, blogsHomeView, blogDetailView, articleDetailView, myBlogView, blogMedia, authorBlogForProfile, searchBlogs } from './blogs.mjs';
 import { isPagePublic } from './opy-pages-admin.mjs';
@@ -165,12 +166,16 @@ function phoneOf(value, country = 'BR') {
 const profileUrl = id => id ? `/api/media?id=${id}` : '';
 function member(account) {
   return { consent: { sensitive: !!account.consent?.sensitive, location: !!account.consent?.location, terms: account.consent?.terms?.version || '' }, id: account.id, name: account.name, username: account.username, bio: account.bio || '', affiliation: account.affiliation || '', belonging: account.belonging || '', povo: account.povo || '', phone: legacyPhoneToE164(account.phone || '') || account.phone || '', country: validCountry(account.country), primaryLanguage: account.primaryLanguage || '', otherLanguages: Array.isArray(account.otherLanguages) ? account.otherLanguages : [], totpEnabled: !!(account.totp?.enabledAt || account.totp?.enabled), googleKey: account.googleKey || '',
-    avatar: account.avatarUrl || profileUrl(account.avatarId), cover: account.coverUrl || profileUrl(account.coverId), photos: profilePhotosOf(account), city: account.location?.city || '', uf: account.location?.uf || '', profileVisits: account.profileVisits?.total || 0, conexao: conexaoPrefsOf(account), joinedAt: account.createdAt || 0, location: account.location ? [account.location.city, account.location.uf].filter(Boolean).join(', ') : '', verified: !!account.verified, plan: planBadge(account), role: roleOf(account), mustChangePassword: !!account.mustChangePassword, videoAutoplay: account.videoAutoplay === 'on' ? 'on' : account.videoAutoplay === 'off' ? 'off' : '', pronouns: account.pronouns || '' };
+    avatar: account.avatarUrl || profileUrl(account.avatarId), cover: account.coverUrl || profileUrl(account.coverId), photos: profilePhotosOf(account), city: account.location?.city || '', uf: account.location?.uf || '', profileVisits: account.profileVisits?.total || 0, conexao: conexaoPrefsOf(account), joinedAt: account.createdAt || 0, location: account.location ? [account.location.city, account.location.uf].filter(Boolean).join(', ') : '', verified: !!account.verified, plan: planBadge(account), role: roleOf(account), mustChangePassword: !!account.mustChangePassword, videoAutoplay: account.videoAutoplay === 'on' ? 'on' : account.videoAutoplay === 'off' ? 'off' : '', videoQuality: ['saver', 'auto', 'hd'].includes(account.videoQuality) ? account.videoQuality : 'auto', pronouns: account.pronouns || '' };
 }
 function authorKeyOf(post) {
   return post.authorId ? `id:${post.authorId}` : `name:${post.author}`;
 }
 function visible(post, me, state) {
+  if (post.momentoHidden && post.authorId !== me.id) {
+    const viewerAcc = state?.accounts?.find(a => a.id === me.id);
+    if (!roleOf(viewerAcc)) return false;
+  }
   if (post.audience === 'private' && post.authorId !== me.id) return false;
   // Publicação de Página: pública como a Página; some se ela não estiver aprovada/ativa (quem escreveu ainda vê).
   if (post.pageId && state) {
@@ -254,7 +259,7 @@ function projectPost(p, me, state, ctx) {
     id: p.id, text: p.text, mentions: mentionKeys(p.mentions, ctx), author: p.author, authorKey: aKey, following: ctx.followed.has(aKey), friendStatus: friendStatusOf(state, ctx.myKey, aKey),
     origin: p.origin || 'preview', createdAt: p.createdAt, alt: p.alt || '', image: p.image || '', images: p.photos?.length > 1 ? p.photos.map(m => `/api/media?id=${m.id}`) : Array.isArray(p.images) && p.images.length > 1 ? p.images : [],
     avatar: archiveAvatar(p) || personAvatar(author), verified: !!author?.verified, attachmentMissing: !!p.attachmentMissing,
-    media: mapMedia(p.media), file: mapMedia(p.file), link: p.link || null, location: p.location || '', live: projectLive(p),
+    media: mapMedia(p.media), ...(Array.isArray(p.subtitles) && p.subtitles.length ? { subtitles: p.subtitles } : {}), file: mapMedia(p.file), link: p.link || null, location: p.location || '', live: projectLive(p),
     communityId: p.communityId || '', communityName: p.communityId ? (ctx.communityNames.get(p.communityId) || p.communityName || '') : '',
     communityVisibility: p.communityVisibility || 'public', communityApproval: p.communityApproval || '', communityHidden: !!p.communityHidden,
     audience: p.audience, feeling: p.feeling || '', own: p.authorId === me.id,
@@ -1027,8 +1032,9 @@ export default async function handler(req, res) {
       photoUploads = (body.photos || []).map(mediaInput);
       if (photoUploads.some(p => p?.kind !== 'image')) fail(400, 'No carrossel, todas precisam ser fotos PNG, JPG, GIF ou WebP.');
       upload = photoUploads[0] || mediaInput(body.media);
-      // MOMENTOS: vídeo de até 4 minutos. Em MP4 a duração vem do próprio arquivo; a capa (primeiro quadro) é opcional.
-      if (upload?.kind === 'video' && mp4Seconds(upload.bytes) > MAX_VIDEO_SECONDS + 1) fail(400, 'O vídeo passa de 4 minutos. Escolha um vídeo de até 4 minutos (240 segundos).');
+      // MOMENTOS: vídeo de até 4 minutos (configurável até 240 s). Em MP4 a duração vem do próprio arquivo; a capa (primeiro quadro) é opcional.
+      if (upload?.kind === 'video' && mp4Seconds(upload.bytes) > MAX_VIDEO_SECONDS + 1) fail(400, 'O momento passa de 4 minutos. Escolha um momento de até 4 minutos (240 segundos).');
+      if (upload?.kind === 'video' && body.subtitles != null) body._parsedSubtitles = normalizeSubtitles(body.subtitles);
       if (upload?.kind === 'video' && body.poster) {
         try { posterUpload = mediaInput(body.poster); } catch { posterUpload = null; }
         if (posterUpload && (posterUpload.kind !== 'image' || posterUpload.bytes.length > 400 * 1024)) posterUpload = null;
@@ -1256,7 +1262,12 @@ export default async function handler(req, res) {
             ? (targetCommunity.visibility === 'private' ? 'private' : (body.communityPostVisibility === 'private' ? 'private' : 'public'))
             : '';
           const commPending = !!(targetCommunity && targetCommunity.requirePostApproval && !hasModPerm(targetCommunity, `id:${me.id}`, 'posts_approve'));
-          state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', ...(targetCommunity ? { communityVisibility: commVisibility, ...(commPending ? { communityApproval: 'pending' } : {}) } : {}), feeling: body.feeling || '', location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
+          if (upload?.kind === 'video') {
+            const mCfg = momentosConfigOf(state);
+            if (mp4Seconds(upload.bytes) > mCfg.maxSeconds + 1) fail(400, `O momento passa de ${mCfg.maxSeconds} segundos.`);
+            if (upload.bytes.length > mCfg.maxSizeMb * 1024 * 1024) fail(400, `O momento passa do limite de ${mCfg.maxSizeMb} MB.`);
+          }
+          state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', ...(targetCommunity ? { communityVisibility: commVisibility, ...(commPending ? { communityApproval: 'pending' } : {}) } : {}), feeling: body.feeling || '', location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(upload.kind === 'video' ? { bytes: upload.bytes.length } : {}), ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(upload?.kind === 'video' && body._parsedSubtitles?.length ? { subtitles: body._parsedSubtitles } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
           { const created = state.posts[0]; const ids = mentionsIn(state, created.text, me.id).filter(id => visible(created, { id }, state));
             if (ids.length) { created.mentions = ids; mentionNotice = { to: ids, payload: { title: `${me.name} mencionou você`, body: created.text.slice(0, 120), href: `/#post-${created.id}`, tag: `mention-${created.id}` } }; } }
           break;

@@ -183,11 +183,20 @@ export function reactivateOnLogin(account) {
 export function accountAction(state, account, body, currentSessionId, now = Date.now()) {
   const key = keyOf(account.id);
   switch (body.action) {
-    // MOMENTOS: a pessoa escolhe se os vídeos do feed tocam sozinhos. O padrão é não tocar (economiza dados) e a escolha fica na conta.
+    // MOMENTOS: a pessoa escolhe se os vídeos do feed tocam sozinhos e qual qualidade prefere. O padrão é tocar só ao toque e qualidade automática.
     case 'video_prefs': {
-      if (!['on', 'off'].includes(body.autoplay)) fail(400, 'Escolha se os vídeos tocam sozinhos ou só ao toque.');
-      account.videoAutoplay = body.autoplay;
-      return {};
+      if (body.autoplay === undefined && body.quality === undefined) {
+        fail(400, 'Informe ao menos uma preferência do MOMENTOS.');
+      }
+      if (body.autoplay !== undefined) {
+        if (!['on', 'off'].includes(body.autoplay)) fail(400, 'Escolha se os momentos tocam sozinhos ou só ao toque.');
+        account.videoAutoplay = body.autoplay;
+      }
+      if (body.quality !== undefined) {
+        if (!['saver', 'auto', 'hd'].includes(body.quality)) fail(400, 'Escolha uma qualidade válida (Economia de dados, Automático ou Alta qualidade).');
+        account.videoQuality = body.quality;
+      }
+      return { videoAutoplay: account.videoAutoplay || 'off', videoQuality: account.videoQuality || 'auto' };
     }
     case 'privacy_update': {
       const next = privacyOf(account);

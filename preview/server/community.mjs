@@ -283,7 +283,7 @@ function matchesKind(p, kind) {
   // Ao vivo: lives em andamento e gravações de lives. Textos / Menções: apenas publicações de texto (incluindo # e @).
   if (kind === 'live') return !!p.live;
   if (kind === 'text') return !p.media && !p.image && !p.photos?.length && !p.images?.length && !p.file && !p.repostOf && !p.poll && !p.live && !!String(p.text || '').trim();
-  if (kind === 'files') return isKind(p, 'file') || !!p.file || isKind(p.repostOf, 'file') || !!p.repostOf?.file;
+  if (kind === 'files') return isKind(p, 'file') || !!p.file || isKind(p.repostOf, 'file') || !!p.repostOf?.file || (p.origin === 'legacy' && !isKind(p, 'audio') && !isKind(p.repostOf, 'audio'));
   return true;
 }
 // Filtros do feed resolvidos no servidor: a rede tem milhares de publicações, o cliente recebe só uma página.

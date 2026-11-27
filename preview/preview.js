@@ -2088,6 +2088,8 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
    feed.append(saved?emptyState('Nada salvo ainda','Toque no marcador de uma publicação para guardá-la aqui e ler depois.',[['Ir para o feed','/']])
     :view==='following'&&!(state.directory||[]).some(p=>!p.own&&(p.following||p.friendStatus==='friends'))?emptyState('Você ainda não segue ninguém','Siga pessoas para ver aqui o que elas publicam.',[['Explorar publicações',()=>showView('news')]])
     :view==='location'?emptyState('Nenhuma publicação com esse local','As pessoas informam o local ao publicar. Tente outro nome de cidade, região ou território.')
+    :view==='audio'?emptyState('Nenhum áudio ainda','Quando alguém publicar cantos, relatos em voz ou áudios, eles aparecem aqui.',[['Ver tudo',()=>showView('news')]])
+    :view==='files'?emptyState('Nenhum arquivo ainda','Documentos e registros do acervo aparecem aqui.',[['Ver tudo',()=>showView('news')]])
     :view==='live'?emptyState('Ninguém ao vivo agora','Lives em andamento e gravações de lives aparecem aqui.',[['Ver tudo',()=>showView('news')]])
     :emptyState('Nada neste filtro','Ainda não há publicações deste tipo.',[['Ver tudo',()=>showView('news')]]));
   }

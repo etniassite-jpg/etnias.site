@@ -71,6 +71,7 @@ test('servidor: filtros Textos/Menções (text) e Arquivados/Áudio (archive_aud
   seed.posts = [
     { id: 'p-text-long', authorId: legacyAuthorId, author: 'Tainá', text: 'Relato sobre #territorio com @cacique e mais de quinhentos caracteres. '.repeat(12), createdAt: now - 50000, audience: 'public', origin: 'preview', comments: [] },
     { id: 'p-audio', authorId: legacyAuthorId, author: 'Tainá', text: 'Canto ancestral em áudio', createdAt: now - 40000, audience: 'public', origin: 'preview', media: { id: 'aud-1', kind: 'audio', name: 'canto.ogg', bytes: 100 }, comments: [] },
+    { id: 'p-file', authorId: legacyAuthorId, author: 'Tainá', text: 'Ata comunitária em PDF', createdAt: now - 35000, audience: 'public', origin: 'preview', media: { id: 'doc-1', kind: 'file', name: 'ata.pdf', bytes: 200 }, comments: [] },
     { id: 'p-legacy', authorId: legacyAuthorId, author: 'Tainá', text: 'Registro do acervo com imagem', createdAt: now - 30000, audience: 'public', origin: 'legacy', image: '/legacy/a.jpg', comments: [] },
     { id: 'p-photo', authorId: legacyAuthorId, author: 'Tainá', text: 'Foto recente #arte', createdAt: now - 20000, audience: 'public', origin: 'preview', image: '/preview/foto.jpg', comments: [] }
   ];
@@ -88,6 +89,14 @@ test('servidor: filtros Textos/Menções (text) e Arquivados/Áudio (archive_aud
     const rArchiveAudio = await s.get('/api/community?view=posts&kind=archive_audio', { cookie });
     assert.equal(rArchiveAudio.status, 200);
     assert.deepEqual(rArchiveAudio.data.posts.map(p => p.id), ['p-legacy', 'p-audio']);
+
+    const rFiles = await s.get('/api/community?view=posts&kind=files', { cookie });
+    assert.equal(rFiles.status, 200);
+    assert.deepEqual(rFiles.data.posts.map(p => p.id), ['p-legacy', 'p-file']);
+
+    const rAudio = await s.get('/api/community?view=posts&kind=audio', { cookie });
+    assert.equal(rAudio.status, 200);
+    assert.deepEqual(rAudio.data.posts.map(p => p.id), ['p-audio']);
 
     const add = await s.api({
       action: 'admin_feed_campaign_save',

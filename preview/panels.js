@@ -155,14 +155,14 @@ function notifPanel(body,ctx){
  load();
 }
 
-/* ---------- EtnIA ---------- */
+/* ---------- Iara ---------- */
 function etniaPanel(body,ctx){
- const log=mk('div',undefined,'opy-etnia-log');log.setAttribute('role','log');log.setAttribute('aria-live','polite');log.setAttribute('aria-label','Conversa com a EtnIA');
+ const log=mk('div',undefined,'opy-etnia-log');log.setAttribute('role','log');log.setAttribute('aria-live','polite');log.setAttribute('aria-label','Conversa com a Iara');
  const sugg=mk('div',undefined,'opy-etnia-sugg');
- const form=mk('form',undefined,'opy-thread-form');const input=mk('textarea');input.rows=1;input.maxLength=500;input.placeholder='Pergunte sobre o Etnias…';input.setAttribute('aria-label','Pergunta para a EtnIA');
+ const form=mk('form',undefined,'opy-thread-form');const input=mk('textarea');input.rows=1;input.maxLength=500;input.placeholder='Pergunte sobre o Etnias…';input.setAttribute('aria-label','Pergunta para a Iara');
  const send=mk('button','Perguntar','opy-primary');send.type='submit';const status=mk('p',undefined,'opy-thread-status');status.setAttribute('role','status');
  form.append(input,send);body.append(log,sugg,status,form);
- const bubble=(role,text,src)=>{const b=mk('div',undefined,'etnia-msg'+(role==='user'?' etnia-msg-user':''));b.append(mk('strong',role==='user'?'Você':'EtnIA'),mk('p',text));if(src)b.append(mk('small',src));return b;};
+ const bubble=(role,text,src)=>{const b=mk('div',undefined,'etnia-msg'+(role==='user'?' etnia-msg-user':''));b.append(mk('strong',role==='user'?'Você':'Iara'),mk('p',text));if(src)b.append(make('small',src));return b;};
  const paint=()=>{const items=Array.isArray(S().state?.etnia)?S().state.etnia:[];const nodes=items.slice(-12).map(i=>bubble(i.role,i.text,i.sourceTitle?'Fonte: '+i.sourceTitle:''));if(!nodes.length)nodes.push(bubble('etnia','Olá! Pergunte como publicar, o que é o Etnias ou como usar cada área.',''));log.replaceChildren(...nodes);log.scrollTop=log.scrollHeight;};
  for(const q of ['Como publico uma foto?','O que é o Etnias?','Onde ficam as notificações?']){const b=mk('button',q,'opy-chip');b.type='button';b.onclick=()=>{input.value=q;form.requestSubmit();};sugg.append(b);}
  paint();
@@ -181,7 +181,7 @@ const PANELS={
  chat:{title:'Mensagens',href:'/chat/',build:chatPanel,page:'messages',sel:'.messages-notification-container a'},
  // NOTIF-001: notificações só na janela flutuante (sem "Abrir completo"); a página /notificacoes/ fica para links de push.
  notif:{title:'Notificações',href:null,build:notifPanel,page:'notifications',sel:'.notification-container a'},
- etnia:{title:'EtnIA',href:'/etnia/',hrefLabel:'Tela cheia',build:etniaPanel,page:'etnia',sel:'.opy-bottom [data-opy-destination=etnia]'}
+ etnia:{title:'Iara',href:'/etnia/',hrefLabel:'Tela cheia',build:etniaPanel,page:'etnia',sel:'.opy-bottom [data-opy-destination=etnia]'}
 };
 function bind(){
  for(const [id,p] of Object.entries(PANELS)){

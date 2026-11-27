@@ -45,7 +45,7 @@ function Etnias_OpyItems() {
         'empregos' => array('Empregos', 'jobs', 'empregos', 'job_system', 'As vagas estão desativadas neste ambiente.'),
         'coletas' => array('Coleta', 'funding', 'coletas', 'funding_system', 'As campanhas de arrecadação estão desativadas neste ambiente.'),
         'sobre' => array('Sobre', 'terms', 'sobre', '', 'Conheça o Etnias.'),
-        'etnia' => array('EtnIA', '', 'etnia', '', 'A experiência de inteligência do Etnias ainda não está disponível nesta atualização.'),
+        'etnia' => array('Iara', '', 'etnia', '', 'A experiência de inteligência do Etnias ainda não está disponível nesta atualização.'),
         'doar' => array('Doe para o Etnias', 'doar', 'heart', '', 'O canal de contribuição ao Etnias ainda não foi configurado. Nenhum pagamento é solicitado por esta tela.')
     );
     if (!empty($GLOBALS['etnias_preview_etnia'])) {

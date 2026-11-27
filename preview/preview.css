@@ -798,8 +798,7 @@ body[data-preview-route=account] .rightcol,body[data-preview-route=setting] .rig
 .rail-community-join{margin:0;min-height:32px;padding:4px 12px;font-size:13px}
 .rail-community-more{margin-top:12px}
 
-/* Auditoria de usabilidade (Etapa 3): barra flutuante só no celular; filtros de comunidades no padrão de chips; alvos de 44 px */
-@media(min-width:992px){body.opy-preview .opy-bottom{display:none}}
+/* Barra flutuante inferior visível em todas as resoluções; filtros de comunidades e alvos de 44 px */
 #communities-categories{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:6px;margin:12px 0;padding:2px;overflow-x:auto;direction:ltr;border:0;border-radius:0;background:none;box-shadow:none;scrollbar-width:none}
 #communities-categories::-webkit-scrollbar{display:none}
 #communities-categories button{flex:0 0 auto;min-height:36px;padding:6px 14px;border:1px solid var(--color-border-subtle);border-radius:999px;background:var(--color-surface);color:var(--color-text-primary);font-size:14px;font-weight:600;white-space:nowrap}

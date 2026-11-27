@@ -10,7 +10,7 @@ import { readState } from './store.mjs';
 
 export const pageActions = [
   'page_create', 'page_update', 'page_submit', 'page_settings', 'page_media',
-  'page_follow', 'page_role', 'page_event_save', 'page_event_delete', 'page_event_rsvp',
+  'page_follow', 'page_role', 'page_chat', 'page_event_save', 'page_event_delete', 'page_event_rsvp',
   'page_report', 'page_visit', 'page_delete'
 ];
 export const pageUploadActions = ['page_media'];
@@ -58,6 +58,7 @@ const socialsOf = raw => {
 
 const keyOf = id => `id:${id}`;
 const pagesOf = state => (state.pages ||= []);
+const pageChatGroup = (state, pageId) => (state.chatGroups || []).find(g => g.pageId === pageId);
 const accountById = (state, id) => (state.accounts || []).find(a => a.id === id);
 const isPlatformStaff = (state, account, env = process.env) => !!activeTeamEntry(state, account, env);
 const isPlatformAdmin = (state, account, env = process.env) => ['superadmin', 'admin'].includes(effectiveLevel(state, account, env));
@@ -271,6 +272,8 @@ export function pageView(state, me, id) {
     history: staff ? (page.history || []).slice().reverse() : [],
     allowComments: page.allowComments !== false,
     allowVisitorPosts: !!page.allowVisitorPosts,
+    chatEnabled: page.chatEnabled !== false,
+    chatKey: page.chatEnabled !== false && pageChatGroup(state, page.id) ? `group:${pageChatGroup(state, page.id).id}` : '',
     visibility: page.visibility || 'public',
     shopEnabled: !!page.shopEnabled,
     store: storeInfo,
@@ -404,6 +407,7 @@ export function pageAction(state, account, body, upload) {
         status: initialStatus,
         allowComments: cfg.settings.allowCommentsDefault !== false,
         allowVisitorPosts: !!cfg.settings.allowVisitorPostsDefault,
+        chatEnabled: body.chatEnabled !== false,
         visibility: 'public',
         shopEnabled: !!body.shopEnabled && cfg.settings.allowShopDefault !== false,
         createdAt: now,
@@ -443,6 +447,11 @@ export function pageAction(state, account, body, upload) {
       if (body.socials !== undefined) p.socials = socialsOf(body.socials);
       if (body.city !== undefined) p.city = clean(body.city, 60);
       if (body.location !== undefined) p.location = clean(body.location, 120);
+      const chatGroup = pageChatGroup(state, p.id);
+      if (chatGroup) {
+        chatGroup.name = p.name;
+        chatGroup.description = p.tagline || '';
+      }
       recordHistory(p, account, 'Dados da página editados pelo responsável', pageStatusOf(p), pageStatusOf(p));
       return { pageId: p.id };
     }
@@ -467,10 +476,36 @@ export function pageAction(state, account, body, upload) {
       if (!canEdit(state, p, account)) fail(403, 'Só quem administra a página pode alterar as configurações.');
       if (typeof body.allowComments === 'boolean') p.allowComments = body.allowComments;
       if (typeof body.allowVisitorPosts === 'boolean') p.allowVisitorPosts = body.allowVisitorPosts;
+      if (typeof body.chatEnabled === 'boolean') p.chatEnabled = body.chatEnabled;
       if (['public', 'followers'].includes(body.visibility)) p.visibility = body.visibility;
       if (typeof body.shopEnabled === 'boolean') p.shopEnabled = body.shopEnabled && cfg.settings.allowShopDefault !== false;
       recordHistory(p, account, 'Configurações de participação/loja atualizadas', pageStatusOf(p), pageStatusOf(p));
       return { pageId: p.id };
+    }
+
+    case 'page_chat': {
+      const p = findAny();
+      if (!isPagePublic(p, now) && !canEdit(state, p, account)) fail(403, 'Esta página ainda não está disponível ao público.');
+      if (p.chatEnabled === false) fail(403, 'O grupo de bate-papo desta página está desativado pelo responsável.');
+      state.chatGroups ||= [];
+      let g = pageChatGroup(state, p.id);
+      const mine = keyOf(account.id);
+      if (!g) {
+        g = { id: randomUUID(), pageId: p.id, name: p.name, description: p.tagline || '', members: [], admins: [], invited: [], joinedAt: {} };
+        state.chatGroups.push(g);
+      }
+      g.name = p.name;
+      g.description = p.tagline || '';
+      g.members ||= [];
+      g.admins ||= [];
+      g.joinedAt ||= {};
+      if (!g.members.includes(mine)) {
+        g.members.push(mine);
+        if (g.joinedAt[mine] === undefined) g.joinedAt[mine] = 0;
+      }
+      const staffKeys = [keyOf(p.ownerId), ...Object.entries(p.roles || {}).filter(([, r]) => r === 'admin').map(([aid]) => keyOf(aid))];
+      g.admins = staffKeys.filter(k => g.members.includes(k));
+      return { chatKey: `group:${g.id}` };
     }
 
     case 'page_media': {
@@ -593,6 +628,7 @@ export function pageAction(state, account, body, upload) {
       if (p.ownerId !== account.id && !isPlatformAdmin(state, account)) fail(403, 'Só quem criou a página pode apagá-la.');
       if (p.avatarId) removedIds.push(p.avatarId);
       if (p.coverId) removedIds.push(p.coverId);
+      if (Array.isArray(state.chatGroups)) state.chatGroups = state.chatGroups.filter(g => g.pageId !== p.id);
       state.pages = pages.filter(x => x !== p);
       return { removedIds };
     }

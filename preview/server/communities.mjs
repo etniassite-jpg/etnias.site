@@ -501,6 +501,7 @@ export function projectCommunities(state, me, env = process.env) {
       requireJoinApproval: !!c.requireJoinApproval,
       requirePostApproval: !!c.requirePostApproval,
       allowMemberInvites: c.allowMemberInvites !== false,
+      chatEnabled: c.chatEnabled !== false,
       defaultPostVisibility: c.defaultPostVisibility === 'private' ? 'private' : 'public',
       banned: staff ? (c.banned || []).map(k => accountSummary(byKey, k, c)) : [],
       memberSuspensions: staff ? Object.entries(c.memberSuspensions || {}).filter(([, s]) => !s.until || s.until > now).map(([k, s]) => ({ ...accountSummary(byKey, k, c), ...s })) : [],
@@ -527,7 +528,7 @@ export function projectCommunities(state, me, env = process.env) {
         ? (state.communityReports || []).filter(r => r.communityId === c.id).slice(-50).reverse().map(r => ({ ...r, reporterName: byKey.get(r.authorKey)?.name || 'Participante' }))
         : [],
       joined,
-      chatKey: joined ? chatKeyOf(state, c) : '',
+      chatKey: joined && c.chatEnabled !== false ? chatKeyOf(state, c) : '',
       pending,
       invited,
       myModInvite: myInvite ? { id: myInvite.id, perms: myInvite.perms, createdAt: myInvite.createdAt, invitedByName: byKey.get(ownerOf(c))?.name || 'Dono' } : null,
@@ -706,6 +707,7 @@ export function communityAction(state, me, body, upload = null, env = process.en
       requireJoinApproval: visibility === 'public' ? (body.requireJoinApproval !== undefined ? !!body.requireJoinApproval : !!cfgSettings?.defaultRequireJoinApproval) : true,
       requirePostApproval: !!body.requirePostApproval,
       allowMemberInvites: body.allowMemberInvites !== undefined ? !!body.allowMemberInvites : (cfgSettings ? cfgSettings.allowMemberInvitesDefault !== false : true),
+      chatEnabled: body.chatEnabled !== undefined ? !!body.chatEnabled : true,
       defaultPostVisibility: visibility === 'private' ? 'private' : (body.defaultPostVisibility === 'private' ? 'private' : 'public'),
       status,
       ...(adminAutoApprove ? { approvedAt: now, approvedBy: me.name || 'Administração' } : {}),
@@ -796,10 +798,11 @@ export function communityAction(state, me, body, upload = null, env = process.en
 
   if (body.action === 'community_chat') {
     if (!c.members.includes(mine)) fail(403, 'Entre na comunidade para participar da conversa.');
+    if (c.chatEnabled === false) fail(403, 'O bate-papo desta comunidade foi desativado pela administração.');
     state.chatGroups ||= [];
     if (!state.chatGroups.some(g => g.communityId === c.id)) state.chatGroups.push({ id: randomUUID(), communityId: c.id, name: c.name, description: '', members: [], admins: [], invited: [], joinedAt: {} });
     syncCommunityChat(state, c);
-    return {};
+    return { chatKey: chatKeyOf(state, c) };
   }
 
   if (body.action === 'community_link_create') {
@@ -1137,6 +1140,7 @@ export function communityAction(state, me, body, upload = null, env = process.en
     if (body.requireJoinApproval !== undefined) c.requireJoinApproval = c.visibility === 'private' ? true : !!body.requireJoinApproval;
     if (body.requirePostApproval !== undefined) c.requirePostApproval = !!body.requirePostApproval;
     if (body.allowMemberInvites !== undefined) c.allowMemberInvites = !!body.allowMemberInvites;
+    if (body.chatEnabled !== undefined) c.chatEnabled = !!body.chatEnabled;
     if (body.defaultPostVisibility && ['public', 'private'].includes(body.defaultPostVisibility)) {
       c.defaultPostVisibility = c.visibility === 'private' ? 'private' : body.defaultPostVisibility;
     }

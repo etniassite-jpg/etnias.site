@@ -230,6 +230,18 @@ async function paintPage(id) {
     follow.onclick = async () => { follow.disabled = true; try { await change({ action: 'page_follow', pageId: pg.id }); await paintPage(id); } catch (e) { showError(e.message); follow.disabled = false; } };
     actions.append(follow);
   }
+  if (pg.chatEnabled !== false && (pg.isPublic || pg.canEdit)) {
+    const chatBtn = make('button', 'Participar do bate-papo', 'pf-pill pf-pill-brown');
+    chatBtn.type = 'button';
+    chatBtn.onclick = async () => {
+      chatBtn.disabled = true;
+      try {
+        const res = await change({ action: 'page_chat', pageId: pg.id });
+        if (res?.chatKey) location.href = '/chat/?p=' + encodeURIComponent(res.chatKey);
+      } catch (e) { showError(e.message); chatBtn.disabled = false; }
+    };
+    actions.append(chatBtn);
+  }
   if (pg.canEdit) {
     const e = make('button', 'Editar página', 'pf-pill pf-pill-brown'); e.type = 'button'; e.onclick = () => openForm(pg, pg);
     actions.append(e);
@@ -645,6 +657,7 @@ function manageSection(pg) {
     };
     const cComments = toggle('Permitir comentários nas publicações da página', pg.allowComments);
     const cVisitors = toggle('Permitir que visitantes publiquem na página', pg.allowVisitorPosts);
+    const cChat = toggle('Exibir botão de grupo de bate-papo da página', pg.chatEnabled !== false);
     const cShop = toggle('Habilitar espaço de Loja comercial (integrado ao Mercado)', pg.shopEnabled);
     const [visLabel, visSel] = input('Visibilidade das publicações da página', 'visibility', {
       select: [['public', 'Todos na plataforma'], ['followers', 'Apenas seguidores da página']],
@@ -656,7 +669,7 @@ function manageSection(pg) {
     f.onsubmit = async e => {
       e.preventDefault(); save.disabled = true;
       try {
-        await change({ action: 'page_settings', pageId: pg.id, allowComments: cComments.checked, allowVisitorPosts: cVisitors.checked, shopEnabled: cShop.checked, visibility: visSel.value });
+        await change({ action: 'page_settings', pageId: pg.id, allowComments: cComments.checked, allowVisitorPosts: cVisitors.checked, chatEnabled: cChat.checked, shopEnabled: cShop.checked, visibility: visSel.value });
         toast('Configurações da página atualizadas.');
         await paintPage(pg.id);
       } catch (er) { showError(er.message); save.disabled = false; }

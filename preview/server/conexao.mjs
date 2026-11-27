@@ -46,6 +46,7 @@ export const conexaoActions = [
   'conexao_reset_passes',
   'conexao_favorite',
   'conexao_chat_request',
+  'conexao_group_chat',
   'profile_photo_add',
   'profile_photo_set_primary',
   'profile_photo_remove',
@@ -470,6 +471,32 @@ export function conexaoAction(state, account, body, upload = null, now = Date.no
         text: msg,
         clientId: randomUUID()
       });
+    }
+
+    case 'conexao_group_chat': {
+      state.chatGroups ||= [];
+      let g = state.chatGroups.find(item => item.conexaoRoom === true);
+      if (!g) {
+        g = {
+          id: randomUUID(),
+          conexaoRoom: true,
+          name: 'Bate-papo do Conexão',
+          description: 'Sala coletiva de interação do Conexão Etnias.',
+          members: [],
+          admins: [],
+          invited: [],
+          joinedAt: {}
+        };
+        state.chatGroups.push(g);
+      }
+      g.members ||= [];
+      g.admins ||= [];
+      g.joinedAt ||= {};
+      if (!g.members.includes(myKey)) {
+        g.members.push(myKey);
+        if (g.joinedAt[myKey] === undefined) g.joinedAt[myKey] = 0;
+      }
+      return { chatKey: `group:${g.id}` };
     }
 
     default:

@@ -619,13 +619,14 @@ function renderAdminPanel(c, panel) {
     const [lJoinApp, cbJoinApp] = chk('Exigir aprovação para novos participantes', c.requireJoinApproval);
     const [lPostApp, cbPostApp] = chk('Exigir aprovação prévia das publicações (§12)', c.requirePostApproval);
     const [lInv, cbInv] = chk('Permitir que participantes convidem amigos da rede', c.allowMemberInvites !== false);
+    const [lChat, cbChat] = chk('Exibir botão de bate-papo da comunidade', c.chatEnabled !== false);
     const [lCom, cbCom] = chk('Bloquear comentários nas publicações da comunidade', c.commentsOff);
     cbCom.onchange = async () => { await change({ action: 'community_comments', communityId: c.id, off: cbCom.checked }); };
 
     const tDesc = make('textarea'); tDesc.rows = 3; tDesc.maxLength = 600; tDesc.required = true; tDesc.value = c.description || '';
     const tRules = make('textarea'); tRules.rows = 3; tRules.maxLength = 1000; tRules.value = c.rules || '';
     const sv = make('button', c.status === 'correcao_solicitada' ? 'Salvar e reenviar para aprovação' : 'Salvar alterações', 'opy-primary'); sv.type = 'submit';
-    f.append(mkL('Nome', iName), mkL('Bio', iBio), mkL('Categoria', sCat), mkL('Tema', iTheme), mkL('Privacidade', sPriv), mkL('Quem pode publicar', sPost), mkL('Visibilidade padrão das publicações', sDefVis), lJoinApp, lPostApp, lInv, lCom, mkL('Descrição', tDesc), mkL('Regras e protocolo cultural', tRules), sv);
+    f.append(mkL('Nome', iName), mkL('Bio', iBio), mkL('Categoria', sCat), mkL('Tema', iTheme), mkL('Privacidade', sPriv), mkL('Quem pode publicar', sPost), mkL('Visibilidade padrão das publicações', sDefVis), lJoinApp, lPostApp, lInv, lChat, lCom, mkL('Descrição', tDesc), mkL('Regras e protocolo cultural', tRules), sv);
     f.onsubmit = async e => {
       e.preventDefault(); sv.disabled = true;
       try {
@@ -633,6 +634,7 @@ function renderAdminPanel(c, panel) {
           action: 'community_update', communityId: c.id, name: iName.value, bio: iBio.value, category: sCat.value, theme: iTheme.value,
           visibility: sPriv.value, postingMode: sPost.value, defaultPostVisibility: sDefVis.value,
           requireJoinApproval: cbJoinApp.checked, requirePostApproval: cbPostApp.checked, allowMemberInvites: cbInv.checked,
+          chatEnabled: cbChat.checked,
           description: tDesc.value, rules: tRules.value, resubmit: c.status === 'correcao_solicitada'
         });
         toast('Configurações salvas.');
@@ -775,10 +777,13 @@ function renderDetail(c, ws) {
   jBtn.id = 'community-detail-join';
   jBtn.className = c.joined || c.pending ? 'preview-secondary' : 'opy-primary';
   jBtn.setAttribute('aria-pressed', String(c.joined));
-  if (c.joined) {
-    button('Conversa do grupo', async () => {
+  if (c.joined && c.chatEnabled !== false) {
+    button('Participar do bate-papo', async () => {
       let key = c.chatKey;
-      if (!key) { await change({ action: 'community_chat', communityId: c.id }); key = ((S.state?.communities || []).find(x => x.id === c.id) || {}).chatKey; }
+      if (!key) {
+        const res = await change({ action: 'community_chat', communityId: c.id });
+        key = res?.chatKey || ((S.state?.communities || []).find(x => x.id === c.id) || {}).chatKey;
+      }
       if (key) location.href = '/chat/?p=' + encodeURIComponent(key);
     }, actionBar).className = 'opy-primary';
   }

@@ -16,7 +16,7 @@ import development from './desenvolvimento.json' with { type: 'json' };
 
 // Centro de gestão do Etnias: indicadores, alertas de moderação, pessoas, conteúdo, comunidades,
 // OPY Páginas, OPY Blogs, Comunidades v1.2, Mercado v1.1, MOMENTOS, equipe/RBAC, comunicados e registro de transparência.
-export const adminActions = ['admin_suspend_space', 'admin_reactivate_space', 'admin_resolve_alert', 'admin_remove_post', 'admin_suspend', 'admin_reactivate', 'admin_role', 'admin_reset_password', 'admin_announce', 'admin_announce_end', 'admin_verify', 'admin_verification_decide', 'admin_plan_decide', 'admin_boost_decide', ...brandingActions, ...rbacActions, ...opyPagesAdminActions, ...opyBlogsAdminActions, ...opyCommunitiesAdminActions, ...marketAdminActions, ...momentosAdminActions];
+export const adminActions = ['admin_suspend_space', 'admin_reactivate_space', 'admin_resolve_alert', 'admin_remove_post', 'admin_suspend', 'admin_reactivate', 'admin_role', 'admin_reset_password', 'admin_announce', 'admin_announce_end', 'admin_feed_campaign_config', 'admin_feed_campaign_save', 'admin_feed_campaign_toggle', 'admin_verify', 'admin_verification_decide', 'admin_plan_decide', 'admin_boost_decide', ...brandingActions, ...rbacActions, ...opyPagesAdminActions, ...opyBlogsAdminActions, ...opyCommunitiesAdminActions, ...marketAdminActions, ...momentosAdminActions];
 const DAY = 864e5;
 // Senha provisória fácil de ditar por telefone (sem 0/O/1/I); a pessoa é obrigada a trocá-la na primeira entrada.
 function temporaryPassword() {
@@ -222,7 +222,7 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     ...newPosts.slice(-8).map(p => ({ kind: 'post', icon: '📝', title: `Nova publicação${p.communityName ? ` em ${p.communityName}` : ''}`, actor: p.author || 'Membro', at: p.createdAt || 0, tab: 'conteudo' })),
     ...(state.marketOrders || []).slice(-5).map(o => ({ kind: 'mercado', icon: '🛍️', title: `Pedido #${o.code || String(o.id || '').slice(0, 6)} · ${(Number(o.totalCents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`, actor: o.buyerName || 'Cliente', at: o.createdAt || 0, tab: 'mercado' }))
   ].filter(e => e.at > 0).sort((a, b) => b.at - a.at).slice(0, 10);
-  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, announcements, log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
+  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
 }
 
 export function adminAction(state, actor, body, env = process.env, now = Date.now(), upload = null) {
@@ -350,7 +350,98 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
     a.endedAt = now; log(state, actor, 'Comunicado encerrado', a.title, '');
     return {};
   }
+  if (body.action === 'admin_feed_campaign_config') {
+    adminOnly();
+    const n = Number(body.interval);
+    if (!Number.isInteger(n) || n < 3 || n > 50) fail(400, 'Escolha uma frequência entre 3 e 50 publicações.');
+    const enabled = body.enabled !== false;
+    state.feedCampaignConfig = { interval: n, enabled, updatedAt: now, updatedBy: actor.name };
+    log(state, actor, 'Configuração do banner de feed', `A cada ${n} publicações · ${enabled ? 'ativo' : 'pausado'}`, '');
+    return { config: feedCampaignConfigOf(state) };
+  }
+  if (body.action === 'admin_feed_campaign_save') {
+    adminOnly();
+    const title = text(body.title, 80);
+    const description = text(body.text || '', 240, false);
+    const badge = text(body.badge || 'Campanha', 32, false) || 'Campanha';
+    const cta = text(body.cta || 'Saiba mais', 32, false) || 'Saiba mais';
+    const link = String(body.link || '').trim();
+    if (link && !/^(\/[a-z0-9/?=&._%-]*|https:\/\/\S+)$/i.test(link)) fail(400, 'Informe um link interno (ex.: /grupos/) ou endereço https://.');
+    state.feedCampaigns ||= [];
+    if (state.feedCampaigns.length >= 30) fail(400, 'Limite de 30 campanhas atingido. Remova alguma antiga antes de adicionar.');
+    const item = {
+      id: randomUUID(),
+      title,
+      text: description,
+      badge,
+      cta,
+      link,
+      mediaId: upload?.id || '',
+      active: body.active !== false,
+      createdAt: now,
+      by: actor.name
+    };
+    state.feedCampaigns.push(item);
+    log(state, actor, 'Campanha de banner criada', title, '');
+    return { campaignId: item.id };
+  }
+  if (body.action === 'admin_feed_campaign_toggle') {
+    adminOnly();
+    const list = state.feedCampaigns || [];
+    const idx = list.findIndex(x => x.id === body.id);
+    if (idx < 0) fail(404, 'Campanha não encontrada.');
+    const item = list[idx];
+    const removedIds = [];
+    if (body.remove) {
+      list.splice(idx, 1);
+      if (item.mediaId) removedIds.push(item.mediaId);
+      log(state, actor, 'Campanha de banner removida', item.title, '');
+      return { removedIds };
+    }
+    item.active = body.active !== undefined ? !!body.active : !item.active;
+    log(state, actor, item.active ? 'Campanha ativada' : 'Campanha pausada', item.title, '');
+    return { active: item.active };
+  }
   fail(400, 'Ação desconhecida.');
+}
+
+function feedCampaignConfigOf(state) {
+  const cfg = state.feedCampaignConfig || {};
+  const n = Number(cfg.interval);
+  const interval = Number.isInteger(n) && n >= 3 && n <= 50 ? n : 10;
+  return { interval, enabled: cfg.enabled !== false };
+}
+
+function feedCampaignsAdminView(state) {
+  const config = feedCampaignConfigOf(state);
+  const items = (state.feedCampaigns || []).map(c => ({
+    id: c.id,
+    title: c.title,
+    text: c.text || '',
+    badge: c.badge || 'Campanha',
+    cta: c.cta || 'Saiba mais',
+    link: c.link || '',
+    mediaUrl: c.mediaId ? `/api/media?id=${c.mediaId}` : '',
+    active: c.active !== false,
+    createdAt: c.createdAt || 0,
+    by: c.by || ''
+  })).reverse();
+  return { config, items };
+}
+
+// Banners rotativos ativos para exibição intercalada no feed (padrão a cada 10 posts).
+export function feedCampaignsFor(state) {
+  const config = feedCampaignConfigOf(state);
+  const items = config.enabled ? (state.feedCampaigns || []).filter(c => c.active !== false).map(c => ({
+    id: c.id,
+    title: c.title,
+    text: c.text || '',
+    badge: c.badge || 'Campanha',
+    cta: c.cta || 'Saiba mais',
+    link: c.link || '',
+    mediaUrl: c.mediaId ? `/api/media?id=${c.mediaId}` : ''
+  })) : [];
+  return { interval: config.interval, enabled: config.enabled, items };
 }
 
 // Comunicados ativos que a pessoa ainda não fechou.

@@ -99,7 +99,7 @@ function tabBar(dlg) {
     b.onclick = () => { if (tab !== id) openTabs(id); }; bar.append(b);
   }
   const live = make('button', 'LIVE', 'vp-tab vp-tab-live'); live.type = 'button'; live.setAttribute('aria-label', 'Ver lives');
-  live.onclick = () => { dlg.close(); document.querySelector('[data-feed-view="live"]')?.click(); };
+  live.onclick = () => { dlg.close(); if (window.OpyFeedView) window.OpyFeedView('live'); else document.querySelector('[data-feed-view="live"]')?.click(); };
   bar.append(live);
   return bar;
 }

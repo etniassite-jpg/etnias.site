@@ -34,15 +34,12 @@ function tuneComposer(){
 
 // 13 — filtros de mídia com ícone e nome.
 const CHIP_ICONS={
- news:'M4 6h16M4 12h16M4 18h10',
- following:'M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM4 21c.6-4 4-6 8-6s7.4 2 8 6',
- discover:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',
- photos:'M4 6h16v12H4zM4 16l5-5 4 4 2-2 5 5M9 10a1 1 0 1 0 0-.01',
- videos:'M3 7h12v10H3zM15 11l6-3v8l-6-3',
- files:'M7 3h7l5 5v13H7zM14 3v5h5',
- audio:'M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z',
- location:'M12 21s7-6.5 7-12a7 7 0 1 0-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
- archive:'M3 5h18v4H3zM5 9v10h14V9M10 13h4'
+ following:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M17 11.5a2.8 2.8 0 1 0 0-5.6M21.5 20a5.2 5.2 0 0 0-4-5',
+ news:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',
+ text:'M4 7h8M8 7v11M14.5 11.5l5 6.5M19.5 11.5l-5 6.5',
+ videos:'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM10 8.8l5.5 3.2-5.5 3.2z',
+ archive_audio:'M3 6a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 14h6',
+ location:'M12 21s7-6.5 7-12a7 7 0 1 0-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'
 };
 function tuneChips(){
  all('[data-feed-view]').forEach(b=>{

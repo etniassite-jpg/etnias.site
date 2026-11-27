@@ -21,7 +21,7 @@ import { chatActions, chatSnapshot, chatAction, chatMedia } from './chat.mjs';
 import { callActions, callAction, callsView, settleCalls } from './calls.mjs';
 import { groupCallActions, groupCallAction, groupCallsView, settleGroupCalls } from './groupcalls.mjs';
 import { touchPresence, presenceMap, AVAILABILITY } from './presence.mjs';
-import { adminActions, adminAction, adminView, announcementsFor, roleOf, isSuspended, suspensionMessage, log as adminLog } from './admin.mjs';
+import { adminActions, adminAction, adminView, announcementsFor, feedCampaignsFor, roleOf, isSuspended, suspensionMessage, log as adminLog } from './admin.mjs';
 import { i18nActions, i18nAction, i18nView, i18nFor, languagesOf } from './i18n.mjs';
 import { pushActions, pushAction, sendPush, pushPublicKey } from './push.mjs';
 import { liveActions, liveAction, liveAuth, liveEnabled, settleLives, projectLive, attachRecordings, recordingFile, liveView, liveNow , setLiveVisibility } from './live.mjs';
@@ -279,9 +279,10 @@ function matchesKind(p, kind) {
   if (kind === 'photos') return isImage(p) || isImage(p.repostOf);
   if (kind === 'videos') return isKind(p, 'video') || isKind(p.repostOf, 'video');
   if (kind === 'audio') return isKind(p, 'audio') || isKind(p.repostOf, 'audio');
-  // Ao vivo: lives em andamento e gravações de lives. Rápidas: só texto curto, como um microblog.
+  if (kind === 'archive_audio') return p.origin === 'legacy' || isKind(p, 'audio') || isKind(p.repostOf, 'audio');
+  // Ao vivo: lives em andamento e gravações de lives. Textos / Menções: apenas publicações de texto (incluindo # e @).
   if (kind === 'live') return !!p.live;
-  if (kind === 'text') return !p.media && !p.image && !p.photos?.length && !p.images?.length && !p.file && !p.repostOf && !p.poll && !p.live && String(p.text || '').length <= 500;
+  if (kind === 'text') return !p.media && !p.image && !p.photos?.length && !p.images?.length && !p.file && !p.repostOf && !p.poll && !p.live && !!String(p.text || '').trim();
   if (kind === 'files') return isKind(p, 'file') || !!p.file || isKind(p.repostOf, 'file') || !!p.repostOf?.file;
   return true;
 }
@@ -530,7 +531,7 @@ function snapshot(state, me) {
   if (pick?.inPage) { const inPage = posts.find(p => p.id === pick.post.id); if (inPage) inPage.sponsored = tag; }
   const presence = presenceMap(new Set([myKey, ...posts.map(p => p.authorKey), ...(directory || []).map(d => d.key), ...(chatView.conversations || []).map(c => c.key)]), ctx.accountsById);
   const activeLvl = effectiveLevel(state, ctx.accountsById.get(me.id));
-  return { presence, me: { ...me, role: activeLvl || me.role, availability: (ctx.accountsById.get(me.id)?.availability) || '', muted: state.mutes?.[myKey] || [] }, reactionSet: reactionSet(state), reactionAll: reactionConfig(state).map(r => ({ id: r.id, label: r.label, ...(r.mediaId ? { mediaId: r.mediaId } : {}) })), usernameInfo: usernameInfo((state.accounts || []).find(a => a.id === me.id) || {}, state), i18n: i18nFor(state, (state.accounts || []).find(a => a.id === me.id)), announcements: announcementsFor(state, me), posts, postsHasMore: page.hasMore, stories, dms, directory, communities, unreadChatCount, unreadNotifications: notificationItems(state, me, ctx).filter(i => i.unread).length, pushPublicKey: pushPublicKey(), liveEnabled: liveEnabled(), lives: liveNow(state, me), povos: povosOf(state), sponsored, group: { joined: primaryGroup ? primaryGroup.joined : !!state.interests[me.id], count: primaryGroup ? primaryGroup.membersCount : Object.values(state.interests).filter(Boolean).length }, saberes, music, submissions, etnia, iaraTickets: iaraTickets(state, me.id),
+  return { presence, me: { ...me, role: activeLvl || me.role, availability: (ctx.accountsById.get(me.id)?.availability) || '', muted: state.mutes?.[myKey] || [] }, reactionSet: reactionSet(state), reactionAll: reactionConfig(state).map(r => ({ id: r.id, label: r.label, ...(r.mediaId ? { mediaId: r.mediaId } : {}) })), usernameInfo: usernameInfo((state.accounts || []).find(a => a.id === me.id) || {}, state), i18n: i18nFor(state, (state.accounts || []).find(a => a.id === me.id)), announcements: announcementsFor(state, me), feedCampaigns: feedCampaignsFor(state), posts, postsHasMore: page.hasMore, stories, dms, directory, communities, unreadChatCount, unreadNotifications: notificationItems(state, me, ctx).filter(i => i.unread).length, pushPublicKey: pushPublicKey(), liveEnabled: liveEnabled(), lives: liveNow(state, me), povos: povosOf(state), sponsored, group: { joined: primaryGroup ? primaryGroup.joined : !!state.interests[me.id], count: primaryGroup ? primaryGroup.membersCount : Object.values(state.interests).filter(Boolean).length }, saberes, music, submissions, etnia, iaraTickets: iaraTickets(state, me.id),
     myPages: postablePages(state, (state.accounts || []).find(a => a.id === me.id)),
     rail: { events: upcomingEvents(state), saberes: (saberesView(state, me, new URLSearchParams()).trilhas || []).slice(0, 3).map(t => ({ id: t.id, title: t.title, povo: t.povo || '', cover: t.cover, lessonsCount: t.lessonsCount })) } };
 }
@@ -770,13 +771,14 @@ export default async function handler(req, res) {
         // Foto de perfil e capa são visíveis para quem está na rede, como em qualquer rede social.
         const profileOwner = (state.accounts || []).find(a => a.avatarId === id || a.coverId === id);
         const brandingAsset = publicBrandingMediaIds(state, { includeDraft: roleOf(account) === 'admin' }).has(id);
+        const campaignAsset = (state.feedCampaigns || []).some(c => c.mediaId === id && (c.active !== false || roleOf(account) === 'admin'));
         const isBlogStaff = !!activeTeamEntry(state, account) && hasPerm(state, account, 'blogs_view');
         const docMedia = marketDocMedia(state, account, id);
         if (docMedia?.privateNoStore) {
           res.setHeader('Cache-Control', 'no-store');
           transact(s => { marketDocMedia(s, (s.accounts || []).find(a => a.id === account?.id), id); }).catch(() => {});
         }
-        const named = docMedia || ((extrasMedia(state, id)) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || profileOwner || brandingAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id)));
+        const named = docMedia || ((extrasMedia(state, id)) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id)));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         const media = await readMedia(id);
         if (!media || media.statusCode !== 200) fail(404, 'Anexo não encontrado.');
@@ -1093,6 +1095,12 @@ export default async function handler(req, res) {
       if (roleOf(signedIn) !== 'admin') fail(403, 'Só administradores podem enviar imagens do cadastro e login.');
       upload = mediaInput(body.media);
       if (!upload || upload.kind !== 'image') fail(400, 'Envie uma imagem PNG, JPG, WebP ou GIF de até 2 MB.');
+      await saveMedia(upload.id, upload.bytes, upload.type);
+    }
+    if (body.action === 'admin_feed_campaign_save' && body.media) {
+      if (roleOf(signedIn) !== 'admin') fail(403, 'Só administradores podem publicar banners de campanha no feed.');
+      upload = mediaInput(body.media);
+      if (!upload || upload.kind !== 'image') fail(400, 'A imagem da campanha precisa ser PNG, JPG, WebP ou GIF.');
       await saveMedia(upload.id, upload.bytes, upload.type);
     }
     const rotateActions = ['contact_update'];

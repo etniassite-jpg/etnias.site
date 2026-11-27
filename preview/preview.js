@@ -751,7 +751,7 @@ function bindPullToRefresh(){
 function feedParams(saved){
  const p={};
  if(saved)p.feed='saved';else if(['following','discover','archive'].includes(view))p.feed=view;
- if(['photos','videos','audio','files','live','text'].includes(view))p.kind=view;
+ if(['photos','videos','audio','files','live','text','archive_audio'].includes(view))p.kind=view;
  if(view==='location')p.location=$('#feed-location-query')?.value||'';
  if(filter&&filter!=='all')p.origin=filter;
  return p;
@@ -773,7 +773,7 @@ function welcomeCard(){
   ['Conte quem você é na apresentação',!!state.me.bio,'/perfil/'],
   ['Diga seu povo e sua região (opcional — só para sugerir pessoas e comunidades)',!!(state.me.povo||state.me.belonging),'/perfil/'],
   ['Entre em uma comunidade',communitiesList().some(c=>c.joined&&c.id!=='avaliacao-casa-opy'),'/grupos/'],
-  ['Siga 3 pessoas',(state.directory||[]).filter(p=>p.following).length>=3,()=>$('[data-feed-view="discover"]')?.click()],
+  ['Siga 3 pessoas',(state.directory||[]).filter(p=>p.following).length>=3,()=>$('[data-feed-view="news"]')?.click()],
   ['Faça sua primeira publicação',((state.directory||[]).find(p=>p.own)?.postsCount||0)>0||state.posts.some(p=>p.own),()=>{if(window.OpyComposer)window.OpyComposer.open('text');else{const t=$('#opy-compose textarea');t?.scrollIntoView({block:'center'});t?.focus();}}]
  ];
  const done=steps.filter(s=>s[1]).length;
@@ -1937,13 +1937,63 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
   paintNewPostsPill(fs);
   const posts=fs.posts;
   const locBox=$('.feed-location');if(locBox)locBox.hidden=view!=='location';
-  // Redesenhar o feed só quando algo mudou: evita pausar áudio e vídeo e fechar menus a cada atualização periódica.
+  function renderCampaignBanner(items,slotIdx=0){
+ const wrap=make('aside',undefined,'opy-campaign-banner');
+ wrap.setAttribute('aria-label','Campanha institucional em destaque');
+ let cur=slotIdx%items.length,paused=false;
+ const track=make('div',undefined,'opy-cb-stage');
+ const dots=items.length>1?make('div',undefined,'opy-cb-dots'):null;
+ const paint=()=>{
+  const c=items[cur];
+  track.replaceChildren();
+  const card=c.link?make('a',undefined,'opy-cb-card'):make('div',undefined,'opy-cb-card');
+  if(c.link)card.href=c.link;
+  const media=make('div',undefined,'opy-cb-media');
+  if(c.mediaUrl){
+   const im=document.createElement('img');im.src=c.mediaUrl;im.alt=c.title;im.loading='lazy';media.append(im);
+  }
+  const overlay=make('div',undefined,'opy-cb-overlay');
+  const badge=make('span',c.badge||'Campanha','opy-cb-badge');
+  const title=make('h3',c.title,'opy-cb-title');
+  const desc=c.text?make('p',c.text,'opy-cb-desc'):null;
+  const foot=make('div',undefined,'opy-cb-foot');
+  if(c.link){const cta=make('span',(c.cta||'Saiba mais')+' ›','opy-cb-cta');foot.append(cta);}
+  overlay.append(badge,title);
+  if(desc)overlay.append(desc);
+  if(foot.childElementCount)overlay.append(foot);
+  card.append(media,overlay);
+  track.append(card);
+  if(dots){
+   dots.replaceChildren();
+   items.forEach((_,idx)=>{
+    const d=button('',()=>go(idx),dots);d.type='button';d.className='opy-cb-dot'+(idx===cur?' is-on':'');
+    d.setAttribute('aria-label',`Campanha ${idx+1} de ${items.length}`);
+   });
+  }
+ };
+ const go=idx=>{cur=(idx+items.length)%items.length;paint();};
+ wrap.append(track);
+ if(items.length>1){
+  const prev=button('‹',()=>go(cur-1),wrap);prev.type='button';prev.className='opy-cb-nav is-prev';prev.setAttribute('aria-label','Campanha anterior');
+  const next=button('›',()=>go(cur+1),wrap);next.type='button';next.className='opy-cb-nav is-next';next.setAttribute('aria-label','Próxima campanha');
+  wrap.append(dots);
+ }
+ paint();
+ if(items.length>1&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+  wrap.addEventListener('mouseenter',()=>{paused=true;});
+  wrap.addEventListener('mouseleave',()=>{paused=false;});
+  wrap.addEventListener('focusin',()=>{paused=true;});
+  wrap.addEventListener('focusout',()=>{paused=false;});
+  const timer=setInterval(()=>{if(!wrap.isConnected){clearInterval(timer);return;}if(!paused)go(cur+1);},7000);
+ }
+ return wrap;
+}
   const welcome=!key&&!saved?welcomeCard():null;
   const postSig=p=>JSON.stringify([state.presence?.[p.authorKey]||'',(p.comments||[]).map(c=>state.presence?.[c.authorKey]||'').join(),p.media?.kind==='video'||p.repostOf?.media?.kind==='video'?state.me?.videoAutoplay:'',p.sponsored?.boostId,p.reaction,p.comments?.length,p.comments?.map(c=>[c.id,c.likes,c.liked,c.text]),p.saved,p.editedAt,p.live?.active,p.live?.recording,p.following,p.shares,p.reactions,p.media?.url,p.media?.processing,p.text,p.poll?.counts,p.repostOf?.id,expandedComments.has(p.id),replyTargets.has(p.id)]);
   // O patrocinado fica o mesmo enquanto a pessoa lê: o rodízio do servidor só vale na próxima abertura do feed (sem redesenhar a lista).
   if(!key&&!saved&&fs.sponsored===undefined&&state.sponsored!==undefined)fs.sponsored=state.sponsored||null;
   const sponsoredPost=!key&&!saved?(fs.sponsored||null):null;
-  const frameSig=JSON.stringify([key,saved,suggestionsClosed,fs.loading,fs.hasMore,view,fs.pinned?.id,welcome?.dataset.sig||'',posts.map(p=>p.id),sponsoredPost?.id||'']);
+  const frameSig=JSON.stringify([key,saved,suggestionsClosed,fs.loading,fs.hasMore,view,fs.pinned?.id,welcome?.dataset.sig||'',posts.map(p=>p.id),sponsoredPost?.id||'',state.feedCampaigns||null]);
   const sugSig=JSON.stringify((state.directory||[]).map(p=>p.key+p.following));
   const feedSig=frameSig+sugSig+posts.map(postSig).join('');
   // Só a publicação que mudou (curtida, comentário, edição) é trocada no lugar: o resto do feed e a posição de leitura ficam como estão.
@@ -1958,6 +2008,13 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
   // Aba Vídeos: grade no formato rápido (preview/videos.js); o toque abre um vídeo por tela.
   const vgrid=view==='videos'&&!saved&&posts.length&&window.OpyVideos;
   const cards=vgrid?[window.OpyVideos.grid(posts)]:posts.map(p=>renderPost(p));
+  const fc=state.feedCampaigns;
+  const fcItems=!vgrid&&!key&&!saved&&fc?.enabled!==false&&Array.isArray(fc?.items)?fc.items:[];
+  const fcEvery=Number(fc?.interval)>=3?Number(fc.interval):10;
+  if(fcItems.length&&cards.length>=fcEvery){
+   const totalSlots=Math.floor(cards.length/fcEvery);
+   for(let s=totalSlots;s>=1;s--)cards.splice(s*fcEvery,0,renderCampaignBanner(fcItems,s-1));
+  }
   if(!vgrid&&!key&&!saved&&!suggestionsClosed){const sug=suggestionsRow();if(sug)cards.splice(Math.min(2,cards.length),0,sug);}
   if(!vgrid&&sponsoredPost&&!posts.some(p=>p.id===sponsoredPost.id)){const sp=renderPost(sponsoredPost);sp.id='sponsored-'+sponsoredPost.id;cards.splice(Math.min(4,cards.length),0,sp);}
   if(welcome)cards.unshift(welcome);
@@ -1968,10 +2025,9 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
   if(!posts.length&&!fs.loading){
    const showView=v=>$(`[data-feed-view="${v}"]`)?.click();
    feed.append(saved?emptyState('Nada salvo ainda','Toque no marcador de uma publicação para guardá-la aqui e ler depois.',[['Ir para o feed','/']])
-    :view==='following'&&!(state.directory||[]).some(p=>!p.own&&(p.following||p.friendStatus==='friends'))?emptyState('Você ainda não segue ninguém','Siga pessoas para ver aqui o que elas publicam.',[['Descobrir pessoas',()=>showView('discover')]])
+    :view==='following'&&!(state.directory||[]).some(p=>!p.own&&(p.following||p.friendStatus==='friends'))?emptyState('Você ainda não segue ninguém','Siga pessoas para ver aqui o que elas publicam.',[['Explorar publicações',()=>showView('news')]])
     :view==='location'?emptyState('Nenhuma publicação com esse local','As pessoas informam o local ao publicar. Tente outro nome de cidade, região ou território.')
     :view==='live'?emptyState('Ninguém ao vivo agora','Lives em andamento e gravações de lives aparecem aqui.',[['Ver tudo',()=>showView('news')]])
-    :view==='discover'?emptyState('Você já segue todo mundo','Quem publicou por aqui já está no seu feed.',[['Ver tudo',()=>showView('news')]])
     :emptyState('Nada neste filtro','Ainda não há publicações deste tipo.',[['Ver tudo',()=>showView('news')]]));
   }
   if(fs.restoreY){const y=fs.restoreY,anchor=fs.restoreAnchor;fs.restoreY=0;fs.restoreAnchor=null;
@@ -2322,7 +2378,9 @@ function restoreFeedFromSession(){
   feed.posts=saved.posts;feed.hasMore=saved.hasMore;feed.restoreY=saved.y||1;feed.restoreAnchor=saved.anchor?{id:saved.anchor,top:saved.anchorTop}:null;}catch{}
 }
 async function refresh(){try{const g=feedGen;const next=await api();if(g!==feedGen||notModified.has(next))return;state=next;restoreFeedFromSession();if(document.body.dataset.previewRoute==='entrar'){location.replace(safeNext(new URLSearchParams(location.search).get('next')));return;}if(state.me?.mustChangePassword)openPasswordDialog(true);if(!all('#preview-feed input, #preview-feed textarea').some(el=>el.value))render();}catch(e){if(e.status===401&&document.body.dataset.previewRoute!=='entrar'){location.replace('/entrar/?next='+encodeURIComponent(location.pathname+location.search));return;}if(document.body.dataset.previewRoute==='entrar')return;showError(e.message);if($('#community-connection'))$('#community-connection').textContent='Conexão indisponível · tente atualizar';}}
-all('[data-community-refresh]').forEach(b=>b.onclick=refresh);all('[data-feed-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.feedFilter;all('[data-feed-filter]').forEach(v=>v.setAttribute('aria-pressed',String(v===b)));render();});all('[data-feed-view]').forEach(b=>b.onclick=()=>{if(b.dataset.feedView==='videos'){openVideosPlayer();return;}view=b.dataset.feedView;all('[data-feed-view]').forEach(v=>v.setAttribute('aria-pressed',String(v===b)));b.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});render();});$('#feed-location-query')?.addEventListener('input',()=>render());
+const switchFeedView=v=>{if(v==='videos'){openVideosPlayer();return;}view=v;all('[data-feed-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.feedView===view)));render();};
+window.OpyFeedView=switchFeedView;
+all('[data-community-refresh]').forEach(b=>b.onclick=refresh);all('[data-feed-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.feedFilter;all('[data-feed-filter]').forEach(v=>v.setAttribute('aria-pressed',String(v===b)));render();});all('[data-feed-view]').forEach(b=>b.onclick=()=>{switchFeedView(b.dataset.feedView);b.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});});$('#feed-location-query')?.addEventListener('input',()=>render());
 // MOMENTOS: ao clicar no chip "Momentos", abre diretamente o reprodutor vertical sem alterar os filtros do feed.
 async function openVideosPlayer(){window.OpyVideos?.openTabs();}
 // Barra de modalidades fixa sob o cabeçalho; ganha sombra quando os Stories saem da tela (doc. 5.1 e 6.1).

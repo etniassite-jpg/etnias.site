@@ -489,6 +489,85 @@ const views = {
   },
   comunicados() {
     const box = el('div');
+    const fc = data.feedCampaignsAdmin || { config: { interval: 10, enabled: true }, items: [] };
+    if (data.role === 'admin') {
+      const cfgForm = el('form', undefined, 'adm-card adm-form');
+      cfgForm.append(el('h3', 'Banner rotativo de campanhas no feed'), el('p', 'Controla a exibição das campanhas institucionais intercaladas entre as publicações do feed (padrão: a cada 10 posts).', 'adm-muted'));
+      const cfgField = (label, input) => { const l = el('label', label); l.append(input); cfgForm.append(l); return input; };
+      const intervalInp = cfgField('Exibir banner a cada quantos posts (3 a 50)', Object.assign(el('input'), { type: 'number', min: 3, max: 50, required: true, value: String(fc.config?.interval ?? 10) }));
+      const statusSel = cfgField('Exibição no feed', el('select'));
+      statusSel.append(new Option('Ativo (exibir no feed)', '1'), new Option('Pausado (ocultar no feed)', '0'));
+      statusSel.value = fc.config?.enabled === false ? '0' : '1';
+      const saveCfg = el('button', 'Salvar frequência', 'adm-btn is-primary'); saveCfg.type = 'submit'; cfgForm.append(saveCfg);
+      cfgForm.onsubmit = e => {
+        e.preventDefault();
+        act({ action: 'admin_feed_campaign_config', interval: Number(intervalInp.value), enabled: statusSel.value === '1' }, 'Frequência do banner atualizada.');
+      };
+      box.append(cfgForm);
+
+      const campForm = el('form', undefined, 'adm-card adm-form');
+      campForm.append(el('h3', 'Nova campanha do banner rotativo'), el('p', 'Adicione campanhas para rodar em carrossel nos espaços intercalados do feed.', 'adm-muted'));
+      const cField = (label, input) => { const l = el('label', label); l.append(input); campForm.append(l); return input; };
+      const cTitle = cField('Título da campanha', Object.assign(el('input'), { maxLength: 80, required: true, placeholder: 'Ex.: Festival de Saberes Ancestrais' }));
+      const cBadge = cField('Selo (opcional)', Object.assign(el('input'), { maxLength: 32, placeholder: 'Campanha' }));
+      const cText = cField('Descrição curta (opcional)', Object.assign(el('textarea'), { maxLength: 240, rows: 2, placeholder: 'Resumo breve em até 2 linhas…' }));
+      const cCta = cField('Texto do botão (CTA)', Object.assign(el('input'), { maxLength: 32, placeholder: 'Saiba mais' }));
+      const cLink = cField('Link de destino (opcional)', Object.assign(el('input'), { maxLength: 200, placeholder: '/grupos/ ou https://...' }));
+      const cFile = cField('Imagem do banner (opcional · PNG/JPG/WebP)', Object.assign(el('input'), { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif' }));
+      const saveCamp = el('button', 'Adicionar campanha', 'adm-btn is-primary'); saveCamp.type = 'submit'; campForm.append(saveCamp);
+      campForm.onsubmit = async e => {
+        e.preventDefault();
+        let media = null;
+        const file = cFile.files?.[0];
+        if (file) {
+          if (file.size > 2 * 1024 * 1024) { toast('A imagem precisa ter no máximo 2 MB.', true); return; }
+          media = await new Promise((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => resolve({ name: file.name, type: file.type, data: String(r.result || '') });
+            r.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
+            r.readAsDataURL(file);
+          }).catch(err => { toast(err.message, true); return null; });
+          if (!media) return;
+        }
+        await act({
+          action: 'admin_feed_campaign_save',
+          title: cTitle.value,
+          badge: cBadge.value || 'Campanha',
+          text: cText.value,
+          cta: cCta.value || 'Saiba mais',
+          link: cLink.value,
+          ...(media ? { media } : {})
+        }, 'Campanha adicionada ao banner do feed.');
+      };
+      box.append(campForm);
+    }
+
+    if (fc.items?.length) {
+      const listHead = el('h3', `Campanhas do banner rotativo (${fc.items.length})`);
+      box.append(listHead);
+      fc.items.forEach(c => {
+        const card = el('article', undefined, 'adm-post');
+        const h = el('div', undefined, 'adm-alert-head');
+        h.append(el('strong', c.title), pill(c.badge || 'Campanha', 'is-muted'), pill(c.active ? 'Ativa' : 'Pausada', c.active ? 'is-ok' : 'is-warn'), el('small', `a cada ${fc.config?.interval ?? 10} posts${c.link ? ' · ' + c.link : ''}`, 'adm-muted'));
+        card.append(h);
+        if (c.mediaUrl) {
+          const im = el('img'); im.src = c.mediaUrl; im.alt = c.title;
+          im.style.cssText = 'max-width:220px;max-height:110px;border-radius:8px;object-fit:cover;margin:6px 0';
+          card.append(im);
+        }
+        if (c.text) card.append(el('p', c.text));
+        if (data.role === 'admin') {
+          const row = el('div', undefined, 'adm-actions');
+          row.append(btn(c.active ? 'Pausar' : 'Ativar', () => act({ action: 'admin_feed_campaign_toggle', id: c.id, active: !c.active }, c.active ? 'Campanha pausada.' : 'Campanha ativada.')));
+          row.append(btn('Remover', () => act({ action: 'admin_feed_campaign_toggle', id: c.id, remove: true }, 'Campanha removida.'), 'is-danger-ghost'));
+          card.append(row);
+        }
+        box.append(card);
+      });
+    } else {
+      box.append(el('p', 'Nenhuma campanha cadastrada para o banner rotativo do feed.', 'adm-empty'));
+    }
+
     if (data.role === 'admin') {
       const f = el('form', undefined, 'adm-card adm-form'); f.append(el('h3', 'Novo comunicado'), el('p', 'Aparece no topo do feed de todas as pessoas até a data de término ou até cada pessoa fechar.', 'adm-muted'));
       const field = (label, input) => { const l = el('label', label); l.append(input); f.append(l); return input; };

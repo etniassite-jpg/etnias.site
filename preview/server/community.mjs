@@ -35,6 +35,7 @@ import { boostActions, boostAction, sponsoredFor, financeView, settleBoosts } fr
 import { areaView } from './areas.mjs';
 import { saberesActions, saberesAction, saberesView, saberMedia } from './saberes.mjs';
 import { marketActions, marketAction, marketMedia, MAX_MARKET_PHOTOS } from './mercado.mjs';
+import { marketStoreActions, marketUploadActions, marketHubView, marketStoreAction, marketPrepareUpload, marketDocMedia, marketMaracaItems } from './market-admin.mjs';
 import { pageActions, pageUploadActions, pageAction, pagesPrepareUpload, pagesList, pageView, pageMedia, upcomingEvents, canPostAsPage, postablePages, pageAvatar, pageRole } from './pages.mjs';
 import { blogActions, blogUploadActions, blogAction, blogsPrepareUpload, blogsHomeView, blogDetailView, articleDetailView, myBlogView, blogMedia, authorBlogForProfile, searchBlogs } from './blogs.mjs';
 import { isPagePublic } from './opy-pages-admin.mjs';
@@ -432,6 +433,7 @@ function notificationItems(state, me, ctx) {
     items.push({ id: `blog:${bn.id}`, kind: 'blog', text: `${bn.title} — ${bn.body}`, avatar: '', href: bn.href || '/blogs/', createdAt: bn.createdAt });
   }
   for (const cn of conexaoMaracaItems(state, me, ctx)) items.push(cn);
+  for (const mn of marketMaracaItems(state, me)) items.push(mn);
   for (const cn of state.communityNotices || []) {
     if (cn.userId !== me.id) continue;
     items.push({ id: `comm:${cn.id}`, kind: 'community', text: `${cn.title} — ${cn.body}`, avatar: '', href: cn.href || '/grupos/', createdAt: cn.createdAt });
@@ -720,12 +722,13 @@ export default async function handler(req, res) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         return res.end(JSON.stringify(callsView(state, me, path.searchParams)));
       }
-      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'community_meta', 'conexao'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
+      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'community_meta', 'conexao', 'market_hub'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
         const view = path.searchParams.get('view');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         if (view === 'username_check') { if (!usernameCheckAllowed(me.id)) fail(429, 'Muitas verificações. Aguarde um minuto.'); const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ ...usernameCheck(state, acc, path.searchParams.get('u')), ...usernameInfo(acc, state) })); }
         if (view === 'geo') return res.end(JSON.stringify(await reverseGeocode(me.id, path.searchParams.get('lat'), path.searchParams.get('lon'))));
         if (view === 'conexao') return res.end(JSON.stringify(conexaoDiscoveryView(state, me, path.searchParams, feedContext(state, me))));
+        if (view === 'market_hub') return res.end(JSON.stringify(marketHubView(state, me, path.searchParams)));
         if (view === 'pages') return res.end(JSON.stringify(pagesList(state, me, path.searchParams)));
         if (view === 'page') return res.end(JSON.stringify(pageView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'blogs') return res.end(JSON.stringify(blogsHomeView(state, me, path.searchParams)));
@@ -763,7 +766,12 @@ export default async function handler(req, res) {
         const profileOwner = (state.accounts || []).find(a => a.avatarId === id || a.coverId === id);
         const brandingAsset = publicBrandingMediaIds(state, { includeDraft: roleOf(account) === 'admin' }).has(id);
         const isBlogStaff = !!activeTeamEntry(state, account) && hasPerm(state, account, 'blogs_view');
-        const named = (extrasMedia(state, id)) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || profileOwner || brandingAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id));
+        const docMedia = marketDocMedia(state, account, id);
+        if (docMedia?.privateNoStore) {
+          res.setHeader('Cache-Control', 'no-store');
+          transact(s => { marketDocMedia(s, (s.accounts || []).find(a => a.id === account?.id), id); }).catch(() => {});
+        }
+        const named = docMedia || ((extrasMedia(state, id)) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || profileOwner || brandingAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id)));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         const media = await readMedia(id);
         if (!media || media.statusCode !== 200) fail(404, 'Anexo não encontrado.');
@@ -1002,7 +1010,7 @@ export default async function handler(req, res) {
     // Senha provisória emitida pela administração: nada funciona até a pessoa trocá-la (a regra vale no servidor, não só na tela).
     if (signedIn.mustChangePassword && body.action !== 'password_change') fail(403, 'Troque a senha provisória para continuar.');
     let activeMe = member(signedIn);
-    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
+    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
       if (!['public', 'friends', 'private'].includes(body.audience)) fail(400, 'Escolha quem pode ver a publicação.');
@@ -1037,6 +1045,7 @@ export default async function handler(req, res) {
     if (blogUploadActions.includes(body.action)) upload = await blogsPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (communityUploadActions.includes(body.action)) upload = await communitiesPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (conexaoUploadActions.includes(body.action)) upload = await conexaoPrepareUpload(body, signedIn, { mediaInput, saveMedia });
+    if (marketUploadActions.includes(body.action)) upload = await marketPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (extrasUploadActions.includes(body.action)) upload = await extrasPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (body.action === 'comment' && body.media) {
       // COMENT-003: foto no comentário (o app já reduz a foto; aqui só imagem de até 2 MB).
@@ -1083,7 +1092,7 @@ export default async function handler(req, res) {
     const rotateActions = ['contact_update'];
     const rotatedSession = rotateActions.includes(body.action) ? await createSession(signedIn.id, secret) : null;
     if (rotatedSession) stampSession(rotatedSession.session, req.headers['user-agent']);
-    let removedIds = [], saberResult = null, marketResult = null, callResult = null, adminResult = null, pageResult = null, blogResult = null, communityResult = null, conexaoResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
+    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, adminResult = null, pageResult = null, blogResult = null, communityResult = null, conexaoResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
     const idOf = key => /^id:/.test(key || '') ? key.slice(3) : null;
     const { data } = await transact(state => {
       removedIds = [];
@@ -1119,6 +1128,7 @@ export default async function handler(req, res) {
       if (boostActions.includes(body.action)) { boostResult = boostAction(state, me, currentAccount, body); return; }
       if (saberesActions.includes(body.action)) { saberResult = saberesAction(state, me, body, upload); removedIds.push(...saberResult.removedIds); return; }
       if (marketActions.includes(body.action)) { marketResult = marketAction(state, me, body, photoUploads); removedIds.push(...marketResult.removedIds); return; }
+      if (marketStoreActions.includes(body.action)) { marketStoreResult = marketStoreAction(state, currentAccount, body, upload); if (marketStoreResult?.removedIds) removedIds.push(...marketStoreResult.removedIds); return; }
       if (body.action === 'announcement_dismiss') {
         if (!(state.announcements || []).some(a => a.id === body.id)) fail(404, 'Comunicado não encontrado.');
         state.announcementDismiss ||= {}; state.announcementDismiss[me.id] = [...new Set([...(state.announcementDismiss[me.id] || []), body.id])].slice(-100);
@@ -1535,6 +1545,7 @@ export default async function handler(req, res) {
     if (pageResult && pageActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...pageResult }));
     if (blogResult && blogActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...blogResult }));
     if (conexaoResult && conexaoActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...conexaoResult }));
+    if (marketStoreResult && marketStoreActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...marketStoreResult }));
     if (planActions.includes(body.action) || boostActions.includes(body.action)) { const acc = data.accounts.find(a => a.id === activeMe.id); return res.end(JSON.stringify({ ...snapshot(data, activeMe), plans: { ...plansView(data, acc), finance: financeView(data, activeMe) } })); }
     if (accountActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ...(accountResult?.totp ? { totp: accountResult.totp } : {}), account: accountView(data, data.accounts.find(a => a.id === activeMe.id), activeSessionId) }));
     if (i18nActions.includes(body.action) && body.action !== 'set_locale') return res.end(JSON.stringify(i18nView(data, data.accounts.find(a => a.id === activeMe.id))));

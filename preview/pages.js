@@ -510,6 +510,11 @@ function eventItem(pg, e) {
 
 /* ---------- ABA 4: LOJA / INTEGRAÇÃO COM MERCADO (§6 — "Parente compra de parente") ---------- */
 function shopSection(pg) {
+  if (window.OpyMarket?.renderStoreTab) {
+    const slot = make('div');
+    window.OpyMarket.renderStoreTab(pg, slot, { onReload: () => paintPage(pg.id), showDocsAlways: !pg.store?.approved });
+    return slot;
+  }
   const wrap = make('section', undefined, 'pf-card pg-shop');
   const head = make('div', undefined, 'pf-card-head');
   head.append(make('h2', 'Loja da página · Parente compra de parente'));

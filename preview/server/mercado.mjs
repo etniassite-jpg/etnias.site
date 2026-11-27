@@ -7,6 +7,7 @@ import { profileAccess } from './account.mjs';
 import { log } from './admin.mjs';
 import { canPostAsPage, pageAvatar } from './pages.mjs';
 import { isPagePublic } from './opy-pages-admin.mjs';
+import { activeMarketCategories, ensureMarketConfig, isStoreCommerciallyApproved } from './market-admin.mjs';
 
 export const marketActions = ['market_save', 'market_delete', 'market_review'];
 export const MARKET_CATEGORIES = ['Artesanato', 'Arte e grafismo', 'Alimentos', 'Livros e música', 'Serviços', 'Outros'];
@@ -24,7 +25,12 @@ const listOf = state => (state.market ||= []);
 const isStaff = me => me.role === 'admin' || me.role === 'moderator';
 const pageOfListing = (state, x) => x.pageId ? (state.pages || []).find(p => p.id === x.pageId) : null;
 const visible = (state, me, x) => {
-  if (x.pageId) { const pg = pageOfListing(state, x); if (!pg || !isPagePublic(pg)) return false; }
+  if (x.suspended && x.sellerId !== me.id && !isStaff(me)) return false;
+  if (x.pageId) {
+    const pg = pageOfListing(state, x);
+    if (!pg || !isPagePublic(pg)) return false;
+    if (!isStoreCommerciallyApproved(pg) && x.sellerId !== me.id && !isStaff(me)) return false;
+  }
   return profileAccess(state, me.id, x.sellerId) !== 'none';
 };
 const pageBadge = (state, x) => { const pg = pageOfListing(state, x); return pg ? { id: pg.id, name: pg.name, avatar: pageAvatar(pg), href: `/paginas/?p=${encodeURIComponent(pg.id)}` } : null; };
@@ -71,8 +77,9 @@ export function marketAction(state, me, body, uploads = []) {
     if (editing && editing.sellerId !== me.id) fail(403, 'Somente quem anunciou pode editar este anúncio.');
     if (!editing && listOf(state).length >= MAX_LISTINGS) fail(409, 'O Mercado atingiu o limite de anúncios deste servidor.');
     if (!editing && listOf(state).filter(x => x.sellerId === me.id).length >= MAX_PER_SELLER) fail(409, `Cada conta mantém até ${MAX_PER_SELLER} anúncios. Remova um antigo para anunciar.`);
+    const allowedCategories = new Set([...MARKET_CATEGORIES, ...activeMarketCategories(state)]);
     const category = String(body.category || '');
-    if (!MARKET_CATEGORIES.includes(category)) fail(400, 'Escolha uma categoria da lista.');
+    if (!allowedCategories.has(category)) fail(400, 'Escolha uma categoria da lista.');
     if (body.keepPhotos != null && !Array.isArray(body.keepPhotos)) fail(400, 'Confira as fotos do anúncio.');
     const kept = editing ? editing.photos.filter(m => (body.keepPhotos || []).includes(m.id)) : [];
     if (kept.length + uploads.length > MAX_MARKET_PHOTOS) fail(400, `Escolha até ${MAX_MARKET_PHOTOS} fotos por anúncio.`);
@@ -84,11 +91,31 @@ export function marketAction(state, me, body, uploads = []) {
         const acc = (state.accounts || []).find(a => a.id === me.id);
         if (!pg || !canPostAsPage(pg, acc)) fail(403, 'Só quem administra uma Página aprovada pode vincular produtos a ela.');
         if (!pg.shopEnabled) fail(400, 'Ative o modo Loja nas configurações da página antes de cadastrar produtos.');
+        // Validação obrigatória no servidor (§7.1): loja sem aprovação comercial vigente não cria nem edita produtos.
+        if (!isStoreCommerciallyApproved(pg)) fail(403, 'Esta loja ainda não possui autorização comercial aprovada no Mercado.');
         pageId = pg.id;
       } else pageId = '';
+    } else if (editing && editing.pageId) {
+      const pg = (state.pages || []).find(p => p.id === editing.pageId);
+      if (!pg || !isStoreCommerciallyApproved(pg)) fail(403, 'Autorização comercial da loja pendente ou suspensa: edição comercial bloqueada.');
     }
+    const cfgSettings = ensureMarketConfig(state).settings;
+    const rawPriceCents = body.priceCents !== undefined ? Math.max(0, Math.round(Number(body.priceCents) || 0)) : undefined;
+    const stock = body.stock !== undefined ? Math.max(0, Math.min(99999, Math.trunc(Number(body.stock) || 0))) : (editing?.stock ?? 10);
+    let commissionPct = editing?.commissionPct ?? 0;
+    let commissionStatus = editing?.commissionStatus ?? (commissionPct > 0 ? 'pendente' : 'nenhuma');
+    if (body.commissionPct !== undefined && body.commissionPct !== '' && body.commissionPct !== null) {
+      const pct = Number(body.commissionPct);
+      if (!Number.isFinite(pct) || pct < 0 || pct > cfgSettings.maxCommissionPct) fail(400, `Informe uma comissão entre 0% e ${cfgSettings.maxCommissionPct}%.`);
+      if (pct > 0 && pct < cfgSettings.minCommissionPct) fail(400, `A comissão mínima para divulgadores é ${cfgSettings.minCommissionPct}%.`);
+      commissionPct = Math.round(pct * 10) / 10;
+      commissionStatus = commissionPct > 0 ? 'pendente' : 'nenhuma';
+    }
+    const priceLabel = text(body.price !== undefined ? body.price : (rawPriceCents ? `R$ ${(rawPriceCents / 100).toFixed(2).replace('.', ',')}` : editing?.price || ''), 40, 'preço');
     const fields = {
-      title: text(body.title, 100, 'título'), description: text(body.description, 2000, 'descrição'), price: text(body.price, 40, 'preço'),
+      title: text(body.title, 100, 'título'), description: text(body.description, 2000, 'descrição'), price: priceLabel,
+      ...(rawPriceCents !== undefined ? { priceCents: rawPriceCents } : {}),
+      stock, commissionPct, commissionStatus,
       category, location: text(body.location, 80, 'cidade/UF', false), ...(pageId ? { pageId } : { pageId: '' }),
       photos: [...kept, ...uploads.map(u => ({ id: u.id, kind: u.kind, name: u.name }))]
     };

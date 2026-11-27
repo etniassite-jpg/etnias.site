@@ -6,6 +6,7 @@ import { rbacAction, effectiveLevel, hasPerm, teamView } from '../../preview/ser
 import { opyPagesAdminAction, opyPagesAdminView, isPagePublic } from '../../preview/server/opy-pages-admin.mjs';
 import { pageAction, pagesList, pageView, allPageEvents } from '../../preview/server/pages.mjs';
 import { marketAction, marketList } from '../../preview/server/mercado.mjs';
+import { marketAdminAction } from '../../preview/server/market-admin.mjs';
 import { areaView } from '../../preview/server/areas.mjs';
 import { adminView, adminAction } from '../../preview/server/admin.mjs';
 
@@ -151,7 +152,8 @@ assert.equal(allPageEvents(state, now).length, 1);
 const evArea = areaView(state, visitorAcc, new URLSearchParams({ type: 'eventos' }));
 assert.ok(evArea.items.some(i => i.pageEvent && i.title === 'Feira Cultural na Aldeia'), 'evento da página integrado em /eventos/');
 
-// Produto cadastrado na loja da página aparece no Mercado com vínculo da página
+// Produto cadastrado na loja da página aparece no Mercado com vínculo da página (após aprovação comercial v1.1 §7.1)
+marketAdminAction(state, superAcc, { action: 'market_admin_store_decide', pageId: created.pageId, decision: 'aprovar', reason: 'Autorização comercial aprovada para integração Loja → Mercado' }, env, now);
 marketAction(state, creatorAcc, { action: 'market_save', pageId: created.pageId, title: 'Cesto Arumã', description: 'Feito à mão', price: 'R$ 150', category: 'Artesanato', location: 'Manaus' }, []);
 const mkList = marketList(state, visitorAcc);
 assert.equal(mkList.length, 1);

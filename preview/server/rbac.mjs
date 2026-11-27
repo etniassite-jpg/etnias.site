@@ -7,6 +7,7 @@ export const ADMIN_LEVELS = [
   { id: 'admin', label: 'Administrador', rank: 4, description: 'Gestão administrativa geral, aprovação de páginas, categorias, denúncias e suspensões.' },
   { id: 'moderator', label: 'Moderador', rank: 3, description: 'Moderação, análise de denúncias, advertências e suspensões autorizadas.' },
   { id: 'analyst', label: 'Analista', rank: 2, description: 'Análise de solicitações de criação, pedido de correções e emissão de parecer.' },
+  { id: 'marketing_manager', label: 'Gestor de Marketing', rank: 2, description: 'Profissional da organização Etnias.site dedicado à gestão comercial do Mercado (lojas, produtos, divulgadores, comissões e campanhas).' },
   { id: 'support', label: 'Suporte', rank: 1, description: 'Atendimento, consulta de solicitações e acompanhamento de correções.' }
 ];
 
@@ -102,6 +103,24 @@ export const ADMIN_PERMISSION_GROUPS = [
       { id: 'communities_block', label: 'Bloquear e desbloquear comunidades' },
       { id: 'communities_feature', label: 'Destacar comunidades na vitrine' }
     ]
+  },
+  {
+    id: 'market',
+    label: 'H. Mercado e Gestão Comercial',
+    items: [
+      { id: 'market_view', label: 'Acessar painel administrativo do Mercado' },
+      { id: 'market_stores_view', label: 'Consultar lojas e situação comercial' },
+      { id: 'market_stores_analyze', label: 'Analisar documentos e dados comerciais de lojas' },
+      { id: 'market_stores_approve', label: 'Aprovar, recusar, solicitar correção e suspender lojas comercialmente' },
+      { id: 'market_products_view', label: 'Consultar produtos cadastrados nas lojas' },
+      { id: 'market_products_moderate', label: 'Moderar, suspender e reativar produtos' },
+      { id: 'market_categories_manage', label: 'Gerenciar categorias e classificações do Mercado' },
+      { id: 'market_affiliates_manage', label: 'Gerenciar programa de divulgadores e indicações' },
+      { id: 'market_commissions_approve', label: 'Aprovar ou recusar comissões e pagamentos de indicação' },
+      { id: 'market_campaigns_manage', label: 'Gerenciar campanhas comerciais e impulsionamento' },
+      { id: 'market_reports_view', label: 'Consultar indicadores e relatórios comerciais do Mercado' },
+      { id: 'market_settings_manage', label: 'Gerenciar configurações gerais do módulo Mercado' }
+    ]
   }
 ];
 
@@ -120,7 +139,8 @@ export const LEVEL_PRESETS = {
     'stats_view', 'reports_export_view', 'data_export',
     'team_view', 'audit_view',
     'blogs_view', 'blogs_approve', 'blogs_request_correction', 'blogs_reject', 'blogs_suspend', 'blogs_feature', 'blogs_categories_manage', 'blogs_reports_manage', 'blogs_settings_manage',
-    'communities_view', 'communities_analyze_requests', 'communities_approve', 'communities_reject', 'communities_request_correction', 'communities_suspend', 'communities_categories_manage', 'communities_reports_manage', 'communities_stats_view', 'communities_settings_manage', 'communities_block', 'communities_feature'
+    'communities_view', 'communities_analyze_requests', 'communities_approve', 'communities_reject', 'communities_request_correction', 'communities_suspend', 'communities_categories_manage', 'communities_reports_manage', 'communities_stats_view', 'communities_settings_manage', 'communities_block', 'communities_feature',
+    'market_view', 'market_stores_view', 'market_stores_analyze', 'market_stores_approve', 'market_products_view', 'market_products_moderate', 'market_categories_manage', 'market_affiliates_manage', 'market_commissions_approve', 'market_campaigns_manage', 'market_reports_view', 'market_settings_manage'
   ]),
   moderator: permsFrom([
     'pages_view',
@@ -129,20 +149,26 @@ export const LEVEL_PRESETS = {
     'stats_view',
     'audit_view',
     'blogs_view', 'blogs_suspend', 'blogs_reports_manage',
-    'communities_view', 'communities_analyze_requests', 'communities_suspend', 'communities_reports_manage', 'communities_stats_view'
+    'communities_view', 'communities_analyze_requests', 'communities_suspend', 'communities_reports_manage', 'communities_stats_view',
+    'market_view', 'market_stores_view', 'market_products_view', 'market_products_moderate'
   ]),
   analyst: permsFrom([
     'pages_view', 'pages_request_correction',
     'categories_view',
     'stats_view',
     'blogs_view', 'blogs_request_correction',
-    'communities_view', 'communities_analyze_requests', 'communities_request_correction', 'communities_stats_view'
+    'communities_view', 'communities_analyze_requests', 'communities_request_correction', 'communities_stats_view',
+    'market_view', 'market_stores_view', 'market_stores_analyze', 'market_products_view'
+  ]),
+  marketing_manager: permsFrom([
+    'market_view', 'market_stores_view', 'market_products_view', 'market_affiliates_manage', 'market_commissions_approve', 'market_campaigns_manage', 'market_reports_view'
   ]),
   support: permsFrom([
     'pages_view',
     'categories_view',
     'blogs_view',
-    'communities_view'
+    'communities_view',
+    'market_view', 'market_stores_view', 'market_products_view'
   ])
 };
 

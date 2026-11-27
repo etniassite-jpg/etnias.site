@@ -177,3 +177,6 @@ body[data-preview-route=admin] .preview-page>h1{display:none}
 .opy-cfg-block legend{padding:0 8px;font-weight:800;font-size:14px;color:var(--color-text-primary)}
 .opy-cfg-grid>.adm-actions{grid-column:1 / -1}
 .opy-adm-modal{width:min(740px,96vw);max-height:90dvh;overflow:auto}
+.admk-role-banner{border-left:4px solid #b84a27;display:grid;gap:4px}
+.admk-review-grid{display:grid;gap:14px}
+.admk-dec-bar{margin-top:10px}

@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { activeTeamEntry, effectiveLevel } from './rbac.mjs';
 import { ensureOpyPagesConfig, activeCategoriesOf, pageStatusOf, isPagePublic, PAGE_STATUS_LABELS, pushPageNotice } from './opy-pages-admin.mjs';
+import { COMMERCIAL_STATUS_LABELS, DOC_TYPES, RESPONSIBLE_TYPES, isStoreCommerciallyApproved, storeStatusOf } from './market-admin.mjs';
 import { readState } from './store.mjs';
 
 export const pageActions = [
@@ -212,11 +213,29 @@ export function pageView(state, me, id) {
     goingCount: (e.going || []).length, iGo: (e.going || []).includes(me.id), past: e.startsAt < now - 6 * 3600e3
   }));
 
-  const products = page.shopEnabled ? (state.market || []).filter(m => m.pageId === page.id).map(m => ({
-    id: m.id, title: m.title, price: m.price, category: m.category, location: m.location || '',
+  const storeStatus = storeStatusOf(page);
+  const storeApproved = isStoreCommerciallyApproved(page);
+  const products = page.shopEnabled ? (state.market || []).filter(m => m.pageId === page.id && (!m.suspended || staff) && (storeApproved || staff)).map(m => ({
+    id: m.id, title: m.title, price: m.price, stock: Number.isInteger(m.stock) ? m.stock : 10, category: m.category, location: m.location || '',
+    commissionPct: Number(m.commissionPct || 0), commissionStatus: m.commissionStatus || 'nenhuma', suspended: m.suspended || null,
     description: m.description, excerpt: m.description.replace(/\s+/g, ' ').slice(0, 140),
     images: (m.photos || []).map(ph => `/api/media?id=${ph.id}`), createdAt: m.createdAt
   })) : [];
+  const storeInfo = page.shopEnabled ? {
+    commercialStatus: storeStatus,
+    commercialLabel: COMMERCIAL_STATUS_LABELS[storeStatus] || storeStatus,
+    approved: storeApproved,
+    pendingMessage: page.store?.pendingMessage || '',
+    pendingDocs: page.store?.pendingDocs || [],
+    decisionReason: page.store?.decisionReason || '',
+    docTypes: DOC_TYPES,
+    responsibleTypes: RESPONSIBLE_TYPES,
+    ...(staff ? {
+      responsible: page.store?.responsible || {},
+      documents: (page.store?.documents || []).map(d => ({ id: d.id, docType: d.docType, label: d.label, name: d.name, status: d.status, notes: d.notes || '', uploadedAt: d.uploadedAt, url: `/api/media?id=${d.mediaId}` })),
+      history: (page.store?.history || []).slice().reverse()
+    } : {})
+  } : null;
 
   const out = {
     id: page.id,
@@ -254,6 +273,7 @@ export function pageView(state, me, id) {
     allowVisitorPosts: !!page.allowVisitorPosts,
     visibility: page.visibility || 'public',
     shopEnabled: !!page.shopEnabled,
+    store: storeInfo,
     followers: (page.followers || []).length,
     following: (page.followers || []).some(f => f.id === me.id),
     role,

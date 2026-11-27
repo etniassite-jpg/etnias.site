@@ -167,7 +167,7 @@ el('creator-flip').addEventListener('click', async () => {
   openCamera();
 });
 el('creator-text-mode').addEventListener('click', () => { closeCamera(); dlg.dataset.textMode = '1'; file = null; review.replaceChildren(); textArea.value = ''; sendBtn.disabled = true; setStep('text'); textArea.focus(); });
-el('creator-write-post').addEventListener('click', () => { closeCreator(); const t = $('#preview-text'); t?.scrollIntoView({ block: 'center' }); t?.focus({ preventScroll: true }); });
+el('creator-write-post').addEventListener('click', () => { closeCreator(); window.OpyComposer?.open('text'); });
 el('creator-retake').addEventListener('click', () => { dlg.dataset.textMode = ''; sendBtn.disabled = false; discard(); openCamera(); });
 textArea.addEventListener('input', () => { sendBtn.disabled = !textArea.value.trim(); });
 sendBtn.addEventListener('click', async () => {

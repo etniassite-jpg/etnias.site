@@ -16,7 +16,7 @@ const $=(s,r=document)=>r.querySelector(s),all=(s,r=document)=>[...r.querySelect
 const ns='http://www.w3.org/2000/svg';
 function icon(d,fill){const s=document.createElementNS(ns,'svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');s.setAttribute('class','opy-mini-icon');const p=document.createElementNS(ns,'path');p.setAttribute('d',d);p.setAttribute('fill',fill?'currentColor':'none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.8');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');s.append(p);return s;}
 
-// 11/12 — compositor: quem vê em 3 opções curtas e botão Publicar no alto, sempre ao alcance.
+// 11/12 — compositor no modal: quem vê em 3 opções curtas e sincroniza classe de conteúdo.
 function tuneComposer(){
  const form=$('#opy-compose');if(!form||form.dataset.tuned)return;form.dataset.tuned='1';
  const aud=$('#preview-audience');
@@ -25,9 +25,8 @@ function tuneComposer(){
   for(const o of aud.options){o.dataset.full=o.textContent;o.textContent=short[o.value]||o.textContent;}
   aud.setAttribute('aria-label','Quem vê esta publicação');aud.title='Quem vê esta publicação';
  }
- const submit=$('.preview-publish-row > button[type=submit]',form),head=$('.compose-head',form),text=$('#preview-text');
- if(submit&&head&&text){
-  submit.classList.add('compose-publish-top');head.append(submit);
+ const text=$('#preview-text');
+ if(text){
   const sync=()=>{const has=text.value.trim().length>0||all('.compose-slot:not([hidden]) *',form).length>0;form.classList.toggle('has-content',has);};
   text.addEventListener('input',sync);form.addEventListener('change',sync);new MutationObserver(sync).observe(form,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});sync();
  }
@@ -61,8 +60,9 @@ function addFab(){
  a.setAttribute('aria-label','Criar publicação');a.title='Criar publicação';
  a.append(icon('M12 5v14M5 12h14'));const s=document.createElement('span');s.textContent='Criar';a.append(s);
  a.addEventListener('click',e=>{
-  if(document.body.dataset.previewRoute==='home'&&!matchMedia('(max-width:700px)').matches){
-   e.preventDefault();const t=$('#preview-text');if(t){t.scrollIntoView({block:'center',behavior:'smooth'});t.focus({preventScroll:true});}
+  if(document.body.dataset.previewRoute==='home'){
+   e.preventDefault();
+   if(window.OpyComposer)window.OpyComposer.open('text');
   }
  });
  document.body.append(a);

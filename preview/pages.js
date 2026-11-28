@@ -271,11 +271,12 @@ async function paintPage(id) {
   top.append(cover, head);
   page.append(top);
 
-  // Navegação interna da Página (Feed · Sobre · Agenda · Loja · Minha Página)
+  // Navegação interna da Página (Feed · Sobre · Agenda · Vagas · Loja · Minha Página)
   const tabList = [
     ['feed', 'Publicações'],
     ['sobre', 'Sobre'],
     ['agenda', 'Agenda e eventos'],
+    ['vagas', `Vagas${pg.jobs?.length ? ' (' + pg.jobs.length + ')' : ''}`],
     ...(pg.shopEnabled ? [['loja', `Loja (${pg.products.length})`]] : []),
     ...(pg.stats ? [['gerenciar', 'Minha Página']] : [])
   ];
@@ -290,6 +291,7 @@ async function paintPage(id) {
     if (activeTab === 'feed') contentSlot.append(feedSection(pg));
     else if (activeTab === 'sobre') contentSlot.append(aboutSection(pg));
     else if (activeTab === 'agenda') contentSlot.append(agendaSection(pg));
+    else if (activeTab === 'vagas') contentSlot.append(jobsSection(pg));
     else if (activeTab === 'loja') contentSlot.append(shopSection(pg));
     else if (activeTab === 'gerenciar') contentSlot.append(manageSection(pg));
   };
@@ -855,6 +857,46 @@ function openEvent(pg, e) {
     mk('Local', 'place', { max: 100, value: e?.place || '' }),
     mk('Descrição', 'description', { area: true, rows: 3, max: 400, value: e?.description || '' })
   ]);
+}
+
+function jobsSection(pg) {
+  const wrap = make('section', undefined, 'pf-card pg-jobs');
+  const jh = make('div', undefined, 'pf-card-head');
+  jh.append(make('h2', 'Vagas e Oportunidades'));
+  if (pg.canEdit) {
+    const add = make('button', '+ Publicar vaga', 'opy-primary');
+    add.type = 'button';
+    add.onclick = () => {
+      if (window.OpyJobs?.openJobModal) window.OpyJobs.openJobModal({ pageId: pg.id, onSaved: () => paintPage(pg.id) });
+      else location.href = '/empregos/';
+    };
+    jh.append(add);
+  }
+  wrap.append(jh);
+  const jobs = pg.jobs || [];
+  if (!jobs.length) {
+    wrap.append(make('p', pg.canEdit ? 'Nenhuma vaga divulgada ainda. Publique oportunidades vinculadas a esta Página.' : 'Esta Página não possui vagas abertas no momento.', 'pf-empty'));
+    return wrap;
+  }
+  const ul = make('ul', undefined, 'pg-events');
+  for (const j of jobs) {
+    const li = make('li');
+    const t = make('div');
+    const hRow = make('div', undefined, 'pg-event-head');
+    const titleA = make('a', j.title, 'pg-event-title'); titleA.href = j.href;
+    hRow.append(titleA);
+    if (j.status !== 'publicada') hRow.append(make('span', j.statusLabel, 'pg-badge'));
+    t.append(hRow, make('span', [j.area, j.placeLabel, j.salaryLabel].filter(Boolean).join(' · ')));
+    if (j.excerpt) t.append(make('p', j.excerpt));
+    const acts = make('div', undefined, 'pg-event-actions');
+    const openA = make('a', pg.canEdit ? `Ver vaga e candidatos (${j.applicationsCount})` : 'Ver vaga e candidatar-se →', 'opy-primary');
+    openA.href = j.href;
+    acts.append(openA);
+    li.append(t, acts);
+    ul.append(li);
+  }
+  wrap.append(ul);
+  return wrap;
 }
 
 function openReportDialog(pg) {

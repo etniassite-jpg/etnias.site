@@ -9,7 +9,7 @@ const fmtDay = t => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2
 const rel = t => { if (!t) return 'sem atividade'; const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`; };
 let data = null, tab = location.hash.replace('#', '') || 'visao', query = '', busy = false;
 let dashRange = '7d', dashMetric = 'members', drawerOpen = false, pendingCat = 'todas';
-const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
+const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
 const tabMeta = {
   visao: { icon: '📊', label: 'Visão geral' },
   pendencias: { icon: '🔔', label: 'Central de pendências' },
@@ -17,6 +17,7 @@ const tabMeta = {
   'opy-blogs': { icon: '✍️', label: 'OPY Blogs' },
   comunidades: { icon: '🌿', label: 'OPY Comunidades' },
   eventos: { icon: '📅', label: 'OPY Eventos' },
+  empregos: { icon: '💼', label: 'OPY Empregos' },
   mercado: { icon: '🛍️', label: 'Mercado' },
   momentos: { icon: '🎬', label: 'MOMENTOS' },
   decisoes: { icon: '⚖️', label: 'Decisões' },
@@ -32,7 +33,7 @@ const tabMeta = {
 };
 const navGroups = [
   { id: 'principal', title: 'Principal', items: ['visao', 'pendencias'] },
-  { id: 'ecossistema', title: 'Ecossistema Opy', items: ['opy-paginas', 'opy-blogs', 'comunidades', 'eventos', 'mercado', 'momentos'] },
+  { id: 'ecossistema', title: 'Ecossistema Opy', items: ['opy-paginas', 'opy-blogs', 'comunidades', 'eventos', 'empregos', 'mercado', 'momentos'] },
   { id: 'moderacao', title: 'Moderação & Pessoas', items: ['decisoes', 'alertas', 'pessoas', 'conteudo', 'comunicados', 'registro'] },
   { id: 'sistema', title: 'Identidade & Sistema', items: ['midia', 'branding', 'traducoes', 'desenvolvimento'] }
 ];
@@ -1011,6 +1012,10 @@ views.eventos = function () {
   if (typeof window.OpyAdminEventsView !== 'function') return el('p', 'Carregando OPY Eventos…', 'adm-muted');
   return window.OpyAdminEventsView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
 };
+views.empregos = function () {
+  if (typeof window.OpyAdminJobsView !== 'function') return el('p', 'Carregando OPY Empregos…', 'adm-muted');
+  return window.OpyAdminJobsView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
+};
 function go(next) { tab = next; drawerOpen = false; history.replaceState(null, '', '#' + next); render(); root.querySelector('.adm-main')?.focus(); }
 function render() {
   if (!data) return;
@@ -1022,18 +1027,20 @@ function render() {
   const commPending = (data.opyCommunities?.overview?.pendingCount || 0) + (data.opyCommunities?.overview?.correctionCount || 0) + (data.opyCommunities?.overview?.openReports || 0) + (data.opyCommunities?.overview?.suspendedCount || 0) + (data.opyCommunities?.overview?.blockedCount || 0);
   const mkPending = (data.marketAdmin?.kpis?.storesPending || 0) + (data.marketAdmin?.kpis?.storesCorrection || 0) + (data.marketAdmin?.kpis?.commissionsPending || 0);
   const evPending = (data.eventsAdmin?.overview?.pendingApproval || 0) + (data.eventsAdmin?.overview?.openReports || 0);
+  const jbPending = (data.jobsAdmin?.overview?.pendingApproval || 0) + (data.jobsAdmin?.overview?.rhPending || 0) + (data.jobsAdmin?.overview?.openReports || 0);
   const badgeFor = id => id === 'pendencias' ? (data.pendingSummary?.total || 0)
     : id === 'alertas' ? (data.openAlerts || 0)
     : id === 'opy-paginas' ? opyPending
     : id === 'opy-blogs' ? blogsPending
     : id === 'comunidades' ? commPending
     : id === 'eventos' ? evPending
+    : id === 'empregos' ? jbPending
     : id === 'momentos' ? (data.momentosAdmin?.overview?.reportedMoments || 0)
     : id === 'mercado' ? mkPending : 0;
   const visibleIds = new Set(
     (translatorOnly ? tabs.filter(x => x[0] === 'traducoes')
       : marketOnly ? tabs.filter(x => x[0] === 'mercado')
-      : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding) && (x[0] !== 'mercado' || data.marketAdmin) && (x[0] !== 'momentos' || data.momentosAdmin) && (x[0] !== 'eventos' || data.eventsAdmin))
+      : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding) && (x[0] !== 'mercado' || data.marketAdmin) && (x[0] !== 'momentos' || data.momentosAdmin) && (x[0] !== 'eventos' || data.eventsAdmin) && (x[0] !== 'empregos' || data.jobsAdmin))
     ).map(x => x[0])
   );
 

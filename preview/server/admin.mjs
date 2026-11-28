@@ -12,12 +12,13 @@ import { opyCommunitiesAdminActions, opyCommunitiesAdminAction, opyCommunitiesAd
 import { marketAdminActions, marketAdminAction, marketAdminView } from './market-admin.mjs';
 import { momentosAdminActions, momentosAdminAction, momentosAdminView } from './momentos-admin.mjs';
 import { eventsAdminActions, eventsAdminAction, eventsAdminView } from './events-admin.mjs';
+import { jobsAdminActions, jobsAdminAction, jobsAdminView } from './jobs-admin.mjs';
 // Prestação de contas do desenvolvimento (contrato × entregas). Só administradores veem; atualizado a cada entrega.
 import development from './desenvolvimento.json' with { type: 'json' };
 
 // Centro de gestão do Etnias: indicadores, alertas de moderação, pessoas, conteúdo, comunidades,
-// OPY Páginas, OPY Blogs, Comunidades v1.2, Mercado v1.1, MOMENTOS, OPY Eventos, equipe/RBAC, comunicados e registro de transparência.
-export const adminActions = ['admin_suspend_space', 'admin_reactivate_space', 'admin_resolve_alert', 'admin_remove_post', 'admin_suspend', 'admin_reactivate', 'admin_role', 'admin_reset_password', 'admin_announce', 'admin_announce_end', 'admin_feed_campaign_config', 'admin_feed_campaign_save', 'admin_feed_campaign_toggle', 'admin_verify', 'admin_verification_decide', 'admin_plan_decide', 'admin_boost_decide', ...brandingActions, ...rbacActions, ...opyPagesAdminActions, ...opyBlogsAdminActions, ...opyCommunitiesAdminActions, ...marketAdminActions, ...momentosAdminActions, ...eventsAdminActions];
+// OPY Páginas, OPY Blogs, Comunidades v1.2, Mercado v1.1, MOMENTOS, OPY Eventos, OPY Empregos, equipe/RBAC, comunicados e registro de transparência.
+export const adminActions = ['admin_suspend_space', 'admin_reactivate_space', 'admin_resolve_alert', 'admin_remove_post', 'admin_suspend', 'admin_reactivate', 'admin_role', 'admin_reset_password', 'admin_announce', 'admin_announce_end', 'admin_feed_campaign_config', 'admin_feed_campaign_save', 'admin_feed_campaign_toggle', 'admin_verify', 'admin_verification_decide', 'admin_plan_decide', 'admin_boost_decide', ...brandingActions, ...rbacActions, ...opyPagesAdminActions, ...opyBlogsAdminActions, ...opyCommunitiesAdminActions, ...marketAdminActions, ...momentosAdminActions, ...eventsAdminActions, ...jobsAdminActions];
 const DAY = 864e5;
 // Senha provisória fácil de ditar por telefone (sem 0/O/1/I); a pessoa é obrigada a trocá-la na primeira entrada.
 function temporaryPassword() {
@@ -174,6 +175,7 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
   const marketAdmin = marketAdminView(state, viewer, env, now);
   const momentosAdmin = momentosAdminView(state, viewer, env, now);
   const eventsAdmin = eventsAdminView(state, viewer, env, now);
+  const jobsAdmin = jobsAdminView(state, viewer, env, now);
   const marketOnly = level === 'marketing_manager' && !perms.pages_view && !perms.reports_view && !perms.team_view;
   if (marketOnly) {
     return {
@@ -192,6 +194,7 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     blogsTotal: opyBlogs?.overview?.totalBlogs ?? (state.opyBlogs || []).length,
     articlesTotal: opyBlogs?.overview?.totalArticles ?? 0,
     eventsTotal: eventsAdmin?.overview?.total ?? (state.events || []).length,
+    jobsTotal: jobsAdmin?.overview?.total ?? (state.jobs || []).length,
     productsTotal: marketAdmin?.kpis?.productsTotal ?? (state.marketProducts || []).length,
     ordersTotal: marketAdmin?.kpis?.ordersTotal ?? (state.marketOrders || []).length,
     salesCents: marketAdmin?.kpis?.salesCents ?? 0
@@ -207,8 +210,9 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
   const marketCount = (marketAdmin?.kpis?.storesPending || 0) + (marketAdmin?.kpis?.storesCorrection || 0) + (marketAdmin?.kpis?.commissionsPending || 0);
   const momentosCount = momentosAdmin?.overview?.reportedMoments || 0;
   const eventsCount = (eventsAdmin?.overview?.pendingApproval || 0) + (eventsAdmin?.overview?.openReports || 0);
+  const jobsCount = (jobsAdmin?.overview?.pendingApproval || 0) + (jobsAdmin?.overview?.rhPending || 0) + (jobsAdmin?.overview?.openReports || 0);
   const pendingSummary = {
-    total: openAlertsCount + verifCount + plansCount + boostsCount + pagesCount + blogsCount + commCount + marketCount + momentosCount + eventsCount,
+    total: openAlertsCount + verifCount + plansCount + boostsCount + pagesCount + blogsCount + commCount + marketCount + momentosCount + eventsCount + jobsCount,
     alerts: openAlertsCount,
     verifications: verifCount,
     plans: plansCount,
@@ -218,7 +222,8 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     communities: commCount,
     market: marketCount,
     momentos: momentosCount,
-    events: eventsCount
+    events: eventsCount,
+    jobs: jobsCount
   };
   const recentActivity = [
     ...(state.adminLog || []).slice(-12).map(l => ({ kind: 'admin', icon: '🛡️', title: l.summary || l.action || 'Ação administrativa', actor: l.actorName || 'Equipe', at: l.at || 0, tab: 'registro' })),
@@ -227,7 +232,7 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     ...newPosts.slice(-8).map(p => ({ kind: 'post', icon: '📝', title: `Nova publicação${p.communityName ? ` em ${p.communityName}` : ''}`, actor: p.author || 'Membro', at: p.createdAt || 0, tab: 'conteudo' })),
     ...(state.marketOrders || []).slice(-5).map(o => ({ kind: 'mercado', icon: '🛍️', title: `Pedido #${o.code || String(o.id || '').slice(0, 6)} · ${(Number(o.totalCents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`, actor: o.buyerName || 'Cliente', at: o.createdAt || 0, tab: 'mercado' }))
   ].filter(e => e.at > 0).sort((a, b) => b.at - a.at).slice(0, 10);
-  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
+  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, jobsAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
 }
 
 export function adminAction(state, actor, body, env = process.env, now = Date.now(), upload = null) {
@@ -245,6 +250,7 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
   if (marketAdminActions.includes(body.action)) return marketAdminAction(state, actor, body, env, now);
   if (momentosAdminActions.includes(body.action)) return momentosAdminAction(state, actor, body, env, now);
   if (eventsAdminActions.includes(body.action)) return eventsAdminAction(state, actor, body, env, now);
+  if (jobsAdminActions.includes(body.action)) return jobsAdminAction(state, actor, body, env, now);
   if (!['admin', 'moderator'].includes(role)) fail(403, 'Esta ação exige nível de moderação ou administração geral.');
   const adminOnly = () => { if (role !== 'admin') fail(403, 'Só administradores podem fazer isso.'); };
   const reason = text(String(body.reason ?? ''), 300, false);

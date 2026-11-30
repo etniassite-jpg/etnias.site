@@ -21,6 +21,19 @@ const BLOCK_OPEN = /<\s*(script|style|iframe|object|embed|noscript|template)\b/g
 const TAG = /<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/i;
 // Tag completa (com ">" de fecho). Usada no modo texto: sem ">" o navegador não abre tag, devolve o "<" como texto.
 const TAG_SEQ = /<\/?[a-z!?][^<>]*>/gi;
+// SEG4: remover TODA sequencia "<letra ... >" destruia prosa legitima - "se x<y e y>0 entao" virava "se x0 entao",
+// "a<b e c>d" virava "ad", "use <Enter> para confirmar" perdia o <Enter>. No modo texto so e markup o que traz
+// sinal de atributo/fecho ("=" ou "/", de que todo XSS precisa: onerror=, href=, <svg/onload) ou o nome de um
+// elemento perigoso. Tags cosmeticas sem atributo (<b>, <i>, <Enter>) ficam como texto - num textContent nao fazem nada.
+const RISKY_TAGS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'applet', 'frameset', 'frame', 'svg', 'math',
+  'img', 'image', 'video', 'audio', 'source', 'track', 'link', 'meta', 'base', 'form', 'input', 'button', 'textarea',
+  'select', 'option', 'marquee', 'template', 'noscript', 'plaintext', 'xmp', 'isindex', 'keygen', 'details', 'dialog',
+  'slot', 'portal']);
+function looksLikeMarkup(seq) {
+  if (/[=\/]/.test(seq.slice(1))) return true;          // atributo, fecho ou "svg/onload"
+  const m = /^<\/?([a-z][a-z0-9-]*)/i.exec(seq);
+  return !!m && RISKY_TAGS.has(m[1].toLowerCase());
+}
 const SCHEME = /(?:java|vb|live)\s*script\s*:|data\s*:\s*text\/html/gi;
 // No modo texto o esquema só é perigoso quando cola no resto (javascript:alert(1)); "JavaScript: a linguagem" é prosa.
 const SCHEME_TEXT = /(?:java|vb|live)\s*script\s*:(?=[^\s]|$)/gi;
@@ -63,7 +76,7 @@ function clean(value, plain) {
   for (let i = 0; i < 6; i++) {
     const prev = s;
     s = stripBlocks(s);
-    s = plain ? s.replace(TAG_SEQ, '') : plainText(s);
+    s = plain ? s.replace(TAG_SEQ, m => (looksLikeMarkup(m) ? '' : m)) : plainText(s);
     // Só decodifica entidades quando isso revela marcação ativa — "Tom &amp; Jerry" fica como veio.
     if (s.includes('&')) {
       const decoded = decodeEntities(s);

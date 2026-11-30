@@ -179,7 +179,7 @@ test('script histórico: dry-run mede sem escrever e preserva prosa legítima', 
   const state = {
     posts: [{ id: 'p', text: '<script>alert(1)</script>oi', comments: [{ text: 'a < b' }, { text: '<img src=x onerror=alert(1)>' }] }],
     dms: [{ text: 'mensagem limpa' }],
-    accounts: [{ id: A, name: 'Ana <b>', bio: 'x<y', username: '<script>nao-tocar</script>' }]
+    accounts: [{ id: A, name: 'Ana <script>x</script>', bio: 'x<y', username: '<script>nao-tocar</script>' }]
   };
   writeFileSync(input, JSON.stringify(state), 'utf8');
   const result = plan(state);
@@ -197,4 +197,101 @@ test('script histórico: dry-run mede sem escrever e preserva prosa legítima', 
   assert.equal(written.posts[0].text, 'oi');
   assert.equal(written.posts[0].comments[0].text, 'a < b');
   assert.equal(JSON.parse(readFileSync(input, 'utf8')).posts[0].text, '<script>alert(1)</script>oi', 'a entrada nunca é sobrescrita');
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// SEG4 (2.ª ronda): achados do validador adversarial. Cada teste reproduz o caso mínimo que ele entregou.
+// ---------------------------------------------------------------------------------------------------------------------
+
+test('LGPD (SEG4): groupCalls tem members OBJETO (id:<uuid>) — sai o ID, o nome, startedBy e os sinais', () => {
+  const s = { accounts: [{ id: A, name: 'Ana' }, { id: B, name: 'Beto' }], posts: [],
+    groupCalls: [{ id: 'g1', groupKey: 'grupo', startedBy: `id:${A}`, endedAt: 0, seq: 3,
+      members: { [`id:${A}`]: { name: 'Ana', seen: 1, joinedAt: 1 }, [`id:${B}`]: { name: 'Beto', seen: 2 } },
+      signals: [{ from: `id:${A}`, to: `id:${B}`, at: 1 }, { from: `id:${B}`, to: `id:${A}`, at: 2 }, { from: `id:${B}`, to: 'id:c0000000-0000-4000-8000-00000000000c', at: 3 }] }] };
+  purgeAccount(s, A);
+  const c = s.groupCalls[0];
+  assert.deepEqual(Object.keys(c.members), [`id:${B}`], 'sobrou a pessoa excluída na chamada de grupo');
+  assert.equal(JSON.stringify(c).includes(A), false, 'ainda há UUID nos membros/sinais');
+  assert.equal(JSON.stringify(c).includes('"Ana"'), false, 'ainda há o nome dela');
+  assert.equal(c.startedBy, '');
+  // Os dois primeiros sinais tocam na pessoa (de ou para ela) e saem; o sinal entre os outros dois fica.
+  assert.deepEqual(c.signals.map(x => x.at), [3], 'sinal entre terceiros não pode ser apagado');
+});
+
+test('LGPD (SEG4): planRequests, trilhas (com capa) e listas de saberes por slug saem', () => {
+  const TRILHA_COVER = M(21);
+  const s = { accounts: [{ id: A }, { id: B }], posts: [],
+    planRequests: [{ id: 'r1', userId: A, planId: 'p', status: 'aguardando_pagamento' }, { id: 'r2', userId: B }],
+    trilhas: [{ id: 't1', authorId: A, author: 'Ana', cover: { id: TRILHA_COVER } }, { id: 't2', authorId: B, author: 'Beto' }],
+    saberes: { 'semente-do-cedro': [A, B], 'outra': [B] } };
+  const { mediaIds } = purgeAccount(s, A);
+  assert.deepEqual(s.planRequests.map(r => r.id), ['r2']);
+  assert.deepEqual(s.trilhas.map(t => t.id), ['t2']);
+  assert.ok(mediaIds.includes(TRILHA_COVER), 'a capa da trilha ficou órfã no disco');
+  assert.deepEqual(s.saberes['semente-do-cedro'], [B], 'state.saberes é chaveado por slug, não por conta');
+  assert.deepEqual(s.saberes.outra, [B]);
+});
+
+test('LGPD (SEG4): live de outra pessoa não guarda a pessoa excluída em 6 sítios', () => {
+  const s = { accounts: [{ id: A }, { id: B }], posts: [{ id: 'p', authorId: B, author: 'Beto', comments: [], live: {
+    startedAt: 1, muted: [A], watchers: { [A]: 1, [B]: 1 }, invites: { [A]: { status: 'pending' } },
+    guest: { userId: A, name: 'Ana' }, chat: [{ id: 'm1', authorId: A, authorKey: `id:${A}`, text: 'oi' }],
+    quick: [{ authorId: A, text: 'pergunta' }] } }] };
+  purgeAccount(s, A);
+  const lv = s.posts[0].live;
+  assert.equal(JSON.stringify(lv).includes(A), false, 'sobrou UUID dela na live de outra pessoa');
+  assert.equal(lv.guest, null);
+  assert.deepEqual(Object.keys(lv.watchers), [B]);
+  assert.deepEqual(Object.keys(lv.invites), []);
+  assert.deepEqual(lv.muted, []);
+  assert.deepEqual(lv.chat, []);
+  assert.deepEqual(lv.quick, []);
+});
+
+test('LGPD (SEG4): foto de comentário reutilizada por post de terceiro NÃO é mandada apagar', () => {
+  const REUSED = M(22);
+  const s = { accounts: [{ id: A }, { id: B }],
+    posts: [
+      { id: 'pA', authorId: A, comments: [], media: null },
+      { id: 'pB', authorId: B, comments: [{ id: 'cA', authorKey: `id:${A}`, media: [{ id: REUSED, name: 'x.jpg' }] }] }
+    ] };
+  // O Beto reutiliza a mesma foto num post dele (ex.: salvou e republicou).
+  s.posts[1].media = { id: REUSED, kind: 'image', name: 'x.jpg' };
+  const { mediaIds } = purgeAccount(s, A);
+  assert.equal(mediaIds.includes(REUSED), false, 'apagar este ficheiro quebraria a imagem de quem ficou');
+});
+
+test('sanitizeText(text): prosa com "<" e ">" na mesma frase passa INTACTA (SEG4)', () => {
+  for (const s of ['se x<y e y>0 então', 'a<b e c>d', 'if (a<b && b>c) sai', 'use <Enter> para confirmar', 'preço <R$50> hoje']) {
+    assert.equal(sanitizeText(s, 'text'), s, `modo texto destruiu prosa: ${JSON.stringify(s)}`);
+  }
+  // Mas o que traz atributo continua a cair.
+  assert.equal(sanitizeText('<b onclick=x>a</b>', 'text'), 'a');
+  assert.equal(sanitizeText('<svg/onload=alert(1)>', 'text'), '');
+});
+
+test('schema (SEG4): histórico de @ aceita voltar ao mesmo nome; iara_tickets tem as colunas do código', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../../scripts/schema.sql', import.meta.url), 'utf8'));
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec("INSERT INTO users (id, username, created_at) VALUES ('u1', 'ana', 1)");
+  const ins = db.prepare('INSERT INTO username_history (account_id, username, changed_at) VALUES (?, ?, ?)');
+  ins.run('u1', 'ana-antiga', 10);
+  ins.run('u1', 'ana', 20);          // trocou e voltou
+  ins.run('u1', 'ana-antiga', 30);   // voltou outra vez: a PK antiga rebentava aqui
+  assert.equal(db.prepare('SELECT count(*) n FROM username_history').get().n, 3);
+  const cols = t => db.prepare(`PRAGMA table_info(${t})`).all().map(r => r.name);
+  assert.ok(cols('iara_tickets').includes('description') && cols('iara_tickets').includes('protocol'));
+  assert.equal(cols('iara_tickets').includes('subject'), false, 'subject/body não existem no código');
+  assert.equal(db.prepare("SELECT type FROM pragma_table_info('market') WHERE name='price'").get().type, 'TEXT');
+  db.close();
+});
+
+test('script histórico (SEG4): recusa gravar por cima da entrada', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'utac11-guard-'));
+  const input = join(dir, 'in.json');
+  writeFileSync(input, JSON.stringify({ posts: [{ text: '<script>x</script>' }] }), 'utf8');
+  const script = new URL('../../scripts/opy-sanitize-historico.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  assert.throws(() => execFileSync(process.execPath, [script, '--input', input, '--output', input, '--apply'], { stdio: 'pipe' }));
+  assert.equal(JSON.parse(readFileSync(input, 'utf8')).posts[0].text, '<script>x</script>', 'a entrada foi alterada');
 });

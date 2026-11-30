@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS market (
   seller_id   TEXT REFERENCES users(id) ON DELETE CASCADE,   -- market[].sellerId
   title       TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
-  price       REAL NOT NULL DEFAULT 0,           -- preço em reais, como no JSON
+  price       TEXT NOT NULL DEFAULT '',          -- preço como o código grava: TEXTO livre ("120", "A combinar") — SEG4
+  price_cents INTEGER,                           -- quando o anúncio trouxer valor numérico (ordenação futura)
   category    TEXT NOT NULL DEFAULT '',
   location    TEXT NOT NULL DEFAULT '',
   photos      TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(photos)),
@@ -150,25 +151,27 @@ CREATE TABLE IF NOT EXISTS submissions (
 );
 CREATE INDEX IF NOT EXISTS submissions_author ON submissions(author_id, created_at DESC);
 
--- Pedidos à IARA (iara.mjs): cada conversa aberta por uma pessoa.
+-- Pedidos à IARA (iara.mjs): cada pedido aberto por uma pessoa. Colunas iguais às do código (description/protocol/
+-- 'aguardando_equipe'): o SEG4 apanhou subject/body/'aberto' que não existem em lado nenhum do servidor.
 CREATE TABLE IF NOT EXISTS iara_tickets (
   id         TEXT PRIMARY KEY,
   owner_id   TEXT REFERENCES users(id) ON DELETE CASCADE,
-  subject    TEXT NOT NULL DEFAULT '',
-  body       TEXT NOT NULL DEFAULT '',
-  status     TEXT NOT NULL DEFAULT 'aberto',
+  protocol   TEXT NOT NULL DEFAULT '' UNIQUE,    -- "IARA-<uuid em maiúsculas>"
+  description TEXT NOT NULL DEFAULT '',
+  status     TEXT NOT NULL DEFAULT 'aguardando_equipe',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL DEFAULT 0,
-  extra_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(extra_json))
+  extra_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(extra_json))   -- triagem automática
 );
 CREATE INDEX IF NOT EXISTS iara_owner ON iara_tickets(owner_id, created_at DESC);
 
--- Histórico de @ (usernameHistory): quem usou qual nome e quando. Sem id próprio — a chave é o par.
+-- Histórico de @ (usernameHistory): quem usou qual nome e quando. A PK inclui changed_at (SEG4): sem ela, voltar a um @
+-- antigo depois do período de retenção rebentava com UNIQUE constraint — o código grava uma linha por troca.
 CREATE TABLE IF NOT EXISTS username_history (
   account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   username   TEXT NOT NULL,
   changed_at INTEGER NOT NULL,
-  PRIMARY KEY (account_id, username)
+  PRIMARY KEY (account_id, username, changed_at)
 );
 
 -- Registro de transparência (adminLog): autor como "id:<uuid>", alvo como nome. Sobrevive à exclusão da conta, sem nome.

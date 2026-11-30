@@ -78,10 +78,13 @@ export function purgeAccount(state, accountId) {
   const name = account.name;
 
   const gone = new Set(), recordings = [];
+  // Fotos de comentário que saem: só vão para a remoção se nenhuma outra publicação continuar a usá-las (SEG4: foto
+  // reutilizada pelo post de outra pessoa era mandada apagar e quebrava a imagem de quem ficou).
+  const commentGone = new Set();
   state.posts = (state.posts || []).filter(p => {
     if (p.authorId !== accountId) return true;
     // As fotos dos comentários da publicação vão com ela: sem post não há comentário, logo não há a quem servir o arquivo.
-    gone.add(p.id); if (p.live) recordings.push(p.id); ownMediaIds(p).forEach(m => media.add(m)); commentMediaIds(p.comments).forEach(m => media.add(m)); return false;
+    gone.add(p.id); if (p.live) recordings.push(p.id); ownMediaIds(p).forEach(m => media.add(m)); commentMediaIds(p.comments).forEach(m => commentGone.add(m)); return false;
   });
   for (const p of state.posts) {
     if (p.repostOf && (gone.has(p.repostOf.id) || p.repostOf.authorKey === me)) p.repostOf = { id: p.repostOf.id, author: 'Conta excluída', authorKey: '', createdAt: p.repostOf.createdAt, text: '', removed: true };
@@ -89,10 +92,20 @@ export function purgeAccount(state, accountId) {
       // O comentário que sai leva a foto dele (MEGA-UTAC3: c.media[{id,kind,name}]) — fica sem dono depois da exclusão.
       p.comments = p.comments.filter(c => {
         if (c.authorKey !== me) return true;
-        commentMediaIds([c]).forEach(m => media.add(m));
+        commentMediaIds([c]).forEach(m => commentGone.add(m));
         return false;
       });
       for (const c of p.comments) if (Array.isArray(c.likes)) c.likes = withoutId(c.likes, me);
+    }
+    // Live de outra pessoa (MEGA-UTAC3): o post fica, mas ela não. Seis sítios guardam o ID: convidado, inscrições,
+    // espectadores, silenciados, chat e fila rápida.
+    const lv = p.live;
+    if (lv) {
+      if (lv.guest && (lv.guest.userId === accountId || lv.guest.userId === me)) lv.guest = null;
+      for (const holder of [lv.watchers, lv.invites]) if (holder) { delete holder[accountId]; delete holder[me]; }
+      if (Array.isArray(lv.muted)) lv.muted = lv.muted.filter(x => x !== accountId && x !== me);
+      if (Array.isArray(lv.chat)) lv.chat = lv.chat.filter(m => m.authorId !== accountId && m.authorKey !== me);
+      if (Array.isArray(lv.quick)) lv.quick = lv.quick.filter(q => q?.authorId !== accountId && q?.authorKey !== me);
     }
     if (p.reactions) delete p.reactions[accountId];
     if (p.saves) p.saves = withoutId(p.saves, accountId);
@@ -111,7 +124,16 @@ export function purgeAccount(state, accountId) {
     return !mineMsg && m.toKey !== me;
   });
   state.calls = (state.calls || []).filter(c => c.fromKey !== me && c.toKey !== me);
-  for (const g of state.groupCalls || []) if (Array.isArray(g.members)) g.members = withoutId(g.members, me);
+  // Chamadas em grupo (MEGA-UTAC3): members é OBJETO chaveado por "id:<uuid>" — o sem-filtro anterior tratava-o como
+  // array e deixava lá o ID e o nome. startedBy e signals[] também apontam para a pessoa (SEG4).
+  for (const c of state.groupCalls || []) {
+    if (c.members && !Array.isArray(c.members)) {
+      delete c.members[me]; delete c.members[accountId];
+      for (const [k, m] of Object.entries(c.members)) if (m?.userId === accountId || m?.name === name) delete c.members[k];
+    } else if (Array.isArray(c.members)) c.members = withoutId(c.members, me);
+    if (Array.isArray(c.signals)) c.signals = c.signals.filter(s => s.from !== me && s.to !== me);
+    if (c.startedBy === me || c.startedBy === accountId) c.startedBy = '';
+  }
   for (const [k] of Object.entries(state.chatConsent || {})) if (k.split('|').includes(me)) delete state.chatConsent[k];
   for (const holder of [state.chatPreferences, state.chatTyping, state.interests, state.saberes, state.musicLikes, state.limits, state.i18n, state.etnia, state.pushSubscriptions, state.announcementDismiss]) if (holder) delete holder[accountId];
   for (const c of state.communities || []) for (const f of ['members', 'admins', 'moderators', 'pendingRequests', 'invited']) if (Array.isArray(c[f])) c[f] = withoutId(c[f], me);
@@ -161,6 +183,21 @@ export function purgeAccount(state, accountId) {
   // Pagamentos (MEGA-UTAC4): os que a pessoa fez saem. O agregado arrecadado (coletasArrecadado/mercadoPago) é valor por
   // campanha/anúncio, não dado pessoal, e fica — mas a cobrança em si carrega payerId, método e histórico: vai inteira.
   state.payments = (state.payments || []).filter(p => p.payerId !== accountId);
+  // Pedidos de plano (planos.mjs): userId é o dono do pedido. Saem inteiros.
+  state.planRequests = (state.planRequests || []).filter(r => r.userId !== accountId);
+  // Trilhas de Saberes (saberes.mjs): authorId/author e a capa. Saem com a capa; o progresso dos outros já é limpo abaixo.
+  state.trilhas = (state.trilhas || []).filter(t => {
+    if (t.authorId !== accountId) return true;
+    for (const id of [t.cover?.id]) if (id) media.add(id);
+    return false;
+  });
+  // state.saberes é chaveado por SLUG de trilha (community.mjs:422) e o valor é a lista de IDs inscritos — não é chaveado
+  // por conta, ao contrário do que o delete holder[accountId] de baixo supõe. A pessoa sai de todas as listas.
+  for (const [slug, list] of Object.entries(state.saberes || {})) if (Array.isArray(list)) state.saberes[slug] = list.filter(x => x !== accountId && x !== me);
+  // Fotos de comentário que saem só vão para o disco se ninguém mais as usa.
+  const stillUsed = new Set();
+  for (const p of state.posts || []) { ownMediaIds(p).forEach(m => stillUsed.add(m)); ownMediaIds(p.repostOf).forEach(m => stillUsed.add(m)); commentMediaIds(p.comments).forEach(m => stillUsed.add(m)); }
+  for (const id of commentGone) if (!stillUsed.has(id)) media.add(id);
   // O log de moderação grava o autor como chave "id:<uuid>" (keyOf em admin.mjs), não como o ID puro.
   for (const e of state.adminLog || []) { if (e.by === me || e.by === accountId) { e.by = ''; e.byName = 'Conta excluída'; } if (e.target === name) e.target = 'Conta excluída'; }
   // SEG4: o que ainda guardava o ID. Progresso de trilhas e sugestões dispensadas (por ID), silenciados (por chave) — os da pessoa

@@ -13,16 +13,28 @@
 //  * mídia em base64 (media.data) — limpar bytes corrompe o arquivo;
 //  * URLs e links (videoUrl, link de comunicado, href) — já são validados na entrada e sanitizados na renderização.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { sanitizeText } from '../preview/server/sanitize.mjs';
 
-// Campos de prosa, com o caminho até eles. accounts[].bio só entra se existir (conta antiga pode não ter).
+// Campos de prosa, com o caminho até eles. SEG4: a lista original (5 campos) deixava XSS histórico em alt, nome de
+// mídia, texto citado de repost, story, anúncio, comunidade e página — todos são texto de pessoa e passam pelo mesmo
+// contexto texto puro. Username fica de fora (validação própria) e base64 também.
+const campo = (owner, key, where) => ({ owner, key, where });
 export const TARGETS = [
-  { label: 'posts[].text', get: d => (d.posts || []).map((p, i) => ({ owner: p, key: 'text', where: `posts[${i}]` })) },
-  { label: 'posts[].comments[].text', get: d => (d.posts || []).flatMap((p, i) => (p.comments || []).map((c, j) => ({ owner: c, key: 'text', where: `posts[${i}].comments[${j}]` }))) },
-  { label: 'dms[].text', get: d => (d.dms || []).map((m, i) => ({ owner: m, key: 'text', where: `dms[${i}]` })) },
-  { label: 'accounts[].name', get: d => (d.accounts || []).map((a, i) => ({ owner: a, key: 'name', where: `accounts[${i}]` })) },
-  { label: 'accounts[].bio', get: d => (d.accounts || []).map((a, i) => ({ owner: a, key: 'bio', where: `accounts[${i}]` })) }
+  { label: 'posts[].text', get: d => (d.posts || []).map((p, i) => campo(p, 'text', `posts[${i}]`)) },
+  { label: 'posts[].alt', get: d => (d.posts || []).map((p, i) => campo(p, 'alt', `posts[${i}]`)) },
+  { label: 'posts[].comments[].text', get: d => (d.posts || []).flatMap((p, i) => (p.comments || []).map((c, j) => campo(c, 'text', `posts[${i}].comments[${j}]`))) },
+  { label: 'posts[].repostOf.text', get: d => (d.posts || []).map((p, i) => campo(p.repostOf || {}, 'text', `posts[${i}].repostOf`)) },
+  { label: 'posts[].media.name', get: d => (d.posts || []).flatMap((p, i) => [p.media, ...(p.photos || [])].filter(Boolean).map((m, j) => campo(m, 'name', `posts[${i}].media${j ? `[${j - 1}]` : ''}`))) },
+  { label: 'dms[].text', get: d => (d.dms || []).map((m, i) => campo(m, 'text', `dms[${i}]`)) },
+  { label: 'accounts[].name', get: d => (d.accounts || []).map((a, i) => campo(a, 'name', `accounts[${i}]`)) },
+  { label: 'accounts[].bio', get: d => (d.accounts || []).map((a, i) => campo(a, 'bio', `accounts[${i}]`)) },
+  { label: 'stories[].text', get: d => (d.stories || []).map((s, i) => campo(s, 'text', `stories[${i}]`)) },
+  { label: 'market[].title', get: d => (d.market || []).map((m, i) => campo(m, 'title', `market[${i}]`)) },
+  { label: 'market[].description', get: d => (d.market || []).map((m, i) => campo(m, 'description', `market[${i}]`)) },
+  { label: 'communities[].name', get: d => (d.communities || []).map((c, i) => campo(c, 'name', `communities[${i}]`)) },
+  { label: 'pages[].description', get: d => (d.pages || []).map((g, i) => campo(g, 'description', `pages[${i}]`)) }
 ];
 
 // Percorre os alvos e devolve as mudanças (sem aplicar) + o estado já sanitizado (cópia profunda).
@@ -95,6 +107,7 @@ function main() {
     return;
   }
   if (!a.input) { console.error('Falta --input <path>.'); process.exit(2); }
+  if (a.output && resolve(a.input) === resolve(a.output)) { console.error('--output não pode ser o mesmo ficheiro que --input: a entrada nunca é sobrescrita.'); process.exit(2); }
   if (a.apply && !a.output) { console.error('--apply exige --output <path>.'); process.exit(2); }
   const raw = JSON.parse(readFileSync(a.input, 'utf8'));
   const result = plan(raw);

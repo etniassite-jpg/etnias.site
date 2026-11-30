@@ -214,7 +214,9 @@ export function projectCommunities(state, me) {
     const pending = (c.pendingRequests || []).includes(mine);
     const invited = (c.invited || []).includes(mine);
     const role = roleOf(c, mine);
-    const staff = isStaff(c, mine);
+    // F5 (Ronda 3): o staff GLOBAL da rede (admin/moderação) modera qualquer comunidade — precisa de ver membros
+    // e pedidos pendentes. `isStaff` só olha o papel DENTRO desta comunidade e deixava a equipa cega.
+    const staff = isStaff(c, mine) || ['admin', 'moderator'].includes(me.role);
     const canSeeMembers = c.visibility === 'public' || joined || staff;
     // P1-3 (UTAC UX-FIX, Ronda 2): a lista de membros é superfície pública da rede. Durante a carência de 30 dias
     // (ou com a conta desativada) o nome dela saía aqui — a pertença a uma comunidade é dado sensível. Quem modera

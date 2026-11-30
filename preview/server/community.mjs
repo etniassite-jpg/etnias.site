@@ -72,8 +72,13 @@ function postBudget(state, me) {
 const mediaIndexes = new WeakMap();
 // MEGA-UTAC3 A: foto anexada a comentário — quem vê a publicação vê a foto.
 const commentMediaIds = comments => (comments || []).flatMap(c => (c.media || []).map(m => m.id)).filter(Boolean);
-function commentMedia(state, me, id) {
-  for (const p of state.posts) for (const c of p.comments || []) { const m = (c.media || []).find(x => x.id === id); if (m) return visible(p, me, state) ? { kind: 'image', name: m.name || 'foto' } : null; }
+// F4 (Ronda 3): a foto de um comentário que a projeção já não mostra não é entregue — o id circulou para quem
+// viu o comentário antes da exclusão e continuava a devolver 200. `hidden` é o mesmo conjunto do feedContext.
+function commentMedia(state, me, id, hidden) {
+  for (const p of state.posts) for (const c of p.comments || []) {
+    if (hidden?.has(c.authorKey)) continue;
+    const m = (c.media || []).find(x => x.id === id); if (m) return visible(p, me, state) ? { kind: 'image', name: m.name || 'foto' } : null;
+  }
   return null;
 }
 function postsWithMedia(state, id) {
@@ -194,6 +199,12 @@ const personAvatar = acc => acc?.avatarUrl || profileUrl(acc?.avatarId);
 function povosOf(state) { const count = new Map(); for (const a of state.accounts || []) if (a.belonging === 'indigena' && a.povo) count.set(a.povo, (count.get(a.povo) || 0) + 1); return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 80).map(([name]) => name); }
 // Reações rápidas aos stories (como nas redes que as pessoas já usam); a resposta em texto vai pelo chat.
 const storyReactions = ['❤️', '😂', '😮', '😢', '👏', '🙏'];
+// F4 (Ronda 3): a mesma classe de contas que o feed esconde (exclusão pedida ou conta desativada), num sítio só —
+// o feed, o /api/media e o que mais precisar. A EQUIPA (admin/moderação da rede) não é filtrada.
+function hiddenKeysFor(state, me) {
+  return ['admin', 'moderator'].includes(roleOf(me)) ? new Set()
+    : new Set((state.accounts || []).filter(a => a.deletionRequestedAt || a.deactivatedAt).map(a => `id:${a.id}`));
+}
 // Contexto por requisição: tudo que a projeção de um post ou de uma pessoa precisa, calculado uma vez.
 function feedContext(state, me) {
   const myKey = `id:${me.id}`;
@@ -210,8 +221,7 @@ function feedContext(state, me) {
     // comentários e o nome nas reacções passam a seguir a mesma regra.
     // A EQUIPA não é filtrada: se o comentário não chega ao feed dela, também não chega o id e o botão de apagar —
     // a moderação ficava cega precisamente nas contas desativadas (medido na Ronda 2). Privacidade vale para pares.
-    hiddenKeys: ['admin', 'moderator'].includes(roleOf(me)) ? new Set()
-      : new Set((state.accounts || []).filter(a => a.deletionRequestedAt || a.deactivatedAt).map(a => `id:${a.id}`))
+    hiddenKeys: hiddenKeysFor(state, me)
   };
 }
 const avatarOfKey = (ctx, key) => String(key || '').startsWith('id:') ? personAvatar(ctx.accountsById.get(key.slice(3))) : '';
@@ -354,7 +364,9 @@ function peopleFor(state, me, ctx, pagePosts, counts) {
   // Sugestões com motivo: quem divide comunidade comigo ou é amizade de amizade vem antes de quem só é popular.
   const reasons = new Map();
   for (const c of ctx.communities) if (c.joined) for (const m of c.members || []) if (!reasons.has(m.key)) reasons.set(m.key, `Na comunidade ${c.name}`);
-  for (const f of ctx.friends) { const friend = ctx.accountsById.get(f.slice(3)); if (friend) for (const k of state.friends?.[f] || []) if (!reasons.has(k)) reasons.set(k, `Amizade de ${friend.name}`); }
+  // F2 (Ronda 3): a razão da sugestão («Amizade de X») nomeia uma pessoa — nem o intermediário nem o sugerido
+  // podem ser contas em exclusão/desativadas. Sem isto o nome dela voltava ao diretório por uma frase.
+  for (const f of ctx.friends) { if (ctx.hiddenKeys?.has(f)) continue; const friend = ctx.accountsById.get(f.slice(3)); if (friend) for (const k of state.friends?.[f] || []) if (!reasons.has(k) && !ctx.hiddenKeys?.has(k)) reasons.set(k, `Amizade de ${friend.name}`); }
   const followers = a => counts.followers.get(`id:${a.id}`) || 0;
   const featured = a => planOf(a).destaque;
   for (const a of state.accounts || []) if (featured(a) && !reasons.has(`id:${a.id}`)) reasons.set(`id:${a.id}`, 'Membro em destaque');
@@ -446,7 +458,9 @@ function snapshot(state, me) {
   const sponsored = pick && !pick.inPage ? { ...projectPost(pick.post, me, state, ctx), sponsored: tag } : null;
   const posts = page.posts;
   const directory = peopleFor(state, me, ctx, posts, socialCounts(state, me));
-  const dms = (Array.isArray(state.dms) ? state.dms : []).filter(m => !m.toKey.startsWith('group:') && !m.hiddenFor?.includes(myKey) && (m.fromKey === myKey || m.toKey === myKey)).slice(-30).map(m => ({ id:m.id, fromKey:m.fromKey, fromName:m.fromName, toKey:m.toKey, text:m.deleted ? '' : m.text, createdAt:m.createdAt }));
+  // F3 (Ronda 3): o snapshot levava nome e texto da conta em exclusão/desativada ('fromName', 'text'). A equipa
+  // continua a ver tudo (hiddenKeys vazio); para os pares a mensagem dela não entra na projeção.
+  const dms = (Array.isArray(state.dms) ? state.dms : []).filter(m => !m.toKey.startsWith('group:') && !m.hiddenFor?.includes(myKey) && (m.fromKey === myKey || m.toKey === myKey) && (m.fromKey === myKey || !ctx.hiddenKeys?.has(m.fromKey))).slice(-30).map(m => ({ id:m.id, fromKey:m.fromKey, fromName: ctx.hiddenKeys?.has(m.fromKey) ? '' : m.fromName, toKey:m.toKey, text:m.deleted ? '' : m.text, createdAt:m.createdAt }));
   const saberes = Object.fromEntries(saberTracks.map(id => {
     const list = Array.isArray(state.saberes?.[id]) ? state.saberes[id] : [];
     return [id, { enrolled: list.includes(me.id), count: list.length }];
@@ -650,12 +664,18 @@ export default async function handler(req, res) {
       }
       if (path.pathname.replace(/\/$/, '') === '/api/media') {
         const id = path.searchParams.get('id');
+        // F4 (Ronda 3): mídia de comentário de conta em exclusão/desativada não é entregue (ver commentMedia).
+        const hidden = hiddenKeysFor(state, me);
         const post = postsWithMedia(state, id).find(p => visible(p, me, state));
         // Story: só quem pode ver o perfil do autor (mesma regra do feed de stories).
         const story = (state.stories || []).find(item => item.expiresAt > Date.now() && item.media?.id === id && (!item.authorId || item.authorId === me.id || profileAccess(state, me.id, item.authorId) === 'full'));
         // Foto de perfil e capa são visíveis para quem está na rede, como em qualquer rede social.
         const profileOwner = (state.accounts || []).find(a => a.avatarId === id || a.coverId === id);
-const named = (extrasMedia(state, id)) || pageMedia(state, id) || profileOwner ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || commentMedia(state, me, id) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || filmeMedia(state, me, id));
+        // F4 (Ronda 3): o índice do post inclui as fotos dos COMENTÁRIOS (postMediaIds), por isso a porta do post
+        // servia a foto de um comentário oculto sem passar pelo commentMedia. Aqui o post só responde pelo que é
+        // dele e pelos comentários que a projeção ainda mostra.
+        const postVisivel = post && { ...post, comments: (post.comments || []).filter(c => !hidden.has(c.authorKey)) };
+const named = (extrasMedia(state, id)) || pageMedia(state, id) || profileOwner ? { kind: 'image', name: 'perfil' } : ((postVisivel && findPostMedia(postVisivel, id)) || commentMedia(state, me, id, hidden) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || filmeMedia(state, me, id));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         const media = await readMedia(id);
         if (!media || media.statusCode !== 200) fail(404, 'Anexo não encontrado.');

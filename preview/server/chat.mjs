@@ -101,6 +101,9 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
   for (const g of state.chatGroups || []) if (g.members.includes(mine)) keys.add(`group:${g.id}`);
   const conversations = [...keys].flatMap(k => {
     let t; try { t = thread(state, me, k); } catch { return []; }
+    // F3 (Ronda 3): a lista de conversas é a mesma lista de gente por outra porta — a conta em exclusão/desativada
+    // não pode continuar nomeada aqui (nem pela última mensagem) enquanto contactos, pessoas e busca já a escondem.
+    if (!t.group) { const outro = (state.accounts || []).find(a => keyOf(a) === k); if (oculto(outro)) return []; }
     const list = messagesOf(state, me, k), last = list.at(-1), p = state.chatPreferences?.[mine]?.[k] || {};
     const relation = t.group ? 'accepted' : relationOf(state, mine, k);
     if (relation === 'declined_in') return [];

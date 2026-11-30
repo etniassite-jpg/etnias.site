@@ -234,7 +234,12 @@ try {
   assert.equal((await api({ action:'post_edit', postId:cPost.id, text:'Post corrigido' }, login.cookie)).status, 200);
   assert.ok(state.posts.find(p => p.id === cPost.id).editedAt > 0);
   assert.equal((await api({ action:'comment_delete', postId:cPost.id, commentId:top.id }, login.cookie)).status, 200);
-  assert.equal(state.posts.find(p => p.id === cPost.id).comments.length, 0, 'apagar o principal leva as respostas');
+  // Ronda 2 (B1): apagar o principal NÃO leva as respostas de terceiros — elas sobem para o nível do post.
+  // A asserção antiga («leva as respostas», length 0) contradizia o contrato fechado no a76ff6d8.
+  const depoisDoApagar = state.posts.find(p => p.id === cPost.id).comments;
+  assert.equal(depoisDoApagar.length, 2, 'as respostas de terceiros sobrevivem ao apagar do principal');
+  assert.deepEqual(depoisDoApagar.map(c => c.parentId ?? ''), ['', ''], 'nenhuma resposta fica órfã de um pai apagado');
+  assert.ok(!depoisDoApagar.some(c => c.id === top.id), 'o comentário apagado sai');
   // Público "Amigos": só o autor e amizades confirmadas veem; não pode ser repostado
   const meId = (await api(null, login.cookie)).data.me.id, secondId = (await api(null, second.cookie)).data.me.id;
   if ((await api(null, login.cookie)).data.directory.find(p => p.key === 'id:' + secondId)?.friendStatus !== 'friends') {

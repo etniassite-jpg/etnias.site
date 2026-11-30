@@ -244,8 +244,12 @@ export function liveView(state, me, params, env = process.env, now = Date.now())
   const since = Number(params.get('since')) || 0;
   const host = post.authorId === me.id, guest = guestOf(post), amGuest = guest?.userId === me.id;
   const hostAccount = personOf(state, post.authorId), guestAccount = guest ? personOf(state, guest.userId) : null;
-  const pinned = post.live.pinnedId ? post.live.chat.find(m => m.id === post.live.pinnedId) : null;
-  const chat = post.live.chat.filter(m => m.createdAt > since).slice(-100).map(m => ({ ...m, avatar: avatarOf(personOf(state, m.authorId)), own: m.authorId === me.id, isHost: m.authorId === post.authorId }));
+  // F1 (Ronda 3): a conta em exclusão/desativada some do bate-papo para TERCEIROS — nome e texto. A própria
+  // pessoa continua a ver o que escreveu enquanto a exclusão é reversível, como no resto da projeção.
+  const ocultoChat = m => m.authorId !== me.id && isInactive(state, m.authorId);
+  const pinnedMsg = post.live.pinnedId ? post.live.chat.find(m => m.id === post.live.pinnedId) : null;
+  const pinned = pinnedMsg && !ocultoChat(pinnedMsg) ? pinnedMsg : null;
+  const chat = post.live.chat.filter(m => m.createdAt > since && !ocultoChat(m)).slice(-100).map(m => ({ ...m, avatar: avatarOf(personOf(state, m.authorId)), own: m.authorId === me.id, isHost: m.authorId === post.authorId }));
   const quick = (post.live.quick || []).filter(r => now - r.at < REACTION_WINDOW_MS);
   const counts = Object.fromEntries(liveReactions.map(e => [e, quick.filter(r => r.emoji === e).length]).filter(([, n]) => n));
   const myInvite = post.live.invites?.[me.id]?.status || '';

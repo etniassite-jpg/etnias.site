@@ -37,7 +37,7 @@ function mergePage(list,page){const seen=new Set(page.map(p=>p.id));return [...p
 const lastRead=new Map(), notModified=new WeakSet();
 const apiGet=params=>api(null,'?'+new URLSearchParams(params));
 const profilePrefetch=(()=>{if(document.body.dataset.previewRoute!=='profile')return null;const key=new URLSearchParams(location.search).get('u');if(!key)return null;const req=apiGet({view:'profile',key});req.catch(()=>{});return {key,req};})();
-const expandedComments=new Set(), openCommentForms=new Set(), replyTargets=new Map();
+const expandedComments=new Set(), openCommentForms=new Set(), replyTargets=new Map(), commentPhotos=new Map();
 let profileTab='posts', dockChatKey='';
 const seenStories=new Set((()=>{try{return JSON.parse(localStorage.getItem('opy_seen_stories')||'[]');}catch{return[];}})());
 const markStorySeen=id=>{seenStories.add(id);try{localStorage.setItem('opy_seen_stories',JSON.stringify([...seenStories].slice(-200)));}catch{}};
@@ -297,6 +297,18 @@ function tagged(text,mentions){
  }
  frag.append(text.slice(last));return frag;
 }
+// MEGA-UTAC3 A: foto do comentário ampliada num <dialog> nativo (fecha no toque, no Esc ou no botão).
+function zoomCommentPhoto(url,alt){let d=document.getElementById('comment-photo-zoom');if(!d){d=make('dialog',undefined,'comment-photo-zoom');d.id='comment-photo-zoom';d.setAttribute('aria-label','Foto ampliada');const im=make('img');im.style.cssText='max-width:90vw;max-height:80vh;display:block;margin:0 auto 8px';const close=make('button','Fechar','preview-secondary');close.type='button';close.onclick=()=>d.close();d.append(im,close);d.addEventListener('click',e=>{if(e.target===d||e.target===im)d.close();});document.body.append(d);}const im=d.querySelector('img');im.src=url;im.alt=alt||'';d.showModal();}
+// MEGA-UTAC3 C: "[Nome]" no texto vira a figurinha de mesmo nome do catálogo (/api/community?view=stickers, cache de 5 min).
+// Troca só nós de texto já desenhados (nada vira HTML); nome desconhecido continua como texto.
+(()=>{let cat=null,at=0,wait=null;const RE=/\[([^\[\]\n]{1,40})\]/g;
+ const norm=t=>String(t).trim().toLocaleLowerCase('pt-BR');
+ const load=()=>{if(cat&&Date.now()-at<300000)return Promise.resolve(cat);return wait||(wait=fetch('/api/community?view=stickers',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():{packs:[]}).catch(()=>({packs:[]})).then(j=>{const m=new Map([['maracá',{name:'Maracá',src:'/assets/opy/icons/maraca.png'}],['maraca',{name:'Maracá',src:'/assets/opy/icons/maraca.png'}]]);for(const p of j.packs||[])for(const it of p.items||[])m.set(norm(it.name),it);cat=m;at=Date.now();wait=null;return m;}));};
+ const img=(it,size)=>{const im=document.createElement('img');im.className='inline-sticker';im.src=it.src||'/api/media?id='+encodeURIComponent(it.mediaId);im.alt='Figurinha: '+it.name;im.width=size;im.height=size;im.loading='lazy';im.decoding='async';im.style.verticalAlign='middle';return im;};
+ const swap=(root,map,size)=>{const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),nodes=[];while(w.nextNode())nodes.push(w.currentNode);
+  for(const n of nodes){const t=n.nodeValue;const frag=document.createDocumentFragment();let last=0;for(const m of t.matchAll(RE)){const it=map.get(norm(m[1]));if(!it)continue;frag.append(t.slice(last,m.index),img(it,size));last=m.index+m[0].length;}if(!last)continue;frag.append(t.slice(last));n.replaceWith(frag);}};
+ window.OpyStickerText={swap,apply(root,size=48){if(!root||!/\[[^\[\]\n]{1,40}\]/.test(root.textContent||''))return;load().then(map=>swap(root,map,size));}};
+})();
 // "@" no texto sugere pessoas da rede; escolher completa o @usuario (setas, Enter/Tab, Esc).
 (()=>{let box=null,field=null,items=[],sel=0,timer=0,seq=0;
  const close=()=>{box?.remove();box=null;items=[];};
@@ -430,15 +442,23 @@ function renderPost(post, communityContext=null){
  // Campo no padrão das redes: pílula larga com o texto; emoji e enviar (seta) ficam dentro dela; enviar só acende com texto.
  const submit=make('button',undefined,'comment-send');submit.type='submit';submit.setAttribute('aria-label','Enviar comentário');submit.disabled=true;
  submit.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z" fill="currentColor"/></svg>';
- input.addEventListener('input',()=>{submit.disabled=!input.value.trim();});
+ input.addEventListener('input',()=>{submit.disabled=!input.value.trim()&&!commentPhotos.has(post.id);});
  const target=replyTargets.get(post.id);
  if(target){const chip=make('p',undefined,'comment-reply-chip');chip.append(make('span','Respondendo a '+target.author));const x=button('Cancelar',()=>{replyTargets.delete(post.id);render();},chip);x.className='comment-reply-cancel';x.setAttribute('aria-label','Cancelar resposta a '+target.author);form.append(chip);input.placeholder='Responder a '+target.author.split(' ')[0]+'…';}
  const emojiBtn=make('button',undefined,'comment-emoji-btn comment-sticker-btn');emojiBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v9l-6 6H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 20v-5a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="9" cy="10" r="1.1" fill="currentColor"/><circle cx="14" cy="10" r="1.1" fill="currentColor"/></svg>';emojiBtn.type='button';emojiBtn.setAttribute('aria-label','Enviar figurinha');emojiBtn.title='Figurinhas';emojiBtn.setAttribute('aria-expanded','false');
  const emojiBox=make('div',undefined,'comment-emoji-picker');emojiBox.hidden=true;
+ // MEGA-UTAC3 A: foto no comentário (1 por comentário no cliente; o servidor aceita até 4). Reduzida no aparelho como nas publicações.
+ const photoBtn=make('button',undefined,'comment-emoji-btn comment-photo-btn');photoBtn.type='button';photoBtn.setAttribute('aria-label','Anexar foto ao comentário');photoBtn.title='Foto';
+ photoBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="9" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m21 15-5-5L5 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+ const photoInput=make('input');photoInput.type='file';photoInput.accept='image/png,image/jpeg,image/gif,image/webp';photoInput.hidden=true;
+ const photoChip=make('p',undefined,'comment-reply-chip comment-photo-chip');
+ const paintPhoto=()=>{const item=commentPhotos.get(post.id);photoChip.hidden=!item;photoChip.replaceChildren();input.required=!item;submit.disabled=!input.value.trim()&&!item;if(!item)return;const th=make('img');th.src=item.data;th.alt='';th.width=40;th.height=40;th.style.objectFit='cover';photoChip.append(th,make('span',item.name));const x=button('Remover',()=>{commentPhotos.delete(post.id);paintPhoto();},photoChip);x.className='comment-reply-cancel';x.setAttribute('aria-label','Remover a foto do comentário');};
+ photoBtn.onclick=()=>photoInput.click();
+ photoInput.onchange=async()=>{const f=photoInput.files[0];photoInput.value='';if(!f)return;try{if(!/^image\//.test(f.type))throw Error('Escolha uma foto PNG, JPG, GIF ou WebP.');const item=await readSlot(f);commentPhotos.set(post.id,item);openCommentForms.add(post.id);paintPhoto();}catch(err){showError(err.message);}};
  emojiBtn.onclick=()=>{emojiBox.hidden=!emojiBox.hidden;emojiBtn.setAttribute('aria-expanded',String(!emojiBox.hidden));if(!emojiBox.hidden)window.OpyStickers?.open(emojiBox,async st=>{emojiBox.hidden=true;emojiBtn.setAttribute('aria-expanded','false');try{openCommentForms.add(post.id);const replyTo=replyTargets.get(post.id)?.id;replyTargets.delete(post.id);await change({action:'comment',postId:post.id,text:'',stickerId:st.id,...(replyTo?{replyTo}:{})});}catch(err){showError(err.message);}});};
- const box=make('div',undefined,'comment-box');box.append(input,emojiBtn,submit);
- form.append(box,charCount,emojiBox);
- form.addEventListener('submit',async e=>{e.preventDefault();submit.disabled=true;try{openCommentForms.add(post.id);const draft=input.value;const replyTo=replyTargets.get(post.id)?.id;replyTargets.delete(post.id);try{await change({action:'comment',postId:post.id,text:draft,...(replyTo?{replyTo}:{})});}catch(error){if(replyTo)replyTargets.set(post.id,{id:replyTo,author:''});throw error;}const sent=document.getElementById('post-'+post.id)?.querySelector('.preview-comment-form input');if(sent){sent.value='';const cc=document.getElementById('post-'+post.id)?.querySelector('.comment-char-count');if(cc)cc.textContent='0/500';}}catch(err){showError(err.message);submit.disabled=false;}});
+ const box=make('div',undefined,'comment-box');box.append(input,photoBtn,emojiBtn,submit);
+ form.append(photoChip,box,charCount,emojiBox,photoInput);paintPhoto();
+ form.addEventListener('submit',async e=>{e.preventDefault();submit.disabled=true;try{openCommentForms.add(post.id);const draft=input.value;const replyTo=replyTargets.get(post.id)?.id;replyTargets.delete(post.id);const photo=commentPhotos.get(post.id);commentPhotos.delete(post.id);try{await change({action:'comment',postId:post.id,text:draft,...(replyTo?{replyTo}:{}),...(photo?{media:[{data:photo.data,name:photo.name}]}:{})});}catch(error){if(photo)commentPhotos.set(post.id,photo);if(replyTo)replyTargets.set(post.id,{id:replyTo,author:''});throw error;}const sent=document.getElementById('post-'+post.id)?.querySelector('.preview-comment-form input');if(sent){sent.value='';const cc=document.getElementById('post-'+post.id)?.querySelector('.comment-char-count');if(cc)cc.textContent='0/500';}}catch(err){showError(err.message);submit.disabled=false;}});
  const repostForm=make('form',undefined,'preview-repost-form');repostForm.hidden=true;
  const repostInput=make('input');repostInput.maxLength=1000;repostInput.placeholder='Adicione um comentário ao repostar (opcional)…';repostInput.setAttribute('aria-label','Comentário do repost');
  const repostSubmit=make('button','Repostar agora','opy-primary');repostSubmit.type='submit';
@@ -527,6 +547,8 @@ function renderPost(post, communityContext=null){
   const bubble=make('div',undefined,'comment-bubble');
   const cAuthor=make('button',comment.author,'author-name-btn');cAuthor.type='button';cAuthor.onclick=()=>openProfile(cKey,comment.author,'');
   const cText=make('p');cText.append(linkified(comment.text,comment.mentions));bubble.append(cAuthor);if(comment.text)bubble.append(cText);if(comment.sticker){const im=make('img',undefined,'comment-sticker');im.src=comment.sticker.url;im.alt='Figurinha: '+comment.sticker.name;im.width=96;im.height=96;im.loading='lazy';bubble.append(im);}
+  if(comment.media?.length){const row=make('div',undefined,'comment-photos');for(const m of comment.media){const b=make('button',undefined,'comment-photo-thumb');b.type='button';b.style.cssText='display:inline-block;padding:0;border:0;background:none;cursor:zoom-in;margin:4px 4px 0 0';const im=make('img');im.src=m.url;im.alt='Foto anexada por '+comment.author;im.width=96;im.height=96;im.loading='lazy';im.decoding='async';im.style.cssText='object-fit:cover;border-radius:8px;display:block';b.setAttribute('aria-label','Ampliar foto de '+comment.author);b.append(im);b.onclick=()=>zoomCommentPhoto(m.url,im.alt);row.append(b);}bubble.append(row);}
+  window.OpyStickerText?.apply(cText,40);
   if(comment.likes){const n=make('span','❤ '+comment.likes,'comment-likes');n.setAttribute('aria-label',comment.likes+(comment.likes===1?' curtida':' curtidas'));bubble.append(n);}
   const bar=make('div',undefined,'comment-actions');
   const like=button(comment.liked?'Curtido':'Curtir',()=>change({action:'comment_like',postId:post.id,commentId:comment.id}),bar);like.className='comment-act'+(comment.liked?' is-on':'');like.setAttribute('aria-pressed',String(!!comment.liked));

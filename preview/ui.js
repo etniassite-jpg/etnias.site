@@ -320,21 +320,22 @@
     return catalogP;
   }
   const TOKEN = /\[([^\[\]\n]{1,40})\]/g;
-  const imgFor = (name, url) => { const im = el('img', 'opy-inline-sticker'); im.src = url; im.alt = 'Figurinha: ' + name; im.title = name; im.width = 48; im.height = 48; im.loading = 'lazy'; im.decoding = 'async'; return im; };
+  const imgFor = (name, url, size = 48) => { const im = el('img', 'opy-inline-sticker'); im.src = url; im.alt = 'Figurinha: ' + name; im.title = name; im.width = size; im.height = size; im.loading = 'lazy'; im.decoding = 'async'; return im; };
   // Texto puro -> fragmento. Nada de innerHTML: só nós de texto e <img>.
-  function richText(text) {
+  function richText(text, opts = {}) {
+    const size = Number(opts.size) > 0 ? Number(opts.size) : 48;
     const frag = document.createDocumentFragment(); const s = String(text ?? ''); let last = 0, m, pending = false;
     TOKEN.lastIndex = 0;
     while ((m = TOKEN.exec(s))) {
       const key = fold(m[1]); const url = catalog?.get(key) || BUILTIN[key];
       if (!url && catalog) continue;
       if (m.index > last) frag.append(s.slice(last, m.index));
-      if (url) frag.append(imgFor(m[1], url));
+      if (url) frag.append(imgFor(m[1], url, size));
       else { const span = el('span', 'opy-sticker-token', m[0]); span.dataset.sticker = m[1]; frag.append(span); pending = true; }
       last = m.index + m[0].length;
     }
     if (last < s.length) frag.append(s.slice(last));
-    if (pending) stickerMap().then(map => { for (const sp of document.querySelectorAll('span.opy-sticker-token')) { const url = map.get(fold(sp.dataset.sticker)); if (url) sp.replaceWith(imgFor(sp.dataset.sticker, url)); else sp.replaceWith(document.createTextNode(sp.textContent)); } });
+    if (pending) stickerMap().then(map => { for (const sp of document.querySelectorAll('span.opy-sticker-token')) { const url = map.get(fold(sp.dataset.sticker)); if (url) sp.replaceWith(imgFor(sp.dataset.sticker, url, size)); else sp.replaceWith(document.createTextNode(sp.textContent)); } });
     return frag;
   }
   // Cria o elemento já com o texto rico (atalho para make('p', texto)).

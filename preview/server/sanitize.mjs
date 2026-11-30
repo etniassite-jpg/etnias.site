@@ -7,11 +7,24 @@
 //  - um "<" que sobre colado a uma letra ("<scr", "x<y") ganha um espaço ("< scr"), para não poder abrir tag.
 // Texto comum ("a < b", "<3", "Tom & Jerry") passa intacto. Campos que não são texto de pessoa (senhas, códigos, tokens, sinalização
 // WebRTC, mídia em base64, SVG — que tem o svg-safe próprio) NÃO são tocados: alterá-los quebraria login, chamadas ou anexos.
+//
+// DOIS CONTEXTOS (UTAC1.1, Frente E): o mesmo texto precisa de réguas diferentes conforme onde vai ser usado.
+//  * sanitizeText(v)          → contexto ATRIBUTO/HTML (o de sempre). Um "<" colado a letra vira "< " mesmo sem ">" — é o que
+//                               impede "<img src=x" de abrir tag quando o valor cai num innerHTML.
+//  * sanitizeText(v, 'text')  → contexto TEXTO PURO de pessoa (renderizado com textContent). Segue o tokenizador do navegador:
+//                               só uma sequência com "<" + letra/"!"/"?" E um ">" de fecho é markup; "x<y", "a < b", "x<3" e
+//                               "2 < 3 < 4" ficam INTACTOS. "JavaScript: a linguagem" também fica: esquema só cai quando o ":" é
+//                               seguido de algo que não seja espaço (é endereço, não prosa).
 import { plainText } from './plain-text.mjs';
 
 const BLOCK_OPEN = /<\s*(script|style|iframe|object|embed|noscript|template)\b/gi;
 const TAG = /<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/i;
+// Tag completa (com ">" de fecho). Usada no modo texto: sem ">" o navegador não abre tag, devolve o "<" como texto.
+const TAG_SEQ = /<\/?[a-z!?][^<>]*>/gi;
 const SCHEME = /(?:java|vb|live)\s*script\s*:|data\s*:\s*text\/html/gi;
+// No modo texto o esquema só é perigoso quando cola no resto (javascript:alert(1)); "JavaScript: a linguagem" é prosa.
+const SCHEME_TEXT = /(?:java|vb|live)\s*script\s*:(?=[^\s]|$)/gi;
+const DATA_HTML = /data\s*:\s*text\/html/gi;
 const HANDLER = /\bon[a-z]{3,}\s*=/gi;
 const NAMED = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: ' ', colon: ':', tab: '\t', newline: '\n' };
 
@@ -45,41 +58,81 @@ function decodeEntities(s) {
   });
 }
 
-export function sanitizeText(value) {
-  if (typeof value !== 'string' || value === '') return value;
+function clean(value, plain) {
   let s = value;
   for (let i = 0; i < 6; i++) {
     const prev = s;
     s = stripBlocks(s);
-    s = plainText(s);
+    s = plain ? s.replace(TAG_SEQ, '') : plainText(s);
     // Só decodifica entidades quando isso revela marcação ativa — "Tom &amp; Jerry" fica como veio.
     if (s.includes('&')) {
       const decoded = decodeEntities(s);
       if (TAG.test(decoded) || (SCHEME.test(decoded) && !SCHEME.test(s))) s = decoded;
       SCHEME.lastIndex = 0;
     }
-    s = s.replace(SCHEME, '').replace(HANDLER, m => m.replace(/\s*=$/, ''));
+    s = s.replace(plain ? SCHEME_TEXT : SCHEME, '').replace(HANDLER, m => m.replace(/\s*=$/, ''));
+    if (plain) s = s.replace(DATA_HTML, '');
     if (s === prev) break;
   }
   // Resto de tag que não fechou ("<scr", "<img src=x" sem ">"): um espaço depois do "<" impede o navegador de abrir uma tag.
-  return s.replace(/<(?=[a-z!/?])/gi, '< ');
+  // No modo texto NÃO se aplica: é o que preserva "x<y" — e, sem ">", o navegador também não abre tag ali.
+  return plain ? s : s.replace(/<(?=[a-z!/?])/gi, '< ');
 }
 
-// Chaves cujo valor não é texto de pessoa e por isso não passa pela limpeza (nem o que estiver dentro delas).
-// 'next' é a senha nova do password_change (SEG4): limpá-la gravava outra senha e a pessoa não entrava mais.
-export const SKIP_KEYS = new Set(['password', 'newPassword', 'current', 'next', 'currentPassword', 'code', 'token', 'sdp', 'candidate', 'offer',
-  'answer', 'subscription', 'endpoint', 'data', 'svg', 'googleKey', 'key']);
+// mode 'text' = texto puro de pessoa (textContent). Qualquer outro valor mantém o comportamento de atributo/HTML de sempre.
+export function sanitizeText(value, mode) {
+  if (typeof value !== 'string' || value === '') return value;
+  return clean(value, mode === 'text');
+}
 
-export function sanitizeBody(value, depth = 0) {
+// Texto puro de pessoa, para quem preferir o nome explícito.
+export const sanitizePlainText = value => sanitizeText(value, 'text');
+
+// Chaves cujo valor não é texto de pessoa e por isso não passa pela limpeza (nem o que estiver dentro delas).
+// Cada uma com o motivo — a lista é auditada (UTAC1.1, Frente D); sem motivo, a chave não entra.
+export const SKIP_KEYS = new Set([
+  'password',        // senha em claro no registo/login — limpar mudaria a senha e ninguém entraria
+  'newPassword',     // par novo da troca de senha
+  'currentPassword', // par atual da troca de senha
+  'current',         // alias usado por password_change (o "atual")
+  'next',            // alias usado por password_change (o "novo") — SEG4: limpar gravava outra senha
+  'code',            // código de verificação/recuperação (alfabeto próprio, validado por igualdade)
+  'token',           // token de sessão, de recuperação e de push — opaco, comparado por igualdade
+  'googleKey',       // HMAC do e-mail Google (nunca o e-mail em claro) — opaco
+  'key',             // chave de push (p256dh/auth) e chaves internas de protocolo — opaco
+  'sdp',             // sinalização WebRTC: SDP é protocolo, não texto de pessoa
+  'candidate',       // sinalização WebRTC: candidato ICE
+  'offer',           // sinalização WebRTC: oferta
+  'answer',          // sinalização WebRTC: resposta
+  'subscription',    // objeto de inscrição push (endpoint + keys)
+  'endpoint',        // URL do endpoint de push
+  'svg',             // SVG tem sanitizador próprio (svg-safe.mjs) — aqui só se corromperia o desenho
+]);
+
+// 'data' saiu da lista acima de propósito (UTAC1.1): era o único skip que escondia TEXTO de pessoa (submissions.data e
+// pedidos da IARA usam a chave). Agora só escapa quando é, de facto, binário — base64 de imagem/áudio/vídeo — porque
+// limpar bytes corrompe o anexo. Qualquer outro valor em 'data' é tratado como texto normal.
+export const isBinaryBlob = v => typeof v === 'string' && (/^data:[^,]*;base64,/i.test(v) || (v.length >= 200 && /^[A-Za-z0-9+/\r\n=]+$/.test(v)));
+
+// Chaves que PRECISAM de limpeza mesmo quando o nome sugere "metadado". Não é usada para decidir nada: existe para o teste
+// e para quem lê o código saber que estas nunca podem entrar em SKIP_KEYS (nome de arquivo vira alt text, legenda é texto
+// de pessoa, alt é descrição de imagem, bio/título/descrição são texto livre).
+export const SIM_SANITIZE = new Set(['name', 'caption', 'alt', 'text', 'bio', 'title', 'description', 'synopsis', 'subject', 'body', 'reason', 'message', 'location', 'username']);
+
+export function sanitizeBody(value, depth = 0, textKeys = null) {
   if (depth > 12 || !value || typeof value !== 'object') return value;
   if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) value[i] = typeof value[i] === 'string' ? sanitizeText(value[i]) : sanitizeBody(value[i], depth + 1);
+    for (let i = 0; i < value.length; i++) value[i] = typeof value[i] === 'string' ? sanitizeText(value[i]) : sanitizeBody(value[i], depth + 1, textKeys);
     return value;
   }
   for (const k of Object.keys(value)) {
     if (SKIP_KEYS.has(k)) continue;
     const v = value[k];
-    value[k] = typeof v === 'string' ? sanitizeText(v) : sanitizeBody(v, depth + 1);
+    if (k === 'data' && isBinaryBlob(v)) continue;
+    // textKeys é opt-in: sem ela, o comportamento é exatamente o de antes. Quem quiser o contexto texto puro num campo
+    // (body.text de post, comentário, bio, nome…) passa a lista — a decisão de ligar isso no hook é do operador.
+    const plain = !!textKeys && (textKeys.has ? textKeys.has(k) : textKeys.includes?.(k));
+    value[k] = typeof v === 'string' ? sanitizeText(v, plain ? 'text' : undefined) : sanitizeBody(v, depth + 1, textKeys);
   }
   return value;
 }

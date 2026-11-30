@@ -1,6 +1,6 @@
 // LGPD (art. 18): exportação dos dados da própria pessoa, consentimentos e eliminação definitiva da conta.
 // RASCUNHO técnico: os textos jurídicos e os prazos precisam de revisão de advogado antes de valerem como compromisso.
-import { ownMediaIds } from './post-media.mjs';
+import { ownMediaIds, commentMediaIds } from './post-media.mjs';
 
 export const TERMS_VERSION = '2026-11-rascunho';
 const key = id => `id:${id}`;
@@ -80,12 +80,18 @@ export function purgeAccount(state, accountId) {
   const gone = new Set(), recordings = [];
   state.posts = (state.posts || []).filter(p => {
     if (p.authorId !== accountId) return true;
-    gone.add(p.id); if (p.live) recordings.push(p.id); ownMediaIds(p).forEach(m => media.add(m)); return false;
+    // As fotos dos comentários da publicação vão com ela: sem post não há comentário, logo não há a quem servir o arquivo.
+    gone.add(p.id); if (p.live) recordings.push(p.id); ownMediaIds(p).forEach(m => media.add(m)); commentMediaIds(p.comments).forEach(m => media.add(m)); return false;
   });
   for (const p of state.posts) {
     if (p.repostOf && (gone.has(p.repostOf.id) || p.repostOf.authorKey === me)) p.repostOf = { id: p.repostOf.id, author: 'Conta excluída', authorKey: '', createdAt: p.repostOf.createdAt, text: '', removed: true };
     if (p.comments) {
-      p.comments = p.comments.filter(c => c.authorKey !== me);
+      // O comentário que sai leva a foto dele (MEGA-UTAC3: c.media[{id,kind,name}]) — fica sem dono depois da exclusão.
+      p.comments = p.comments.filter(c => {
+        if (c.authorKey !== me) return true;
+        commentMediaIds([c]).forEach(m => media.add(m));
+        return false;
+      });
       for (const c of p.comments) if (Array.isArray(c.likes)) c.likes = withoutId(c.likes, me);
     }
     if (p.reactions) delete p.reactions[accountId];
@@ -140,6 +146,21 @@ export function purgeAccount(state, accountId) {
   state.submissions = (state.submissions || []).filter(s => s.authorId !== accountId);
   state.iaraTickets = (state.iaraTickets || []).filter(t => t.ownerId !== accountId);
   state.usernameHistory = (state.usernameHistory || []).filter(h => h.accountId !== accountId);
+  // Eventos e filmes de membro (MEGA-UTAC4). Saem os que a pessoa criou; eventos não têm capa hoje (só texto, local e datas —
+  // por isso a coleta de capa é defensiva), filmes têm cover {id,kind,name}. Nas listas dos outros ela deixa de constar.
+  state.events = (state.events || []).filter(x => {
+    if (x.creatorId !== accountId) { if (Array.isArray(x.going)) x.going = withoutId(x.going, accountId); return true; }
+    for (const id of [x.cover?.id, x.coverId, x.media?.id]) if (id) media.add(id);
+    return false;
+  });
+  state.films = (state.films || []).filter(x => {
+    if (x.creatorId !== accountId) return true;
+    for (const id of [x.cover?.id, x.coverId, x.poster?.id]) if (id) media.add(id);
+    return false;
+  });
+  // Pagamentos (MEGA-UTAC4): os que a pessoa fez saem. O agregado arrecadado (coletasArrecadado/mercadoPago) é valor por
+  // campanha/anúncio, não dado pessoal, e fica — mas a cobrança em si carrega payerId, método e histórico: vai inteira.
+  state.payments = (state.payments || []).filter(p => p.payerId !== accountId);
   // O log de moderação grava o autor como chave "id:<uuid>" (keyOf em admin.mjs), não como o ID puro.
   for (const e of state.adminLog || []) { if (e.by === me || e.by === accountId) { e.by = ''; e.byName = 'Conta excluída'; } if (e.target === name) e.target = 'Conta excluída'; }
   // SEG4: o que ainda guardava o ID. Progresso de trilhas e sugestões dispensadas (por ID), silenciados (por chave) — os da pessoa

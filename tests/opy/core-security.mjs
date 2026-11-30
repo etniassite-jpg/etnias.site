@@ -122,7 +122,9 @@ test('SQLite: schema.sql cria users/posts/dms e migrateRelational leva os dados 
   const db = new DatabaseSync(':memory:');
   await applySchema(db);
   const tabelas = db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(r => r.name);
-  assert.deepEqual(tabelas, ['dms', 'posts', 'users']);
+  // Lista exata virou "contém": o UTAC1.1 (Frente C) estendeu o schema com as 11 tabelas de UTAC3/UTAC4 — a lista completa é
+  // verificada em tests/opy/utac1-1.mjs. Aqui basta garantir que o esqueleto original continua a ser criado.
+  for (const t of ['dms', 'posts', 'users']) assert.ok(tabelas.includes(t), `falta a tabela ${t}`);
   const data = {
     accounts: [{ id: 'u1', username: 'ana', name: 'Ana', password: '$2b$hash', createdAt: 1, bio: 'oi' }, { id: 'u2', username: 'beto', name: 'Beto', role: 'admin', createdAt: 2 }],
     posts: [{ id: 'p1', authorId: 'u1', text: 'Olá', createdAt: 3, comments: [] }, { id: 'p2', authorId: 'sumiu', text: 'legado', createdAt: 4 }],

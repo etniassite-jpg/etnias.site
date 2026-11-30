@@ -53,6 +53,7 @@ syncMobileView();
 function button(label, fn, parent) { const b=node('button',label,'preview-secondary');b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){status(e.message);if($('#chat-dialog').open)$('#chat-dialog-error').textContent=e.message;}finally{b.disabled=false;}};parent.append(b);return b; }
 async function request(body, params={}) {
  const url='/api/community?'+new URLSearchParams({view:'chat',key,...params});
+ if(body?.media?.data)return upload(url,body);
  const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),20000);
  try {
   const response=await fetch(url,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',signal:controller.signal,...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,chatView:true,viewKey:key})}:{})});
@@ -62,6 +63,21 @@ async function request(body, params={}) {
   return json;
  } catch(e) { if(e.name==='AbortError'||e instanceof TypeError)throw Error('Sem resposta da conexão. Seu rascunho continua aqui.');throw e; }
  finally {clearTimeout(timeout);}
+}
+// MEGA-UTAC3 B: anexo vai por XHR para mostrar o progresso real do envio em #chat-progress (mesmos erros e mesmo 401 do fetch).
+function upload(url, body) {
+ const bar=$('#chat-progress');
+ return new Promise((resolve,reject)=>{
+  const xhr=new XMLHttpRequest();xhr.open('POST',url);xhr.withCredentials=true;xhr.timeout=120000;xhr.setRequestHeader('Content-Type','application/json');
+  const done=()=>{if(bar){bar.hidden=true;bar.value=0;}};
+  if(bar){bar.hidden=false;bar.removeAttribute('value');}
+  xhr.upload.onprogress=e=>{if(bar&&e.lengthComputable){bar.value=Math.round(e.loaded/e.total*100);status('Enviando anexo… '+bar.value+'%');}};
+  xhr.onload=()=>{done();let json={};try{json=JSON.parse(xhr.responseText||'{}');}catch{}
+   if(xhr.status===401){location.href='/entrar/?next='+encodeURIComponent(location.pathname+location.search);return reject(Error('Entre novamente.'));}
+   if(xhr.status<200||xhr.status>=300)return reject(Error(json.error||'Não foi possível concluir. Tente novamente.'));resolve(json);};
+  xhr.onerror=xhr.ontimeout=xhr.onabort=()=>{done();reject(Error('Sem resposta da conexão. Seu rascunho continua aqui.'));};
+  xhr.send(JSON.stringify({...body,chatView:true,viewKey:key}));
+ });
 }
 async function action(body) { const current=key,version=++generation;loading=true;try{const next=await request(body);if(current===key&&version===generation){data=next;older=false;render();}}finally{if(version===generation)loading=false;} }
 function dialog(title, build) { if($('#chat-sheet').open)$('#chat-sheet').close();$('#chat-dialog-title').textContent=title;const box=$('#chat-dialog-body');box.replaceChildren();box.className='';$('#chat-dialog-error').textContent='';build(box);if(!$('#chat-dialog').open)$('#chat-dialog').showModal(); }
@@ -116,7 +132,7 @@ function message(m, showDay) {
  const bubble=node('div',undefined,'chat-bubble'+(m.own?' is-mine':''));
  if(data?.selected?.group&&!m.own)bubble.append(node('strong',m.fromName,'chat-author'));
  if(m.reply)bubble.append(node('blockquote',(m.reply.name?m.reply.name+': ':'')+m.reply.text));
- if(m.deleted||m.text)bubble.append(node('p',m.deleted?'Mensagem apagada':m.text,m.deleted?'is-deleted':undefined));
+ if(m.deleted||m.text){const p=node('p',m.deleted?'Mensagem apagada':m.text,m.deleted?'is-deleted':undefined);bubble.append(p);if(!m.deleted)window.OpyStickerText?.apply(p,64);}
  if(m.sticker){const im=node('img',undefined,'chat-sticker');im.src=m.sticker.url;im.alt='Figurinha: '+m.sticker.name;im.width=128;im.height=128;im.loading='lazy';bubble.append(im);}
  media(m.media,bubble);article.append(bubble);
  const meta=node('div',undefined,'chat-meta');
@@ -223,7 +239,7 @@ function render() {
  paintNotice(selected);
  $('#chat-form').hidden=!selected||!selected.canSend||selected.relation==='request_in';
  // Para quem ainda não aceitou: só texto, sem anexo nem áudio.
- const textOnly=selected?.relation==='none';$('#chat-plus').hidden=textOnly;$('#chat-voice').hidden=textOnly;
+ const textOnly=selected?.relation==='none';$('#chat-plus').hidden=textOnly;$('#chat-voice').hidden=textOnly;for(const q of document.querySelectorAll('.chat-quick'))q.hidden=textOnly;
  const log=$('#chat-log');const signature=JSON.stringify(data.messages);
  if(log.dataset.signature!==signature){const nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;const scroll=log.scrollTop,height=log.scrollHeight;log.dataset.signature=signature;const existing=new Map([...document.querySelectorAll('#chat-log [data-message]')].map(el=>[el.dataset.message,el]));
  const ids=new Set(data.messages.map(m=>m.id));for(const [id,el] of existing)if(!ids.has(id))el.remove();
@@ -274,13 +290,13 @@ $('#chat-text').addEventListener('input',()=>{
  }
 });
 // Enter envia em teclado físico; no celular Enter quebra linha.
-$('#chat-text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){e.preventDefault();send();}});
+$('#chat-text').addEventListener('keydown',e=>{if(document.querySelector('.opy-mention-list'))return;/* MEGA-UTAC3 C: com a lista de @ aberta, Enter escolhe a pessoa (preview.js) em vez de enviar */if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){e.preventDefault();send();}});
 $('#chat-form').onsubmit=e=>{e.preventDefault();send();};
 $('#chat-find').oninput=render;$('#chat-archives').onchange=render;
 $('#chat-search-form').onsubmit=async e=>{e.preventDefault();query=$('#chat-search').value;older=false;await refresh(true);};
 $('#chat-plus').onclick=()=>$('#chat-sheet').showModal();
 $('#chat-sheet').addEventListener('click',e=>{if(e.target===$('#chat-sheet'))$('#chat-sheet').close();});
-for(const b of document.querySelectorAll('[data-pick]'))b.onclick=()=>{const input=$('#chat-file');input.accept=accepts[b.dataset.pick];if(b.dataset.pick==='camera')input.setAttribute('capture','environment');else input.removeAttribute('capture');$('#chat-sheet').close();input.click();};
+for(const b of document.querySelectorAll('[data-pick]'))b.onclick=()=>{const input=$('#chat-file');input.accept=accepts[b.dataset.pick];if(b.dataset.pick==='camera')input.setAttribute('capture','environment');else input.removeAttribute('capture');if($('#chat-sheet').open)$('#chat-sheet').close();input.click();};
 $('#chat-file').onchange=async e=>{const current=key,version=++fileGeneration;try{const file=e.target.files[0];if(file){const result=await fileData(file);if(current!==key||version!==fileGeneration)return;attachment=result;}paintDraft();}catch(error){if(current===key)status(error.message);}};
 // Seletor completo de emojis (preview.js, mesmo das publicações e comentários).
 $('#chat-emoji').onclick=()=>dialog('Figurinhas',box=>{if(!window.OpyStickers){status('As figurinhas não carregaram. Recarregue a página.');return;}window.OpyStickers.open(box,async st=>{$('#chat-dialog').close();const current=key;try{await action({action:'dm',toKey:current,text:'',stickerId:st.id,clientId:crypto.randomUUID()});}catch(error){status(error.message);}});});
@@ -357,7 +373,21 @@ window.addEventListener('opy:call-ended',()=>refresh());
 // shortcut: polling com a tela visível serve à homologação; migrar para eventos (SSE na VPS) antes de ampliar o público.
 // U-10: consulta periódica com freio: pausa em segundo plano e espaça as consultas quando a pessoa está parada (4x depois de 5 min; dobra no modo economia de dados).
 const opyEvery=(fn,ms)=>{let act=Date.now(),n=0;['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{act=Date.now();},{passive:true}));return setInterval(()=>{if(document.hidden)return;const idle=Date.now()-act,every=(idle<60000?1:idle<300000?2:4)*(document.documentElement.dataset.saver==='on'?2:1);if(++n%every===0||every===1)fn();},ms);};
-opyEvery(()=>{if(!$('#chat-dialog').open&&!$('#chat-sheet').open)refresh();},4000);
+// MEGA-UTAC3 D: 4 s -> 15 s (temporário) para aliviar o servidor até o WebSocket (Pusher) entrar; o freio por inatividade continua.
+const CHAT_POLL_MS=15000;
+opyEvery(()=>{if(!$('#chat-dialog').open&&!$('#chat-sheet').open)refresh();},CHAT_POLL_MS);
+// MEGA-UTAC3 D: esqueleto do tempo real. NÃO é chamado: falta configurar o Pusher (chave, cluster, canal privado com auth no servidor).
+// Quando ligar: carregar o SDK, chamar initWebSocket({key,cluster,authEndpoint}) e, conectado, espaçar ainda mais o polling.
+function initWebSocket(config={}) {
+ const cfg={enabled:false,key:'',cluster:'',authEndpoint:'/api/realtime/auth',channel:'private-chat-'+(key||''),...config};
+ if(!cfg.enabled||!cfg.key||!window.Pusher)return null;
+ const client=new window.Pusher(cfg.key,{cluster:cfg.cluster,channelAuthorization:{endpoint:cfg.authEndpoint,transport:'ajax'}});
+ const channel=client.subscribe(cfg.channel);
+ channel.bind('message',()=>refresh());channel.bind('typing',()=>refresh());
+ client.connection.bind('state_change',s=>{document.documentElement.dataset.realtime=s.current;});
+ return {client,channel,close:()=>{client.unsubscribe(cfg.channel);client.disconnect();}};
+}
+window.OpyRealtime={initWebSocket};
 // Mensagem sugerida por outra tela (ex.: "Tenho interesse" no Mercado): só preenche o campo; quem envia é a pessoa.
 try{const d=JSON.parse(sessionStorage.getItem('opy_chat_draft')||'null');sessionStorage.removeItem('opy_chat_draft');if(d&&d.key===key&&typeof d.text==='string'){$('#chat-text').value=d.text.slice(0,1000);grow();}}catch{}
 refresh();

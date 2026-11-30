@@ -44,11 +44,14 @@ $chatIcon = function ($name) {
    <p id="chat-status" role="status">Conectando…</p><div id="chat-retry"></div>
    <form id="chat-form" hidden>
     <div id="chat-reply"></div><p id="chat-attachment"></p>
+    <progress id="chat-progress" max="100" value="0" aria-label="Enviando anexo" hidden></progress>
     <div id="chat-recording" class="chat-recording" hidden><span class="chat-rec-dot" aria-hidden="true"></span><span id="chat-rec-time" class="chat-rec-time" role="timer">0:00</span><span class="chat-rec-label">Gravando</span><button type="button" id="chat-rec-cancel" class="chat-rec-cancel">Cancelar</button></div>
     <div class="chat-compose-row">
-     <button id="chat-plus" type="button" class="chat-icon-btn" aria-label="Anexar foto, vídeo ou arquivo" title="Anexar foto, vídeo ou arquivo" aria-haspopup="dialog" aria-controls="chat-sheet"><?php echo $chatIcon('plus'); ?></button>
+     <button id="chat-plus" type="button" class="chat-icon-btn" aria-label="Mais opções: câmera, áudio do aparelho e figurinhas" title="Mais opções" aria-haspopup="dialog" aria-controls="chat-sheet"><?php echo $chatIcon('more'); ?></button>
+     <button type="button" class="chat-icon-btn chat-quick" data-pick="document" aria-label="Enviar arquivo (PDF, TXT)" title="Enviar arquivo"><?php echo $chatIcon('file'); ?></button>
+     <button type="button" class="chat-icon-btn chat-quick" data-pick="gallery" aria-label="Enviar foto ou vídeo" title="Enviar foto ou vídeo"><?php echo $chatIcon('video'); ?></button>
      <div class="chat-input-pill">
-      <label for="chat-text" class="opy-sr-only">Sua mensagem</label><textarea id="chat-text" maxlength="2000" rows="1" placeholder="Mensagem"></textarea>
+      <label for="chat-text" class="opy-sr-only">Sua mensagem</label><textarea id="chat-text" maxlength="2000" rows="1" placeholder="Mensagem" data-mentions autocomplete="off"></textarea>
       <button id="chat-voice" type="button" class="chat-mic" aria-label="Gravar áudio" aria-pressed="false"><?php echo $chatIcon('microphone'); ?></button>
      </div>
      <button id="chat-send" class="chat-send" type="submit" aria-label="Enviar"><?php echo $chatIcon('send'); ?></button>

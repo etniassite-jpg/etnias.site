@@ -66,6 +66,11 @@ function postBudget(state, me) {
 // Índice id da mídia -> publicações, refeito quando a lista de publicações muda (tamanho, primeira ou última). Mídia de publicação não muda
 // depois de criada; cada resultado ainda é conferido antes de ser entregue.
 const mediaIndexes = new WeakMap();
+// MEGA-UTAC3 A: foto anexada a comentário — quem vê a publicação vê a foto.
+function commentMedia(state, me, id) {
+  for (const p of state.posts) for (const c of p.comments || []) { const m = (c.media || []).find(x => x.id === id); if (m) return visible(p, me, state) ? { kind: 'image', name: m.name || 'foto' } : null; }
+  return null;
+}
 function postsWithMedia(state, id) {
   let entry = mediaIndexes.get(state.posts);
   if (!entry || entry.size !== state.posts.length || entry.first !== state.posts[0] || entry.last !== state.posts.at(-1)) {
@@ -232,7 +237,7 @@ function projectPost(p, me, state, ctx) {
     repostOf: p.repostOf ? { ...p.repostOf, media: mapMedia(p.repostOf.media), file: mapMedia(p.repostOf.file), images: p.repostOf.photos?.length > 1 ? p.repostOf.photos.map(m => `/api/media?id=${m.id}`) : p.repostOf.images || [], photos: undefined } : null,
     reactions: Object.fromEntries(ctx.reactionIds.map(r => [r, Object.values(p.reactions || {}).filter(v => v === r).length])), reaction: p.reactions?.[me.id] || '',
     reactedBy: reactorNames(p, me, ctx),
-    comments: (p.comments || []).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), text: c.text, sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
+    comments: (p.comments || []).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), text: c.text, media: (c.media || []).map(m => ({ id: m.id, name: m.name, url: `/api/media?id=${m.id}` })), sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
       parentId: c.parentId || '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), own: c.authorKey === ctx.myKey })),
     editedAt: p.editedAt || 0, saved: (p.saves || []).includes(me.id),
     poll: p.poll ? { options: p.poll.options, counts: p.poll.options.map((_, i) => Object.values(p.poll.votes).filter(v => v === i).length), voted: p.poll.votes[me.id] ?? null } : null
@@ -618,7 +623,7 @@ export default async function handler(req, res) {
         const story = (state.stories || []).find(item => item.expiresAt > Date.now() && item.media?.id === id && (!item.authorId || item.authorId === me.id || profileAccess(state, me.id, item.authorId) === 'full'));
         // Foto de perfil e capa são visíveis para quem está na rede, como em qualquer rede social.
         const profileOwner = (state.accounts || []).find(a => a.avatarId === id || a.coverId === id);
-        const named = (extrasMedia(state, id)) || pageMedia(state, id) || profileOwner ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id));
+        const named = (extrasMedia(state, id)) || pageMedia(state, id) || profileOwner ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || commentMedia(state, me, id) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         const media = await readMedia(id);
         if (!media || media.statusCode !== 200) fail(404, 'Anexo não encontrado.');
@@ -794,6 +799,13 @@ export default async function handler(req, res) {
     }
     if (pageUploadActions.includes(body.action)) upload = await pagesPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (extrasUploadActions.includes(body.action)) upload = await extrasPrepareUpload(body, signedIn, { mediaInput, saveMedia });
+    // MEGA-UTAC3 A: comentário aceita `media` (até 4 fotos, mesmo formato inline das outras ações); salvas antes da escrita e apagadas se a ação falhar.
+    if (body.action === 'comment' && body.media != null) {
+      if (!Array.isArray(body.media) || body.media.length > 4) fail(400, 'Escolha até 4 fotos por comentário.');
+      photoUploads = body.media.map(mediaInput).filter(Boolean);
+      if (photoUploads.some(p => p.kind !== 'image')) fail(400, 'No comentário, as fotos precisam ser PNG, JPG, GIF ou WebP.');
+      for (const p of photoUploads) await saveMedia(p.id, p.bytes, p.type);
+    }
     if (body.action === 'dm') {
       upload = mediaInput(body.media);
       if (upload) await saveMedia(upload.id, upload.bytes, upload.type);
@@ -1007,14 +1019,14 @@ export default async function handler(req, res) {
             if (body.replyTo) { const parent = post.comments.find(c => c.id === body.replyTo); if (!parent) fail(404, 'Comentário não encontrado.'); parentId = parent.parentId || parent.id; }
             const sticker = body.stickerId ? stickerById(state, String(body.stickerId)) : null;
             if (body.stickerId && !sticker) fail(404, 'Figurinha não encontrada.');
-            const comment = { id: randomUUID(), author: me.name, authorKey: `id:${me.id}`, text: sticker && !String(body.text || '').trim() ? '' : text(plainText(body.text), 500), createdAt: Date.now(), ...(sticker ? { sticker: { id: sticker.id, mediaId: sticker.mediaId, name: sticker.name } } : {}), ...(parentId ? { parentId } : {}) };
+            const comment = { id: randomUUID(), author: me.name, authorKey: `id:${me.id}`, text: (sticker || photoUploads.length) && !String(body.text || '').trim() ? '' : text(plainText(body.text), 500), createdAt: Date.now(), ...(photoUploads.length ? { media: photoUploads.map(p => ({ id: p.id, kind: 'image', name: p.name })) } : {}), ...(sticker ? { sticker: { id: sticker.id, mediaId: sticker.mediaId, name: sticker.name } } : {}), ...(parentId ? { parentId } : {}) };
             post.comments.push(comment);
             const to = [post.authorId, idOf(post.comments.find(c => c.id === parentId)?.authorKey)].filter(id => id && id !== me.id);
-            if (to.length) pushNotice = { to, payload: { title: `${me.name} comentou`, body: comment.text.slice(0, 120), href: `/#post-${post.id}`, tag: `post-${post.id}` } };
+            if (to.length) pushNotice = { to, payload: { title: `${me.name} comentou`, body: (comment.text || 'Foto').slice(0, 120), href: `/#post-${post.id}`, tag: `post-${post.id}` } };
             const tagged = mentionsIn(state, comment.text, me.id).filter(id => visible(post, { id }, state));
             if (tagged.length) comment.mentions = tagged;
             const onlyTagged = tagged.filter(id => !to.includes(id));
-            if (onlyTagged.length) mentionNotice = { to: onlyTagged, payload: { title: `${me.name} mencionou você`, body: comment.text.slice(0, 120), href: `/#post-${post.id}`, tag: `post-${post.id}` } };
+            if (onlyTagged.length) mentionNotice = { to: onlyTagged, payload: { title: `${me.name} mencionou você`, body: (comment.text || 'Foto').slice(0, 120), href: `/#post-${post.id}`, tag: `post-${post.id}` } };
           }
           break;
         case 'comment_like': {

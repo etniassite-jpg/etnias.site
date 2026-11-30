@@ -98,3 +98,31 @@ test('integração (SEG4): purge limpa reviewedBy, inviteLinks.createdBy e histo
   assert.equal(s.communities[0].history[1].who, `id:${B}`, 'o histórico do terceiro não é tocado');
   assert.equal(s.communities[0].history[0].who, 'Conta excluída');
 });
+
+test('integração (SEG4-2): requestAnswers e estado da i18n também saem na purga', () => {
+  const s = state();
+  s.communities = [{ id: 'c1', name: 'Comu', members: [`id:${A}`, `id:${B}`], pendingRequests: [`id:${A}`],
+    requestAnswers: { [`id:${A}`]: { answers: ['Sou parente da Dona Comu', 'Guarani'], at: 1 }, [`id:${B}`]: { answers: ['oi'], at: 2 } },
+    inviteLinks: [], history: [] }];
+  s.i18n = { approved: {}, translators: { [A]: { langs: ['gn'] }, [B]: { langs: ['en'] } },
+    suggestions: [{ id: 's1', by: `id:${A}`, byName: 'Ana', reviewedBy: 'Ana', status: 'aprovada' },
+                  { id: 's2', by: `id:${B}`, byName: 'Beto', reviewedBy: 'Ana', status: 'pendente' }] };
+  purgeAccount(s, A);
+  const dump = JSON.stringify(s);
+  assert.equal(dump.includes(A), false, 'UUID sobreviveu em requestAnswers/translators/suggestions');
+  assert.deepEqual(Object.keys(s.communities[0].requestAnswers), [`id:${B}`], 'respostas de entrada da pessoa ficaram (texto sensível)');
+  assert.equal(s.i18n.translators[A], undefined);
+  assert.equal(s.i18n.translators[B].langs[0], 'en', 'tradutor de terceiro foi apagado');
+  assert.equal(s.i18n.suggestions[0].byName, 'Conta excluída');
+  assert.equal(s.i18n.suggestions[1].byName, 'Beto', 'sugestão de terceiro foi reescrita');
+  assert.equal(s.i18n.suggestions[0].reviewedBy, 'Conta excluída', 'nome único: a revisão fica sem autor');
+});
+
+test('integração (SEG4-2): homónimo — a purga não apaga o registo de moderação de outra pessoa', () => {
+  const C = 'c2222222-1111-4111-8111-111111111111';
+  const s = { accounts: [{ id: A, name: 'Ana Silva' }, { id: C, name: 'Ana Silva' }], posts: [],
+    adminLog: [{ id: 'l1', by: `id:${C}`, byName: 'Ana Silva', target: 'Outra Pessoa', action: 'Suspensão', reason: 'motivo' }] };
+  purgeAccount(s, A);
+  assert.equal(s.adminLog[0].byName, 'Ana Silva', 'homónimo: o nome de quem moderou foi apagado por engano');
+  assert.equal(s.adminLog[0].reason, 'motivo');
+});

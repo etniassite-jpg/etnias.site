@@ -76,6 +76,9 @@ export function purgeAccount(state, accountId) {
   const me = key(accountId);
   const media = new Set([account.avatarId, account.coverId].filter(Boolean));
   const name = account.name;
+  // SEG4-2: campos que guardam NOME (não ID) só podem ser reescritos se o nome identificar uma única conta — senão a
+  // purga apagava o registo de moderação de um homónimo.
+  const uniqueName = (state.accounts || []).filter(a => a.name === name).length <= 1;
 
   const gone = new Set(), recordings = [];
   // Fotos de comentário que saem: só vão para a remoção se nenhuma outra publicação continuar a usá-las (SEG4: foto
@@ -145,6 +148,9 @@ export function purgeAccount(state, accountId) {
     // O registo da comunidade fica; a pessoa deixa de estar identificada.
     for (const l of c.inviteLinks || []) if (l.createdBy === me || l.createdBy === accountId) l.createdBy = '';
     for (const h of c.history || []) if (h.who === me || h.who === accountId) h.who = 'Conta excluída';
+    // SEG4-2: as respostas ao pedido de entrada (communities.mjs:385) são texto livre — povo, aldeia, parentesco —
+    // e ficam chaveadas pelo "id:<uuid>". Só eram apagadas se o pedido fosse aprovado/recusado, nunca na purga.
+    if (c.requestAnswers) { delete c.requestAnswers[me]; delete c.requestAnswers[accountId]; }
   }
   for (const g of state.chatGroups || []) {
     for (const f of ['members', 'admins', 'invited']) if (Array.isArray(g[f])) g[f] = withoutId(g[f], me);
@@ -177,6 +183,15 @@ export function purgeAccount(state, accountId) {
   state.submissions = (state.submissions || []).filter(s => s.authorId !== accountId);
   state.iaraTickets = (state.iaraTickets || []).filter(t => t.ownerId !== accountId);
   state.usernameHistory = (state.usernameHistory || []).filter(h => h.accountId !== accountId);
+  // SEG4-2: traduções. O estado da i18n é chaveado por ID (translators) e as sugestões guardam by/byName e o nome de
+  // quem revisou (i18n.mjs:109). O `delete holder[accountId]` de baixo apagava state.i18n[uuid], que nunca existe.
+  if (state.i18n) {
+    if (state.i18n.translators) delete state.i18n.translators[accountId];
+    for (const sug of state.i18n.suggestions || []) {
+      if (sug.by === me || sug.by === accountId) { sug.by = ''; sug.byName = 'Conta excluída'; }
+      if (sug.reviewedBy === name && uniqueName) sug.reviewedBy = 'Conta excluída';
+    }
+  }
   // Eventos e filmes de membro (MEGA-UTAC4). Saem os que a pessoa criou; eventos não têm capa hoje (só texto, local e datas —
   // por isso a coleta de capa é defensiva), filmes têm cover {id,kind,name}. Nas listas dos outros ela deixa de constar.
   state.events = (state.events || []).filter(x => {
@@ -215,8 +230,10 @@ export function purgeAccount(state, accountId) {
     // mas sem identificar a pessoa.
     for (const f of ['byName', 'target', 'excerpt', 'reason']) {
       if (typeof e[f] !== 'string' || !e[f]) continue;
+      // target/byName são nomes de OUTRAS pessoas quando o autor é terceiro — só se tocam se o nome for inequívoco.
+      if ((f === 'target' || f === 'byName') && !uniqueName) continue;
       let v = e[f];
-      if (name.length > 1) v = v.split(name).join('Conta excluída');
+      if (name.length > 1 && uniqueName) v = v.split(name).join('Conta excluída');
       v = v.split(accountId).join('').split(accountId.toUpperCase()).join('');
       e[f] = v;
     }

@@ -17,7 +17,7 @@ import { recordConsent, sensitiveChange, purgeAccount, dueForPurge, TERMS_VERSIO
 import { chatActions, chatSnapshot, chatAction, chatMedia } from './chat.mjs';
 import { callActions, callAction, callsView, settleCalls } from './calls.mjs';
 import { groupCallActions, groupCallAction, groupCallsView, settleGroupCalls } from './groupcalls.mjs';
-import { adminActions, adminAction, adminView, announcementsFor, roleOf, isSuspended, suspensionMessage } from './admin.mjs';
+import { adminActions, adminAction, adminView, announcementsFor, roleOf, isSuspended, suspensionMessage, log } from './admin.mjs';
 import { i18nActions, i18nAction, i18nView, i18nFor } from './i18n.mjs';
 import { pushActions, pushAction, sendPush, pushPublicKey } from './push.mjs';
 import { liveActions, liveAction, liveAuth, liveEnabled, settleLives, projectLive, attachRecordings, recordingFile, liveView, liveNow } from './live.mjs';
@@ -204,7 +204,14 @@ function feedContext(state, me) {
     reactionIds: reactionIds(state),
     followed: new Set(Array.isArray(state.follows?.[me.id]) ? state.follows[me.id] : []),
     friends: new Set(state.friends?.[myKey] || []),
-    accountsById: new Map((state.accounts || []).map(a => [a.id, a]))
+    accountsById: new Map((state.accounts || []).map(a => [a.id, a])),
+    // P1-3/P2-9: contas com exclusão pedida (carência de 30 dias) OU desativadas — o texto dos dois diálogos promete
+    // que perfil e comentários saem da rede. Os posts delas já não são visíveis (rules.inactive → 'none'); os
+    // comentários e o nome nas reacções passam a seguir a mesma regra.
+    // A EQUIPA não é filtrada: se o comentário não chega ao feed dela, também não chega o id e o botão de apagar —
+    // a moderação ficava cega precisamente nas contas desativadas (medido na Ronda 2). Privacidade vale para pares.
+    hiddenKeys: ['admin', 'moderator'].includes(roleOf(me)) ? new Set()
+      : new Set((state.accounts || []).filter(a => a.deletionRequestedAt || a.deactivatedAt).map(a => `id:${a.id}`))
   };
 }
 const avatarOfKey = (ctx, key) => String(key || '').startsWith('id:') ? personAvatar(ctx.accountsById.get(key.slice(3))) : '';
@@ -212,7 +219,8 @@ const avatarOfKey = (ctx, key) => String(key || '').startsWith('id:') ? personAv
 function reactorNames(p, me, ctx) {
   const ids = Object.entries(p.reactions || {}).filter(([, r]) => r).map(([id]) => id);
   const names = ids.includes(me.id) ? ['você'] : [];
-  for (const id of ids) { if (names.length >= 3) break; if (id === me.id) continue; const name = ctx.accountsById.get(id)?.name; if (name) names.push(name); }
+  // P1-3: o nome de quem pediu exclusão (ou desativou a conta) não pode aparecer nas reacções de outra pessoa.
+  for (const id of ids) { if (names.length >= 3) break; if (id === me.id) continue; if (ctx.hiddenKeys?.has(`id:${id}`)) continue; const name = ctx.accountsById.get(id)?.name; if (name) names.push(name); }
   return names;
 }
 // @usuario no texto marca a pessoa: guarda o id (o usuário pode mudar depois). Só contas que existem, até 10 por texto.
@@ -231,6 +239,10 @@ function mentionKeys(ids, ctx) {
 function projectPost(p, me, state, ctx) {
   const aKey = authorKeyOf(p);
   const author = ctx.accountsById.get(p.authorId);
+  // P1-3: os comentários de quem pediu exclusão saem da projecção. Uma RESPOSTA a um deles sobe para o nível do
+  // post: se ficasse com o pai oculto, era órfã e a UI (que só renderiza respostas debaixo do pai) escondia o
+  // texto de OUTRA pessoa — efeito colateral medido e aqui fechado.
+  const comentariosOcultos = new Set((p.comments || []).filter(c => ctx.hiddenKeys.has(c.authorKey)).map(c => c.id));
   return {
     id: p.id, text: p.text, mentions: mentionKeys(p.mentions, ctx), author: p.author, authorKey: aKey, following: ctx.followed.has(aKey), friendStatus: friendStatusOf(state, ctx.myKey, aKey),
     origin: p.origin || 'preview', createdAt: p.createdAt, alt: p.alt || '', image: p.image || '', images: p.photos?.length > 1 ? p.photos.map(m => `/api/media?id=${m.id}`) : Array.isArray(p.images) && p.images.length > 1 ? p.images : [],
@@ -242,8 +254,10 @@ function projectPost(p, me, state, ctx) {
     repostOf: p.repostOf ? { ...p.repostOf, media: mapMedia(p.repostOf.media), file: mapMedia(p.repostOf.file), images: p.repostOf.photos?.length > 1 ? p.repostOf.photos.map(m => `/api/media?id=${m.id}`) : p.repostOf.images || [], photos: undefined } : null,
     reactions: Object.fromEntries(ctx.reactionIds.map(r => [r, Object.values(p.reactions || {}).filter(v => v === r).length])), reaction: p.reactions?.[me.id] || '',
     reactedBy: reactorNames(p, me, ctx),
-    comments: (p.comments || []).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), text: c.text, media: (c.media || []).map(m => ({ id: m.id, name: m.name, url: `/api/media?id=${m.id}` })), sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
-      parentId: c.parentId || '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), own: c.authorKey === ctx.myKey })),
+    // P1-3 (UTAC UX-FIX): durante os 30 dias de carência a conta continua na base (a exclusão tem de ser reversível),
+    // mas os comentários dela NÃO são projectados: some o nome e o texto públicos. Cancelar a exclusão faz reaparecer.
+    comments: (p.comments || []).filter(c => !comentariosOcultos.has(c.id)).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), text: c.text, media: (c.media || []).map(m => ({ id: m.id, name: m.name, url: `/api/media?id=${m.id}` })), sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
+      parentId: (c.parentId && !comentariosOcultos.has(c.parentId)) ? c.parentId : '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), own: c.authorKey === ctx.myKey })),
     editedAt: p.editedAt || 0, saved: (p.saves || []).includes(me.id),
     poll: p.poll ? { options: p.poll.options, counts: p.poll.options.map((_, i) => Object.values(p.poll.votes).filter(v => v === i).length), voted: p.poll.votes[me.id] ?? null } : null
   };
@@ -906,7 +920,12 @@ const named = (extrasMedia(state, id)) || pageMedia(state, id) || profileOwner ?
         return;
       }
       const post = state.posts.find(p => p.id === body.postId);
-      if (['repost', 'react', 'comment', 'vote', 'save', 'delete', 'comment_like', 'comment_delete', 'post_edit'].includes(body.action) && (!post || !visible(post, me, state))) fail(404, 'Publicação não encontrada.');
+      // Decisão do operador (2026-11-30): a equipa pode remover um comentário numa publicação de audiência
+      // privada — abuso é abuso, independentemente de quem vê o post. Vale SÓ para comment_delete e SÓ para
+      // admin/moderator: as outras acções continuam a exigir visibilidade, e quem não é equipa continua a 404.
+      const staffCommentDelete = body.action === 'comment_delete' && !!post && ['admin', 'moderator'].includes(roleOf(me));
+      if (['repost', 'react', 'comment', 'vote', 'save', 'delete', 'comment_like', 'comment_delete', 'post_edit'].includes(body.action)
+        && (!post || (!visible(post, me, state) && !staffCommentDelete))) fail(404, 'Publicação não encontrada.');
       switch (body.action) {
         case 'profile_update': {
           const nextName = personName(body.name);
@@ -1054,9 +1073,24 @@ const named = (extrasMedia(state, id)) || pageMedia(state, id) || profileOwner ?
         }
         case 'comment_delete': {
           const c = post.comments.find(item => item.id === body.commentId); if (!c) fail(404, 'Comentário não encontrado.');
-          if (c.authorKey !== `id:${me.id}` && post.authorId !== me.id) fail(403, 'Só quem comentou ou quem publicou pode apagar.');
+          // P1-1 (UTAC UX-FIX, decisão de produto registada): a moderação pode apagar UM comentário sem demolir o
+          // post inteiro. Antes só o autor e o dono do post podiam — para a equipe, a única ferramenta era apagar o post.
+          const staff = ['admin', 'moderator'].includes(roleOf(me));
+          const mine = c.authorKey === `id:${me.id}`;
+          if (!mine && post.authorId !== me.id && !staff) fail(403, 'Só quem comentou ou quem publicou pode apagar.');
           removedIds = commentMediaIds(post.comments.filter(item => item.id === c.id || item.parentId === c.id)); // MEGA-UTAC3: sem foto órfã
           post.comments = post.comments.filter(item => item.id !== c.id && item.parentId !== c.id);
+          // B2: exclusão pela equipe fica no registo de transparência (mesmo padrão do admin_remove_post). A exclusão
+          // pelo autor ou pelo dono do post NÃO gera entrada.
+          if (staff && !mine && post.authorId !== me.id) {
+            // Motivo: cortar em vez de recusar (500 caracteres davam 400 e o comentário abusivo ficava de pé).
+            // O limite do campo é contado em unidades UTF-16, portanto o corte também: cortar por code points dava
+            // 301 unidades e o pedido era recusado; e cortar a meio de um par surrogate guardava meio emoji.
+            let motivo = String(body.reason ?? '');
+            if (motivo.length > 300) motivo = /[\uD800-\uDBFF]$/.test(motivo.slice(0, 300)) ? motivo.slice(0, 299) : motivo.slice(0, 300);
+            log(state, me, 'Comentário removido', c.author || 'Comentário', text(motivo, 300, false) || 'Moderação de comentários',
+              { postId: post.id, commentId: c.id, postVisibility: post.audience || 'public', excerpt: (c.text || '').slice(0, 140) });
+          }
           break;
         }
         case 'post_edit': {

@@ -135,6 +135,17 @@ export const isBinaryBlob = v => typeof v === 'string' && (/^data:[^,]*;base64,/
 // de pessoa, alt é descrição de imagem, bio/título/descrição são texto livre).
 export const SIM_SANITIZE = new Set(['name', 'caption', 'alt', 'text', 'bio', 'title', 'description', 'synopsis', 'subject', 'body', 'reason', 'message', 'location', 'username']);
 
+// P2-1 (UTAC UX-FIX) — DÍVIDA ACTIVA, NÃO É BUG A CORRIGIR AQUI.
+// O hook de entrada (community.mjs:661, sanitizeBody(body) sem textKeys) limpa todo o body em MODO ATRIBUTO. Efeito
+// medido HOJE em produção: `x<y` vira `x< y` e «se x<y e y>0 entao» vira «se x0 entao» — PERDA DE PROSA do
+// utilizador, sem aviso, em publicações, comentários e mensagens. Não é cosmético.
+// O modo TEXTO (`sanitizeText(v,'text')`, abaixo) resolve-o e está coberto: tests/opy/utac1-1.mjs (29 testes,
+// incl. «sanitizeText(text): prosa legítima passa INTACTA»), entregue no UTAC1.1 (e0ec9f10; SEG4b 11026844).
+// LIGAR O MODO TEXTO NO HOOK FOI ADIADO POR DECISÃO DO OPERADOR: body.text serve publicação, comentário E mensagem
+// direta ao mesmo tempo, logo ligar aqui muda a régua dos três de uma vez. Fica para o merge da release/2026-11-30.
+// Até lá, P2-1 está PARCIALMENTE FECHADO: a infra está pronta e testada, o hook não — a perda de prosa continua
+// ACTIVA em produção. Quem ler isto não deve assumir que a perda parou.
+// Ver tests/opy/utac1-1.mjs ("sanitizeText(text): prosa legítima passa INTACTA") e docs/SANITIZE.md.
 export function sanitizeBody(value, depth = 0, textKeys = null) {
   if (depth > 12 || !value || typeof value !== 'object') return value;
   if (Array.isArray(value)) {

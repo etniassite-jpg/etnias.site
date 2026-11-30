@@ -544,7 +544,15 @@ function renderPost(post, communityContext=null){
   const bar=make('div',undefined,'comment-actions');
   const like=button(comment.liked?'Curtido':'Curtir',()=>change({action:'comment_like',postId:post.id,commentId:comment.id}),bar);like.className='comment-act'+(comment.liked?' is-on':'');like.setAttribute('aria-pressed',String(!!comment.liked));
   const reply=button('Responder',()=>{replyTargets.set(post.id,{id:comment.id,author:comment.author});openCommentForms.add(post.id);render();document.getElementById('comment-'+post.id)?.querySelector('input')?.focus();},bar);reply.className='comment-act';
-  if(comment.own||post.own){const del=button('Apagar',async()=>{if(!await OpyUI.confirm('Apagar este comentário'+(isReply?'':' e as respostas')+'?'))return;await change({action:'comment_delete',postId:post.id,commentId:comment.id});},bar);del.className='comment-act';}
+  // P1-1 (UTAC UX-FIX): a equipe passa a apagar UM comentário sem demolir o post (com motivo opcional, registado).
+  const staffHere=['admin','moderator'].includes(state.me?.role);
+  const modDelete=staffHere&&!comment.own&&!post.own;
+  if(comment.own||post.own||staffHere){const del=button(modDelete?'Apagar (moderação)':'Apagar',async()=>{
+    const ok=modDelete?await OpyUI.confirm('Apagar o comentário de '+comment.author+'? A remoção fica no registro da gestão.'):await OpyUI.confirm('Apagar este comentário'+(isReply?'':' e as respostas')+'?');
+    if(!ok)return;
+    const reason=modDelete?await OpyUI.prompt('Motivo da remoção (opcional, fica no registro):'):undefined;
+    await change({action:'comment_delete',postId:post.id,commentId:comment.id,...(reason?{reason}:{})});
+  },bar);del.className='comment-act'+(modDelete?' pf-danger':'');}
   bar.append(make('small',date(comment.createdAt)));
   body.append(bubble,bar);block.append(avatar,body);card.append(block);
  };
@@ -876,7 +884,7 @@ function renderSettings(){
  if(plansData)verificationBlock(acc,plansData.verificacao);else acc.append(make('p',d.verified?'✓ Conta verificada pela equipe do Etnias.':'Perfil ainda não verificado.','set-desc'));
  const row=make('div',undefined,'set-actions');
  const off=button('Desativar conta',()=>confirmPasswordDialog('Desativar conta','Seu perfil, suas publicações e seus comentários somem da rede até você entrar de novo. Nada é apagado. Todos os aparelhos saem.','Desativar',p=>leaveAccount('account_deactivate',p,'Sua conta foi desativada. Para voltar, é só entrar de novo.')),row);off.className='preview-secondary';
- const del=button('Excluir conta',()=>confirmPasswordDialog('Excluir conta','A conta fica desativada agora e é apagada de vez depois de '+d.deletionGraceDays+' dias: perfil, publicações, comentários, mensagens e arquivos. Não dá para desfazer depois do prazo. Se mudar de ideia, entre de novo antes do prazo e confirme o cancelamento. Cópias de segurança são substituídas em até 14 dias.','Pedir exclusão',p=>leaveAccount('account_delete_request',p,'Pedido de exclusão registrado. Se mudar de ideia, entre de novo em até '+d.deletionGraceDays+' dias e confirme o cancelamento.')),row);del.className='pf-danger';
+ const del=button('Excluir conta',()=>confirmPasswordDialog('Excluir conta','A conta fica desativada agora: o perfil e os seus comentários saem da rede na hora. Depois de '+d.deletionGraceDays+' dias a conta é apagada de vez — perfil, publicações, comentários, mensagens e arquivos. Se mudar de ideia, entre de novo antes do prazo e confirme o cancelamento. Cópias de segurança são substituídas em até 14 dias.','Pedir exclusão',p=>leaveAccount('account_delete_request',p,'Pedido de exclusão registrado. Se mudar de ideia, entre de novo em até '+d.deletionGraceDays+' dias e confirme o cancelamento.')),row);del.className='pf-danger';
  acc.append(row);
  root.replaceChildren(page);
  // Vindo do menu pessoal (Privacidade, Segurança, Verificação): leva à seção pedida uma vez.
@@ -1637,35 +1645,47 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
  }
  const chatHeaderLink=$('.messages-notification-container a');
  if(chatHeaderLink&&!chatHeaderLink.dataset.inbox){chatHeaderLink.dataset.inbox='1';chatHeaderLink.addEventListener('click',openInboxPopover);}
- if(chatHeaderLink){
-  let badge=$('.opy-header-badge',chatHeaderLink);
-  const count=state.unreadChatCount||0;
-  if(count>0){if(!badge){badge=make('span',undefined,'opy-header-badge');chatHeaderLink.append(badge);}badge.textContent=count>99?'99+':String(count);}
-  else if(badge)badge.remove();
- }
+ // P2-8 (UTAC UX-FIX): o balão do contador é TEXTO VISÍVEL dentro do link. Se a contagem não entrar no nome
+ // acessível, o axe acusa label-content-name-mismatch (WCAG 2.5.3) logo que exista 1 mensagem/aviso por ler.
+ // O balão passa a aria-hidden e a contagem entra no rótulo: com leitor de tela ouve-se «Mensagens: 1 sem ler».
+ const paintUnread=function(link,base,count){
+  if(!link)return;
+  let badge=$('.opy-header-badge',link);
+  if(count>0){
+   if(!badge){badge=make('span',undefined,'opy-header-badge');link.append(badge);}
+   badge.setAttribute('aria-hidden','true');
+   const text=count>99?'99+':String(count);
+   badge.textContent=text;
+   link.setAttribute('aria-label',`${base}: ${text} sem ler`);
+  }else{
+   if(badge)badge.remove();
+   link.setAttribute('aria-label',base);
+  }
+ };
+ paintUnread(chatHeaderLink,'Mensagens',state.unreadChatCount||0);
  paintRequests();
- const notifCount=state.unreadNotifications||0;
- const notifHeaderLink=$('.notification-container a');
- if(notifHeaderLink){
-  let badge=$('.opy-header-badge',notifHeaderLink);
-  if(notifCount>0){if(!badge){badge=make('span',undefined,'opy-header-badge');notifHeaderLink.append(badge);}badge.textContent=notifCount>99?'99+':String(notifCount);}
-  else if(badge)badge.remove();
- }
+ paintUnread($('.notification-container a'),'Avisos (maracá)',state.unreadNotifications||0);
  paintCommunity();
  paintAnnouncements();
  renderCommunities();
  const stories=$('#story-list');if(stories&&Array.isArray(state.stories)){
   // Stories em anel: círculo com a foto, borda viva quando ainda não visto, cinza depois. A mídia aparece no visualizador.
   stories.replaceChildren();const create=button('',()=>window.OpyCreator?window.OpyCreator.open('story'):openStorySheet(),stories);create.classList.add('story-pill','story-create');
-  const myRing=make('span',undefined,'story-ring');myRing.append(avatarNode(state.me.name,state.me.avatar,56),make('b','+','story-plus'));create.append(myRing,make('strong','Seu story'));create.setAttribute('aria-label','Criar story');
+  const myRing=make('span',undefined,'story-ring');const mais=make('b','+','story-plus');mais.setAttribute('aria-hidden','true');myRing.append(avatarNode(state.me.name,state.me.avatar,56),mais);myRing.setAttribute('aria-hidden','true');create.append(myRing,make('strong','Seu story'));create.setAttribute('aria-label','Seu story: criar story');
   // Quem está ao vivo aparece primeiro no anel, com o selo, e abre a transmissão.
-  for(const l of (state.lives||[]).filter(l=>!l.own)){const card=button('',()=>openLiveViewer({id:l.postId,author:l.author,avatar:l.avatar,live:{format:l.format}}),stories);card.classList.add('story-pill','is-live');const ring=make('span',undefined,'story-ring');ring.append(avatarNode(l.author,l.avatar,56),make('b','AO VIVO','story-live'));card.append(ring,make('strong',l.author.split(' ')[0]));card.setAttribute('aria-label',`Assistir à live de ${l.author}`);}
+  // P2-8 (UTAC UX-FIX): o nome acessível tem de conter o texto visível («AO VIVO» + primeiro nome),
+  // senão o axe acusa label-content-name-mismatch e o controlo por voz falha.
+  for(const l of (state.lives||[]).filter(l=>!l.own)){const card=button('',()=>openLiveViewer({id:l.postId,author:l.author,avatar:l.avatar,live:{format:l.format}}),stories);card.classList.add('story-pill','is-live');const ring=make('span',undefined,'story-ring');ring.append(avatarNode(l.author,l.avatar,56),make('b','AO VIVO','story-live'));ring.setAttribute('aria-hidden','true');card.append(ring,make('strong',l.author.split(' ')[0]));card.setAttribute('aria-label',`AO VIVO: assistir à live de ${l.author}`);}
   const byAuthor=new Map();for(const item of state.stories){const k=item.authorKey||item.author;if(!byAuthor.has(k))byAuthor.set(k,[]);byAuthor.get(k).push(item);}
   for(const [,group] of byAuthor){
    const item=group[0];const allSeen=group.every(s=>seenStories.has(s.id));
    const card=button('',()=>window.OpyStories?.open((group.find(s=>!seenStories.has(s.id))||item).id),stories);card.classList.add('story-pill');if(allSeen)card.classList.add('is-seen');
-   const ring=make('span',undefined,'story-ring');ring.append(avatarNode(item.author,item.avatar,56));if(group.length>1)ring.append(make('b',String(group.length),'story-count'));
-   card.append(ring,make('strong',item.own?'Você':item.author.split(' ')[0]));card.setAttribute('aria-label',`Ver ${plural(group.length,'story','stories')} de ${item.author}`+(allSeen?' (já visto)':''));
+   const ring=make('span',undefined,'story-ring');ring.append(avatarNode(item.author,item.avatar,56));if(group.length>1){const balao=make('b',String(group.length),'story-count');balao.setAttribute('aria-hidden','true');ring.append(balao);}ring.setAttribute('aria-hidden','true');
+   // P2-8 (UTAC UX-FIX): o cartão do PRÓPRIO autor mostra «Você» e o número de stories; os dois têm de entrar no
+   // nome acessível, senão é label-content-name-mismatch (WCAG 2.5.3) — apanhado com o utilizador a ter stories seus.
+   const quantos=plural(group.length,'story','stories');
+   card.append(ring,make('strong',item.own?'Você':item.author.split(' ')[0]));
+   card.setAttribute('aria-label',(item.own?`Ver ${quantos} ${group.length===1?'seu':'seus'} (Você)`:`Ver ${quantos} de ${item.author}`)+(allSeen?' (já visto)':''));
   }
   if(!state.stories.length)stories.append(make('p','Compartilhe o primeiro story da comunidade.','story-empty'));
  }
@@ -1870,9 +1890,37 @@ function bindWelcome(){try{navigator.serviceWorker?.controller?.postMessage('cle
  // Esqueci minha senha: pede o código e, com ele, a senha nova.
  {const rec=$('#welcome-recover'),forgot=$('#forgot-password'),step2=$('#recover-step2'),submitBtn=$('#recover-submit'),intro=$('#recover-intro');let stage=1;
   const showRec=on=>{rec.hidden=!on;login.hidden=on;if(on){$('#welcome-error').hidden=true;stage=1;step2.hidden=true;submitBtn.textContent='Enviar código';$('#recover-identity').focus();}};
-  if(forgot){forgot.onclick=async()=>{showRec(true);try{const c=await api(null,'?view=public');if(!c.recoveryAvailable)intro.textContent='O envio de código por e-mail ou celular ainda não está ligado. Fale com a equipe do Etnias para receber uma senha provisória.';}catch{}};
+  // P1-2 (UTAC UX-FIX): sem OPY_CODE_WEBHOOK_URL o envio de código não existe. Antes, o botão continuava activo e o
+  // caminho terminava em erro; agora o botão fica desactivado (estado visual + aria-disabled) e o texto diz o que fazer.
+  let recoveryOff=false;
+  const recoveryNote=()=>{let n=rec.querySelector('.welcome-recovery-off');if(n)return n;
+    n=make('p',undefined,'welcome-hint welcome-recovery-off');n.setAttribute('role','status');
+    // Canal da equipe: definido em <meta name="opy-support"> (page.php). Sem ele, cai para a página legal,
+    // que é o sítio onde o canal oficial é publicado. Nunca fica sem destino.
+    // Canais da equipe: <meta name="opy-support" content="mailto:…|https://wa.me/…">. Um ou mais, separados por «|».
+    const canais=(document.querySelector('meta[name="opy-support"]')?.content||'').split('|').map(v=>v.trim())
+      .filter(v=>/^(mailto:|tel:|https:\/\/wa\.me\/)/i.test(v));
+    const rotulo=v=>/^mailto:/i.test(v)?'Fale com a equipe por e-mail':/^tel:/i.test(v)?'Ligue para a equipe':'Fale com a equipe pelo WhatsApp';
+    n.append('O envio de código por e-mail ou celular ainda não está ligado nesta versão. ',
+      'A equipe do Etnias pode emitir uma senha provisória. ');
+    if(canais.length){
+      n.append('Fale com a equipe: ');
+      canais.forEach((v,i)=>{
+        if(i)n.append(i===canais.length-1?' ou ':', ');
+        const a=make('a',rotulo(v),'welcome-link');a.href=v;
+        if(/^https:/i.test(v)){a.target='_blank';a.rel='noopener';}
+        n.append(a);
+      });
+      n.append('.');
+    }else{
+      const a=make('a','Privacidade e contato','welcome-link');a.href='/privacidade/#contato';n.append(a,'.');
+    }
+    rec.append(n);return n;};
+  const markRecoveryOff=()=>{recoveryOff=true;submitBtn.disabled=true;submitBtn.setAttribute('aria-disabled','true');
+    submitBtn.textContent='Envio de código indisponível';intro.textContent='Esta versão ainda não envia código por e-mail ou celular.';recoveryNote();};
+  if(forgot){forgot.onclick=async()=>{showRec(true);try{const c=await api(null,'?view=public');if(!c.recoveryAvailable)markRecoveryOff();}catch{/* sem rede: não bloqueia, o servidor ainda pode responder */}};
    $('#recover-back').onclick=()=>showRec(false);
-   rec.onsubmit=async event=>{event.preventDefault();submitBtn.disabled=true;try{if(stage===1){const r=await api({action:'recover_request',identity:rec.elements.identity.value});if(!r.available){showWelcomeError('O envio de código ainda não está ligado. Fale com a equipe do Etnias.');}else{stage=2;step2.hidden=false;rec.elements.code.required=true;rec.elements.newPassword.required=true;intro.textContent='Se a conta tiver um contato confirmado, o código foi enviado. Ele vale 15 minutos.';submitBtn.textContent='Criar nova senha';rec.elements.code.focus();}}else{await api({action:'recover_confirm',identity:rec.elements.identity.value,code:rec.elements.code.value,newPassword:rec.elements.newPassword.value});showRec(false);toast('Senha nova criada. Agora é só entrar.');}}catch(error){showWelcomeError(error.message);}submitBtn.disabled=false;};}}
+   rec.onsubmit=async event=>{event.preventDefault();if(recoveryOff&&stage===1){recoveryNote();submitBtn.disabled=true;return;}submitBtn.disabled=true;try{if(stage===1){const r=await api({action:'recover_request',identity:rec.elements.identity.value});if(!r.available){showWelcomeError('O envio de código ainda não está ligado. Fale com a equipe do Etnias.');}else{stage=2;step2.hidden=false;rec.elements.code.required=true;rec.elements.newPassword.required=true;intro.textContent='Se a conta tiver um contato confirmado, o código foi enviado. Ele vale 15 minutos.';submitBtn.textContent='Criar nova senha';rec.elements.code.focus();}}else{await api({action:'recover_confirm',identity:rec.elements.identity.value,code:rec.elements.code.value,newPassword:rec.elements.newPassword.value});showRec(false);toast('Senha nova criada. Agora é só entrar.');}}catch(error){showWelcomeError(error.message);}submitBtn.disabled=false;};}}
  login.onsubmit=event=>{event.preventDefault();submit(login,'login');};
  register.onsubmit=event=>{event.preventDefault();submit(register,'register');};
 }

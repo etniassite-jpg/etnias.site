@@ -4,6 +4,9 @@ const VERSION = 'v2';
 const SHELL = `opy-shell-${VERSION}`, API = `opy-api-${VERSION}`, MEDIA = `opy-media-${VERSION}`;
 const KEEP = [SHELL, API, MEDIA];
 const MAX_AGE = 7 * 24 * 3600e3;
+// P2-2: fotos que o servidor já deu como apagadas. Impede que um 200 em voo (pedido que partiu antes do 404)
+// volte a guardar a foto — a ressurreição por corrida, medida na Ronda 2 do validador.
+const REVOKED = new Set();
 const PRIVATE_VIEWS = new Set(['admin', 'account', 'plans', 'chat', 'sessions', 'username_check']);
 
 self.addEventListener('install', (event) => {
@@ -47,14 +50,29 @@ async function apiNetworkFirst(request) {
   net.catch(() => {});
   try { return await withTimeout(net, 6000); } catch { return hit; }
 }
+// P2-2 (UTAC UX-FIX): a foto apagada não pode continuar a ser servida do cache até ao logout. Antes era cache-first
+// cego: uma resposta 200 ficava válida para sempre. Agora, com cópia local, a foto aparece JÁ (1 ms) e a revalidação
+// corre em segundo plano; se o servidor responder 404/410 a cópia é revogada nesse mesmo carregamento. Sem cópia,
+// espera-se pela rede (nunca se inventa uma resposta). O offline continua a servir do cache.
 async function imageCacheFirst(request) {
-  const cache = await caches.open(MEDIA); const hit = await cache.match(request);
-  if (fresh(hit)) return hit;
-  try {
-    const response = await fetch(request);
-    if (response.status === 200 && /^image\//.test(response.headers.get('content-type') || '')) { cache.put(request, await stamped(response)); trim(MEDIA, 150); }
+  const chave = String(request.url);
+  const cache = await caches.open(MEDIA);
+  let hit = await cache.match(request);
+  // O cabeçalho deste ficheiro promete que a mídia «expira em 7 dias»; até aqui o carimbo era gravado e nunca lido.
+  if (hit && !fresh(hit)) { await cache.delete(request); hit = undefined; }
+  const rede = fetch(request).then(async (response) => {
+    if (response.status === 200 && /^image\//.test(response.headers.get('content-type') || '')) {
+      if (!REVOKED.has(chave)) { cache.put(request, await stamped(response)); trim(MEDIA, 150); }
+      return response;                                 // revogada: devolve mas não volta a guardar
+    }
+    if (response.status === 404 || response.status === 410) {
+      REVOKED.add(chave);
+      if (hit) await cache.delete(request);           // o servidor já não tem a foto: revoga no aparelho
+    }
     return response;
-  } catch { return hit || Response.error(); }
+  });
+  if (hit) { rede.catch(() => {}); return hit; }      // pinta já; a revogação do 404 acontece em segundo plano
+  try { return await rede; } catch { return Response.error(); }   // sem rede e sem cópia: erro explícito
 }
 
 self.addEventListener('fetch', (event) => {

@@ -2051,3 +2051,9 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,[contenteditable
 .photo-alt-wrap{display:grid;gap:4px;margin:6px 0 2px;font-size:.85rem;color:var(--muted,#5b6470)}
 .photo-alt-wrap input{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--border,#d7dde4);border-radius:10px;font:inherit;background:var(--surface,#fff);color:inherit}
 .opy-welcome-legend{margin:10px 0 0;font-size:.82rem;line-height:1.4;color:var(--muted,#5b6470)}
+
+/* P2-4 (UTAC UX-FIX): o h1 do /chat/ partia a palavra ao meio entre 768 e 1024 px, por herdar
+   overflow-wrap:anywhere do reset. O título cabe inteiro (≈130 px); quebrar a palavra não ganha nada. */
+.chat-title-row{display:flex;align-items:center;gap:8px;min-width:0}
+.chat-title-row #chat-title{flex:0 0 auto;overflow-wrap:normal;word-break:normal;hyphens:none;white-space:nowrap}
+.chat-title-row .chat-title-actions{margin-left:auto;flex:0 0 auto}

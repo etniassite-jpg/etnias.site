@@ -16,12 +16,15 @@
  --etn-azul-petroleo:#00677d;   /* «Petróleo»; branco sobre ele 6,49:1 */
 
  /* Papéis: os componentes leem só estes nomes. */
- /* D1 (decisão do operador): a ação primária continua no terracota atual (#b84a27, = --opy-red).
-    Trocar para var(--etn-ocre) muda todos os botões do app e o texto branco cai para 3,16:1 (falha AA);
-    alternativa AA dentro da paleta: var(--etn-verde-escuro) (4,81:1) ou ocre com texto marrom-escuro. */
- --etn-primary:#b84a27;
- --etn-primary-hover:#963b1f;
- --etn-on-primary:#fff;
+ /* D1 APLICADA (UTAC5, decisão do operador): a ação primária passa a ocre #b98753 com texto marrom-escuro #30251b.
+    Medido (fórmula WCAG 2.1): ocre + marrom-escuro = 4,73:1 (AA para texto normal); ocre + branco = 3,16:1 (falhava).
+    O hover CLAREIA (não escurece): 90% ocre + 10% branco = 5,40:1 — escurecer o ocre derrubava para 4,00:1. */
+ --etn-primary:var(--etn-ocre);
+ --etn-primary-hover:color-mix(in srgb,var(--etn-ocre) 90%,#fff);
+ --etn-on-primary:var(--etn-marrom-escuro);
+ /* Texto/realce na cor da ação (links, item de select, botão secundário em hover): NÃO usar --etn-primary-hover,
+    que agora clareia para servir de fundo. Marrom-escuro sobre branco = 12,6:1 (AAA). */
+ --etn-primary-text:var(--etn-marrom-escuro);
  --etn-danger:var(--etn-vermelho-escuro);
  --etn-danger-hover:#b81d14;
  --etn-success:var(--etn-verde-escuro);

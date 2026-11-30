@@ -10,8 +10,8 @@
 .opy-btn--secondary{background:var(--etn-surface);border-color:var(--etn-line);color:var(--etn-ink)}
 .opy-btn--danger{background:var(--etn-danger);border-color:var(--etn-danger);color:#fff}
 @media (hover:hover){
- .opy-btn--primary:hover,.opy-primary:hover{background:var(--etn-primary-hover);border-color:var(--etn-primary-hover)}
- .opy-btn--secondary:hover,.preview-secondary:hover{border-color:var(--etn-primary);color:var(--etn-primary-hover)}
+ .opy-btn--primary:hover,.opy-primary:hover{background:var(--etn-primary-hover);border-color:var(--etn-primary-text)}
+ .opy-btn--secondary:hover,.preview-secondary:hover{border-color:var(--etn-primary);color:var(--etn-primary-text)}
  .opy-btn--danger:hover{background:var(--etn-danger-hover);border-color:var(--etn-danger-hover)}
 }
 .opy-btn:focus-visible,.opy-primary:focus-visible,.preview-secondary:focus-visible{outline:none;box-shadow:var(--etn-focus)}
@@ -46,7 +46,7 @@
 .opy-select-option{display:flex;align-items:center;min-height:40px;padding:8px 10px 8px 30px;border-radius:6px;color:var(--etn-ink);font-size:15px;font-weight:400;cursor:pointer;position:relative}
 .opy-select-option.is-empty{color:var(--color-text-secondary,#63574c)}
 .opy-select-option.is-active{background:var(--color-surface-muted,var(--etn-areia))}
-.opy-select-option[aria-selected=true]{color:var(--etn-primary-hover);font-weight:600}
+.opy-select-option[aria-selected=true]{color:var(--etn-primary-text);font-weight:600}
 :root[data-theme=dark] .opy-select-option[aria-selected=true]{color:var(--etn-verified)}
 .opy-select-option[aria-selected=true]::before{content:"";position:absolute;left:11px;top:50%;width:5px;height:10px;margin-top:-7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
 .opy-select-option.is-empty[aria-selected=true]{color:var(--color-text-secondary,#63574c);font-weight:400}
@@ -83,7 +83,7 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 /* ---------- Botão Seguir menor e discreto ---------- */
 /* preview.css força min-height:44px!important em .preview-secondary (alvo de toque): aqui o botão fica com 32 px
    visíveis e, no toque, o ::after estende a área clicável para 46 px. */
-.preview-author .preview-follow{min-height:32px!important;padding:2px 12px;border:1px solid var(--etn-line);background:transparent;color:var(--etn-primary-hover);font-size:13px;font-weight:600;border-radius:var(--etn-radius-pill)}
+.preview-author .preview-follow{min-height:32px!important;padding:2px 12px;border:1px solid var(--etn-line);background:transparent;color:var(--etn-primary-text);font-size:13px;font-weight:600;border-radius:var(--etn-radius-pill)}
 :root[data-theme=dark] .preview-author .preview-follow{color:var(--etn-verified)}
 .preview-author .preview-follow[aria-pressed=true]{border-color:transparent;background:transparent;color:var(--color-text-secondary,#63574c);font-weight:500}
 @media (pointer:coarse){.preview-author .preview-follow{position:relative}.preview-author .preview-follow::after{content:"";position:absolute;inset:-7px 0}}

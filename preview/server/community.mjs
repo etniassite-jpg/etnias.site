@@ -67,6 +67,7 @@ function postBudget(state, me) {
 // depois de criada; cada resultado ainda é conferido antes de ser entregue.
 const mediaIndexes = new WeakMap();
 // MEGA-UTAC3 A: foto anexada a comentário — quem vê a publicação vê a foto.
+const commentMediaIds = comments => (comments || []).flatMap(c => (c.media || []).map(m => m.id)).filter(Boolean);
 function commentMedia(state, me, id) {
   for (const p of state.posts) for (const c of p.comments || []) { const m = (c.media || []).find(x => x.id === id); if (m) return visible(p, me, state) ? { kind: 'image', name: m.name || 'foto' } : null; }
   return null;
@@ -1037,6 +1038,7 @@ export default async function handler(req, res) {
         case 'comment_delete': {
           const c = post.comments.find(item => item.id === body.commentId); if (!c) fail(404, 'Comentário não encontrado.');
           if (c.authorKey !== `id:${me.id}` && post.authorId !== me.id) fail(403, 'Só quem comentou ou quem publicou pode apagar.');
+          removedIds = commentMediaIds(post.comments.filter(item => item.id === c.id || item.parentId === c.id)); // MEGA-UTAC3: sem foto órfã
           post.comments = post.comments.filter(item => item.id !== c.id && item.parentId !== c.id);
           break;
         }
@@ -1056,7 +1058,7 @@ export default async function handler(req, res) {
         case 'delete': {
           if (post.authorId !== me.id) fail(403, 'Somente quem publicou pode excluir esta publicação.');
           const remaining = state.posts.filter(p => p.id !== post.id);
-          removedIds = orphanMediaIds(post, remaining);
+          removedIds = [...orphanMediaIds(post, remaining), ...commentMediaIds(post.comments)];
           state.posts = remaining; break;
         }
         case 'join': {

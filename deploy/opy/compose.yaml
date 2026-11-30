@@ -22,8 +22,9 @@ services:
       OPY_TURN_URLS: ${OPY_TURN_URLS:-}
       OPY_STUN_URLS: ${OPY_STUN_URLS:-}
       OPY_TURN_SECRET: ${OPY_TURN_SECRET:-}
-      # Usuários com papel de administração definido no servidor (separados por vírgula). Moderadores são nomeados pelo painel.
-      OPY_ADMIN_USERNAMES: ${OPY_ADMIN_USERNAMES:-}
+      # IDs (UUID) das contas com papel de administração definido no servidor (separados por vírgula). Moderadores são nomeados pelo painel.
+      # MEGA-UTAC1: o papel vem do ID da conta, não do @ — OPY_ADMIN_USERNAMES deixou de valer.
+      OPY_ADMIN_IDS: ${OPY_ADMIN_IDS:-}
       # Fase 3: limite de cadastros por IP/hora (0 desliga) e geocodificador da localização opcional (vazio = Nominatim padrão).
       OPY_REGISTER_PER_HOUR: ${OPY_REGISTER_PER_HOUR:-30}
       OPY_GEOCODER_URL: ${OPY_GEOCODER_URL:-}

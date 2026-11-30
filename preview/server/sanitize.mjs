@@ -9,12 +9,30 @@
 // WebRTC, mídia em base64, SVG — que tem o svg-safe próprio) NÃO são tocados: alterá-los quebraria login, chamadas ou anexos.
 import { plainText } from './plain-text.mjs';
 
-const BLOCK = /<\s*(script|style|iframe|object|embed|noscript|template)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi;
-const OPEN_BLOCK = /<\s*(?:script|style|iframe|object|embed|noscript|template)\b[^>]*>[\s\S]*$/gi;
+const BLOCK_OPEN = /<\s*(script|style|iframe|object|embed|noscript|template)\b/gi;
 const TAG = /<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/i;
 const SCHEME = /(?:java|vb|live)\s*script\s*:|data\s*:\s*text\/html/gi;
 const HANDLER = /\bon[a-z]{3,}\s*=/gi;
 const NAMED = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: ' ', colon: ':', tab: '\t', newline: '\n' };
+
+// Tira <script>…</script> (e os outros blocos) com o conteúdo; um bloco aberto sem fechamento leva o resto do texto.
+// Varredura linear (SEG4): o par de regex anterior com [\s\S]*? recomeçava do zero a cada abertura sem fechamento — 224 KB de
+// "<script" levavam ~21 s com o servidor parado. Aqui cada busca continua de onde a anterior parou.
+function stripBlocks(s) {
+  let out = '', from = 0, m;
+  BLOCK_OPEN.lastIndex = 0;
+  while ((m = BLOCK_OPEN.exec(s))) {
+    const gt = s.indexOf('>', BLOCK_OPEN.lastIndex);
+    if (gt < 0) break;                                   // sem ">" adiante, nenhuma abertura chega a ser tag
+    out += s.slice(from, m.index);
+    const close = new RegExp(`<\\s*/\\s*${m[1]}\\s*>`, 'gi');
+    close.lastIndex = gt + 1;
+    if (!close.exec(s)) { BLOCK_OPEN.lastIndex = 0; return out; }
+    from = BLOCK_OPEN.lastIndex = close.lastIndex;
+  }
+  BLOCK_OPEN.lastIndex = 0;
+  return out + s.slice(from);
+}
 
 function decodeEntities(s) {
   return s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);?/gi, (whole, ent) => {
@@ -32,7 +50,7 @@ export function sanitizeText(value) {
   let s = value;
   for (let i = 0; i < 6; i++) {
     const prev = s;
-    s = s.replace(BLOCK, '').replace(OPEN_BLOCK, '');
+    s = stripBlocks(s);
     s = plainText(s);
     // Só decodifica entidades quando isso revela marcação ativa — "Tom &amp; Jerry" fica como veio.
     if (s.includes('&')) {
@@ -48,7 +66,8 @@ export function sanitizeText(value) {
 }
 
 // Chaves cujo valor não é texto de pessoa e por isso não passa pela limpeza (nem o que estiver dentro delas).
-export const SKIP_KEYS = new Set(['password', 'newPassword', 'current', 'currentPassword', 'code', 'token', 'sdp', 'candidate', 'offer',
+// 'next' é a senha nova do password_change (SEG4): limpá-la gravava outra senha e a pessoa não entrava mais.
+export const SKIP_KEYS = new Set(['password', 'newPassword', 'current', 'next', 'currentPassword', 'code', 'token', 'sdp', 'candidate', 'offer',
   'answer', 'subscription', 'endpoint', 'data', 'svg', 'googleKey', 'key']);
 
 export function sanitizeBody(value, depth = 0) {

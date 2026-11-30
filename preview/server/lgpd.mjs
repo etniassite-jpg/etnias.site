@@ -142,6 +142,21 @@ export function purgeAccount(state, accountId) {
   state.usernameHistory = (state.usernameHistory || []).filter(h => h.accountId !== accountId);
   // O log de moderação grava o autor como chave "id:<uuid>" (keyOf em admin.mjs), não como o ID puro.
   for (const e of state.adminLog || []) { if (e.by === me || e.by === accountId) { e.by = ''; e.byName = 'Conta excluída'; } if (e.target === name) e.target = 'Conta excluída'; }
+  // SEG4: o que ainda guardava o ID. Progresso de trilhas e sugestões dispensadas (por ID), silenciados (por chave) — os da pessoa
+  // saem e ela sai das listas dos outros. Denúncias feitas por ela ficam para a moderação, sem o autor; denúncias sobre story dela
+  // (com o excerto do texto) saem, porque o story já saiu. Resoluções de alerta: a de quem moderou fica sem nome; as de alertas
+  // sobre a pessoa ("blocks:id:<uuid>:N") saem.
+  for (const holder of [state.trilhaProgress, state.dismissedSuggestions, state.mutes]) {
+    if (!holder) continue;
+    delete holder[accountId]; delete holder[me];
+    for (const k of Object.keys(holder)) if (Array.isArray(holder[k])) holder[k] = holder[k].filter(x => x !== me && x !== accountId);
+  }
+  for (const list of [state.chatReports, state.communityReports, state.storyReports]) for (const r of list || []) if (r.authorKey === me) r.authorKey = '';
+  if (Array.isArray(state.storyReports)) state.storyReports = state.storyReports.filter(r => r.targetKey !== me);
+  for (const [id, r] of Object.entries(state.adminResolutions || {})) {
+    if (id.includes(me)) { delete state.adminResolutions[id]; continue; }
+    if (r && (r.by === me || r.by === accountId)) { r.by = ''; r.byName = 'Conta excluída'; }
+  }
   state.accounts = state.accounts.filter(a => a.id !== accountId);
   return { mediaIds: [...media].filter(id => UUID.test(id)), recordingPostIds: recordings.filter(id => UUID.test(id)) };
 }

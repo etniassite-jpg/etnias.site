@@ -139,3 +139,74 @@ test('SQLite: schema.sql cria users/posts/dms e migrateRelational leva os dados 
   assert.throws(() => db.exec("INSERT INTO users (id, username, created_at) VALUES ('u9', 'BETO', 1)"), /UNIQUE/, '@ único sem diferenciar maiúsculas');
   db.close();
 });
+
+// ---------- SEG4 (validador adversarial do MEGA-UTAC1): defeitos achados no 202086f0 ----------
+import { readFileSync } from 'node:fs';
+const repoFile = p => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
+
+test('XSS (SEG4): a limpeza é linear — "<script" repetido sem fechar não congela o servidor (ReDoS)', () => {
+  // No 202086f0, 224 KB de "<script" levavam ~21 s (quadrático); o corpo de quem não entrou aceita 64 KB e o de quem entrou ~55 MB.
+  for (const ataque of ['<script'.repeat(20000), '<script>'.repeat(20000), '<style x'.repeat(20000), '<iframe src=a>'.repeat(10000)]) {
+    const t0 = performance.now();
+    const s = sanitizeText(ataque);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 1500, `${ataque.slice(0, 9)}… x${ataque.length} levou ${ms.toFixed(0)} ms`);
+    assert.doesNotMatch(s, /<[a-z!/?]/i);
+  }
+  // O comportamento continua o mesmo: bloco fechado sai com o conteúdo; bloco aberto sem fim leva o resto; texto fora fica.
+  assert.equal(sanitizeText('a<script>x()</script>b<style>p{}</style>c'), 'abc');
+  assert.equal(sanitizeText('antes<script>alert(1)'), 'antes');
+  assert.equal(sanitizeText('<SCRIPT >x</ script >ok'), 'ok');
+  assert.equal(sanitizeText('<scriptx>oi'), 'oi');
+});
+
+test('XSS (SEG4): a senha nova da troca de senha (body.next) não é alterada — senão a pessoa não entra mais', () => {
+  // Login lê body.password (não limpo); a troca gravava body.next limpo: "Nova<senha2026" virava "Nova< senha2026".
+  const body = { action: 'password_change', current: 'Atual<senha1', next: 'Nova<senha2026 onabc=1' };
+  sanitizeBody(body);
+  assert.equal(body.next, 'Nova<senha2026 onabc=1');
+  assert.equal(body.current, 'Atual<senha1');
+});
+
+test('admin (SEG4): o compose da VPS repassa OPY_ADMIN_IDS ao container (sem isso a gestão perde o papel no deploy)', () => {
+  const compose = repoFile('deploy/opy/compose.yaml');
+  assert.match(compose, /^\s+OPY_ADMIN_IDS: \$\{OPY_ADMIN_IDS:-\}\s*$/m);
+});
+
+test('PHP (SEG4): o gatilho e a carga do kill switch não sobrevivem em outras cópias (getUserProfileSessionID, autoload_real)', () => {
+  const files = ['public_html/assets/includes/functions_two.php', 'public_html/assets/libraries/DB/vendor/composer/autoload_real.php',
+    'public_html/assets/libraries/DB/vendor/joshcam/mysqli-database-class/MySQL-Maria.php', 'public_html/assets/includes/functions_general.php'];
+  for (const f of files) {
+    const src = repoFile(f);
+    assert.doesNotMatch(src, /Li9zb3VyY2VzL3NlcnZlci5waHA|setSQLType|UEhOamNtbHdkRDVr|Wmw5MA==/, `${f} ainda lê/escreve sources/server.php`);
+  }
+  // As funções continuam definidas: app_start.php e a linha 3 do autoload_real.php as chamam (remover daria fatal error).
+  assert.match(repoFile(files[0]), /function getUserProfileSessionID\(\) \{\s*return false;\s*\}/);
+  assert.match(repoFile(files[1]), /function composerRequire60bcbf6306fdeb83c78ecf96a45a2c2f2\(\$fileName = '', \$file = ''\)\s*\{\s*\}/);
+});
+
+test('LGPD (SEG4): progresso de trilhas, silenciados, sugestões dispensadas, denúncias e resoluções não guardam o ID excluído', () => {
+  const A = 'a0000000-0000-4000-8000-0000000000a1', B = 'a0000000-0000-4000-8000-0000000000b2';
+  const state = {
+    accounts: [{ id: A, name: 'Ana', username: 'ana' }, { id: B, name: 'Beto', username: 'beto' }],
+    trilhaProgress: { [A]: { t1: ['l1'] }, [B]: { t1: [] } },
+    dismissedSuggestions: { [A]: ['id:' + B], [B]: ['id:' + A, 'id:c'] },
+    mutes: { ['id:' + A]: ['id:' + B], ['id:' + B]: ['id:' + A, 'id:c'] },
+    chatReports: [{ id: 'r1', authorKey: 'id:' + A, messageId: 'm1', reason: 'x' }, { id: 'r2', authorKey: 'id:' + B, messageId: 'm2', reason: 'y' }],
+    communityReports: [{ id: 'r3', authorKey: 'id:' + A, communityId: 'c1', reason: 'x' }],
+    storyReports: [{ id: 'r4', authorKey: 'id:' + B, targetKey: 'id:' + A, excerpt: 'texto do story da Ana' }, { id: 'r5', authorKey: 'id:' + A, targetKey: 'id:' + B, excerpt: 'do Beto' }],
+    adminResolutions: { 'chat:r2': { status: 'resolvido', by: 'id:' + A, byName: 'Ana', at: 1 }, ['blocks:id:' + A + ':3']: { status: 'resolvido', by: 'id:' + B, byName: 'Beto', at: 2 } }
+  };
+  purgeAccount(state, A);
+  assert.deepEqual(Object.keys(state.trilhaProgress), [B]);
+  assert.deepEqual(state.dismissedSuggestions, { [B]: ['id:c'] });
+  assert.deepEqual(state.mutes, { ['id:' + B]: ['id:c'] });
+  assert.deepEqual(state.chatReports.map(r => [r.id, r.authorKey]), [['r1', ''], ['r2', 'id:' + B]], 'a denúncia fica para a moderação, sem o autor');
+  assert.equal(state.communityReports[0].authorKey, '');
+  assert.deepEqual(state.storyReports.map(r => r.id), ['r5'], 'denúncia sobre story da pessoa excluída (com excerto) sai');
+  assert.equal(state.storyReports[0].authorKey, '');
+  assert.deepEqual(state.adminResolutions['chat:r2'], { status: 'resolvido', by: '', byName: 'Conta excluída', at: 1 });
+  assert.equal(state.adminResolutions['blocks:id:' + A + ':3'], undefined);
+  assert.doesNotMatch(JSON.stringify(state), new RegExp(A), 'nenhum rastro do ID excluído');
+  assert.doesNotMatch(JSON.stringify(state), /Ana/, 'nenhum rastro do nome excluído');
+});

@@ -26,7 +26,7 @@ registerHooks({
   }
 });
 process.env.OPY_SESSION_SECRET = 'modules-test-secret-isolated-2026-only';
-process.env.OPY_ADMIN_USERNAMES = 'equipe';
+delete process.env.OPY_ADMIN_USERNAMES; // MEGA-UTAC1: admin pelo ID (OPY_ADMIN_IDS), definido depois do cadastro
 const { default: handler } = await import('../../preview/server/community.mjs');
 const host = '127.0.0.1:8199', origin = 'http://' + host;
 async function call(method, url, body, cookie = '') {
@@ -42,7 +42,9 @@ const register = async name => (await post({ acceptTerms: true, action: 'registe
 // PNG 1×1 válido.
 const png = { name: 'capa.png', data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' };
 
-const equipe = await register('equipe');
+// "equipe" é @ reservado (7006d08a revertido): a conta da equipe usa outro @ e vira admin pelo ID.
+const equipe = await register('equipe.teste');
+process.env.OPY_ADMIN_IDS = state.accounts.find(a => a.username === 'equipe.teste').id;
 const ana = await register('ana');
 
 test('saberes: só a equipe publica; membro acompanha e conclui aulas; remoção apaga capa e progresso', async () => {

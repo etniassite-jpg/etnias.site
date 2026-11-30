@@ -83,3 +83,18 @@ test('integração: OpyUI é o único global de figurinha (D2) e o chat usa-o co
   assert.match(preview, /OpyUI\?\.stickerize\(cText,\s*40\)/, 'o comentário perdeu as figurinhas de 40 px');
   for (const f of [ui, chat, preview]) assert.equal(/window\.OpyStickerText\s*=/.test(f), false);
 });
+
+test('integração (SEG4): purge limpa reviewedBy, inviteLinks.createdBy e history.who', () => {
+  const s = state();
+  s.events.push({ id: 'eRevisado', creatorId: B, title: 'Do Beto', startsAt: 1, status: 'aprovado', reviewedBy: A, reviewedAt: 5 });
+  s.communities = [{ id: 'c1', name: 'Comunidade', members: [`id:${A}`, `id:${B}`],
+    inviteLinks: [{ token: 't1', createdBy: `id:${A}`, uses: 2 }, { token: 't2', createdBy: `id:${B}` }],
+    history: [{ at: 1, type: 'join_link', who: `id:${A}` }, { at: 2, type: 'join_link', who: `id:${B}` }] }];
+  purgeAccount(s, A);
+  assert.equal(JSON.stringify(s).includes(A), false, 'UUID sobreviveu em events.reviewedBy / inviteLinks / history');
+  assert.equal(s.events.find(e => e.id === 'eRevisado').status, 'aprovado', 'a decisão de moderação tem de ficar');
+  assert.equal(s.events.find(e => e.id === 'eRevisado').reviewedBy, '');
+  assert.equal(s.communities[0].inviteLinks[1].createdBy, `id:${B}`, 'o link do terceiro não é tocado');
+  assert.equal(s.communities[0].history[1].who, `id:${B}`, 'o histórico do terceiro não é tocado');
+  assert.equal(s.communities[0].history[0].who, 'Conta excluída');
+});

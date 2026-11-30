@@ -139,7 +139,13 @@ export function purgeAccount(state, accountId) {
   }
   for (const [k] of Object.entries(state.chatConsent || {})) if (k.split('|').includes(me)) delete state.chatConsent[k];
   for (const holder of [state.chatPreferences, state.chatTyping, state.interests, state.saberes, state.musicLikes, state.limits, state.i18n, state.etnia, state.pushSubscriptions, state.announcementDismiss]) if (holder) delete holder[accountId];
-  for (const c of state.communities || []) for (const f of ['members', 'admins', 'moderators', 'pendingRequests', 'invited']) if (Array.isArray(c[f])) c[f] = withoutId(c[f], me);
+  for (const c of state.communities || []) {
+    for (const f of ['members', 'admins', 'moderators', 'pendingRequests', 'invited']) if (Array.isArray(c[f])) c[f] = withoutId(c[f], me);
+    // SEG4 da integração: o link de convite guarda quem o criou (createdBy = "id:<uuid>") e o histórico guarda quem entrou.
+    // O registo da comunidade fica; a pessoa deixa de estar identificada.
+    for (const l of c.inviteLinks || []) if (l.createdBy === me || l.createdBy === accountId) l.createdBy = '';
+    for (const h of c.history || []) if (h.who === me || h.who === accountId) h.who = 'Conta excluída';
+  }
   for (const g of state.chatGroups || []) {
     for (const f of ['members', 'admins', 'invited']) if (Array.isArray(g[f])) g[f] = withoutId(g[f], me);
     for (const f of ['joinedAt', 'joinedAfter']) if (g[f]) delete g[f][me];
@@ -174,6 +180,8 @@ export function purgeAccount(state, accountId) {
   // Eventos e filmes de membro (MEGA-UTAC4). Saem os que a pessoa criou; eventos não têm capa hoje (só texto, local e datas —
   // por isso a coleta de capa é defensiva), filmes têm cover {id,kind,name}. Nas listas dos outros ela deixa de constar.
   state.events = (state.events || []).filter(x => {
+    // SEG4 da integração: reviewedBy (events.mjs:99) guarda quem aprovou/recusou — a decisão fica, o autor não.
+    if (x.reviewedBy === accountId || x.reviewedBy === me) { x.reviewedBy = ''; x.reviewedByFormer = true; }
     if (x.creatorId !== accountId) { if (Array.isArray(x.going)) x.going = withoutId(x.going, accountId); return true; }
     for (const id of [x.cover?.id, x.coverId, x.media?.id]) if (id) media.add(id);
     return false;

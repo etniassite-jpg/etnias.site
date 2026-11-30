@@ -4,9 +4,20 @@ import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
 import { createHash } from 'node:crypto';
 import { readState, transact, saveMedia as storeSaveMedia, readMedia, deleteMedia, archiveAvatar } from './store.mjs';
-import { scheduleTranscode, transcoding } from './transcode.mjs';
+import { scheduleTranscode, transcoding, transcodeAudioToMp4, ffmpegAvailable } from './transcode.mjs';
 // Vídeo novo é guardado como veio e, em segundo plano, trocado por uma versão leve (720p, MP4 com início rápido) quando o ffmpeg existe.
-const saveMedia = async (id, bytes, type) => { await storeSaveMedia(id, bytes, type); if (/^video\//.test(type)) scheduleTranscode(id, { readMedia, saveMedia: storeSaveMedia }); };
+// Áudios gravados no navegador/celular (webm, ogg, wav, aac) viram M4A/AAC (+faststart) universal para tocar tanto em Android/Chrome quanto em iPhone/Safari.
+const saveMedia = async (id, bytes, type) => {
+  let outBytes = bytes, outType = type;
+  if (/^audio\/(webm|ogg|wav|x-wav|aac)$/.test(type) && process.env.OPY_TRANSCODE !== '0' && ffmpegAvailable()) {
+    try {
+      const m4a = await transcodeAudioToMp4(bytes);
+      if (m4a && m4a.length > 512) { outBytes = m4a; outType = 'audio/mp4'; }
+    } catch (err) { console.error(`audio: não foi possível converter ${id}: ${err.message}`); }
+  }
+  await storeSaveMedia(id, outBytes, outType);
+  if (/^video\//.test(outType)) scheduleTranscode(id, { readMedia, saveMedia: storeSaveMedia });
+};
 import { answerEtnia } from './etnia.mjs';
 import { createIaraTicket, cancelIaraTicket, iaraTickets } from './iara.mjs';
 import { createSession, renewSession, SESSION_DAYS, verifySession, sessionCookie, sessionAccount, addSession, hashPassword, checkPassword, hashPasswordAsync, checkPasswordAsync, needsRehash } from './session.mjs';
@@ -20,7 +31,7 @@ import { recordConsent, sensitiveChange, purgeAccount, dueForPurge, TERMS_VERSIO
 import { chatActions, chatSnapshot, chatAction, chatMedia } from './chat.mjs';
 import { callActions, callAction, callsView, settleCalls } from './calls.mjs';
 import { groupCallActions, groupCallAction, groupCallsView, settleGroupCalls } from './groupcalls.mjs';
-import { touchPresence, presenceMap, AVAILABILITY } from './presence.mjs';
+import { touchPresence, presenceOf, presenceMap, AVAILABILITY } from './presence.mjs';
 import { adminActions, adminAction, adminView, announcementsFor, feedCampaignsFor, roleOf, isSuspended, suspensionMessage, log as adminLog } from './admin.mjs';
 import { i18nActions, i18nAction, i18nView, i18nFor, languagesOf } from './i18n.mjs';
 import { pushActions, pushAction, sendPush, pushPublicKey } from './push.mjs';
@@ -126,7 +137,10 @@ function postsWithMedia(state, id) {
     mediaIndexes.set(state.posts, entry);
   }
   const hits = (entry.map.get(id) || []).filter(post => postMediaIds(post).includes(id));
-  return hits;
+  if (hits.length) return hits;
+  const fresh = state.posts.filter(post => postMediaIds(post).includes(id));
+  if (fresh.length) entry.map.set(id, fresh);
+  return fresh;
 }
 function fail(status, message) { const error = new Error(message); error.status = status; throw error; }
 function text(value, maximum, required = true) {
@@ -304,10 +318,10 @@ function projectPost(p, me, state, ctx) {
     communityVisibility: p.communityVisibility || 'public', communityApproval: p.communityApproval || '', communityHidden: !!p.communityHidden,
     audience: p.audience, feeling: p.feeling || '', bgColor: p.bgColor || '', own: p.authorId === me.id,
     shares: p.shares || 0,
-    repostOf: p.repostOf ? { ...p.repostOf, media: mapMedia(p.repostOf.media), file: mapMedia(p.repostOf.file), images: p.repostOf.photos?.length > 1 ? p.repostOf.photos.map(m => `/api/media?id=${m.id}`) : p.repostOf.images || [], photos: undefined } : null,
+    repostOf: p.repostOf ? { ...p.repostOf, media: mapMedia(p.repostOf.media), file: mapMedia(p.repostOf.file), audio: mapMedia(p.repostOf.audio), images: p.repostOf.photos?.length > 1 ? p.repostOf.photos.map(m => `/api/media?id=${m.id}`) : p.repostOf.images || [], photos: undefined } : null,
     reactions: Object.fromEntries(ctx.reactionIds.map(r => [r, Object.values(p.reactions || {}).filter(v => v === r).length])), reaction: p.reactions?.[me.id] || '',
     reactedBy: reactorNames(p, me, ctx),
-    comments: (p.comments || []).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), text: c.text, media: c.media ? { url: `/api/media?id=${c.media.id}`, kind: 'image' } : null, sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: c.sticker.assetUrl || `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
+    comments: (p.comments || []).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), verified: !!(c.authorKey?.startsWith('id:') && ctx.accountsById.get(c.authorKey.slice(3))?.verified), text: c.text, media: c.media ? { url: `/api/media?id=${c.media.id}`, kind: 'image' } : null, sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: c.sticker.assetUrl || `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
       parentId: c.parentId || '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), authorLiked: !!p.authorId && (c.likes || []).includes(`id:${p.authorId}`), own: c.authorKey === ctx.myKey })),
     editedAt: p.editedAt || 0, saved: (p.saves || []).includes(me.id), commentsClosed: (!!p.authorId && !canComment(state, me.id, p.authorId)) || (!!page && page.allowComments === false && !pageRole(page, ctx.accountsById.get(me.id))),
     poll: p.poll ? { options: p.poll.options, counts: p.poll.options.map((_, i) => Object.values(p.poll.votes).filter(v => v === i).length), voted: p.poll.votes[me.id] ?? null } : null
@@ -391,7 +405,8 @@ function personFor(state, me, ctx, key, counts) {
       ? (cxPrefs.travelMode.active && cxPrefs.travelMode.visible ? [cxPrefs.travelMode.city, cxPrefs.travelMode.uf].filter(Boolean).join(', ')
         : (cxPrefs.privacy.useProfileCity !== false && acc.location ? [acc.location.city, acc.location.uf].filter(Boolean).join(', ') : ''))
       : '';
-    return { ...base, location: cityLabel, online: onlineFor(state, ctx, acc, me), name: acc.name, username: acc.username || '', bio: acc.bio || '', affiliation: acc.affiliation || '', pronouns: acc.pronouns || '', belonging: acc.belonging || '', povo: acc.povo || '', avatar: personAvatar(acc), cover: acc.coverUrl || profileUrl(acc.coverId), photos: profilePhotosOf(acc), profileVisits: acc.profileVisits?.total || 0, conexao: { participate: cxPrefs.participate, interests: cxPrefs.interests, goals: cxPrefs.goals, availableForEvents: cxPrefs.availableForEvents, traveling: cxPrefs.travelMode.active && cxPrefs.travelMode.visible }, isFavorite: !!(state.conexaoFavorites?.[me.id]?.includes(acc.id)), isLiked: !!(state.conexaoLikes?.some(l => l.fromId === me.id && l.toId === acc.id)), joinedAt: acc.createdAt || 0, verified: !!acc.verified, plan: planBadge(acc), own: acc.id === me.id, blockedByMe: (state.chatBlocks?.[ctx.myKey] || []).includes(key) };
+    const accPresence = acc.id === me.id ? (acc.availability || 'online') : presenceOf(acc);
+    return { ...base, location: cityLabel, presence: accPresence, online: acc.id === me.id ? !acc.availability : (accPresence === 'online' || onlineFor(state, ctx, acc, me)), name: acc.name, username: acc.username || '', bio: acc.bio || '', affiliation: acc.affiliation || '', pronouns: acc.pronouns || '', belonging: acc.belonging || '', povo: acc.povo || '', avatar: personAvatar(acc), cover: acc.coverUrl || profileUrl(acc.coverId), photos: profilePhotosOf(acc), profileVisits: acc.profileVisits?.total || 0, conexao: { participate: cxPrefs.participate, interests: cxPrefs.interests, goals: cxPrefs.goals, availableForEvents: cxPrefs.availableForEvents, traveling: cxPrefs.travelMode.active && cxPrefs.travelMode.visible }, isFavorite: !!(state.conexaoFavorites?.[me.id]?.includes(acc.id)), isLiked: !!(state.conexaoLikes?.some(l => l.fromId === me.id && l.toId === acc.id)), joinedAt: acc.createdAt || 0, verified: !!acc.verified, plan: planBadge(acc), own: acc.id === me.id, blockedByMe: (state.chatBlocks?.[ctx.myKey] || []).includes(key) };
   }
   // Pessoa do acervo sem conta: só o nome e a foto que vieram com a publicação.
   const post = state.posts.find(p => authorKeyOf(p) === key && visible(p, me, state));
@@ -626,7 +641,7 @@ function snapshot(state, me) {
   const unreadChatCount = (chatView.conversations || []).reduce((sum, c) => sum + (c.unread || 0), 0) + (chatView.invitations || []).length + (chatView.requests || []).length;
   const primaryGroup = communities.find(c => c.id === 'avaliacao-casa-opy');
   if (pick?.inPage) { const inPage = posts.find(p => p.id === pick.post.id); if (inPage) inPage.sponsored = tag; }
-  const presence = presenceMap(new Set([myKey, ...posts.map(p => p.authorKey), ...(directory || []).map(d => d.key), ...(chatView.conversations || []).map(c => c.key)]), ctx.accountsById);
+  const presence = presenceMap(new Set([myKey, ...posts.map(p => p.authorKey), ...posts.flatMap(p => (p.comments || []).map(c => c.authorKey)), ...(directory || []).map(d => d.key), ...(chatView.conversations || []).map(c => c.key)]), ctx.accountsById);
   const activeLvl = effectiveLevel(state, ctx.accountsById.get(me.id));
   return { presence, me: { ...me, role: activeLvl || me.role, availability: (ctx.accountsById.get(me.id)?.availability) || '', muted: state.mutes?.[myKey] || [] }, reactionSet: reactionSet(state), reactionAll: reactionConfig(state).map(r => ({ id: r.id, label: r.label, category: r.category || 'Etnias', ...(r.mediaId ? { mediaId: r.mediaId } : {}), ...(r.assetUrl ? { assetUrl: r.assetUrl } : {}) })), usernameInfo: usernameInfo((state.accounts || []).find(a => a.id === me.id) || {}, state), i18n: i18nFor(state, (state.accounts || []).find(a => a.id === me.id)), announcements: announcementsFor(state, me), feedCampaigns: feedCampaignsFor(state), posts, postsHasMore: page.hasMore, stories, dms, directory, communities, unreadChatCount, unreadNotifications: notificationItems(state, me, ctx).filter(i => i.unread).length, pushPublicKey: pushPublicKey(), liveEnabled: liveEnabled(), lives: liveNow(state, me), povos: povosOf(state), sponsored, group: { joined: primaryGroup ? primaryGroup.joined : !!state.interests[me.id], count: primaryGroup ? primaryGroup.membersCount : Object.values(state.interests).filter(Boolean).length }, saberes, music, submissions, etnia, iaraTickets: iaraTickets(state, me.id),
     myPages: postablePages(state, (state.accounts || []).find(a => a.id === me.id)),
@@ -641,6 +656,7 @@ function pdfAt(bytes) {
 }
 // Vídeo de celular passa fácil de 20 MB; o resto (fotos já reduzidas no aparelho, áudio, PDF) fica em 2 MB.
 export const MAX_VIDEO_BYTES = 40 * 1024 * 1024;
+export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 export const MAX_BODY_CHARS = Math.ceil(MAX_VIDEO_BYTES * 4 / 3) + 1024 * 1024;
 function mediaInput(value) {
   if (!value) return null;
@@ -652,6 +668,11 @@ function mediaInput(value) {
   const name = text(value.name || 'Anexo', 120).replace(/[\r\n"<>]/g, '');
   const ext = (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : '').toLowerCase();
   let type = (match[1] || '').toLowerCase();
+  if (type === 'image/jpg') type = 'image/jpeg';
+  else if (type === 'audio/mp3') type = 'audio/mpeg';
+  else if (type === 'audio/x-m4a' || type === 'audio/mp4a-latm') type = 'audio/mp4';
+  else if (type === 'audio/x-wav') type = 'audio/wav';
+  else if (type === 'audio/x-aac') type = 'audio/aac';
   const hex = bytes.subarray(0, 16).toString('hex');
   const zip = bytes.subarray(0, 2).toString() === 'PK';
   const ole = hex.startsWith('d0cf11e0a1b11ae1');
@@ -667,6 +688,9 @@ function mediaInput(value) {
     else if (ext === 'webp' && bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP') type = 'image/webp';
     else if ((ext === 'mp4' || ext === 'm4a' || ext === 'mov') && bytes.subarray(4, 8).toString() === 'ftyp') type = ext === 'm4a' ? 'audio/mp4' : 'video/mp4';
     else if (ext === 'webm' && hex.startsWith('1a45dfa3')) type = 'video/webm';
+    else if (ext === 'ogg' && bytes.subarray(0, 4).toString() === 'OggS') type = 'audio/ogg';
+    else if (ext === 'wav' && bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WAVE') type = 'audio/wav';
+    else if (ext === 'aac' && bytes[0] === 255 && (bytes[1] & 246) === 240) type = 'audio/aac';
     else if (ext === 'mp3' && (bytes.subarray(0, 3).toString() === 'ID3' || bytes[0] === 255 && (bytes[1] & 224) === 224)) type = 'audio/mpeg';
   }
   if (type === 'video/quicktime') type = 'video/mp4'; // vídeo do iPhone (.mov): mesmo contêiner ISO, toca como MP4.
@@ -682,13 +706,18 @@ function mediaInput(value) {
     : type.endsWith('/webm') ? hex.startsWith('1a45dfa3')
     : type.endsWith('/ogg') ? bytes.subarray(0, 4).toString() === 'OggS'
     : type.endsWith('/mp4') ? bytes.subarray(4, 8).toString() === 'ftyp'
+    : type === 'audio/wav' ? bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WAVE'
+    : type === 'audio/aac' ? bytes[0] === 255 && (bytes[1] & 246) === 240
     : type === 'audio/mpeg' ? bytes.subarray(0, 3).toString() === 'ID3' || bytes[0] === 255 && (bytes[1] & 224) === 224 : false;
   if (!valid) fail(400, 'O conteúdo do arquivo não corresponde ao formato informado. Use foto, vídeo, áudio, PDF, TXT, DOC ou DOCX.');
-  if (!type.startsWith('video/') && bytes.length > 2 * 1024 * 1024) {
+  if (type.startsWith('audio/') && bytes.length > MAX_AUDIO_BYTES) {
+    const mb = (bytes.length / 1048576).toFixed(1).replace('.', ',');
+    fail(413, `O áudio tem ${mb} MB e o limite é 8 MB. Envie um arquivo menor ou grave pela tela do chat.`);
+  }
+  if (!type.startsWith('video/') && !type.startsWith('audio/') && bytes.length > 2 * 1024 * 1024) {
     const mb = (bytes.length / 1048576).toFixed(1).replace('.', ',');
     fail(413, type.startsWith('image/') ? `A foto tem ${mb} MB e o limite é 2 MB. Escolha outra foto ou tire uma nova.`
       : type === 'application/pdf' ? `O PDF tem ${mb} MB e o limite é 2 MB. Comprima o PDF (há sites gratuitos para isso) ou envie só as páginas que importam.`
-      : type.startsWith('audio/') ? `O áudio tem ${mb} MB e o limite é 2 MB. Grave um áudio mais curto (até 1 minuto) ou use o botão do microfone.`
       : `O arquivo tem ${mb} MB e o limite é 2 MB. Reduza o arquivo e tente de novo.`);
   }
   return { id: randomUUID(), bytes, type, kind: type.startsWith('image/') ? 'image' : type.startsWith('video/') ? 'video' : type.startsWith('audio/') ? 'audio' : 'file', name };
@@ -772,7 +801,7 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'public, max-age=300');
       return sendBuffer(req, res, media.buffer || Buffer.from(await new Response(media.stream).arrayBuffer()), media.blob.contentType, id);
     }
-    if (req.method === 'GET' || (req.method === 'HEAD' && pathname.startsWith('/live/recordings/'))) {
+    if (req.method === 'GET' || (req.method === 'HEAD' && (pathname.startsWith('/live/recordings/') || pathname.replace(/\/$/, '') === '/api/media'))) {
       const state = (await readState()).data;
       const account = sessionAccount(state, session);
       if (!account) fail(401, 'Entre para ver o Etnias.');

@@ -31,6 +31,14 @@ export async function transcodeBuffer(input, { maxHeight = 720, crf = 28, timeou
     return await readFile(join(dir, 'out.mp4'));
   } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }
+export async function transcodeAudioToMp4(input, { timeoutMs = 20_000 } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'opy-au-'));
+  try {
+    await writeFile(join(dir, 'in'), input);
+    await run(['-nostdin', '-y', '-i', join(dir, 'in'), '-vn', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-f', 'mp4', join(dir, 'out.m4a')], timeoutMs);
+    return await readFile(join(dir, 'out.m4a'));
+  } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
 async function work({ id, store }) {
   try {
     const media = await store.readMedia(id);

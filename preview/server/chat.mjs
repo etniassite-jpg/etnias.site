@@ -1,7 +1,22 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { canMessage } from './account.mjs';
-
+import { transcoding } from './transcode.mjs';
 import { stickerById } from './extras.mjs';
+
+const MENTION_RE = /(^|[^\w@.])@([a-z0-9][a-z0-9._]{2,23})/gi;
+function chatMentionsIn(state, value, authorId) {
+  const names = new Set([...String(value || '').matchAll(MENTION_RE)].map(m => m[2].toLowerCase().replace(/\.+$/, '')));
+  if (!names.size) return [];
+  return (state.accounts || []).filter(a => a.username && names.has(a.username.toLowerCase()) && a.id !== authorId).slice(0, 10).map(a => a.id);
+}
+function chatMentionKeys(state, ids) {
+  const out = {};
+  for (const id of ids || []) {
+    const a = (state.accounts || []).find(x => x.id === id);
+    if (a?.username) out[a.username.toLowerCase()] = `id:${id}`;
+  }
+  return out;
+}
 export const chatActions = ['dm', 'chat_typing', 'chat_edit', 'chat_delete', 'chat_react', 'chat_read', 'chat_preferences', 'chat_block', 'chat_report', 'chat_group_create', 'chat_group_accept', 'chat_group_decline', 'chat_group_update', 'chat_group_invite', 'chat_group_remove', 'chat_group_admin', 'chat_group_leave', 'chat_request_accept', 'chat_request_decline'];
 const keyOf = me => `id:${me.id}`;
 const typingBucketKey = (mine, key) => key.startsWith('group:') ? key : [mine, key].sort().join('|');
@@ -70,9 +85,11 @@ function messageOf(state, me, id) {
 }
 function project(state, me, m) {
   const reply = m.replyTo && state.dms.find(item => item.id === m.replyTo && canRead(state, me, item));
-  return { id: m.id, fromKey: m.fromKey, fromName: m.fromName, own: m.fromKey === keyOf(me), text: m.deleted ? '' : m.text,
+  const senderAcc = m.fromKey?.startsWith('id:') ? (state.accounts || []).find(a => keyOf(a) === m.fromKey) : null;
+  return { id: m.id, fromKey: m.fromKey, fromName: m.fromName, fromVerified: !!senderAcc?.verified, own: m.fromKey === keyOf(me), text: m.deleted ? '' : m.text,
+    mentions: m.deleted ? {} : chatMentionKeys(state, m.mentions),
     createdAt: m.createdAt, editedAt: m.editedAt || null, deleted: !!m.deleted,
-    media: !m.deleted && m.media ? { url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name } : null,
+    media: !m.deleted && m.media ? { url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name, ...(m.media.kind === 'video' && m.media.id && transcoding(m.media.id) ? { processing: true } : {}) } : null,
     sticker: !m.deleted && m.sticker ? { id: m.sticker.id, name: m.sticker.name, url: m.sticker.assetUrl || (m.sticker.id ? stickerById(state, m.sticker.id)?.assetUrl : '') || (m.sticker.mediaId ? `/api/media?id=${m.sticker.mediaId}` : '') } : null,
     reply: m.replyTo ? { text: reply && !reply.deleted ? reply.text.slice(0,160) : 'Mensagem apagada', name: reply?.fromName || '' } : null,
     reactions: m.deleted ? {} : Object.fromEntries(reactions.map(r => [r, Object.values(m.reactions || {}).filter(v => v === r).length]).filter(([,n])=>n)),
@@ -84,7 +101,7 @@ export function chatMedia(state, me, id) {
 export function chatSnapshot(state, me, params = new URLSearchParams()) {
   const mine = keyOf(me), key = params.get('key') || '';
   const others = (state.accounts || []).filter(a => a.id !== me.id);
-  const card = a => ({ key:keyOf(a), name:a.name, username:a.username || '', avatar:avatarOf(a), blocked:!!state.chatBlocks?.[mine]?.includes(keyOf(a)), relation:relationOf(state, mine, keyOf(a)) });
+  const card = a => ({ key:keyOf(a), name:a.name, username:a.username || '', avatar:avatarOf(a), verified:!!a.verified, blocked:!!state.chatBlocks?.[mine]?.includes(keyOf(a)), relation:relationOf(state, mine, keyOf(a)) });
   // Só contatos com conversa liberada entram em grupos e encaminhamentos; desconhecidos aparecem apenas pela busca.
   const contacts = others.map(card).filter(p => p.relation === 'accepted');
   // Caixa de entrada no padrão das grandes redes: amigos e quem a pessoa segue ficam à mão para começar a conversar.
@@ -101,10 +118,11 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
     const relation = t.group ? 'accepted' : relationOf(state, mine, k);
     if (relation === 'declined_in') return [];
     const avatar = t.group ? '' : avatarOf(person(state, k));
-    if (relation === 'request_in') { requests.push({ key:k, name:t.name, avatar, last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at:last?.createdAt || 0 }); return []; }
+    const verified = t.group ? false : !!person(state, k)?.verified;
+    if (relation === 'request_in') { requests.push({ key:k, name:t.name, avatar, verified, last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at:last?.createdAt || 0 }); return []; }
     const readIndex = p.readId ? (state.dms || []).findIndex(m => m.id === p.readId) : -1;
     const unread = list.filter(m => m.fromKey !== mine && (state.dms || []).indexOf(m) > readIndex).length;
-    return [{ key:k, name:t.name, avatar, group:!!t.group, last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at:last?.createdAt || 0,
+    return [{ key:k, name:t.name, avatar, verified, group:!!t.group, last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at:last?.createdAt || 0,
       unread:p.unread ? Math.max(1, unread) : unread,
       pinned:!!p.pinned, muted:!!p.muted, archived:!!p.archived, pending: relation === 'request_out', declined: relation === 'declined_out' }];
   }).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.at-a.at);
@@ -120,9 +138,9 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
       .map(([k]) => { try { return person(state, k).name; } catch { return ''; } })
       .filter(Boolean);
     const sharedMedia = fullList.filter(m => !m.deleted && m.media).slice(-12).reverse().map(m => ({ id: m.media.id, url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name, at: m.createdAt }));
-    selected = { key, name:t.name, username:otherAcc?.username || '', avatar:otherAcc ? avatarOf(otherAcc) : '', bio:otherAcc?.bio || '', affiliation:otherAcc?.affiliation || '', group:!!t.group, blocked:!isPublicRoom(t.group) && t.members.some(k=>k!==mine && blocked(state,mine,k)), admin:!!t.group?.admins.includes(mine),
+    selected = { key, name:t.name, username:otherAcc?.username || '', avatar:otherAcc ? avatarOf(otherAcc) : '', verified:!!otherAcc?.verified, bio:otherAcc?.bio || '', affiliation:otherAcc?.affiliation || '', group:!!t.group, blocked:!isPublicRoom(t.group) && t.members.some(k=>k!==mine && blocked(state,mine,k)), admin:!!t.group?.admins.includes(mine),
       description:t.group?.description || '', typing, sharedMedia,
-      relation: t.group ? 'accepted' : relationOf(state, mine, key), blockedByMe: !t.group && !!state.chatBlocks?.[mine]?.includes(key), members:t.group ? t.members.map(k => { const a=person(state,k);return {key:k,name:a.name,username:a.username||'',admin:t.group.admins.includes(k)}; }) : [] };
+      relation: t.group ? 'accepted' : relationOf(state, mine, key), blockedByMe: !t.group && !!state.chatBlocks?.[mine]?.includes(key), members:t.group ? t.members.map(k => { const a=person(state,k);return {key:k,name:a.name,username:a.username||'',avatar:avatarOf(a),verified:!!a.verified,admin:t.group.admins.includes(k)}; }) : [] };
     list = fullList;
     const q = text(params.get('q') || '',100,false).toLocaleLowerCase('pt-BR');
     if(q)list=list.filter(m=>!m.deleted && m.text.toLocaleLowerCase('pt-BR').includes(q));
@@ -183,10 +201,12 @@ export function chatAction(state, me, body, upload) {
     if(body.replyTo){const reply=messageOf(state,me,body.replyTo);if(reply.deleted || reply.call || messageKey(me,reply)!==body.toKey)fail(400,'Escolha uma mensagem desta conversa para responder.');}
     const bucket=typingBucketKey(mine,body.toKey);
     if(state.chatTyping?.[bucket]) delete state.chatTyping[bucket][mine];
-    state.dms.push({id:randomUUID(),clientId:body.clientId || randomUUID(),digest,fromKey:mine,fromName:me.name,toKey:body.toKey,toName:t.name,text:copy,createdAt:Date.now(),replyTo:body.replyTo || null,...(upload ? {media:{id:upload.id,name:upload.name,kind:upload.kind}} : {}),...(sticker ? {sticker:{id:sticker.id,mediaId:sticker.mediaId,assetUrl:sticker.assetUrl,name:sticker.name}} : {})});
+    const tagged = chatMentionsIn(state, copy, me.id);
+    state.dms.push({id:randomUUID(),clientId:body.clientId || randomUUID(),digest,fromKey:mine,fromName:me.name,toKey:body.toKey,toName:t.name,text:copy,...(tagged.length ? {mentions:tagged} : {}),createdAt:Date.now(),replyTo:body.replyTo || null,...(upload ? {media:{id:upload.id,name:upload.name,kind:upload.kind}} : {}),...(sticker ? {sticker:{id:sticker.id,mediaId:sticker.mediaId,assetUrl:sticker.assetUrl,name:sticker.name}} : {})});
     // Aviso no aparelho de quem recebe; para quem recebe, a conversa 1:1 tem a chave de quem enviou.
     const threadKey=t.group ? body.toKey : mine;
-    return {notify:t.members.filter(k=>k!==mine && k.startsWith('id:')).map(k=>k.slice(3)), push:{title:t.group ? `${me.name} · ${t.name}` : me.name, body:copy ? copy.slice(0,120) : 'Enviou um anexo', href:'/chat/?p='+encodeURIComponent(threadKey), tag:'chat-'+threadKey}};
+    const mentionHit = tagged.some(id => t.members.includes(`id:${id}`));
+    return {notify:t.members.filter(k=>k!==mine && k.startsWith('id:')).map(k=>k.slice(3)), push:{title:t.group ? (mentionHit ? `${me.name} mencionou você · ${t.name}` : `${me.name} · ${t.name}`) : me.name, body:copy ? copy.slice(0,120) : 'Enviou um anexo', href:'/chat/?p='+encodeURIComponent(threadKey), tag:'chat-'+threadKey}};
   }
   if(['chat_edit','chat_delete','chat_react','chat_report'].includes(body.action)) {
     const m=messageOf(state,me,body.messageId);

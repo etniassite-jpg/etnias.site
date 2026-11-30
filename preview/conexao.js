@@ -309,7 +309,7 @@ function buildProfileModal(person){
 
  const body=make('div',undefined,'cx-modal-body');
  const title=make('h2',person.name);
- if(person.verified){const v=make('span','✓','opy-verified');v.title='Conta verificada';title.append(' ',v);}
+ if(person.verified){const v=window.OpyVerifiedBadge?window.OpyVerifiedBadge('Conta verificada'):make('span','✓','opy-verified');v.title='Conta verificada';title.append(' ',v);}
  body.append(title);
 
  const subParts=[];
@@ -418,7 +418,7 @@ function buildSwipeCard(person){
 
  const info=make('div',undefined,'cx-swipe-info');
  const title=make('h2',person.name);
- if(person.verified){const v=make('span','✓','opy-verified');v.title='Conta verificada';title.append(' ',v);}
+ if(person.verified){const v=window.OpyVerifiedBadge?window.OpyVerifiedBadge('Conta verificada'):make('span','✓','opy-verified');v.title='Conta verificada';title.append(' ',v);}
  info.append(title);
  const locLine=[person.city,person.affiliation].filter(Boolean).join(' · ');
  if(locLine)info.append(make('p',locLine,'cx-card-loc'));
@@ -514,7 +514,7 @@ function buildGridCard(person){
  const headBtn=button('',()=>buildProfileModal(person),body);
  headBtn.className='cx-grid-name';
  const nm=make('strong',person.name);
- if(person.verified){const v=make('span','✓','opy-verified');v.title='Conta verificada';nm.append(' ',v);}
+ if(person.verified){const v=window.OpyVerifiedBadge?window.OpyVerifiedBadge('Conta verificada'):make('span','✓','opy-verified');v.title='Conta verificada';nm.append(' ',v);}
  headBtn.append(nm);
  if(person.likedMe)headBtn.append(make('span','Curtiu você','cx-badge-match'));
 

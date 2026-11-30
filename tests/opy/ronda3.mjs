@@ -179,3 +179,20 @@ test('F3b (Ronda 4): abrir a conversa oculta pelo link directo e o histórico de
   assert.equal(JSON.stringify(grupoDepois.messages || []).includes('F3B-GRUPO'), false, 'o histórico do grupo continua a levar o texto dela');
   assert.equal(JSON.stringify(grupoDepois.messages || []).includes('"fromName":"ana"'), false, 'o histórico do grupo continua a levar o nome dela');
 });
+
+test('F4b (Ronda 5): a foto de perfil de uma conta em exclusão deixa de ser servida a terceiros', async t => {
+  const s = await startServer({ env: {} });
+  t.after(() => s.stop());
+  const ana = await conta(s.api, 'ana'), beto = await conta(s.api, 'beto');
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const r = await s.api({ action: 'profile_media', kind: 'avatar', media: { data: PNG, name: 'a.png' } }, { cookie: ana.cookie });
+  assert.equal(r.status, 200, JSON.stringify(r.data).slice(0, 120));
+  const avatarId = (await s.api(undefined, { cookie: ana.cookie })).data.me.avatar.match(/id=([a-f0-9-]{36})/)?.[1];
+  assert.ok(avatarId, 'a foto de perfil não foi gravada');
+  assert.equal((await s.get('/api/media?id=' + avatarId, { cookie: beto.cookie })).status, 200, 'controlo: a foto era servida antes');
+
+  await pedirExclusao(s, ana);
+  assert.equal((await s.get('/api/media?id=' + avatarId, { cookie: beto.cookie })).status, 404, 'a foto de perfil dela continua exposta');
+  // O pedido de exclusão desliga a sessão da própria pessoa (signedOut), por isso não há 'ela própria' a medir aqui;
+  // a excepção para a equipa é a mesma do commentMedia (hiddenKeys vazio para admin/moderação).
+});

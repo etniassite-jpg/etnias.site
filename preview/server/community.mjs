@@ -673,7 +673,10 @@ export default async function handler(req, res) {
         // Story: só quem pode ver o perfil do autor (mesma regra do feed de stories).
         const story = (state.stories || []).find(item => item.expiresAt > Date.now() && item.media?.id === id && (!item.authorId || item.authorId === me.id || profileAccess(state, me.id, item.authorId) === 'full'));
         // Foto de perfil e capa são visíveis para quem está na rede, como em qualquer rede social.
-        const profileOwner = (state.accounts || []).find(a => a.avatarId === id || a.coverId === id);
+        // Foto de perfil e capa são visíveis para quem está na rede — mas a foto de uma conta em exclusão/desativada
+        // deixa de ser servida a terceiros (F1/F5 da Ronda 5: o id do avatar continuava a devolver 200). A própria
+        // pessoa e a equipa continuam a vê-la.
+        const profileOwner = (state.accounts || []).find(a => (a.avatarId === id || a.coverId === id) && (a.id === me.id || !hidden.has(`id:${a.id}`)));
         // F4 (Ronda 3): o índice do post inclui as fotos dos COMENTÁRIOS (postMediaIds), por isso a porta do post
         // servia a foto de um comentário oculto sem passar pelo commentMedia. Aqui o post só responde pelo que é
         // dele e pelos comentários que a projeção ainda mostra.

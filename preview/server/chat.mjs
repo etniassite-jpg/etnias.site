@@ -74,7 +74,9 @@ function project(state, me, m) {
     createdAt: m.createdAt, editedAt: m.editedAt || null, deleted: !!m.deleted,
     media: !m.deleted && m.media ? { url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name } : null,
     sticker: !m.deleted && m.sticker ? { id: m.sticker.id, name: m.sticker.name, url: `/api/media?id=${m.sticker.mediaId}` } : null,
-    reply: m.replyTo ? { text: reply && !reply.deleted ? reply.text.slice(0,160) : 'Mensagem apagada', name: reply?.fromName || '' } : null,
+    // F3 (Ronda 5): a citação não repete nome nem texto de uma conta oculta (o par vê «Mensagem apagada»).
+    reply: m.replyTo ? (reply && !reply.deleted && ocultoPara(state, me)(reply.fromKey) ? { text: 'Mensagem apagada', name: '' }
+      : { text: reply && !reply.deleted ? reply.text.slice(0,160) : 'Mensagem apagada', name: reply?.fromName || '' }) : null,
     reactions: m.deleted ? {} : Object.fromEntries(reactions.map(r => [r, Object.values(m.reactions || {}).filter(v => v === r).length]).filter(([,n])=>n)),
     reaction: m.deleted ? '' : m.reactions?.[keyOf(me)] || '', call: m.call ? { kind: m.call.kind, status: m.call.status, duration: m.call.duration } : null };
 }

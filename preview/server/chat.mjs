@@ -82,7 +82,12 @@ export function chatMedia(state, me, id) {
 }
 export function chatSnapshot(state, me, params = new URLSearchParams()) {
   const mine = keyOf(me), key = params.get('key') || '';
-  const others = (state.accounts || []).filter(a => a.id !== me.id);
+  // P1-3 (Ronda 2b): o roster do chat é a mesma lista de membros por outra porta. Uma conta em exclusão/
+  // desativada não aparece em contactos, pessoas, busca nem nos membros do grupo — exceto para o staff.
+  const eu = (state.accounts || []).find(a => a.id === me.id);
+  const staff = ['admin', 'moderator'].includes(eu?.role);
+  const oculto = a => !staff && !!a && (!!a.deletionRequestedAt || !!a.deactivatedAt);
+  const others = (state.accounts || []).filter(a => a.id !== me.id && !oculto(a));
   const card = a => ({ key:keyOf(a), name:a.name, username:a.username || '', avatar:avatarOf(a), blocked:!!state.chatBlocks?.[mine]?.includes(keyOf(a)), relation:relationOf(state, mine, keyOf(a)) });
   // Só contatos com conversa liberada entram em grupos e encaminhamentos; desconhecidos aparecem apenas pela busca.
   const contacts = others.map(card).filter(p => p.relation === 'accepted');
@@ -121,7 +126,7 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
     const sharedMedia = fullList.filter(m => !m.deleted && m.media).slice(-12).reverse().map(m => ({ id: m.media.id, url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name, at: m.createdAt }));
     selected = { key, name:t.name, username:otherAcc?.username || '', avatar:otherAcc ? avatarOf(otherAcc) : '', bio:otherAcc?.bio || '', affiliation:otherAcc?.affiliation || '', group:!!t.group, blocked:!t.group?.communityId && t.members.some(k=>k!==mine && blocked(state,mine,k)), admin:!!t.group?.admins.includes(mine),
       description:t.group?.description || '', typing, sharedMedia,
-      relation: t.group ? 'accepted' : relationOf(state, mine, key), blockedByMe: !t.group && !!state.chatBlocks?.[mine]?.includes(key), members:t.group ? t.members.map(k => { const a=person(state,k);return {key:k,name:a.name,username:a.username||'',admin:t.group.admins.includes(k)}; }) : [] };
+      relation: t.group ? 'accepted' : relationOf(state, mine, key), blockedByMe: !t.group && !!state.chatBlocks?.[mine]?.includes(key), members:t.group ? t.members.filter(k => !oculto(person(state, k))).map(k => { const a=person(state,k);return {key:k,name:a.name,username:a.username||'',admin:t.group.admins.includes(k)}; }) : [] };
     list = fullList;
     const q = text(params.get('q') || '',100,false).toLocaleLowerCase('pt-BR');
     if(q)list=list.filter(m=>!m.deleted && m.text.toLocaleLowerCase('pt-BR').includes(q));

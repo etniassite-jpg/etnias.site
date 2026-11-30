@@ -216,8 +216,13 @@ export function projectCommunities(state, me) {
     const role = roleOf(c, mine);
     const staff = isStaff(c, mine);
     const canSeeMembers = c.visibility === 'public' || joined || staff;
+    // P1-3 (UTAC UX-FIX, Ronda 2): a lista de membros é superfície pública da rede. Durante a carência de 30 dias
+    // (ou com a conta desativada) o nome dela saía aqui — a pertença a uma comunidade é dado sensível. Quem modera
+    // ESTA comunidade continua a ver todos (precisa de gerir pedidos e membros); os pares não.
+    const membroOculto = k => { const a = byKey.get(k); return !!a && (a.deletionRequestedAt || a.deactivatedAt); };
+    const visibleMembers = staff ? c.members : c.members.filter(k => !membroOculto(k));
     const members = canSeeMembers
-      ? c.members.map(k => accountSummary(byKey, k, c))
+      ? visibleMembers.map(k => accountSummary(byKey, k, c))
       : [];
     const postsCount = postsCounts.get(c.id) || 0;
     return {
@@ -231,7 +236,7 @@ export function projectCommunities(state, me) {
       rules: c.rules || '',
       governanceNote: c.governanceNote || '',
       createdAt: c.createdAt,
-      membersCount: c.members.length,
+      membersCount: staff ? c.members.length : visibleMembers.length,
       postsCount,
       joined,
       chatKey: joined ? chatKeyOf(state, c) : '',
@@ -241,8 +246,10 @@ export function projectCommunities(state, me) {
       canManage: c.admins.includes(mine),
       canModerate: staff,
       members,
-      admins: c.admins.map(k => accountSummary(byKey, k, c)),
-      moderators: (c.moderators || []).map(k => accountSummary(byKey, k, c)),
+      // P1-3 (Ronda 2b): o bloco de staff segue a mesma projecção — uma administradora em exclusão não pode
+      // continuar nomeada em `admins`/`moderators` com `members` já vazio. Staff global continua a ver.
+      admins: c.admins.filter(k => staff || !membroOculto(k)).map(k => accountSummary(byKey, k, c)),
+      moderators: (c.moderators || []).filter(k => staff || !membroOculto(k)).map(k => accountSummary(byKey, k, c)),
       entryQuestions: c.entryQuestions || [],
       postingMode: c.postingMode === 'staff' ? 'staff' : 'open',
       canPost: joined && (c.postingMode !== 'staff' || staff),

@@ -373,17 +373,23 @@ function notificationItems(state, me, ctx) {
   const others = names => names.length <= 1 ? names[0] || 'Alguém' : names.length === 2 ? `${names[0]} e ${names[1]}` : `${names[0]} e mais ${names.length - 1}`;
   const excerpt = p => (p.text || '').replace(/\s+/g, ' ').trim().slice(0, 60) || (p.media ? 'sua foto' : 'sua publicação');
   const items = [];
-  for (const k of state.friendRequests?.[ctx.myKey] || []) items.push({ id: `friend:${k}`, kind: 'friend', key: k, text: `${nameOf(k)} enviou uma solicitação de amizade.`, avatar: avatarOfKey(ctx, k), createdAt: Date.now(), actionable: true });
+  // P1-3 (UTAC UX-FIX, Ronda 2): as notificações também são projecção pública. Sem este filtro, o nome e o TEXTO
+  // de um comentário (ou o nome numa reacção, num pedido de amizade ou numa live) de quem pediu exclusão
+  // continuavam a chegar a terceiros pelo sino — a fuga que o feed já não mostrava. A equipa não é filtrada
+  // (ctx.hiddenKeys vazio), para a moderação manter o rasto.
+  const naoOculto = key => !ctx.hiddenKeys?.has(key);
+  const comentarios = p => (p.comments || []).filter(c => naoOculto(c.authorKey));
+  for (const k of state.friendRequests?.[ctx.myKey] || []) if (naoOculto(k)) items.push({ id: `friend:${k}`, kind: 'friend', key: k, text: `${nameOf(k)} enviou uma solicitação de amizade.`, avatar: avatarOfKey(ctx, k), createdAt: Date.now(), actionable: true });
   for (const c of ctx.communities) {
     if (c.invited) items.push({ id: `invite:${c.id}`, kind: 'invite', communityId: c.id, text: `Você foi convidada(o) para a comunidade "${c.name}".`, href: `/grupos/?c=${encodeURIComponent(c.id)}`, createdAt: Date.now(), actionable: true });
     if (c.canModerate && c.pendingRequests?.length) items.push({ id: `pending:${c.id}`, kind: 'pending', communityId: c.id, text: `${c.pendingRequests.length} ${c.pendingRequests.length === 1 ? 'pedido de entrada pendente' : 'pedidos de entrada pendentes'} em "${c.name}".`, href: `/grupos/?c=${encodeURIComponent(c.id)}`, createdAt: Date.now(), actionable: true });
   }
   for (const ev of (state.followEvents || [])) if (ev.to === ctx.myKey && profileAccess(state, me.id, ev.from) !== 'none') items.push({ id: `follow:${ev.from}:${ev.at}`, kind: 'follow', key: `id:${ev.from}`, following: ctx.followed.has(`id:${ev.from}`), canFollow: true, text: `${nameOf(`id:${ev.from}`)} começou a seguir você.`, avatar: avatarOfKey(ctx, `id:${ev.from}`), href: `/perfil/?u=${encodeURIComponent(`id:${ev.from}`)}`, createdAt: ev.at });
-  for (const p of state.posts) if (p.live && !p.live.endedAt && p.authorId !== me.id && ctx.followed.has(authorKeyOf(p))) items.push({ id: `live:${p.id}`, kind: 'live', text: `${p.author} está ao vivo agora.`, avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.startedAt });
-  for (const p of state.posts) if (p.live && !p.live.endedAt && p.live.invites?.[me.id]?.status === 'pending') items.push({ id: `live-invite:${p.id}`, kind: 'live_invite', text: `${p.author} convidou você para participar da live.`, avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.invites[me.id].at, actionable: true });
+  for (const p of state.posts) if (p.live && !p.live.endedAt && p.authorId !== me.id && naoOculto(authorKeyOf(p)) && visible(p, me, state) && ctx.followed.has(authorKeyOf(p))) items.push({ id: `live:${p.id}`, kind: 'live', text: `${p.author} está ao vivo agora.`, avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.startedAt });
+  for (const p of state.posts) if (p.live && !p.live.endedAt && naoOculto(authorKeyOf(p)) && visible(p, me, state) && p.live.invites?.[me.id]?.status === 'pending') items.push({ id: `live-invite:${p.id}`, kind: 'live_invite', text: `${p.author} convidou você para participar da live.`, avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.invites[me.id].at, actionable: true });
   for (const p of state.posts) {
     const mentioned = p.mentions?.includes(me.id);
-    const mentionComment = (p.comments || []).filter(c => c.mentions?.includes(me.id)).at(-1);
+    const mentionComment = comentarios(p).filter(c => c.mentions?.includes(me.id)).at(-1);
     if ((mentioned || mentionComment) && visible(p, me, state)) {
       if (mentioned) items.push({ id: `mention:${p.id}`, kind: 'mention', text: `${p.author} mencionou você: "${excerpt(p)}"`, avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.createdAt });
       if (mentionComment) items.push({ id: `mention-comment:${p.id}`, kind: 'mention', text: `${nameOf(mentionComment.authorKey)} mencionou você em um comentário: "${mentionComment.text.slice(0, 80)}"`, avatar: avatarOfKey(ctx, mentionComment.authorKey), href: `/#post-${p.id}`, createdAt: mentionComment.createdAt });
@@ -392,13 +398,13 @@ function notificationItems(state, me, ctx) {
     if (!visible(p, me, state)) continue;
     const href = `/#post-${p.id}`;
     if (p.authorId === me.id) {
-      const reactors = Object.entries(p.reactions || {}).filter(([id, r]) => r && id !== me.id).map(([id]) => `id:${id}`);
+      const reactors = Object.entries(p.reactions || {}).filter(([id, r]) => r && id !== me.id && naoOculto(`id:${id}`)).map(([id]) => `id:${id}`);
       if (reactors.length) items.push({ id: `react:${p.id}`, kind: 'react', text: `${others(reactors.slice(0, 2).map(nameOf).concat(reactors.length > 2 ? Array(reactors.length - 2).fill('') : []))} ${reactors.length === 1 ? 'reagiu' : 'reagiram'} a "${excerpt(p)}".`, avatar: avatarOfKey(ctx, reactors[0]), href, createdAt: p.reactedAt || p.createdAt });
-      const comments = (p.comments || []).filter(c => c.authorKey !== ctx.myKey);
+      const comments = comentarios(p).filter(c => c.authorKey !== ctx.myKey);
       if (comments.length) { const last = comments.at(-1); const authors = [...new Set(comments.map(c => c.authorKey))]; items.push({ id: `comment:${p.id}`, kind: 'comment', text: `${others(authors.slice(0, 2).map(nameOf).concat(authors.length > 2 ? Array(authors.length - 2).fill('') : []))} ${authors.length === 1 ? 'comentou' : 'comentaram'}: "${last.text.slice(0, 80)}"`, avatar: avatarOfKey(ctx, last.authorKey), href, createdAt: last.createdAt }); }
     } else {
-      const mine = new Set((p.comments || []).filter(c => c.authorKey === ctx.myKey).map(c => c.id));
-      const replies = (p.comments || []).filter(c => c.parentId && mine.has(c.parentId) && c.authorKey !== ctx.myKey);
+      const mine = new Set(comentarios(p).filter(c => c.authorKey === ctx.myKey).map(c => c.id));
+      const replies = comentarios(p).filter(c => c.parentId && mine.has(c.parentId) && c.authorKey !== ctx.myKey);
       if (replies.length) { const last = replies.at(-1); items.push({ id: `reply:${p.id}`, kind: 'reply', text: `${nameOf(last.authorKey)} respondeu seu comentário: "${last.text.slice(0, 80)}"`, avatar: avatarOfKey(ctx, last.authorKey), href, createdAt: last.createdAt }); }
     }
   }
@@ -426,7 +432,7 @@ function profileView(state, me, params) {
   const myKey = `id:${me.id}`;
   const communities = !person.locked && key.startsWith('id:')
     ? ensureCommunities(state).filter(c => c.members.includes(key) && (c.visibility === 'public' || c.members.includes(myKey) || (c.admins || []).includes(myKey) || (c.moderators || []).includes(myKey)))
-      .map(c => ({ id: c.id, name: c.name, category: c.category, visibility: c.visibility, membersCount: c.members.length })).sort((x, y) => y.membersCount - x.membersCount)
+      .map(c => { const proj = ctx.communities.find(x => x.id === c.id); return { id: c.id, name: c.name, category: c.category, visibility: c.visibility, membersCount: proj ? proj.membersCount : c.members.length }; }).sort((x, y) => y.membersCount - x.membersCount)
     : [];
   return { person, posts: page.posts, hasMore: page.hasMore, communities };
 }
@@ -461,7 +467,10 @@ function snapshot(state, me) {
   }));
   // Stories seguem as mesmas regras de visibilidade do perfil (bloqueio, conta desativada, perfil só para amizades).
   const stories = (state.stories || []).filter(item => item.expiresAt > Date.now() && (!item.authorId || profileAccess(state, me.id, item.authorId) === 'full')).map(item => {
-    const own = item.authorId === me.id, given = Object.values(item.reactions || {}), viewerIds = Object.keys(item.views || {});
+    // P1-3 (Ronda 2): quem viu e quem reagiu também eram nomes/contagens de conta em exclusão projectados para o
+    // autor do story. O autor continua a ver os seus próprios números; os de contas ocultas saem (staff não filtra).
+    const oculto = k => ctx.hiddenKeys?.has(`id:${k}`);
+    const own = item.authorId === me.id, given = Object.entries(item.reactions || {}).filter(([id]) => !oculto(id)).map(([, r]) => r), viewerIds = Object.keys(item.views || {}).filter(id => !oculto(id));
     return { id: item.id, author: item.author, authorKey: item.authorId ? `id:${item.authorId}` : `name:${item.author}`, avatar: personAvatar(ctx.accountsById.get(item.authorId)), text: item.text, createdAt: item.createdAt, expiresAt: item.expiresAt, own, media: item.media ? { url: `/api/media?id=${item.media.id}`, kind: item.media.kind, name: item.media.name } : null,
       reactions: storyReactions.map(r => [r, given.filter(v => v === r).length]).filter(([, n]) => n), reaction: item.reactions?.[me.id] || '',
       // Quem viu só aparece para quem publicou.
@@ -1078,18 +1087,28 @@ const named = (extrasMedia(state, id)) || pageMedia(state, id) || profileOwner ?
           const staff = ['admin', 'moderator'].includes(roleOf(me));
           const mine = c.authorKey === `id:${me.id}`;
           if (!mine && post.authorId !== me.id && !staff) fail(403, 'Só quem comentou ou quem publicou pode apagar.');
-          removedIds = commentMediaIds(post.comments.filter(item => item.id === c.id || item.parentId === c.id)); // MEGA-UTAC3: sem foto órfã
-          post.comments = post.comments.filter(item => item.id !== c.id && item.parentId !== c.id);
+          // P1-1 (Ronda 2): apaga SÓ o alvo. Antes, `item.parentId === c.id` arrastava as respostas de TERCEIROS
+          // para o lixo em silêncio — perda de dados alheios e o adminLog só registava a remoção do alvo. Agora as
+          // respostas sobem para o nível do post (mesma regra da conta oculta): texto de quem não foi moderado fica.
+          const respostasPromovidas = post.comments.filter(item => item.parentId === c.id).length;
+          for (const filho of post.comments) if (filho.parentId === c.id) delete filho.parentId;
+          removedIds = commentMediaIds([c]); // só a mídia do comentário removido; a das respostas mantém-se
+          post.comments = post.comments.filter(item => item.id !== c.id);
           // B2: exclusão pela equipe fica no registo de transparência (mesmo padrão do admin_remove_post). A exclusão
           // pelo autor ou pelo dono do post NÃO gera entrada.
           if (staff && !mine && post.authorId !== me.id) {
             // Motivo: cortar em vez de recusar (500 caracteres davam 400 e o comentário abusivo ficava de pé).
             // O limite do campo é contado em unidades UTF-16, portanto o corte também: cortar por code points dava
             // 301 unidades e o pedido era recusado; e cortar a meio de um par surrogate guardava meio emoji.
-            let motivo = String(body.reason ?? '');
+            // Ronda 2: só string entra; um objecto era aceite e ficava «[object Object]» no registo.
+            let motivo = typeof body.reason === 'string' ? body.reason : '';
             if (motivo.length > 300) motivo = /[\uD800-\uDBFF]$/.test(motivo.slice(0, 300)) ? motivo.slice(0, 299) : motivo.slice(0, 300);
-            log(state, me, 'Comentário removido', c.author || 'Comentário', text(motivo, 300, false) || 'Moderação de comentários',
-              { postId: post.id, commentId: c.id, postVisibility: post.audience || 'public', excerpt: (c.text || '').slice(0, 140) });
+            // Ronda 2: sem `excerpt`. O texto do comentário apagado não pode sobreviver no adminLog — uma erasure
+            // (LGPD art. 18, VI) deixava a prosa escrita no registo de auditoria para sempre. Fica o rasto por ids.
+            // Ronda 2b: um motivo só de espaços também cai no fallback (antes ficava «   » no registo).
+            const motivoLimpo = text(motivo, 300, false).trim();
+            log(state, me, 'Comentário removido', c.author || 'Comentário', motivoLimpo || 'Moderação de comentários',
+              { postId: post.id, commentId: c.id, postVisibility: post.audience || 'public', repliesPromoted: respostasPromovidas });
           }
           break;
         }

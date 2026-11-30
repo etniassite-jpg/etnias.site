@@ -74,7 +74,10 @@ const r6 = await api({ action: 'comment', postId: post.id, text: 'só texto' }, 
 assert.equal(r6.status, 200);
 assert.deepEqual(r6.data.posts.find(p => p.id === post.id).comments.at(-1).media, []);
 assert.ok(!state.posts.find(p => p.id === post.id).comments.at(-1).media, 'nada novo no JSON de um comentário só de texto');
-// 6) MEGA-UTAC3 (SEG4 ⚠️1): apagar o comentário apaga as fotos dele e das respostas; apagar a publicação apaga as dos comentários
+// 6) MEGA-UTAC3 (SEG4 ⚠️1) + UX-FIX Ronda 2 (2026-11-30): apagar o comentário apaga a foto DELE; as respostas de
+//    terceiros SOBREVIVEM (promovidas ao nível do post), logo a foto delas também — senão o texto ficava sem imagem.
+//    A garantia que se mantém é a que o MEGA-UTAC3 queria: nenhuma foto órfã no disco. Apagar a PUBLICAÇÃO continua a
+//    levar tudo (comentários e respostas), e aí sim as fotos todas saem.
 const r7 = await api({ action: 'comment', postId: post.id, text: 'apagar', media: [{ data: PNG, name: 'x.png' }] }, bia.cookie);
 const c7 = r7.data.posts.find(p => p.id === post.id).comments.at(-1);
 const r7b = await api({ action: 'comment', postId: post.id, text: 'resposta', replyTo: c7.id, media: [{ data: PNG, name: 'y.png' }] }, caio.cookie);
@@ -82,8 +85,12 @@ const reply7 = r7b.data.posts.find(p => p.id === post.id).comments.at(-1);
 assert.ok(media.has(c7.media[0].id) && media.has(reply7.media[0].id));
 assert.equal((await api({ action: 'comment_delete', postId: post.id, commentId: c7.id }, bia.cookie)).status, 200);
 assert.ok(!media.has(c7.media[0].id), 'foto do comentário apagado sai do store');
-assert.ok(!media.has(reply7.media[0].id), 'foto da resposta presa ao comentário apagado sai do store');
+assert.ok(media.has(reply7.media[0].id), 'a resposta de terceiro sobreviveu, logo a foto dela não pode ser recolhida');
+const aposDelete = state.posts.find(p => p.id === post.id).comments.find(c => c.text === 'resposta');
+assert.ok(aposDelete, 'a resposta de terceiro foi apagada junto com o comentário');
+assert.ok(!aposDelete.parentId, 'a resposta ficou órfã');
 assert.ok(media.has(mediaId), 'foto de outro comentário continua');
 assert.equal((await api({ action: 'delete', postId: post.id }, ana.cookie)).status, 200);
 assert.ok(!media.has(mediaId), 'apagar a publicação apaga as fotos dos comentários');
+assert.ok(!media.has(reply7.media[0].id), 'apagar a publicação apaga também a foto da resposta');
 console.log('comment-media: ok');

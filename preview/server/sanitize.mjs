@@ -136,7 +136,7 @@ export const isBinaryBlob = v => typeof v === 'string' && (/^data:[^,]*;base64,/
 export const SIM_SANITIZE = new Set(['name', 'caption', 'alt', 'text', 'bio', 'title', 'description', 'synopsis', 'subject', 'body', 'reason', 'message', 'location', 'username']);
 
 // P2-1 (UTAC UX-FIX) — DÍVIDA ACTIVA, NÃO É BUG A CORRIGIR AQUI.
-// O hook de entrada (community.mjs:661, sanitizeBody(body) sem textKeys) limpa todo o body em MODO ATRIBUTO. Efeito
+// O hook de entrada (community.mjs, chamada `sanitizeBody(body)` sem textKeys) limpa todo o body em MODO ATRIBUTO. Efeito
 // medido HOJE em produção: `x<y` vira `x< y` e «se x<y e y>0 entao» vira «se x0 entao» — PERDA DE PROSA do
 // utilizador, sem aviso, em publicações, comentários e mensagens. Não é cosmético.
 // O modo TEXTO (`sanitizeText(v,'text')`, abaixo) resolve-o e está coberto: tests/opy/utac1-1.mjs (29 testes,

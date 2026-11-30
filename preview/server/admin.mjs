@@ -136,7 +136,8 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
   const role = roleOf(actor, env);
   if (!role) fail(403, 'Esta ação é só para quem administra ou modera a rede.');
   const adminOnly = () => { if (role !== 'admin') fail(403, 'Só administradores podem fazer isso.'); };
-  const reason = text(String(body.reason ?? ''), 300, false);
+  // Ronda 2b: só string entra. Um objecto virava «[object Object]» no registo de transparência.
+  const reason = text(typeof body.reason === 'string' ? body.reason : '', 300, false);
   if (body.action === 'admin_resolve_alert') {
     if (!['resolvido', 'dispensado'].includes(body.status)) fail(400, 'Escolha como encerrar o alerta.');
     const alert = alertsOf(state).find(a => a.id === body.alertId); if (!alert) fail(404, 'Alerta não encontrado.');
@@ -148,7 +149,7 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
     const post = (state.posts || []).find(p => p.id === body.postId); if (!post) fail(404, 'Publicação não encontrada.');
     if (!reason) fail(400, 'Informe o motivo da remoção. Ele fica no registro de transparência.');
     state.posts = state.posts.filter(p => p.id !== post.id);
-    log(state, actor, 'Publicação removida', post.author, reason, { excerpt: (post.text || '').slice(0, 140) });
+    log(state, actor, 'Publicação removida', post.author, reason);
     const removedIds = orphanMediaIds(post, state.posts);
     return { removedIds };
   }

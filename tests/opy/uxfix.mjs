@@ -110,6 +110,225 @@ test('A2/P1-3: o nome da conta em exclusão também não aparece nas reacções 
   assert.ok((p.reactions.like || 0) >= 1, 'a reacção foi apagada do estado — não era isso que se pedia');
 });
 
+test('A2/P1-3: as notificações não repetem o nome nem o texto da conta em exclusão', async t => {
+  // Achado da Ronda 2: o feed já filtrava, mas o sino (GET ?view=notifications) montava os itens a partir de
+  // p.comments/reactions CRUS. O nome e o texto de um comentário dela (e o nome numa reacção) continuavam a
+  // chegar a terceiros — a mesma fuga que o P1-3 diz fechar, por outra porta.
+  const s = await startServer({ env: {} });
+  t.after(() => s.stop());
+  const a = await conta(s.api, 'ana'), b = await conta(s.api, 'beto'), c = await conta(s.api, 'carla');
+  const post = await s.api({ action: 'publish', text: 'post do beto', audience: 'public' }, { cookie: b });
+  const postId = post.data.posts[0].id;
+  const cm = await s.api({ action: 'comment', postId, text: 'SEGREDO-DA-ANA' }, { cookie: a });
+  assert.equal(cm.status, 200, JSON.stringify(cm.data));
+  await s.api({ action: 'react', postId, reaction: 'like' }, { cookie: a });
+
+  // Controlo de vitalidade: ANTES da exclusão o sino mostra nome e texto dela.
+  const antes = JSON.stringify((await s.get('/api/community?view=notifications', { cookie: b })).data);
+  assert.ok(/ana/i.test(antes), 'controlo: a notificação da ana devia existir antes da exclusão');
+  assert.ok(/SEGREDO-DA-ANA/.test(antes), 'controlo: o texto dela devia aparecer antes da exclusão');
+
+  await s.api({ action: 'account_delete_request', password: 'Test-only-2026' }, { cookie: a });
+  const depois = JSON.stringify((await s.get('/api/community?view=notifications', { cookie: b })).data);
+  assert.equal(/"?ana"?/i.test(depois), false, 'o nome da conta em exclusão continua nas notificações');
+  assert.equal(/SEGREDO-DA-ANA/.test(depois), false, 'o texto do comentário dela continua nas notificações');
+  // Controlo de não-vacuidade: uma terceira pessoa continua a notificar normalmente.
+  const cc = await s.api({ action: 'comment', postId, text: 'comentario da carla' }, { cookie: c });
+  assert.equal(cc.status, 200, JSON.stringify(cc.data));
+  const terceiro = JSON.stringify((await s.get('/api/community?view=notifications', { cookie: b })).data);
+  assert.ok(/carla/i.test(terceiro), 'o filtro apagou notificações legítimas de terceiros');
+  // E o estado dela continua reversível (a carência não apaga).
+  const ancora = (await lerEstado(s)).posts.find(p => p.id === postId);
+  assert.ok(ancora.comments.some(x => x.text === 'SEGREDO-DA-ANA'), 'o comentário foi apagado em vez de ocultado');
+});
+
+test('B1 (Ronda 2): apagar um comentário NÃO apaga as respostas de terceiros nem a mídia delas', async t => {
+  // Achado F3 do validador: `item.parentId === c.id` arrastava as respostas de outras pessoas para o lixo em
+  // silêncio, e o adminLog só registava a remoção do alvo. Moderação de um comentário não pode apagar a conversa
+  // de quem não foi moderado — as respostas sobem para o nível do post (mesma regra da conta oculta).
+  const s = await startServer({ env: {} });
+  t.after(() => s.stop());
+  const a = await conta(s.api, 'ana'), b = await conta(s.api, 'beto'), c = await conta(s.api, 'carla'), adm = await conta(s.api, 'curadoria');
+  const post = await s.api({ action: 'publish', text: 'post com conversa', audience: 'public' }, { cookie: b });
+  const postId = post.data.posts[0].id;
+  await s.api({ action: 'comment', postId, text: 'ALVO-ADMIN' }, { cookie: a });
+  const alvo = (await s.api(undefined, { cookie: b })).data.posts.find(p => p.id === postId).comments.find(x => x.text === 'ALVO-ADMIN');
+  const rep = await s.api({ action: 'comment', postId, text: 'RESPOSTA-DA-CARLA', replyTo: alvo.id }, { cookie: c });
+  assert.equal(rep.status, 200, JSON.stringify(rep.data));
+
+  const s2 = await reiniciarComAdmin(s, 'curadoria');
+  t.after(() => s2.stop().catch(() => {}));
+  const r = await s2.api({ action: 'comment_delete', postId, commentId: alvo.id, reason: 'assedio' }, { cookie: adm });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+
+  const estado = await lerEstado(s2);
+  const comentarios = estado.posts.find(p => p.id === postId).comments;
+  assert.equal(comentarios.some(x => x.text === 'ALVO-ADMIN'), false, 'o alvo não foi apagado');
+  const resposta = comentarios.find(x => x.text === 'RESPOSTA-DA-CARLA');
+  assert.ok(resposta, 'a resposta de terceiro foi apagada junto com o alvo');
+  assert.ok(!resposta.parentId, 'a resposta ficou órfã (parentId a apontar para o alvo apagado)');
+  const entrada = (estado.adminLog || []).at(-1);
+  assert.equal(entrada.commentId, alvo.id);
+  assert.equal('excerpt' in entrada, false, 'o TEXTO do comentário apagado ficou no registo de auditoria');
+  assert.equal(entrada.repliesPromoted, 1, 'o registo não diz que promoveu uma resposta');
+  // E o feed de terceiro continua a mostrar a resposta, agora no nível do post.
+  const feedC = await s2.api(undefined, { cookie: c });
+  const vista = feedC.data.posts.find(p => p.id === postId).comments.find(x => x.text === 'RESPOSTA-DA-CARLA');
+  assert.equal(vista.parentId, '', 'a resposta não foi projectada ao nível do post');
+});
+
+test('B2 (Ronda 2): reason que não é string não vira «[object Object]» no registo', async t => {
+  const s = await startServer({ env: {} });
+  t.after(() => s.stop());
+  const b = await conta(s.api, 'beto'), adm = await conta(s.api, 'curadoria');
+  const post = await s.api({ action: 'publish', text: 'post do tipo', audience: 'public' }, { cookie: b });
+  const postId = post.data.posts[0].id;
+  await s.api({ action: 'comment', postId, text: 'alvo do tipo' }, { cookie: b });
+  const alvo = (await s.api(undefined, { cookie: b })).data.posts.find(p => p.id === postId).comments.find(x => x.text === 'alvo do tipo');
+  const s2 = await reiniciarComAdmin(s, 'curadoria');
+  t.after(() => s2.stop().catch(() => {}));
+  const r = await s2.api({ action: 'comment_delete', postId, commentId: alvo.id, reason: { x: 1 } }, { cookie: adm });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const entrada = (await lerEstado(s2)).adminLog.at(-1);
+  assert.equal(entrada.reason, 'Moderação de comentários', `motivo inválido foi aceite: ${JSON.stringify(entrada.reason)}`);
+});
+
+test('A2 (Ronda 2): membros da comunidade e quem viu o story não mostram a conta em exclusão', async t => {
+  // Achados F1/F2: a lista de membros de uma comunidade e a lista de viewers de um story continuavam a projectar
+  // o nome de quem pediu exclusão — a mesma fuga do P1-3, em duas superfícies que o feed não cobre.
+  const s = await startServer({ env: {} });
+  t.after(() => s.stop());
+  const a = await conta(s.api, 'ana'), b = await conta(s.api, 'beto'), c = await conta(s.api, 'carla');
+
+  // Ana entra numa comunidade pública e vê o story do Beto.
+  const feedA = (await s.api(undefined, { cookie: a })).data;
+  const comm = feedA.communities.find(x => x.visibility === 'public');
+  assert.ok(comm, 'controlo: o servidor devia ter uma comunidade pública');
+  const entra = await s.api({ action: 'community_join', communityId: comm.id }, { cookie: a });
+  assert.equal(entra.status, 200, JSON.stringify(entra.data));
+  const commAntes = (await s.api(undefined, { cookie: c })).data.communities.find(x => x.id === comm.id);
+  assert.ok((commAntes.members || []).some(m => m.name === 'ana'), 'controlo: a ana devia estar na lista de membros antes da exclusão');
+  const story = await s.api({ action: 'story_create', text: 'story do beto' }, { cookie: b });
+  assert.equal(story.status, 200, JSON.stringify(story.data));
+  const storyId = (await s.api(undefined, { cookie: b })).data.stories.find(x => x.text === 'story do beto').id;
+  await s.api({ action: 'story_seen', storyId }, { cookie: a });
+
+  // Controlo de vitalidade: antes da exclusão, Beto vê «ana» nos viewers.
+  const antes = (await s.api(undefined, { cookie: b })).data.stories.find(x => x.id === storyId);
+  assert.ok((antes.viewers || []).includes('ana'), 'controlo: o viewer devia aparecer antes da exclusão');
+
+  await s.api({ action: 'account_delete_request', password: 'Test-only-2026' }, { cookie: a });
+
+  const feedC = (await s.api(undefined, { cookie: c })).data;
+  const commDepois = feedC.communities.find(x => x.id === comm.id);
+  assert.equal((commDepois.members || []).some(m => m.name === 'ana'), false, 'o nome da conta em exclusão continua na lista de membros');
+  assert.equal(commDepois.membersCount, commAntes.membersCount - 1, 'a contagem de membros não acompanhou a lista');
+  const depois = (await s.api(undefined, { cookie: b })).data.stories.find(x => x.id === storyId);
+  assert.equal((depois.viewers || []).includes('ana'), false, 'o nome da conta em exclusão continua nos viewers do story');
+  assert.equal(depois.views, antes.views - 1, 'a contagem de visualizações não acompanhou a lista');
+});
+
+test('A2 (Ronda 2b): pedido de amizade e live da conta em exclusão saem do sino e da descoberta', async t => {
+  // Achados N1/N2 da Ronda 2: friend/live/live-invite do sino não passavam pelo filtro, e a live dela
+  // continuava a ser listada em lives e acessível por link direto (?view=live&id=…).
+  const s = await startServer({ env: { OPY_LIVE_URL: 'http://127.0.0.1:9' } });
+  t.after(() => s.stop());
+  const a = await conta(s.api, 'ana'), b = await conta(s.api, 'beto');
+  const feedB0 = (await s.api(undefined, { cookie: b })).data;
+  const betoId = feedB0.me.id;
+
+  const pedido = await s.api({ action: 'friend', authorKey: `id:${betoId}` }, { cookie: a });
+  assert.equal(pedido.status, 200, JSON.stringify(pedido.data));
+  const live = await s.api({ action: 'live_start', text: 'live da ana' }, { cookie: a });
+  assert.equal(live.status, 200, JSON.stringify(live.data));
+  const livePostId = live.data.postId;
+
+  // Controlo de vitalidade: antes da exclusão, o sino e a descoberta mostram a ana.
+  const antes = JSON.stringify((await s.get('/api/community?view=notifications', { cookie: b })).data);
+  assert.ok(/ana/i.test(antes), 'controlo: o pedido de amizade devia aparecer antes da exclusão');
+  const feedAntes = (await s.api(undefined, { cookie: b })).data;
+  assert.ok((feedAntes.lives || []).some(l => l.author === 'ana'), 'controlo: a live devia ser descoberta antes da exclusão');
+
+  await s.api({ action: 'account_delete_request', password: 'Test-only-2026' }, { cookie: a });
+
+  const depois = JSON.stringify((await s.get('/api/community?view=notifications', { cookie: b })).data);
+  assert.equal(/"?ana"?/i.test(depois), false, 'o sino continua a mostrar o nome da conta em exclusão (amizade/live)');
+  const feedDepois = (await s.api(undefined, { cookie: b })).data;
+  assert.equal((feedDepois.lives || []).some(l => l.author === 'ana'), false, 'a live dela continua a ser descoberta');
+  const vista = await s.get(`/api/community?view=live&id=${encodeURIComponent(livePostId)}`, { cookie: b });
+  assert.equal(vista.status, 404, 'a live dela continua acessível por link direto');
+});
+
+test('B1 (Ronda 2b): admin_remove_post não guarda o texto da publicação no registo', async t => {
+  // Achado N4: o excerpt do comment_delete foi removido, mas o da publicação continuava a guardar a prosa
+  // apagada — a erasure deixava o texto escrito no adminLog.
+  const s = await startServer({ env: {} });
+  t.after(() => s.stop());
+  const b = await conta(s.api, 'beto'), adm = await conta(s.api, 'curadoria');
+  const post = await s.api({ action: 'publish', text: 'TEXTO-QUE-DEVIA-SUMIR-DO-LOG', audience: 'public' }, { cookie: b });
+  const postId = post.data.posts.find(p => p.text === 'TEXTO-QUE-DEVIA-SUMIR-DO-LOG').id;
+  const s2 = await reiniciarComAdmin(s, 'curadoria');
+  t.after(() => s2.stop().catch(() => {}));
+  const r = await s2.api({ action: 'admin_remove_post', postId, reason: 'assedio' }, { cookie: adm });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const entrada = (await lerEstado(s2)).adminLog.at(-1);
+  assert.equal(entrada.action, 'Publicação removida');
+  assert.equal('excerpt' in entrada, false, 'o texto da publicação removida ficou no registo');
+  assert.equal(JSON.stringify(entrada).includes('TEXTO-QUE-DEVIA-SUMIR'), false, 'a prosa apagada sobreviveu no registo');
+  // Ronda 2b: motivo que não é string é recusado, em vez de gravar «[object Object]».
+  const outro = await s2.api({ action: 'publish', text: 'outra publicação', audience: 'public' }, { cookie: b });
+  const outroId = outro.data.posts.find(p => p.text === 'outra publicação').id;
+  const invalido = await s2.api({ action: 'admin_remove_post', postId: outroId, reason: { x: 1 } }, { cookie: adm });
+  assert.equal(invalido.status, 400, `motivo inválido foi aceite: ${JSON.stringify(invalido.data)}`);
+  assert.equal(JSON.stringify((await lerEstado(s2)).adminLog).includes('"[object Object]"'), false, '«[object Object]» entrou no registo');
+});
+
+test('A2 (Ronda 2b): administradora de comunidade em exclusão não aparece em admins', async t => {
+  // Achado N3: members/membersCount filtravam, mas o bloco admins/moderators continuava cru.
+  const s = await startServer({ env: {} });
+  t.after(() => s.stop());
+  const a = await conta(s.api, 'ana'), b = await conta(s.api, 'beto');
+  const criar = await s.api({ action: 'community_create', name: 'Comunidade da Ana', visibility: 'public', category: 'Projeto & Rede', description: 'x' }, { cookie: a });
+  assert.equal(criar.status, 200, JSON.stringify(criar.data));
+  const comm = (await s.api(undefined, { cookie: a })).data.communities.find(c => c.name === 'Comunidade da Ana');
+  assert.ok(comm, 'a comunidade não foi criada');
+  const antes = (await s.api(undefined, { cookie: b })).data.communities.find(c => c.id === comm.id);
+  assert.ok((antes.admins || []).some(x => x.name === 'ana'), 'controlo: a ana devia ser admin antes da exclusão');
+
+  await s.api({ action: 'account_delete_request', password: 'Test-only-2026' }, { cookie: a });
+
+  const depois = (await s.api(undefined, { cookie: b })).data.communities.find(c => c.id === comm.id);
+  assert.equal((depois.admins || []).some(x => x.name === 'ana'), false, 'a admin em exclusão continua em admins');
+  assert.equal((depois.members || []).some(x => x.name === 'ana'), false, 'a admin em exclusão continua em members');
+});
+
+test('A2 (Ronda 2b): roster do chat da comunidade não mostra a conta em exclusão', async t => {
+  // Achado A2 da Ronda 2: o grupo da comunidade sincroniza g.members = c.members, e o roster do chat
+  // (selected.members, contactos, busca) lia o nome sem filtro — a mesma lista de membros por outra porta.
+  const s = await startServer({ env: {} });
+  t.after(() => s.stop());
+  const a = await conta(s.api, 'ana'), b = await conta(s.api, 'beto');
+  const cr = await s.api({ action: 'community_create', name: 'Comunidade Chat', visibility: 'public', category: 'Projeto & Rede', description: 'x' }, { cookie: a });
+  assert.equal(cr.status, 200, JSON.stringify(cr.data));
+  const comm = (await s.api(undefined, { cookie: b })).data.communities.find(c => c.name === 'Comunidade Chat');
+  assert.equal((await s.api({ action: 'community_join', communityId: comm.id }, { cookie: b })).status, 200);
+  assert.equal((await s.api({ action: 'community_chat', communityId: comm.id }, { cookie: b })).status, 200);
+  const chatKey = (await s.api(undefined, { cookie: b })).data.communities.find(c => c.id === comm.id).chatKey;
+  assert.ok(chatKey, 'a conversa da comunidade não foi criada');
+
+  const antes = (await s.get(`/api/community?view=chat&key=${encodeURIComponent(chatKey)}`, { cookie: b })).data;
+  assert.ok((antes.selected?.members || []).some(m => m.name === 'ana'), 'controlo: a ana devia estar no roster antes');
+  const buscaAntes = (await s.get('/api/community?view=chat&find=ana', { cookie: b })).data;
+  assert.ok((buscaAntes.found || []).some(p => p.name === 'ana'), 'controlo: a busca devia encontrar a ana antes');
+
+  await s.api({ action: 'account_delete_request', password: 'Test-only-2026' }, { cookie: a });
+
+  const depois = (await s.get(`/api/community?view=chat&key=${encodeURIComponent(chatKey)}`, { cookie: b })).data;
+  assert.equal((depois.selected?.members || []).some(m => m.name === 'ana'), false, 'a conta em exclusão continua no roster do grupo');
+  const buscaDepois = (await s.get('/api/community?view=chat&find=ana', { cookie: b })).data;
+  assert.equal((buscaDepois.found || []).some(p => p.name === 'ana'), false, 'a conta em exclusão continua na busca do chat');
+});
+
 test('A2/P2-9: desativar a conta esconde os comentários dela (o diálogo promete-o)', async t => {
   // O texto de «Desativar conta» diz «seus comentários somem da rede até você entrar de novo». Medido antes: ficavam.
   const s = await startServer({ env: {} });
@@ -423,6 +642,39 @@ test('C4/P2-8: o nome acessível dos cartões de story/live e dos contadores con
   const anel = js.match(/const ring=make\('span',undefined,'story-ring'\);[^\n]*/g) || [];
   assert.ok(anel.length >= 2, 'não encontrei os anéis dos story-pills');
   for (const linha of anel) assert.match(linha, /ring\.setAttribute\('aria-hidden','true'\)/, 'anel do story-pill sem aria-hidden');
+});
+
+test('C4/P2-8: paintUnread — 1, 99+ e volta a 0 (o balão desaparece)', () => {
+  // O teste anterior lê o fonte; este EXERCITA a função que o browser corre, com um DOM mínimo. Sem isto, o caso
+  // «99+» e o «volta a 0» nunca eram medidos — e é precisamente no 0 que o balão tem de sair da árvore.
+  const js = readFileSync(join(RAIZ, 'preview', 'preview.js'), 'utf8');
+  const fnSrc = js.match(/const paintUnread=function[\s\S]*?\n \};/)[0];
+  const mkLink = () => {
+    const link = { attrs: {}, _badge: null, getAttribute(k) { return this.attrs[k] || null; }, setAttribute(k, v) { this.attrs[k] = v; } };
+    link.append = el => { link._badge = el; el._link = link; };
+    return link;
+  };
+  const make = () => ({ textContent: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] ?? null; }, remove() { if (this._link) this._link._badge = null; } });
+  const $ = (sel, root) => root._badge;
+  const paintUnread = new Function('$', 'make', `${fnSrc}; return paintUnread;`)($, make);
+
+  const link = mkLink();
+  paintUnread(link, 'Mensagens', 0);
+  assert.equal(link._badge, null, 'contador 0 desenhou um balão');
+  assert.equal(link.getAttribute('aria-label'), 'Mensagens');
+
+  paintUnread(link, 'Mensagens', 1);
+  assert.equal(link._badge.textContent, '1');
+  assert.equal(link._badge.getAttribute('aria-hidden'), 'true', 'o número continua exposto ao leitor de tela');
+  assert.match(link.getAttribute('aria-label'), /Mensagens: 1 sem ler/);
+
+  paintUnread(link, 'Mensagens', 100);
+  assert.equal(link._badge.textContent, '99+', '100 não foi abreviado');
+  assert.match(link.getAttribute('aria-label'), /Mensagens: 99\+ sem ler/);
+
+  paintUnread(link, 'Mensagens', 0);
+  assert.equal(link._badge, null, 'ao voltar a 0 o balão ficou pendurado');
+  assert.equal(link.getAttribute('aria-label'), 'Mensagens', 'o rótulo ficou a dizer «sem ler» com 0');
 });
 
 test('sintaxe: todo o JS servido ao browser compila (o defeito que este UTAC quase enviou)', () => {

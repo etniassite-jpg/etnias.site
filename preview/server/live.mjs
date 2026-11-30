@@ -3,6 +3,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { iceServers } from './calls.mjs';
 import { canPostInCommunity } from './communities.mjs';
+import { isInactive } from './account.mjs';
 
 // Transmissão ao vivo (Fase 4 + Live Experience). O vídeo passa pelo MediaMTX (deploy/opy/mediamtx.yml); aqui ficam as regras:
 // quem publica e assiste, formato (9:16 ou 16:9), audiência (batimentos de quem assiste), bate-papo da live com moderação
@@ -227,7 +228,9 @@ export const projectLive = (p, now = Date.now()) => p.live ? { active: active(p)
 // Lives públicas ativas agora, para descoberta (anel de stories, perfil, seção "Ao vivo agora"). Quem a pessoa segue vem primeiro.
 export function liveNow(state, me, now = Date.now()) {
   const followed = new Set(Array.isArray(state.follows?.[me.id]) ? state.follows[me.id] : []);
-  return (state.posts || []).filter(active).map(p => { const a = personOf(state, p.authorId); const key = `id:${p.authorId}`; return { postId: p.id, authorKey: key, author: p.author, avatar: avatarOf(a), format: p.live.format || 'portrait', viewers: viewersOf(p, now), startedAt: p.live.startedAt, communityId: p.communityId || '', following: followed.has(key), own: p.authorId === me.id, invited: p.live.invites?.[me.id]?.status === 'pending' }; })
+  // P1-3 (Ronda 2b): a live de uma conta em exclusão/desativada deixa de ser descoberta por terceiros.
+  // Ela própria continua a ver a sua (o estado só limpa quando cancelar a exclusão).
+  return (state.posts || []).filter(p => active(p) && !(isInactive(state, p.authorId) && p.authorId !== me.id)).map(p => { const a = personOf(state, p.authorId); const key = `id:${p.authorId}`; return { postId: p.id, authorKey: key, author: p.author, avatar: avatarOf(a), format: p.live.format || 'portrait', viewers: viewersOf(p, now), startedAt: p.live.startedAt, communityId: p.communityId || '', following: followed.has(key), own: p.authorId === me.id, invited: p.live.invites?.[me.id]?.status === 'pending' }; })
     .sort((a, b) => Number(b.own) - Number(a.own) || Number(b.following) - Number(a.following) || b.viewers - a.viewers);
 }
 
@@ -236,6 +239,8 @@ export function liveView(state, me, params, env = process.env, now = Date.now())
   const id = params.get('id') || '';
   if (!id) return { lives: liveNow(state, me, now) };
   const post = (state.posts || []).find(p => p.id === id && p.live); if (!post) fail(404, 'Live não encontrada.');
+  // P1-3 (Ronda 2b): a live de uma conta em exclusão não continua acessível por link direto a terceiros.
+  if (isInactive(state, post.authorId) && post.authorId !== me.id) fail(404, 'Live não encontrada.');
   const since = Number(params.get('since')) || 0;
   const host = post.authorId === me.id, guest = guestOf(post), amGuest = guest?.userId === me.id;
   const hostAccount = personOf(state, post.authorId), guestAccount = guest ? personOf(state, guest.userId) : null;

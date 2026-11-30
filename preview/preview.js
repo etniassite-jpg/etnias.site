@@ -299,16 +299,7 @@ function tagged(text,mentions){
 }
 // MEGA-UTAC3 A: foto do comentário ampliada num <dialog> nativo (fecha no toque, no Esc ou no botão).
 function zoomCommentPhoto(url,alt){let d=document.getElementById('comment-photo-zoom');if(!d){d=make('dialog',undefined,'comment-photo-zoom');d.id='comment-photo-zoom';d.setAttribute('aria-label','Foto ampliada');const im=make('img');im.style.cssText='max-width:90vw;max-height:80vh;display:block;margin:0 auto 8px';const close=make('button','Fechar','preview-secondary');close.type='button';close.onclick=()=>d.close();d.append(im,close);d.addEventListener('click',e=>{if(e.target===d||e.target===im)d.close();});document.body.append(d);}const im=d.querySelector('img');im.src=url;im.alt=alt||'';d.showModal();}
-// MEGA-UTAC3 C: "[Nome]" no texto vira a figurinha de mesmo nome do catálogo (/api/community?view=stickers, cache de 5 min).
-// Troca só nós de texto já desenhados (nada vira HTML); nome desconhecido continua como texto.
-(()=>{let cat=null,at=0,wait=null;const RE=/\[([^\[\]\n]{1,40})\]/g;
- const norm=t=>String(t).trim().toLocaleLowerCase('pt-BR');
- const load=()=>{if(cat&&Date.now()-at<300000)return Promise.resolve(cat);return wait||(wait=fetch('/api/community?view=stickers',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():{packs:[]}).catch(()=>({packs:[]})).then(j=>{const m=new Map([['maracá',{name:'Maracá',src:'/assets/opy/icons/maraca.png'}],['maraca',{name:'Maracá',src:'/assets/opy/icons/maraca.png'}]]);for(const p of j.packs||[])for(const it of p.items||[])m.set(norm(it.name),it);cat=m;at=Date.now();wait=null;return m;}));};
- const img=(it,size)=>{const im=document.createElement('img');im.className='inline-sticker';im.src=it.src||'/api/media?id='+encodeURIComponent(it.mediaId);im.alt='Figurinha: '+it.name;im.width=size;im.height=size;im.loading='lazy';im.decoding='async';im.style.verticalAlign='middle';return im;};
- const swap=(root,map,size)=>{const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),nodes=[];while(w.nextNode())nodes.push(w.currentNode);
-  for(const n of nodes){const t=n.nodeValue;const frag=document.createDocumentFragment();let last=0;for(const m of t.matchAll(RE)){const it=map.get(norm(m[1]));if(!it)continue;frag.append(t.slice(last,m.index),img(it,size));last=m.index+m[0].length;}if(!last)continue;frag.append(t.slice(last));n.replaceWith(frag);}};
- window.OpyStickerText={swap,apply(root,size=48){if(!root||!/\[[^\[\]\n]{1,40}\]/.test(root.textContent||''))return;load().then(map=>swap(root,map,size));}};
-})();
+// MEGA-UTAC3 C: figurinhas em "[Nome]" — consolidadas no OpyUI (D2): ver OpyUI.richText/stickerize em ui.js.
 // "@" no texto sugere pessoas da rede; escolher completa o @usuario (setas, Enter/Tab, Esc).
 (()=>{let box=null,field=null,items=[],sel=0,timer=0,seq=0;
  const close=()=>{box?.remove();box=null;items=[];};
@@ -548,7 +539,7 @@ function renderPost(post, communityContext=null){
   const cAuthor=make('button',comment.author,'author-name-btn');cAuthor.type='button';cAuthor.onclick=()=>openProfile(cKey,comment.author,'');
   const cText=make('p');cText.append(linkified(comment.text,comment.mentions));bubble.append(cAuthor);if(comment.text)bubble.append(cText);if(comment.sticker){const im=make('img',undefined,'comment-sticker');im.src=comment.sticker.url;im.alt='Figurinha: '+comment.sticker.name;im.width=96;im.height=96;im.loading='lazy';bubble.append(im);}
   if(comment.media?.length){const row=make('div',undefined,'comment-photos');for(const m of comment.media){const b=make('button',undefined,'comment-photo-thumb');b.type='button';b.style.cssText='display:inline-block;padding:0;border:0;background:none;cursor:zoom-in;margin:4px 4px 0 0';const im=make('img');im.src=m.url;im.alt='Foto anexada por '+comment.author;im.width=96;im.height=96;im.loading='lazy';im.decoding='async';im.style.cssText='object-fit:cover;border-radius:8px;display:block';b.setAttribute('aria-label','Ampliar foto de '+comment.author);b.append(im);b.onclick=()=>zoomCommentPhoto(m.url,im.alt);row.append(b);}bubble.append(row);}
-  window.OpyStickerText?.apply(cText,40);
+  window.OpyUI?.stickerize(cText,40);
   if(comment.likes){const n=make('span','❤ '+comment.likes,'comment-likes');n.setAttribute('aria-label',comment.likes+(comment.likes===1?' curtida':' curtidas'));bubble.append(n);}
   const bar=make('div',undefined,'comment-actions');
   const like=button(comment.liked?'Curtido':'Curtir',()=>change({action:'comment_like',postId:post.id,commentId:comment.id}),bar);like.className='comment-act'+(comment.liked?' is-on':'');like.setAttribute('aria-pressed',String(!!comment.liked));

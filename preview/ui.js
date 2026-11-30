@@ -338,6 +338,31 @@
     if (pending) stickerMap().then(map => { for (const sp of document.querySelectorAll('span.opy-sticker-token')) { const url = map.get(fold(sp.dataset.sticker)); if (url) sp.replaceWith(imgFor(sp.dataset.sticker, url, size)); else sp.replaceWith(document.createTextNode(sp.textContent)); } });
     return frag;
   }
+  // Figurinhas em nós JÁ desenhados (o linkified() corre antes): troca só nós de texto, nunca innerHTML.
+  // Herda do antigo OpyStickerText do UTAC3 — agora é helper interno do OpyUI (D2), sem global próprio.
+  function stickerize(root, size = 48) {
+    if (!root || !TOKEN.test(root.textContent || '')) { TOKEN.lastIndex = 0; return root; }
+    TOKEN.lastIndex = 0;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = []; let n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    const apply = map => {
+      for (const node of nodes) {
+        const t = node.nodeValue || ''; const frag = document.createDocumentFragment();
+        let last = 0, m; TOKEN.lastIndex = 0;
+        while ((m = TOKEN.exec(t))) {
+          const url = map.get(fold(m[1])) || BUILTIN[fold(m[1])];
+          if (!url) continue;
+          frag.append(t.slice(last, m.index), imgFor(m[1], url, size)); last = m.index + m[0].length;
+        }
+        if (!last) continue;
+        frag.append(t.slice(last)); node.replaceWith(frag);
+      }
+    };
+    if (catalog) { apply(catalog); return root; }
+    stickerMap().then(apply);   // sem catálogo ainda: aplica quando chegar
+    return root;
+  }
   // Cria o elemento já com o texto rico (atalho para make('p', texto)).
   const richNode = (tag, text, cls) => { const n = el(tag, cls); n.append(richText(text)); return n; };
 
@@ -345,5 +370,5 @@
   const COCAR_SVG = '<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M12 2.2c.9 2.4.9 5.6 0 8.6-.9-3-.9-6.2 0-8.6z"/><path d="M7.3 3.6c1.7 1.9 2.8 4.9 3 8-1.9-2.4-3-5.4-3-8z"/><path d="M16.7 3.6c0 2.6-1.1 5.6-3 8 .2-3.1 1.3-6.1 3-8z"/><path d="M3.6 7.1c2.3 1.1 4.4 3.4 5.6 6.2-2.6-1.4-4.6-3.6-5.6-6.2z"/><path d="M20.4 7.1c-1 2.6-3 4.8-5.6 6.2 1.2-2.8 3.3-5.1 5.6-6.2z"/></g><path class="cocar-band" d="M5.2 15.2c1.9-1.6 4.3-2.4 6.8-2.4s4.9.8 6.8 2.4l-1 2.3c-1.6-1.2-3.6-1.8-5.8-1.8s-4.2.6-5.8 1.8z"/><path class="cocar-grafismo" d="M7.4 17.6h9.2" stroke-width="1" stroke-dasharray="1.4 1.2"/></svg>';
   function cocar(label = 'Perfil verificado') { const s = el('span', 'opy-verified opy-cocar'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', label); s.title = label; s.innerHTML = COCAR_SVG; return s; }
 
-  window.OpyUI = { confirm, alert, prompt, copyLink, select, replaceSelect, phoneField, socialUrlError, normalizeUrl, validateForm, setFieldError, richText, richNode, stickerMap, cocar, COUNTRIES, maskDigits };
+  window.OpyUI = { confirm, alert, prompt, copyLink, select, replaceSelect, phoneField, socialUrlError, normalizeUrl, validateForm, setFieldError, richText, richNode, stickerize, stickerMap, cocar, COUNTRIES, maskDigits };
 })();

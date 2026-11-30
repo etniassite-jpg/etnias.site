@@ -38,7 +38,9 @@ writeFileSync(process.env.OPY_LEGADO_AREAS, JSON.stringify({ coletas: [
   { id: 2, title: 'Poço artesiano', description: 'Água.', category: 'Saúde', goal: 8000, raised: 0, authorLegacyId: 0 }
 ] }));
 process.env.OPY_SESSION_SECRET = 'mega4-test-secret-isolated-2026-only';
-process.env.OPY_ADMIN_USERNAMES = 'equipe';
+// UTAC1: 'equipe' é @ reservado (extras.mjs RESERVED) e o admin é decidido pelo ID (OPY_ADMIN_IDS), não pelo @ —
+// OPY_ADMIN_USERNAMES deixou de existir. A conta de equipa usa 'curadoria' e o ID é fixado depois do cadastro.
+delete process.env.OPY_ADMIN_USERNAMES;
 const { default: handler } = await import('../../preview/server/community.mjs');
 const { paymentWebhook, signWebhook } = await import('../../preview/server/pagamentos.mjs');
 const { MARKET_TTL_MS } = await import('../../preview/server/mercado.mjs');
@@ -62,7 +64,8 @@ const png = { name: 'f.png', data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg
 // O limite de 30 ações por minuto é por conta: zera entre blocos para os testes não dependerem do relógio.
 const fresh = () => { state.limits = {}; };
 
-const equipe = await register('equipe');
+const equipe = await register('curadoria');
+process.env.OPY_ADMIN_IDS = state.accounts.find(a => a.username === 'curadoria').id; // admin por ID (UTAC1)
 const ana = await register('ana'), beto = await register('beto');
 const idOf = name => state.accounts.find(a => a.username === name).id;
 

@@ -49,6 +49,8 @@
 .opy-select-option[aria-selected=true]{color:var(--etn-primary-hover);font-weight:600}
 :root[data-theme=dark] .opy-select-option[aria-selected=true]{color:var(--etn-verified)}
 .opy-select-option[aria-selected=true]::before{content:"";position:absolute;left:11px;top:50%;width:5px;height:10px;margin-top:-7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
+.opy-select-option.is-empty[aria-selected=true]{color:var(--color-text-secondary,#63574c);font-weight:400}
+.opy-select-option.is-empty[aria-selected=true]::before{display:none}
 .opy-select.is-invalid .opy-select-trigger{border-color:var(--etn-danger)}
 
 /* ---------- Telefone com DDI ---------- */
@@ -79,7 +81,9 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 .pf-avatar.is-online::after{background:var(--etn-online)}
 
 /* ---------- Botão Seguir menor e discreto ---------- */
-.preview-author .preview-follow{min-height:30px;padding:2px 12px;border:1px solid var(--etn-line);background:transparent;color:var(--etn-primary-hover);font-size:13px;font-weight:600;border-radius:var(--etn-radius-pill)}
+/* preview.css força min-height:44px!important em .preview-secondary (alvo de toque): aqui o botão fica com 32 px
+   visíveis e, no toque, o ::after estende a área clicável para 46 px. */
+.preview-author .preview-follow{min-height:32px!important;padding:2px 12px;border:1px solid var(--etn-line);background:transparent;color:var(--etn-primary-hover);font-size:13px;font-weight:600;border-radius:var(--etn-radius-pill)}
 :root[data-theme=dark] .preview-author .preview-follow{color:var(--etn-verified)}
 .preview-author .preview-follow[aria-pressed=true]{border-color:transparent;background:transparent;color:var(--color-text-secondary,#63574c);font-weight:500}
 @media (pointer:coarse){.preview-author .preview-follow{position:relative}.preview-author .preview-follow::after{content:"";position:absolute;inset:-7px 0}}

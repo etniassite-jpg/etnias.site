@@ -88,7 +88,7 @@
     let options = [], active = -1, current = '';
     const paint = () => {
       const o = options.find(x => x.value === current);
-      text.textContent = o ? o.label : (cfg.placeholder || 'Escolha');
+      text.textContent = o ? (cfg.display ? cfg.display(o) : o.label) : (cfg.placeholder || 'Escolha');
       root.classList.toggle('is-placeholder', !o || o.value === '');
       [...list.children].forEach((li, i) => {
         const sel = options[i].value === current;
@@ -193,13 +193,13 @@
     const ddi = select({
       label: 'País do celular', value: 'BR',
       options: COUNTRIES.map(c => ({ value: c.code, label: c.flag + ' +' + c.ddi + ' ' + c.name })),
+      // O botão mostra só bandeira + DDI; a lista mostra o nome do país.
+      // (Antes era um MutationObserver que reescrevia o rótulo: entrava em loop e travava a página.)
+      display: o => o.label.split(' ').slice(0, 2).join(' '),
       onChange: v => { country = COUNTRIES.find(c => c.code === v) || COUNTRIES[0]; format(); input.focus(); }
     });
     ddi.root.classList.add('opy-phone-ddi');
-    // O botão mostra só bandeira + DDI; a lista mostra o nome do país.
-    const shortLabel = () => { ddi.root.querySelector('.opy-select-value').textContent = country.flag + ' +' + country.ddi; };
-    const obs = new MutationObserver(shortLabel); obs.observe(ddi.root.querySelector('.opy-select-value'), { childList: true });
-    wrap.append(ddi.root, input); shortLabel();
+    wrap.append(ddi.root, input);
     // No login o campo também aceita usuário: só vira telefone com + ou ( no início, ou com 10+ dígitos.
     const sync = () => { const v = input.value; const phone = mode === 'phone' || (looksLikePhone(v) && (mode !== 'login' || /^[+(]/.test(v.trim()) || digitsOf(v).length >= 10)); wrap.classList.toggle('is-phone', phone); return phone; };
     function format() {

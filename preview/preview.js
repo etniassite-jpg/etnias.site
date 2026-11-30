@@ -37,7 +37,7 @@ function mergePage(list,page){const seen=new Set(page.map(p=>p.id));return [...p
 const lastRead=new Map(), notModified=new WeakSet();
 const apiGet=params=>api(null,'?'+new URLSearchParams(params));
 const profilePrefetch=(()=>{if(document.body.dataset.previewRoute!=='profile')return null;const key=new URLSearchParams(location.search).get('u');if(!key)return null;const req=apiGet({view:'profile',key});req.catch(()=>{});return {key,req};})();
-const expandedComments=new Set(), openCommentForms=new Set(), replyTargets=new Map();
+const expandedComments=new Set(), openCommentForms=new Set(), replyTargets=new Map(), commentPhotos=new Map();
 let profileTab='posts', dockChatKey='';
 const seenStories=new Set((()=>{try{return JSON.parse(localStorage.getItem('opy_seen_stories')||'[]');}catch{return[];}})());
 const markStorySeen=id=>{seenStories.add(id);try{localStorage.setItem('opy_seen_stories',JSON.stringify([...seenStories].slice(-200)));}catch{}};
@@ -297,6 +297,9 @@ function tagged(text,mentions){
  }
  frag.append(text.slice(last));return frag;
 }
+// MEGA-UTAC3 A: foto do comentário ampliada num <dialog> nativo (fecha no toque, no Esc ou no botão).
+function zoomCommentPhoto(url,alt){let d=document.getElementById('comment-photo-zoom');if(!d){d=make('dialog',undefined,'comment-photo-zoom');d.id='comment-photo-zoom';d.setAttribute('aria-label','Foto ampliada');const im=make('img');im.style.cssText='max-width:90vw;max-height:80vh;display:block;margin:0 auto 8px';const close=make('button','Fechar','preview-secondary');close.type='button';close.onclick=()=>d.close();d.append(im,close);d.addEventListener('click',e=>{if(e.target===d||e.target===im)d.close();});document.body.append(d);}const im=d.querySelector('img');im.src=url;im.alt=alt||'';d.showModal();}
+// MEGA-UTAC3 C: figurinhas em "[Nome]" — consolidadas no OpyUI (D2): ver OpyUI.richText/stickerize em ui.js.
 // "@" no texto sugere pessoas da rede; escolher completa o @usuario (setas, Enter/Tab, Esc).
 (()=>{let box=null,field=null,items=[],sel=0,timer=0,seq=0;
  const close=()=>{box?.remove();box=null;items=[];};
@@ -390,10 +393,10 @@ function renderPost(post, communityContext=null){
  if(post.sponsored){const tag=make('p',post.sponsored.label+(post.sponsored.test?' · teste':''),'post-sponsored');card.dataset.boost=post.sponsored.boostId;card.classList.add('is-sponsored');card.append(tag);}
  const head=make('div',undefined,'preview-author');
  const pKey=post.authorKey||`name:${post.author}`;
- const avBtn=make('button',undefined,'author-trigger');avBtn.type='button';avBtn.setAttribute('aria-label','Abrir perfil de '+post.author);avBtn.append(avatarNode(post.author,post.avatar,42));avBtn.onclick=()=>openProfile(pKey,post.author,post.avatar);
+ const avBtn=make('button',undefined,'author-trigger');avBtn.type='button';avBtn.setAttribute('aria-label','Abrir perfil de '+post.author);avBtn.append(avatarNode(post.author,post.avatar,42));if(post.authorOnline||post.online){avBtn.classList.add('is-online');avBtn.setAttribute('aria-label','Abrir perfil de '+post.author+' (online)');}avBtn.onclick=()=>openProfile(pKey,post.author,post.avatar);
  const who=make('div');
  const nameBtn=make('button',post.author,'author-name-btn');nameBtn.type='button';nameBtn.onclick=()=>openProfile(pKey,post.author,post.avatar);
- if(post.verified){const v=make('span','✓','opy-verified');v.setAttribute('role','img');v.setAttribute('aria-label','Conta verificada');nameBtn.append(v);}
+ if(post.verified)nameBtn.append(OpyUI.cocar('Conta verificada'));
  const metaLine=make('small');metaLine.title=fullDate(post.createdAt);
  // "Acervo público" só para publicações do acervo sem conta por trás; o Etnias antigo faz parte da rede.
  if(post.origin==='legacy'&&!pKey.startsWith('id:'))metaLine.append(make('span','Acervo público'),' · ');
@@ -430,21 +433,29 @@ function renderPost(post, communityContext=null){
  // Campo no padrão das redes: pílula larga com o texto; emoji e enviar (seta) ficam dentro dela; enviar só acende com texto.
  const submit=make('button',undefined,'comment-send');submit.type='submit';submit.setAttribute('aria-label','Enviar comentário');submit.disabled=true;
  submit.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z" fill="currentColor"/></svg>';
- input.addEventListener('input',()=>{submit.disabled=!input.value.trim();});
+ input.addEventListener('input',()=>{submit.disabled=!input.value.trim()&&!commentPhotos.has(post.id);});
  const target=replyTargets.get(post.id);
  if(target){const chip=make('p',undefined,'comment-reply-chip');chip.append(make('span','Respondendo a '+target.author));const x=button('Cancelar',()=>{replyTargets.delete(post.id);render();},chip);x.className='comment-reply-cancel';x.setAttribute('aria-label','Cancelar resposta a '+target.author);form.append(chip);input.placeholder='Responder a '+target.author.split(' ')[0]+'…';}
  const emojiBtn=make('button',undefined,'comment-emoji-btn comment-sticker-btn');emojiBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v9l-6 6H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 20v-5a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="9" cy="10" r="1.1" fill="currentColor"/><circle cx="14" cy="10" r="1.1" fill="currentColor"/></svg>';emojiBtn.type='button';emojiBtn.setAttribute('aria-label','Enviar figurinha');emojiBtn.title='Figurinhas';emojiBtn.setAttribute('aria-expanded','false');
  const emojiBox=make('div',undefined,'comment-emoji-picker');emojiBox.hidden=true;
+ // MEGA-UTAC3 A: foto no comentário (1 por comentário no cliente; o servidor aceita até 4). Reduzida no aparelho como nas publicações.
+ const photoBtn=make('button',undefined,'comment-emoji-btn comment-photo-btn');photoBtn.type='button';photoBtn.setAttribute('aria-label','Anexar foto ao comentário');photoBtn.title='Foto';
+ photoBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="9" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m21 15-5-5L5 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+ const photoInput=make('input');photoInput.type='file';photoInput.accept='image/png,image/jpeg,image/gif,image/webp';photoInput.hidden=true;
+ const photoChip=make('p',undefined,'comment-reply-chip comment-photo-chip');
+ const paintPhoto=()=>{const item=commentPhotos.get(post.id);photoChip.hidden=!item;photoChip.replaceChildren();input.required=!item;submit.disabled=!input.value.trim()&&!item;if(!item)return;const th=make('img');th.src=item.data;th.alt='';th.width=40;th.height=40;th.style.objectFit='cover';photoChip.append(th,make('span',item.name));const x=button('Remover',()=>{commentPhotos.delete(post.id);paintPhoto();},photoChip);x.className='comment-reply-cancel';x.setAttribute('aria-label','Remover a foto do comentário');};
+ photoBtn.onclick=()=>photoInput.click();
+ photoInput.onchange=async()=>{const f=photoInput.files[0];photoInput.value='';if(!f)return;try{if(!/^image\//.test(f.type))throw Error('Escolha uma foto PNG, JPG, GIF ou WebP.');const item=await readSlot(f);commentPhotos.set(post.id,item);openCommentForms.add(post.id);paintPhoto();}catch(err){showError(err.message);}};
  emojiBtn.onclick=()=>{emojiBox.hidden=!emojiBox.hidden;emojiBtn.setAttribute('aria-expanded',String(!emojiBox.hidden));if(!emojiBox.hidden)window.OpyStickers?.open(emojiBox,async st=>{emojiBox.hidden=true;emojiBtn.setAttribute('aria-expanded','false');try{openCommentForms.add(post.id);const replyTo=replyTargets.get(post.id)?.id;replyTargets.delete(post.id);await change({action:'comment',postId:post.id,text:'',stickerId:st.id,...(replyTo?{replyTo}:{})});}catch(err){showError(err.message);}});};
- const box=make('div',undefined,'comment-box');box.append(input,emojiBtn,submit);
- form.append(box,charCount,emojiBox);
- form.addEventListener('submit',async e=>{e.preventDefault();submit.disabled=true;try{openCommentForms.add(post.id);const draft=input.value;const replyTo=replyTargets.get(post.id)?.id;replyTargets.delete(post.id);try{await change({action:'comment',postId:post.id,text:draft,...(replyTo?{replyTo}:{})});}catch(error){if(replyTo)replyTargets.set(post.id,{id:replyTo,author:''});throw error;}const sent=document.getElementById('post-'+post.id)?.querySelector('.preview-comment-form input');if(sent){sent.value='';const cc=document.getElementById('post-'+post.id)?.querySelector('.comment-char-count');if(cc)cc.textContent='0/500';}}catch(err){showError(err.message);submit.disabled=false;}});
+ const box=make('div',undefined,'comment-box');box.append(input,photoBtn,emojiBtn,submit);
+ form.append(photoChip,box,charCount,emojiBox,photoInput);paintPhoto();
+ form.addEventListener('submit',async e=>{e.preventDefault();submit.disabled=true;try{openCommentForms.add(post.id);const draft=input.value;const replyTo=replyTargets.get(post.id)?.id;replyTargets.delete(post.id);const photo=commentPhotos.get(post.id);commentPhotos.delete(post.id);try{await change({action:'comment',postId:post.id,text:draft,...(replyTo?{replyTo}:{}),...(photo?{media:[{data:photo.data,name:photo.name}]}:{})});}catch(error){if(photo)commentPhotos.set(post.id,photo);if(replyTo)replyTargets.set(post.id,{id:replyTo,author:''});throw error;}const sent=document.getElementById('post-'+post.id)?.querySelector('.preview-comment-form input');if(sent){sent.value='';const cc=document.getElementById('post-'+post.id)?.querySelector('.comment-char-count');if(cc)cc.textContent='0/500';}}catch(err){showError(err.message);submit.disabled=false;}});
  const repostForm=make('form',undefined,'preview-repost-form');repostForm.hidden=true;
  const repostInput=make('input');repostInput.maxLength=1000;repostInput.placeholder='Adicione um comentário ao repostar (opcional)…';repostInput.setAttribute('aria-label','Comentário do repost');
  const repostSubmit=make('button','Repostar agora','opy-primary');repostSubmit.type='submit';
  if(navigator.share){const shareNative=make('button','Compartilhar…','preview-secondary');shareNative.type='button';shareNative.onclick=()=>navigator.share({title:'Etnias · '+post.author,text:(post.text||'').slice(0,140),url:location.origin+'/#post-'+post.id}).catch(()=>{});repostForm.append(shareNative);}
  const copyLink=make('button','Copiar link','preview-secondary');copyLink.type='button';
- copyLink.onclick=async()=>{const url=location.origin+'/#post-'+post.id;try{await navigator.clipboard.writeText(url);copyLink.textContent='Link copiado ✓';setTimeout(()=>{copyLink.textContent='Copiar link';},1800);}catch{prompt('Link da publicação:',url);}};
+ copyLink.onclick=async()=>{const url=location.origin+'/#post-'+post.id;try{await navigator.clipboard.writeText(url);copyLink.textContent='Link copiado ✓';setTimeout(()=>{copyLink.textContent='Copiar link';},1800);}catch{OpyUI.copyLink('Link da publicação:',url);}};
  repostForm.append(repostInput,repostSubmit,copyLink);
  repostForm.addEventListener('submit',async e=>{e.preventDefault();repostSubmit.disabled=true;try{await change({action:'repost',postId:post.id,text:repostInput.value});repostInput.value='';repostForm.hidden=true;}catch(err){showError(err.message);}finally{repostSubmit.disabled=false;}});
  if(total||post.comments.length||sharesCount){
@@ -485,7 +496,7 @@ function renderPost(post, communityContext=null){
  // Enviar link: só publicações públicas (o link mostra título, texto e foto da própria publicação no WhatsApp).
  const linkBtn=post.audience==='public'?postAction('send','',async()=>{const url=location.origin+'/p/'+encodeURIComponent(post.id)+'/';const text=(post.text||'').slice(0,120);
   if(navigator.share){try{await navigator.share({title:post.author+' no Etnias',text,url});}catch(e){if(e&&e.name==='AbortError')return;throw e;}return;}
-  try{await navigator.clipboard.writeText(url);toast('Link copiado. Cole no WhatsApp ou onde quiser.');}catch{window.prompt('Copie o link:',url);}}):null;
+  try{await navigator.clipboard.writeText(url);toast('Link copiado. Cole no WhatsApp ou onde quiser.');}catch{OpyUI.copyLink('Copie o link:',url);}}):null;
  if(linkBtn){linkBtn.classList.add('post-action-quiet');linkBtn.setAttribute('aria-label','Compartilhar link');linkBtn.title='Compartilhar link';}
  actions.append(reactWrap,commentBtn,shareBtn);if(linkBtn)actions.append(linkBtn);actions.append(save);card.append(actions,repostForm);
  // Ações da própria pessoa (e da moderação) ficam num menu ⋯ no cabeçalho, como nas redes que as pessoas já usam.
@@ -499,9 +510,9 @@ function renderPost(post, communityContext=null){
    actions.before(f);ta.focus();
   }]);
   if(post.audience==='public'&&!post.communityId&&!post.live)menuItems.push(['Impulsionar publicação',()=>openBoostDialog(post)]);
-  menuItems.push(['Excluir publicação',async()=>{if(!confirm('Excluir esta publicação?'))return;try{await change({action:'delete',postId:post.id});}catch(e){showError(e.message);}}]);
+  menuItems.push(['Excluir publicação',async()=>{if(!await OpyUI.confirm('Excluir esta publicação?'))return;try{await change({action:'delete',postId:post.id});}catch(e){showError(e.message);}}]);
  }else if(communityContext?.canModerate&&post.communityId===communityContext.id){
-  menuItems.push(['Remover da comunidade (moderação)',async()=>{if(!confirm('Remover esta publicação da comunidade?'))return;try{await change({action:'community_moderate_post',communityId:communityContext.id,postId:post.id});}catch(e){showError(e.message);}}]);
+  menuItems.push(['Remover da comunidade (moderação)',async()=>{if(!await OpyUI.confirm('Remover esta publicação da comunidade?'))return;try{await change({action:'community_moderate_post',communityId:communityContext.id,postId:post.id});}catch(e){showError(e.message);}}]);
  }
  if(menuItems.length){
   const more=make('div',undefined,'post-more');const mb=make('button','⋯','post-more-btn');mb.type='button';mb.setAttribute('aria-label','Mais opções');mb.setAttribute('aria-haspopup','menu');mb.setAttribute('aria-expanded','false');
@@ -527,11 +538,21 @@ function renderPost(post, communityContext=null){
   const bubble=make('div',undefined,'comment-bubble');
   const cAuthor=make('button',comment.author,'author-name-btn');cAuthor.type='button';cAuthor.onclick=()=>openProfile(cKey,comment.author,'');
   const cText=make('p');cText.append(linkified(comment.text,comment.mentions));bubble.append(cAuthor);if(comment.text)bubble.append(cText);if(comment.sticker){const im=make('img',undefined,'comment-sticker');im.src=comment.sticker.url;im.alt='Figurinha: '+comment.sticker.name;im.width=96;im.height=96;im.loading='lazy';bubble.append(im);}
+  if(comment.media?.length){const row=make('div',undefined,'comment-photos');for(const m of comment.media){const b=make('button',undefined,'comment-photo-thumb');b.type='button';b.style.cssText='display:inline-block;padding:0;border:0;background:none;cursor:zoom-in;margin:4px 4px 0 0';const im=make('img');im.src=m.url;im.alt='Foto anexada por '+comment.author;im.width=96;im.height=96;im.loading='lazy';im.decoding='async';im.style.cssText='object-fit:cover;border-radius:8px;display:block';b.setAttribute('aria-label','Ampliar foto de '+comment.author);b.append(im);b.onclick=()=>zoomCommentPhoto(m.url,im.alt);row.append(b);}bubble.append(row);}
+  window.OpyUI?.stickerize(cText,40);
   if(comment.likes){const n=make('span','❤ '+comment.likes,'comment-likes');n.setAttribute('aria-label',comment.likes+(comment.likes===1?' curtida':' curtidas'));bubble.append(n);}
   const bar=make('div',undefined,'comment-actions');
   const like=button(comment.liked?'Curtido':'Curtir',()=>change({action:'comment_like',postId:post.id,commentId:comment.id}),bar);like.className='comment-act'+(comment.liked?' is-on':'');like.setAttribute('aria-pressed',String(!!comment.liked));
   const reply=button('Responder',()=>{replyTargets.set(post.id,{id:comment.id,author:comment.author});openCommentForms.add(post.id);render();document.getElementById('comment-'+post.id)?.querySelector('input')?.focus();},bar);reply.className='comment-act';
-  if(comment.own||post.own){const del=button('Apagar',async()=>{if(!confirm('Apagar este comentário'+(isReply?'':' e as respostas')+'?'))return;await change({action:'comment_delete',postId:post.id,commentId:comment.id});},bar);del.className='comment-act';}
+  // P1-1 (UTAC UX-FIX): a equipe passa a apagar UM comentário sem demolir o post (com motivo opcional, registado).
+  const staffHere=['admin','moderator'].includes(state.me?.role);
+  const modDelete=staffHere&&!comment.own&&!post.own;
+  if(comment.own||post.own||staffHere){const del=button(modDelete?'Apagar (moderação)':'Apagar',async()=>{
+    const ok=modDelete?await OpyUI.confirm('Apagar o comentário de '+comment.author+'? A remoção fica no registro da gestão.'):await OpyUI.confirm('Apagar este comentário'+(isReply?'':' e as respostas')+'?');
+    if(!ok)return;
+    const reason=modDelete?await OpyUI.prompt('Motivo da remoção (opcional, fica no registro):'):undefined;
+    await change({action:'comment_delete',postId:post.id,commentId:comment.id,...(reason?{reason}:{})});
+  },bar);del.className='comment-act'+(modDelete?' pf-danger':'');}
   bar.append(make('small',date(comment.createdAt)));
   body.append(bubble,bar);block.append(avatar,body);card.append(block);
  };
@@ -670,7 +691,7 @@ function photoGrid(items,{manage=false}={}){
  const g=make('div',undefined,'pf-photos');const urls=items.map(i=>typeof i==='string'?i:i.url);
  items.forEach((it,i)=>{const item=typeof it==='string'?{url:it}:it;const cell=make('div',undefined,'pf-photo');const open=make('button',undefined,'pf-photo-open');open.type='button';open.setAttribute('aria-label','Ampliar foto '+(i+1)+' de '+items.length);
   const img=make('img');img.src=item.url;img.alt='Foto publicada';img.loading='lazy';open.append(img);open.onclick=()=>openLightbox(urls,i,item.author||'');cell.append(open);
-  if(manage&&item.own&&item.postId){const del=make('button','Excluir','pf-photo-delete');del.type='button';del.setAttribute('aria-label','Excluir esta foto');del.onclick=async()=>{if(!confirm('Excluir esta foto? A publicação dela também sai do feed.'))return;del.disabled=true;try{await change({action:'delete',postId:item.postId});profileSignature='';renderProfile();}catch(e){showError(e.message);del.disabled=false;}};cell.append(del);}
+  if(manage&&item.own&&item.postId){const del=make('button','Excluir','pf-photo-delete');del.type='button';del.setAttribute('aria-label','Excluir esta foto');del.onclick=async()=>{if(!await OpyUI.confirm('Excluir esta foto? A publicação dela também sai do feed.'))return;del.disabled=true;try{await change({action:'delete',postId:item.postId});profileSignature='';renderProfile();}catch(e){showError(e.message);del.disabled=false;}};cell.append(del);}
   g.append(cell);});
  return g;
 }
@@ -804,7 +825,7 @@ function renderSettings(){
   if(!info.canChange){hint.textContent='Você já trocou o @ há pouco. A próxima troca é possível em '+new Date(info.nextChangeAt).toLocaleDateString('pt-BR')+'.';inp.disabled=true;}
   let timer=0,seq=0;inp.addEventListener('input',()=>{save.disabled=true;clearTimeout(timer);const v=inp.value.trim().replace(/^@+/,'');if(!v||v===state.me.username){hint.textContent='';return;}hint.textContent='Verificando…';hint.dataset.state='wait';
    timer=setTimeout(async()=>{const me=++seq;try{const r=await apiGet({view:'username_check',u:v});if(me!==seq)return;hint.textContent=r.ok?'@'+r.username+' está disponível.':r.reason;hint.dataset.state=r.ok?'ok':'bad';save.disabled=!(r.ok&&info.canChange);}catch(e){if(me===seq){hint.textContent=e.message;hint.dataset.state='bad';}}},350);});
-  save.onclick=async()=>{const v=inp.value.trim().replace(/^@+/,'');if(!confirm('Trocar seu @ para @'+v.toLowerCase()+'? Você só poderá trocar de novo daqui a 15 dias.'))return;save.disabled=true;try{await change({action:'username_change',username:v});toast('Seu @ agora é @'+v.toLowerCase()+'.');settingsData=null;render();}catch(e){showError(e.message);}};
+  save.onclick=async()=>{const v=inp.value.trim().replace(/^@+/,'');if(!await OpyUI.confirm('Trocar seu @ para @'+v.toLowerCase()+'? Você só poderá trocar de novo daqui a 15 dias.'))return;save.disabled=true;try{await change({action:'username_change',username:v});toast('Seu @ agora é @'+v.toLowerCase()+'.');settingsData=null;render();}catch(e){showError(e.message);}};
   if(info.history?.length){const h=make('p','Já usados: '+info.history.map(x=>'@'+x.username).join(', '),'set-desc');idc.append(h);}
  }
  // Localização opcional: só cidade e UF, com seu consentimento.
@@ -814,7 +835,7 @@ function renderSettings(){
    if(!navigator.geolocation){showError('Este navegador não oferece localização. Digite o local ao publicar.');return;}
    use.disabled=true;cur.textContent='Pedindo a localização ao navegador…';
    navigator.geolocation.getCurrentPosition(async pos=>{try{const g=await apiGet({view:'geo',lat:pos.coords.latitude.toFixed(2),lon:pos.coords.longitude.toFixed(2)});
-     if(!confirm('Mostrar “'+g.city+(g.uf?', '+g.uf:'')+'” no seu perfil? Para achar a cidade, o Etnias envia sua posição aproximada (2 casas decimais) a um serviço de mapas (OpenStreetMap/Nominatim); ela não fica guardada. Você pode apagar a cidade quando quiser nas Configurações.'))return;await change({action:'location_set',city:g.city,uf:g.uf,consent:true});toast('Localização atualizada.');}catch(e){showError(e.message);}finally{use.disabled=false;}},err=>{use.disabled=false;cur.textContent=err.code===1?'Permissão negada. Você pode liberar a localização nas configurações do navegador.':'Não foi possível obter sua localização agora.';},{enableHighAccuracy:false,timeout:12000,maximumAge:600000});
+     if(!await OpyUI.confirm('Mostrar “'+g.city+(g.uf?', '+g.uf:'')+'” no seu perfil? Para achar a cidade, o Etnias envia sua posição aproximada (2 casas decimais) a um serviço de mapas (OpenStreetMap/Nominatim); ela não fica guardada. Você pode apagar a cidade quando quiser nas Configurações.'))return;await change({action:'location_set',city:g.city,uf:g.uf,consent:true});toast('Localização atualizada.');}catch(e){showError(e.message);}finally{use.disabled=false;}},err=>{use.disabled=false;cur.textContent=err.code===1?'Permissão negada. Você pode liberar a localização nas configurações do navegador.':'Não foi possível obter sua localização agora.';},{enableHighAccuracy:false,timeout:12000,maximumAge:600000});
   };
   const rm=make('button','Remover do perfil','preview-secondary');rm.type='button';rm.onclick=async()=>{try{await change({action:'location_clear'});toast('Localização removida.');}catch(e){showError(e.message);}};
   const actions=make('div',undefined,'set-actions');actions.append(use,rm);loc.append(cur,actions);
@@ -829,9 +850,9 @@ function renderSettings(){
   if(!x.current){const b=button('Sair deste aparelho',()=>accountChange({action:'session_revoke',sessionId:x.id},'O aparelho saiu da conta.'),li);b.className='preview-secondary';}
   ul.append(li);}
  sess.append(ul);
- if(d.sessions.length>1){const all=button('Sair de todos os outros aparelhos',()=>{if(confirm('Sair de todos os outros aparelhos? Só este continua conectado.'))accountChange({action:'sessions_revoke_others'},'Os outros aparelhos saíram da conta.');},sess);all.className='preview-secondary';}
+ if(d.sessions.length>1){const all=button('Sair de todos os outros aparelhos',async()=>{if(await OpyUI.confirm('Sair de todos os outros aparelhos? Só este continua conectado.'))accountChange({action:'sessions_revoke_others'},'Os outros aparelhos saíram da conta.');},sess);all.className='preview-secondary';}
  const fol=card('Seguidores','Quem segue você vê suas publicações no feed de "Seguindo".');
- fol.append(peopleList(d.followers,'Ninguém segue você ainda.','Remover',p=>{if(confirm('Remover '+p.name+' dos seus seguidores? A pessoa não é avisada.'))accountChange({action:'follower_remove',key:p.key},'Seguidor removido.');}));
+ fol.append(peopleList(d.followers,'Ninguém segue você ainda.','Remover',async p=>{if(await OpyUI.confirm('Remover '+p.name+' dos seus seguidores? A pessoa não é avisada.'))accountChange({action:'follower_remove',key:p.key},'Seguidor removido.');}));
  const fing=card('Seguindo');
  fing.append(peopleList(d.following,'Você ainda não segue ninguém.','Deixar de seguir',p=>accountChange({action:'follow',authorKey:p.key},'Você deixou de seguir '+p.name+'.')));
  const blk=card('Pessoas bloqueadas','Quem está bloqueado não vê seu perfil nem suas publicações, não manda mensagem e não pede amizade. A pessoa não é avisada.');
@@ -854,16 +875,16 @@ function renderSettings(){
  {const links=make('p',undefined,'set-desc');const a1=make('a','Política de Privacidade'),a2=make('a','Termos de Uso');a1.href='/privacidade/';a2.href='/termos/';links.append('Leia a ',a1,' e os ',a2,'.');lgpd.append(links);
   const row=make('div',undefined,'set-actions');
   const exp=button('Baixar meus dados',async()=>{exp.disabled=true;try{const r=await api({action:'data_export'});const blob=new Blob([JSON.stringify(r.export,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=make('a');a.href=url;a.download='etnias-meus-dados.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);toast('Seus dados foram baixados.');}catch(e){showError(e.message);}exp.disabled=false;},row);exp.className='preview-secondary';
-  if(state.me.consent?.sensitive){const b=button('Retirar consentimento de povo e pertencimento',()=>{if(confirm('Seu povo e pertencimento serão apagados do perfil. Você pode informar de novo depois, se quiser. Continuar?'))accountChange({action:'consent_update',sensitive:false},'Povo e pertencimento apagados do perfil.');},row);b.className='preview-secondary';}
+  if(state.me.consent?.sensitive){const b=button('Retirar consentimento de povo e pertencimento',async()=>{if(await OpyUI.confirm('Seu povo e pertencimento serão apagados do perfil. Você pode informar de novo depois, se quiser. Continuar?'))accountChange({action:'consent_update',sensitive:false},'Povo e pertencimento apagados do perfil.');},row);b.className='preview-secondary';}
   if(state.me.location){const b=button('Apagar minha cidade do perfil',()=>accountChange({action:'consent_update',location:false},'Cidade apagada do perfil.'),row);b.className='preview-secondary';}
   lgpd.append(row);
   if(d.contact){const p=make('p',undefined,'set-desc');p.textContent='Contato para recuperar a senha: '+d.contact.masked+(d.contact.verified?' (confirmado)':' (ainda não confirmado)');lgpd.append(p);
-   if(!d.contact.verified){if(d.recoveryAvailable){const r2=make('div',undefined,'set-actions');const b=button('Confirmar este contato por código',async()=>{try{await api({action:'contact_verify_request'});const code=prompt('Digite o código de 6 dígitos que enviamos.');if(code){await api({action:'contact_verify_confirm',code:code.trim()});toast('Contato confirmado.');await loadSettings();renderSettings();}}catch(e){showError(e.message);}},r2);b.className='preview-secondary';lgpd.append(r2);}else lgpd.append(make('p','O envio de códigos ainda não está ligado; sem o contato confirmado a recuperação é feita pela equipe.','set-desc'));}}}
+   if(!d.contact.verified){if(d.recoveryAvailable){const r2=make('div',undefined,'set-actions');const b=button('Confirmar este contato por código',async()=>{try{await api({action:'contact_verify_request'});const code=await OpyUI.prompt('Digite o código de 6 dígitos que enviamos.','',{title:'Confirmar contato',ok:'Confirmar',inputMode:'numeric',maxLength:6});if(code){await api({action:'contact_verify_confirm',code:code.trim()});toast('Contato confirmado.');await loadSettings();renderSettings();}}catch(e){showError(e.message);}},r2);b.className='preview-secondary';lgpd.append(r2);}else lgpd.append(make('p','O envio de códigos ainda não está ligado; sem o contato confirmado a recuperação é feita pela equipe.','set-desc'));}}}
  const acc=card('Verificação e conta',undefined,'verificacao');
  if(plansData)verificationBlock(acc,plansData.verificacao);else acc.append(make('p',d.verified?'✓ Conta verificada pela equipe do Etnias.':'Perfil ainda não verificado.','set-desc'));
  const row=make('div',undefined,'set-actions');
  const off=button('Desativar conta',()=>confirmPasswordDialog('Desativar conta','Seu perfil, suas publicações e seus comentários somem da rede até você entrar de novo. Nada é apagado. Todos os aparelhos saem.','Desativar',p=>leaveAccount('account_deactivate',p,'Sua conta foi desativada. Para voltar, é só entrar de novo.')),row);off.className='preview-secondary';
- const del=button('Excluir conta',()=>confirmPasswordDialog('Excluir conta','A conta fica desativada agora e é apagada de vez depois de '+d.deletionGraceDays+' dias: perfil, publicações, comentários, mensagens e arquivos. Não dá para desfazer depois do prazo. Se mudar de ideia, entre de novo antes do prazo e confirme o cancelamento. Cópias de segurança são substituídas em até 14 dias.','Pedir exclusão',p=>leaveAccount('account_delete_request',p,'Pedido de exclusão registrado. Se mudar de ideia, entre de novo em até '+d.deletionGraceDays+' dias e confirme o cancelamento.')),row);del.className='pf-danger';
+ const del=button('Excluir conta',()=>confirmPasswordDialog('Excluir conta','A conta fica desativada agora: o perfil e os seus comentários saem da rede na hora. Depois de '+d.deletionGraceDays+' dias a conta é apagada de vez — perfil, publicações, comentários, mensagens e arquivos. Se mudar de ideia, entre de novo antes do prazo e confirme o cancelamento. Cópias de segurança são substituídas em até 14 dias.','Pedir exclusão',p=>leaveAccount('account_delete_request',p,'Pedido de exclusão registrado. Se mudar de ideia, entre de novo em até '+d.deletionGraceDays+' dias e confirme o cancelamento.')),row);del.className='pf-danger';
  acc.append(row);
  root.replaceChildren(page);
  // Vindo do menu pessoal (Privacidade, Segurança, Verificação): leva à seção pedida uma vez.
@@ -896,8 +917,8 @@ function renderProfile(){
  const head=make('div',undefined,'pf-head');
  const av=make('div',undefined,'pf-avatar');av.append(avatarNode(person.name,person.avatar,168));
  if(own){const b=button('',()=>$('#profile-avatar-input').click(),av);b.className='pf-avatar-btn';b.setAttribute('aria-label','Trocar foto do perfil');b.title='Trocar foto do perfil';}
- const id=make('div',undefined,'pf-id');const h1=make('h1',person.name);if(person.verified){const v=make('span','✓','opy-verified');v.setAttribute('role','img');v.setAttribute('aria-label','Conta verificada');h1.append(' ',v);}if(person.plan){const chip=make('span',person.plan.nome,'pf-plan-chip');chip.style.setProperty('--plan',person.plan.cor);chip.title='Plano '+person.plan.nome;h1.append(' ',chip);}id.append(h1);
- const blockPerson=!own&&key.startsWith('id:')?async()=>{if(!confirm('Bloquear '+person.name+'? Vocês deixam de se ver na rede, a amizade e o seguir são desfeitos. A pessoa não é avisada. Dá para desbloquear em Configurações.'))return;try{await change({action:'block_set',key,blocked:true});toast(person.name+' foi bloqueado(a).');location.href='/';}catch(e){showError(e.message);}}:null;
+ const id=make('div',undefined,'pf-id');const h1=make('h1',person.name);if(person.verified)h1.append(' ',OpyUI.cocar('Conta verificada'));if(person.plan){const chip=make('span',person.plan.nome,'pf-plan-chip');chip.style.setProperty('--plan',person.plan.cor);chip.title='Plano '+person.plan.nome;h1.append(' ',chip);}id.append(h1);
+ const blockPerson=!own&&key.startsWith('id:')?async()=>{if(!await OpyUI.confirm('Bloquear '+person.name+'? Vocês deixam de se ver na rede, a amizade e o seguir são desfeitos. A pessoa não é avisada. Dá para desbloquear em Configurações.'))return;try{await change({action:'block_set',key,blocked:true});toast(person.name+' foi bloqueado(a).');location.href='/';}catch(e){showError(e.message);}}:null;
  const actions=make('div',undefined,'pf-actions');
  if(own){const e=button('Editar perfil',openProfileEdit,actions);e.className='pf-pill pf-pill-brown';}
  else{
@@ -1283,8 +1304,8 @@ function renderCommunities(){
    for(const l of current.inviteLinks||[]){
     const url=location.origin+'/grupos/?c='+encodeURIComponent(current.id)+'&convite='+encodeURIComponent(l.token);
     const li=make('li');const info=make('span',`Vale até ${new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(l.expiresAt))} · ${plural(l.uses||0,'entrada','entradas')}`);
-    const copy=make('button','Copiar link','preview-secondary');copy.type='button';copy.onclick=()=>navigator.clipboard?.writeText(url).then(()=>toast('Link copiado.')).catch(()=>prompt('Copie o link:',url));
-    const rev=make('button','Revogar','post-delete');rev.type='button';rev.onclick=async()=>{if(!confirm('Revogar este link? Quem ainda não entrou deixa de poder usá-lo.'))return;try{await change({action:'community_link_revoke',communityId:current.id,token:l.token});toast('Link revogado.');}catch(err){showError(err.message);}};
+    const copy=make('button','Copiar link','preview-secondary');copy.type='button';copy.onclick=()=>navigator.clipboard?.writeText(url).then(()=>toast('Link copiado.')).catch(()=>OpyUI.copyLink('Copie o link:',url));
+    const rev=make('button','Revogar','post-delete');rev.type='button';rev.onclick=async()=>{if(!await OpyUI.confirm('Revogar este link? Quem ainda não entrou deixa de poder usá-lo.'))return;try{await change({action:'community_link_revoke',communityId:current.id,token:l.token});toast('Link revogado.');}catch(err){showError(err.message);}};
     li.append(info,copy,rev);lList.append(li);
    }
    if(!lList.children.length)lList.append(make('li','Nenhum link ativo.','community-links-empty'));
@@ -1456,30 +1477,38 @@ function renderArea(root){
  const type=root.dataset.area,meta=AREA_META[type];if(!meta)return;
  const params=new URLSearchParams(location.search),id=params.get('id')||'',q=params.get('q')||'',cat=params.get('categoria')||'';
  // Mercado: ?anunciar=novo abre o formulário de anúncio; ?anunciar=ID edita um anúncio próprio.
- const sell=type==='mercado'?params.get('anunciar')||'':'',target=sell&&sell!=='novo'?sell:id;
+ // Eventos e Filmes: ?criar=novo abre o formulário; ?criar=ID edita um item próprio (MEGA-UTAC4).
+ const sell=type==='mercado'?params.get('anunciar')||'':(type==='eventos'||type==='filmes')?params.get('criar')||'':'',target=sell&&sell!=='novo'?sell:id;
+ const form=type==='eventos'?eventForm:type==='filmes'?filmeForm:marketForm;
  const key=[type,id,q,cat,sell].join('|');if(root.dataset.key===key)return;root.dataset.key=key;
- apiGet({view:'area',type,...(target?{id:target}:{}),...(q?{q}:{}),...(cat?{category:cat}:{})}).then(d=>{if(root.dataset.key!==key)return;root.replaceChildren(sell?marketForm(d,sell!=='novo'):id?areaDetail(type,meta,d):areaList(type,meta,d,q,cat));if(id)document.title=d.item.title+' · Etnias';}).catch(e=>{root.replaceChildren(emptyState('Não foi possível abrir',e.message,[['Voltar para '+meta.titulo,location.pathname]]));});
+ apiGet({view:'area',type,...(target?{id:target}:{}),...(q?{q}:{}),...(cat?{category:cat}:{})}).then(d=>{if(root.dataset.key!==key)return;root.replaceChildren(sell?form(d,sell!=='novo'):id?areaDetail(type,meta,d):areaList(type,meta,d,q,cat));if(id)document.title=d.item.title+' · Etnias';}).catch(e=>{root.replaceChildren(emptyState('Não foi possível abrir',e.message,[['Voltar para '+meta.titulo,location.pathname]]));});
 }
+// A busca sem resultado volta com categories vazio: as tags e a barra continuam (última lista boa desta área).
+function areaCategories(type,fresh,cat){const k='opy-area-cats-'+type;const list=Array.isArray(fresh)?fresh:[];let keep=[];try{keep=JSON.parse(sessionStorage.getItem(k)||'[]');}catch{}if(list.length>1){try{sessionStorage.setItem(k,JSON.stringify(list));}catch{}return list;}const out=keep.length>1?keep.slice():list.slice();if(cat&&!out.includes(cat))out.push(cat);return out;}
 function areaList(type,meta,d,q,cat){
  const box=make('div',undefined,'area-list');
  const head=make('header',undefined,'area-head');head.append(make('p',meta.sub+' · '+plural(d.total,'item','itens')+' recuperados do Etnias 1.0','area-sub'));
  const f=make('form',undefined,'area-search');f.setAttribute('role','search');const i=make('input');i.type='search';i.name='q';i.value=q;i.placeholder='Buscar em '+meta.titulo;i.setAttribute('aria-label','Buscar em '+meta.titulo);const b=make('button','Buscar','preview-secondary');b.type='submit';f.append(i,b);
  f.onsubmit=e=>{e.preventDefault();location.href=areaLink(type,{q:i.value.trim(),categoria:'',id:''});};head.append(f);
  if(type==='mercado'){const add=make('a','Anunciar no Mercado','opy-primary area-new');add.href=areaLink(type,{anunciar:'novo',id:'',q:'',categoria:''});head.append(add);}
- if(d.categories.length>1){const chips=make('nav',undefined,'area-chips');chips.setAttribute('aria-label','Categorias');for(const c of ['',...d.categories]){const a=make('a',c||'Todas','area-chip');a.href=areaLink(type,{categoria:c,id:''});if(c===cat)a.setAttribute('aria-current','true');chips.append(a);}head.append(chips);}
+const cats=areaCategories(type,d.categories,cat);
+ if(type==='eventos'||type==='filmes'){const add=make('a',type==='eventos'?'Criar evento':'Adicionar filme','opy-primary area-new');add.href=areaLink(type,{criar:'novo',id:'',q:'',categoria:''});head.append(add);}
+ // Busca e tags ficam na tela mesmo sem resultado (MEGA-UTAC4, Coletas): só a listagem mostra o aviso de vazio.
+ if(cats.length>1||cat){const chips=make('nav',undefined,'area-chips');chips.setAttribute('aria-label','Categorias');for(const c of ['',...cats]){const a=make('a',c||'Todas','area-chip');a.href=areaLink(type,{categoria:c,id:''});if(c===cat)a.setAttribute('aria-current','true');chips.append(a);}head.append(chips);}
  box.append(head);
- if(!d.items.length){box.append(emptyState(meta.vazio,q?'Tente outra palavra.':'Ainda não há itens nesta área.',[]));return box;}
+ if(!d.items.length){const empty=make('div',undefined,'area-results');empty.append(emptyState(meta.vazio,q||cat?'Tente outra palavra ou outra categoria.':'Ainda não há itens nesta área.',[]));box.append(empty);return box;}
  const grid=make('div',undefined,'area-grid area-grid-'+type);
  for(const x of d.items){const a=make('a',undefined,'area-card');a.href=areaLink(type,{id:String(x.id),q:'',categoria:''});
   const cover=areaCover(x);const fig=make('div',undefined,'area-card-cover');const noCover=()=>{fig.classList.add('is-empty');fig.replaceChildren(make('span',(x.title||'?').trim().slice(0,1).toLocaleUpperCase('pt-BR'),'area-card-initial'));};if(cover){const img=make('img');img.src=cover;img.alt='';img.loading='lazy';img.decoding='async';img.onerror=noCover;fig.append(img);}else noCover();
-  if(type==='mercado'&&x.sold)fig.append(make('span','Vendido','area-badge'));if(type==='empregos'&&!x.open)fig.append(make('span','Encerrada','area-badge'));
+  if(type==='mercado'&&x.sold)fig.append(make('span','Vendido','area-badge'));else if(type==='mercado'&&x.status==='expirado')fig.append(make('span','Expirado','area-badge'));
+  if(x.memberEvent&&x.status!=='aprovado')fig.append(make('span',x.status==='pendente'?'Aguardando aprovação':'Recusado','area-badge'));if(type==='empregos'&&!x.open)fig.append(make('span','Encerrada','area-badge'));
   const body=make('div',undefined,'area-card-body');
   const line=type==='mercado'?(x.member?x.price:areaMoney(x.price,x.currency)):type==='eventos'?areaDate(x.start):type==='coletas'?'Meta '+areaMoney(x.goal,'BRL'):type==='filmes'?[x.genre,x.release].filter(Boolean).join(' · '):type==='empregos'?[x.type,x.location].filter(Boolean).join(' · '):[x.category,x.createdAt?areaDate(x.createdAt):''].filter(Boolean).join(' · ');
   if(line)body.append(noI18n(make('small',line,'area-card-meta')));body.append(noI18n(make('strong',x.title)));if(x.excerpt)body.append(noI18n(make('p',x.excerpt,'area-card-excerpt')));
   if(x.rating?.count)body.append(make('small',marketStars(x.rating),'area-card-rating'));
   if(x.author)body.append(make('small',x.author.name,'area-card-who'));
   a.append(fig,body);grid.append(a);}
- box.append(grid,make('p',type==='mercado'?'Anúncios dos membros aparecem primeiro; os demais foram recuperados do Etnias 1.0. Não há pagamento pelo site: combine direto com quem vende, pelo chat.':'Conteúdo recuperado do Etnias 1.0. Publicar novos itens nesta área chega numa próxima etapa da 2.0.','area-note'));
+ box.append(grid,make('p',type==='mercado'?'Anúncios dos membros aparecem primeiro; os demais foram recuperados do Etnias 1.0. Não há pagamento pelo site: combine direto com quem vende, pelo chat.':type==='eventos'?'Eventos criados por membros aparecem depois que a equipe aprova; os demais foram recuperados do Etnias 1.0.':type==='filmes'?'Filmes cadastrados por membros aparecem primeiro; os demais foram recuperados do Etnias 1.0.':'Conteúdo recuperado do Etnias 1.0. Publicar novos itens nesta área chega numa próxima etapa da 2.0.','area-note'));
  return box;
 }
 function areaICS(x){
@@ -1493,16 +1522,17 @@ function areaDetail(type,meta,d){
  const back=make('a','← '+meta.titulo,'area-back');back.href=location.pathname;box.append(back);
  const cover=type==='mercado'?'':(x.cover||x.image||'');
  if(type==='filmes'&&x.youtube)box.append(youtubeCard(x.youtube,x.title));
+ else if(x.memberFilm&&x.cover){const img=make('img',undefined,'area-cover');img.src=x.cover;img.alt='';box.append(img);}
  else if(cover){const img=make('img',undefined,'area-cover');img.src=cover;img.alt='';box.append(img);}
  if(type==='mercado'&&x.images.length){const g=make('div',undefined,'area-gallery');x.images.forEach((u,k)=>{const b=make('button',undefined,'area-thumb');b.type='button';b.setAttribute('aria-label','Ampliar foto '+(k+1)+' de '+x.images.length);const img=make('img');img.src=u;img.alt='';b.append(img);b.onclick=()=>openLightbox(x.images,k,a?.name||'');g.append(b);});box.append(g);}
  const head=make('header',undefined,'area-detail-head');
  if(type==='paginas'&&x.avatar){const av=make('img',undefined,'area-page-avatar');av.src=x.avatar;av.alt='';head.append(av);}
- const h=noI18n(make('h1',x.title));if(type==='paginas'&&x.verified){const v=make('span','✓','opy-verified');v.setAttribute('role','img');v.setAttribute('aria-label','Página verificada');h.append(' ',v);}head.append(h);
+ const h=noI18n(make('h1',x.title));if(type==='paginas'&&x.verified)h.append(' ',OpyUI.cocar('Página verificada'));head.append(h);
  const facts=[];
  if(type==='blogs')facts.push(x.category,areaDate(x.createdAt),x.views?plural(x.views,'leitura','leituras'):'');
  if(type==='paginas')facts.push(x.category);
- if(type==='mercado')facts.push(x.member?x.price:areaMoney(x.price,x.currency),x.member?'':x.condition==='usado'?'Usado':'Novo',x.location,x.category,x.sold?'Vendido':'');
- if(type==='eventos')facts.push((areaDate(x.start)||'')+(x.end&&x.end!==x.start?' até '+areaDate(x.end):''),x.location);
+ if(type==='mercado')facts.push(x.member?x.price:areaMoney(x.price,x.currency),x.member?'':x.condition==='usado'?'Usado':'Novo',x.location,x.category,x.member?marketStatusLabel(x):x.sold?'Vendido':'');
+ if(type==='eventos')facts.push((areaDate(x.start)||'')+(x.end&&x.end!==x.start?' até '+areaDate(x.end):''),x.location,x.memberEvent&&x.status!=='aprovado'?(x.status==='pendente'?'Aguardando aprovação da equipe':'Recusado pela equipe'):'');
  if(type==='filmes')facts.push(x.genre,x.release,x.duration?x.duration+' min':'',x.country);
  if(type==='empregos')facts.push(x.type,x.location,(x.minimum||x.maximum)?areaMoney(Number(x.minimum),x.currency)+' a '+areaMoney(Number(x.maximum),x.currency)+(x.salaryPer?' por '+x.salaryPer:''):'',x.open?'Vaga aberta':'Vaga encerrada');
  const ul=make('ul',undefined,'area-facts');for(const t of facts.filter(Boolean)){ul.append(make('li',t));}head.append(ul);if(x.member)head.append(make('p',d.rating.count?marketStars(d.rating):'Ainda sem avaliações','market-rating'));box.append(head);
@@ -1513,11 +1543,19 @@ function areaDetail(type,meta,d){
  const actions=make('div',undefined,'area-actions');
  const chat=(label)=>{if(a&&!d.own){const b=button(label,()=>openPrivateChat(a.key),actions);b.className='opy-primary';}};
  if(type==='mercado'&&!x.sold&&a&&!d.own){const b=button(x.member?'Tenho interesse':'Falar com quem vende',()=>marketInterest(a.key,x.title),actions);b.className='opy-primary';}
- if(x.member&&d.own){const l=make('a','Editar anúncio','preview-secondary');l.href=areaLink(type,{anunciar:x.id,id:''});actions.append(l);}
- if(x.member&&d.canRemove)button(d.own?'Remover anúncio':'Remover anúncio (moderação)',async()=>{if(!confirm(d.own?'Remover este anúncio? As fotos e as avaliações também saem.':'Remover o anúncio de '+(a?.name||'outra pessoa')+'? A remoção fica no registro da gestão.'))return;await api({action:'market_delete',id:x.id});location.href=location.pathname;},actions);
+if(x.member&&d.own){const l=make('a',x.status==='expirado'?'Republicar anúncio':'Editar anúncio','preview-secondary');l.href=areaLink(type,{anunciar:x.id,id:''});actions.append(l);}
+ if(x.member&&d.own&&x.status!=='expirado')button(x.sold?'Desfazer vendido':'Marcar como vendido',async()=>{try{await api({action:'market_sold',id:x.id,sold:!x.sold});location.reload();}catch(e){showError(e.message);}},actions);
+ // Eventos e Filmes de membros: editar e apagar (quem criou apaga mesmo com o evento pendente); a equipe aprova ou recusa.
+ if((x.memberEvent||x.memberFilm)&&d.canEdit){const l=make('a',x.memberEvent?'Editar evento':'Editar filme','preview-secondary');l.href=areaLink(type,{criar:x.id,id:''});actions.append(l);}
+ if((x.memberEvent||x.memberFilm)&&d.canRemove){const what=x.memberEvent?'evento':'filme';button(d.own?'Apagar '+what:'Apagar '+what+' (moderação)',async()=>{if(!await OpyUI.confirm(d.own?'Apagar este '+what+'?':'Apagar o '+what+' de '+(a?.name||'outra pessoa')+'? A remoção fica no registro da gestão.'))return;try{await api({action:x.memberEvent?'event_delete':'filme_delete',id:x.id});location.href=location.pathname;}catch(e){showError(e.message);}},actions);}
+ if(x.memberEvent&&d.canReview){button('Aprovar evento',async()=>{try{await api({action:'event_review',id:x.id,decision:'aprovar'});location.reload();}catch(e){showError(e.message);}},actions).className='opy-primary';button('Recusar evento',async()=>{const note=await OpyUI.prompt('Motivo da recusa (a pessoa vê):');if(!note)return;try{await api({action:'event_review',id:x.id,decision:'recusar',note});location.reload();}catch(e){showError(e.message);}},actions);}
+ if(x.memberFilm&&x.videoUrl&&!x.youtube){const l=make('a','Assistir ao vídeo','preview-secondary');l.href=x.videoUrl;l.target='_blank';l.rel='noopener noreferrer nofollow';actions.append(l);}
+ if(x.member&&d.canRemove)button(d.own?'Remover anúncio':'Remover anúncio (moderação)',async()=>{if(!await OpyUI.confirm(d.own?'Remover este anúncio? As fotos e as avaliações também saem.':'Remover o anúncio de '+(a?.name||'outra pessoa')+'? A remoção fica no registro da gestão.'))return;await api({action:'market_delete',id:x.id});location.href=location.pathname;},actions);
  if(type==='empregos'&&x.open)chat('Candidatar-se pelo chat');
  if(type==='coletas'){chat('Falar com quem organiza');actions.append(make('p','Contribuições pela 2.0 ainda não estão disponíveis; nenhum pagamento é feito por esta tela.','area-note'));}
- if(type==='eventos'){const url=areaICS(x);if(url){const l=make('a','Adicionar à agenda','preview-secondary');l.href=url;l.download='evento-etnias-'+x.id+'.ics';actions.append(l);}}
+ if(type==='eventos'){const url=areaICS(x);if(url){const l=make('a','Adicionar à agenda','preview-secondary');l.href=url;l.download='evento-etnias-'+x.id+'.ics';actions.append(l);}
+  // Compartilhar não aparece enquanto o evento aguarda aprovação (regra do servidor: canShare).
+  if(d.canShare!==false)button('Compartilhar',async()=>{const data={title:x.title,url:location.href};try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(location.href);toast('Link copiado.');}}catch{}},actions);}
  if(actions.children.length)box.append(actions);
  if(x.member)box.append(marketReviews(x,d,box));
  box.append(areaAuthor(a,type==='mercado'?'Vendido por':type==='paginas'?'Responsável:':type==='empregos'?'Vaga de':type==='coletas'?'Organizado por':'Por'));
@@ -1547,15 +1585,44 @@ function marketForm(d,editing){
  const f=make('form',undefined,'area-detail set-verify market-form');f.append(back,make('h2',editing?'Editar anúncio':'Anunciar no Mercado'));
  const field=(label,value,max,rows,required=true)=>{const l=make('label',label);const i=make(rows?'textarea':'input');i.value=value||'';i.maxLength=max;i.required=required;if(rows)i.rows=rows;l.append(i);f.append(l);return i;};
  const title=field('Título',x?.title,100),description=field('Descrição',x?.description,2000,5),price=field('Preço',x?.price,40);price.placeholder='Ex.: R$ 80 ou A combinar';
- const lc=make('label','Categoria');const cat=make('select');cat.required=true;cat.append(new Option('Escolha uma categoria',''),...d.categoriesFixed.map(c=>new Option(c,c,false,c===x?.category)));lc.append(cat);f.append(lc);
+ const lc=make('label','Categoria');const catSel=OpyUI.select({label:'Categoria',required:true,placeholder:'Escolha uma categoria',options:[{value:'',label:'Escolha uma categoria'},...d.categoriesFixed.map(c=>({value:c,label:c}))],value:d.categoriesFixed.includes(x?.category)?x.category:''});const cat=catSel.input;lc.append(catSel.root);f.append(lc);
  const place=field('Cidade/UF (opcional)',x?.location,80,0,false);place.placeholder='Ex.: Manaus/AM';
  const kept=(x?.photoIds||[]).map((id,k)=>({id,url:x.images[k]})),added=[];
- const fotos=make('div',undefined,'market-photos');const pick=make('input');pick.type='file';pick.multiple=true;pick.accept='image/png,image/jpeg,image/webp,image/gif';const lp=make('label','Fotos (até 4)');lp.append(pick);
- const paint=()=>{fotos.replaceChildren(...[...kept.map(p=>[p.url,()=>kept.splice(kept.indexOf(p),1)]),...added.map(p=>[p.data,()=>added.splice(added.indexOf(p),1)])].map(([src,drop],k)=>{const fig=make('figure');const img=make('img');img.src=src;img.alt='Foto '+(k+1);const rm=make('button','✕','market-photo-remove');rm.type='button';rm.setAttribute('aria-label','Tirar a foto '+(k+1));rm.onclick=()=>{drop();paint();pick.focus();};fig.append(img,rm);return fig;}));lp.hidden=kept.length+added.length>=4;};
- pick.onchange=async()=>{const files=[...pick.files];pick.value='';try{if(kept.length+added.length+files.length>4)throw Error('Escolha até 4 fotos por anúncio.');for(const file of files){const p=await readSlot(file,900*1024);if(!/^data:image\/(png|jpeg|gif|webp);/.test(p.data))throw Error('As fotos precisam ser PNG, JPG, GIF ou WebP.');added.push(p);}}catch(e){showError(e.message);}paint();};
- paint();f.append(lp,fotos,make('p','Sem pagamento pelo site: quem tiver interesse fala com você pelo chat.','area-note'));
+ const fotos=make('div',undefined,'market-photos');const pick=make('input');pick.type='file';pick.multiple=true;pick.accept='image/png,image/jpeg,image/webp,image/gif';const maxFotos=d.maxPhotos||10;const lp=make('label','Fotos (até '+maxFotos+')');lp.append(pick);
+ const paint=()=>{fotos.replaceChildren(...[...kept.map(p=>[p.url,()=>kept.splice(kept.indexOf(p),1)]),...added.map(p=>[p.data,()=>added.splice(added.indexOf(p),1)])].map(([src,drop],k)=>{const fig=make('figure');const img=make('img');img.src=src;img.alt='Foto '+(k+1);const rm=make('button','✕','market-photo-remove');rm.type='button';rm.setAttribute('aria-label','Tirar a foto '+(k+1));rm.onclick=()=>{drop();paint();pick.focus();};fig.append(img,rm);return fig;}));lp.hidden=kept.length+added.length>=maxFotos;};
+ pick.onchange=async()=>{const files=[...pick.files];pick.value='';try{if(kept.length+added.length+files.length>maxFotos)throw Error('Escolha até '+maxFotos+' fotos por anúncio.');for(const file of files){const p=await readSlot(file,900*1024);if(!/^data:image\/(png|jpeg|gif|webp);/.test(p.data))throw Error('As fotos precisam ser PNG, JPG, GIF ou WebP.');added.push(p);}}catch(e){showError(e.message);}paint();};
+ paint();f.append(lp,fotos,make('p','Sem pagamento pelo site: quem tiver interesse fala com você pelo chat. O anúncio fica ativo por 30 dias.','area-note'));
  const save=make('button',editing?'Salvar alterações':'Publicar anúncio','opy-primary');save.type='submit';const st=make('p','','area-note');st.setAttribute('role','status');f.append(save,st);
  f.onsubmit=async e=>{e.preventDefault();save.disabled=true;st.textContent='Salvando…';try{const r=await api({action:'market_save',...(editing?{id:x.id,keepPhotos:kept.map(p=>p.id)}:{}),title:title.value,description:description.value,price:price.value,category:cat.value,location:place.value,photos:added.map(p=>({name:p.name,data:p.data}))});location.href=location.pathname+'?id='+encodeURIComponent(r.item.id);}catch(err){st.textContent=err.message;showError(err.message);save.disabled=false;}};
+ return f;
+}
+// Status do anúncio do membro: Ativo (com prazo), Vendido ou Expirado (MEGA-UTAC4).
+function marketStatusLabel(x){if(x.status==='vendido')return 'Vendido';if(x.status==='expirado')return 'Expirado';return x.expiresAt?'Ativo até '+areaDate(x.expiresAt):'Ativo';}
+const toLocalInput=ms=>{if(!ms)return '';const d=new Date(ms);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16);};
+function eventForm(d,editing){
+ const x=editing?d.item:null;const back=make('a','← Eventos','area-back');back.href=location.pathname;
+ if(editing&&!d.own)return emptyState('Somente quem criou pode editar','Este evento é de outra pessoa.',[['Voltar para Eventos',location.pathname]]);
+ const f=make('form',undefined,'area-detail set-verify market-form');f.append(back,make('h2',editing?'Editar evento':'Criar evento'));
+ const field=(label,value,max,rows,required=true,type)=>{const l=make('label',label);const i=make(rows?'textarea':'input');if(type)i.type=type;i.value=value||'';if(max)i.maxLength=max;i.required=required;if(rows)i.rows=rows;l.append(i);f.append(l);return i;};
+ const title=field('Título',x?.title,120),description=field('Descrição',x?.description,3000,5),place=field('Local',x?.location,160);place.placeholder='Ex.: Aldeia, cidade/UF ou link da transmissão';
+ const start=field('Início',toLocalInput(x?.startsAt),0,0,true,'datetime-local'),end=field('Término (opcional)',toLocalInput(x?.endsAt),0,0,false,'datetime-local');
+ f.append(make('p',state.me.role?'Como equipe, o evento é publicado direto.':'O evento aparece para todos depois que a equipe aprovar. Até lá, só você e a equipe veem, e você pode apagá-lo quando quiser.','area-note'));
+ const save=make('button',editing?'Salvar alterações':'Enviar evento','opy-primary');save.type='submit';const st=make('p','','area-note');st.setAttribute('role','status');f.append(save,st);
+ f.onsubmit=async e=>{e.preventDefault();save.disabled=true;st.textContent='Salvando…';try{const r=await api({action:'event_save',...(editing?{id:x.id}:{}),title:title.value,description:description.value,location:place.value,startsAt:new Date(start.value).getTime(),endsAt:end.value?new Date(end.value).getTime():''});location.href=location.pathname+'?id='+encodeURIComponent(r.item.id);}catch(err){st.textContent=err.message;showError(err.message);save.disabled=false;}};
+ return f;
+}
+function filmeForm(d,editing){
+ const x=editing?d.item:null;const back=make('a','← Filmes','area-back');back.href=location.pathname;
+ if(editing&&!d.own)return emptyState('Somente quem cadastrou pode editar','Este filme é de outra pessoa.',[['Voltar para Filmes',location.pathname]]);
+ const f=make('form',undefined,'area-detail set-verify market-form');f.append(back,make('h2',editing?'Editar filme':'Adicionar filme'));
+ const field=(label,value,max,rows,required=true,type)=>{const l=make('label',label);const i=make(rows?'textarea':'input');if(type)i.type=type;i.value=value??'';if(max)i.maxLength=max;i.required=required;if(rows)i.rows=rows;l.append(i);f.append(l);return i;};
+ const title=field('Título',x?.title,120),synopsis=field('Sinopse',x?.synopsis,2000,5),year=field('Ano',x?.year,4,0,true,'number'),video=field('Link do vídeo',x?.videoUrl,300,0,true,'url');
+ year.min='1895';year.max=String(new Date().getFullYear()+1);video.placeholder='https://www.youtube.com/watch?v=…';
+ let cover=null;const pick=make('input');pick.type='file';pick.accept='image/png,image/jpeg,image/webp,image/gif';const lc=make('label','Capa (opcional)');lc.append(pick);f.append(lc);
+ const prev=make('div',undefined,'market-photos');f.append(prev);const show=src=>{prev.replaceChildren();if(src){const fig=make('figure');const img=make('img');img.src=src;img.alt='Capa';fig.append(img);prev.append(fig);}};show(x?.cover||'');
+ pick.onchange=async()=>{const file=pick.files[0];try{const p=await readSlot(file,900*1024);if(p&&!/^data:image\/(png|jpeg|gif|webp);/.test(p.data))throw Error('A capa precisa ser PNG, JPG, GIF ou WebP.');cover=p;show(p?.data||x?.cover||'');}catch(e){pick.value='';showError(e.message);}};
+ const save=make('button',editing?'Salvar alterações':'Publicar filme','opy-primary');save.type='submit';const st=make('p','','area-note');st.setAttribute('role','status');f.append(save,st);
+ f.onsubmit=async e=>{e.preventDefault();save.disabled=true;st.textContent='Salvando…';try{const r=await api({action:'filme_save',...(editing?{id:x.id}:{}),title:title.value,synopsis:synopsis.value,year:Number(year.value),videoUrl:video.value,...(cover?{cover:{name:cover.name,data:cover.data}}:{})});location.href=location.pathname+'?id='+encodeURIComponent(r.item.id);}catch(err){st.textContent=err.message;showError(err.message);save.disabled=false;}};
  return f;
 }
 function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0);const areaApp=$('#area-app');if(areaApp)renderArea(areaApp);window.OpyI18n?.sync(state.i18n);liveUi(liveMode);rememberAccount(state.me);
@@ -1578,35 +1645,47 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
  }
  const chatHeaderLink=$('.messages-notification-container a');
  if(chatHeaderLink&&!chatHeaderLink.dataset.inbox){chatHeaderLink.dataset.inbox='1';chatHeaderLink.addEventListener('click',openInboxPopover);}
- if(chatHeaderLink){
-  let badge=$('.opy-header-badge',chatHeaderLink);
-  const count=state.unreadChatCount||0;
-  if(count>0){if(!badge){badge=make('span',undefined,'opy-header-badge');chatHeaderLink.append(badge);}badge.textContent=count>99?'99+':String(count);}
-  else if(badge)badge.remove();
- }
+ // P2-8 (UTAC UX-FIX): o balão do contador é TEXTO VISÍVEL dentro do link. Se a contagem não entrar no nome
+ // acessível, o axe acusa label-content-name-mismatch (WCAG 2.5.3) logo que exista 1 mensagem/aviso por ler.
+ // O balão passa a aria-hidden e a contagem entra no rótulo: com leitor de tela ouve-se «Mensagens: 1 sem ler».
+ const paintUnread=function(link,base,count){
+  if(!link)return;
+  let badge=$('.opy-header-badge',link);
+  if(count>0){
+   if(!badge){badge=make('span',undefined,'opy-header-badge');link.append(badge);}
+   badge.setAttribute('aria-hidden','true');
+   const text=count>99?'99+':String(count);
+   badge.textContent=text;
+   link.setAttribute('aria-label',`${base}: ${text} sem ler`);
+  }else{
+   if(badge)badge.remove();
+   link.setAttribute('aria-label',base);
+  }
+ };
+ paintUnread(chatHeaderLink,'Mensagens',state.unreadChatCount||0);
  paintRequests();
- const notifCount=state.unreadNotifications||0;
- const notifHeaderLink=$('.notification-container a');
- if(notifHeaderLink){
-  let badge=$('.opy-header-badge',notifHeaderLink);
-  if(notifCount>0){if(!badge){badge=make('span',undefined,'opy-header-badge');notifHeaderLink.append(badge);}badge.textContent=notifCount>99?'99+':String(notifCount);}
-  else if(badge)badge.remove();
- }
+ paintUnread($('.notification-container a'),'Avisos (maracá)',state.unreadNotifications||0);
  paintCommunity();
  paintAnnouncements();
  renderCommunities();
  const stories=$('#story-list');if(stories&&Array.isArray(state.stories)){
   // Stories em anel: círculo com a foto, borda viva quando ainda não visto, cinza depois. A mídia aparece no visualizador.
   stories.replaceChildren();const create=button('',()=>window.OpyCreator?window.OpyCreator.open('story'):openStorySheet(),stories);create.classList.add('story-pill','story-create');
-  const myRing=make('span',undefined,'story-ring');myRing.append(avatarNode(state.me.name,state.me.avatar,56),make('b','+','story-plus'));create.append(myRing,make('strong','Seu story'));create.setAttribute('aria-label','Criar story');
+  const myRing=make('span',undefined,'story-ring');const mais=make('b','+','story-plus');mais.setAttribute('aria-hidden','true');myRing.append(avatarNode(state.me.name,state.me.avatar,56),mais);myRing.setAttribute('aria-hidden','true');create.append(myRing,make('strong','Seu story'));create.setAttribute('aria-label','Seu story: criar story');
   // Quem está ao vivo aparece primeiro no anel, com o selo, e abre a transmissão.
-  for(const l of (state.lives||[]).filter(l=>!l.own)){const card=button('',()=>openLiveViewer({id:l.postId,author:l.author,avatar:l.avatar,live:{format:l.format}}),stories);card.classList.add('story-pill','is-live');const ring=make('span',undefined,'story-ring');ring.append(avatarNode(l.author,l.avatar,56),make('b','AO VIVO','story-live'));card.append(ring,make('strong',l.author.split(' ')[0]));card.setAttribute('aria-label',`Assistir à live de ${l.author}`);}
+  // P2-8 (UTAC UX-FIX): o nome acessível tem de conter o texto visível («AO VIVO» + primeiro nome),
+  // senão o axe acusa label-content-name-mismatch e o controlo por voz falha.
+  for(const l of (state.lives||[]).filter(l=>!l.own)){const card=button('',()=>openLiveViewer({id:l.postId,author:l.author,avatar:l.avatar,live:{format:l.format}}),stories);card.classList.add('story-pill','is-live');const ring=make('span',undefined,'story-ring');ring.append(avatarNode(l.author,l.avatar,56),make('b','AO VIVO','story-live'));ring.setAttribute('aria-hidden','true');card.append(ring,make('strong',l.author.split(' ')[0]));card.setAttribute('aria-label',`AO VIVO: assistir à live de ${l.author}`);}
   const byAuthor=new Map();for(const item of state.stories){const k=item.authorKey||item.author;if(!byAuthor.has(k))byAuthor.set(k,[]);byAuthor.get(k).push(item);}
   for(const [,group] of byAuthor){
    const item=group[0];const allSeen=group.every(s=>seenStories.has(s.id));
    const card=button('',()=>window.OpyStories?.open((group.find(s=>!seenStories.has(s.id))||item).id),stories);card.classList.add('story-pill');if(allSeen)card.classList.add('is-seen');
-   const ring=make('span',undefined,'story-ring');ring.append(avatarNode(item.author,item.avatar,56));if(group.length>1)ring.append(make('b',String(group.length),'story-count'));
-   card.append(ring,make('strong',item.own?'Você':item.author.split(' ')[0]));card.setAttribute('aria-label',`Ver ${plural(group.length,'story','stories')} de ${item.author}`+(allSeen?' (já visto)':''));
+   const ring=make('span',undefined,'story-ring');ring.append(avatarNode(item.author,item.avatar,56));if(group.length>1){const balao=make('b',String(group.length),'story-count');balao.setAttribute('aria-hidden','true');ring.append(balao);}ring.setAttribute('aria-hidden','true');
+   // P2-8 (UTAC UX-FIX): o cartão do PRÓPRIO autor mostra «Você» e o número de stories; os dois têm de entrar no
+   // nome acessível, senão é label-content-name-mismatch (WCAG 2.5.3) — apanhado com o utilizador a ter stories seus.
+   const quantos=plural(group.length,'story','stories');
+   card.append(ring,make('strong',item.own?'Você':item.author.split(' ')[0]));
+   card.setAttribute('aria-label',(item.own?`Ver ${quantos} ${group.length===1?'seu':'seus'} (Você)`:`Ver ${quantos} de ${item.author}`)+(allSeen?' (já visto)':''));
   }
   if(!state.stories.length)stories.append(make('p','Compartilhe o primeiro story da comunidade.','story-empty'));
  }
@@ -1745,7 +1824,7 @@ function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0
  if(state.saberes){let myCount=0;all('[data-saber-enroll]').forEach(b=>{const info=state.saberes[b.dataset.saberEnroll]||{enrolled:false,count:0};if(info.enrolled)myCount++;b.setAttribute('aria-pressed',String(info.enrolled));b.textContent=info.enrolled?'Inscrito na trilha (avaliação)':'Inscrever-se na trilha';const meta=$(`[data-saber-count="${b.dataset.saberEnroll}"]`);if(meta)meta.textContent=info.count?`${info.count} inscrição(ões) nesta homologação`:'Em avaliação';});if($('#opy-saberes-summary'))$('#opy-saberes-summary').textContent=myCount>0?`Você acompanha ${myCount} trilha(s) formativa(s) nesta sessão de homologação.`:'Selecione abaixo as trilhas de seu interesse para acompanhar seu painel formativo nesta sessão.';}
  if(state.music){all('[data-music-like]').forEach(b=>{const info=state.music[b.dataset.musicLike]||{liked:false,count:0};b.setAttribute('aria-pressed',String(info.liked));const span=$('span',b);if(span)span.textContent=info.liked?'Faixa apoiada':'Apoiar faixa';const meta=$(`[data-music-count="${b.dataset.musicLike}"]`);if(meta)meta.textContent=`${info.count} apoio(s) na homologação`;});}
  const etniaLog=$('#etnia-log');if(etniaLog&&Array.isArray(state.etnia)){const items=state.etnia;const signature=items.map(item=>item.role+'\n'+item.text+'\n'+(item.sourceTitle||'')).join('\u0001')||'hello';if(etniaLog.dataset.signature!==signature){const nodes=[];if(!items.length)nodes.push(etniaBubble('etnia','Olá. Pergunte como publicar, o que é o Etnias ou o que já funciona nesta prévia.',''));for(const item of items)nodes.push(etniaBubble(item.role,item.text,item.sourceTitle?`Fonte: ${item.sourceTitle}${item.revised?' · revisão '+item.revised:''}`:''));etniaLog.dataset.signature=signature;etniaLog.replaceChildren(...nodes);if(etniaLog.dataset.stick!=='0')etniaLog.scrollTop=etniaLog.scrollHeight;}}
- const tickets=$('#iara-tickets');if(tickets&&Array.isArray(state.iaraTickets)){const signature=JSON.stringify(state.iaraTickets);tickets.setAttribute('aria-busy','false');if(tickets.dataset.signature!==signature){tickets.dataset.signature=signature;tickets.replaceChildren(...state.iaraTickets.map(ticket=>{const card=make('article',undefined,'iara-ticket');card.append(make('h3',ticket.sectorTitle),make('small',ticket.protocol),make('p',ticket.status==='cancelado'?'Cancelado':'Aguardando encaminhamento à equipe'),make('p',ticket.description),make('p','Próximo passo: '+ticket.nextAction),make('small','Fonte: '+ticket.sourceTitle+' · '+date(ticket.createdAt)));const actions=make('div',undefined,'iara-ticket-actions');button('Baixar briefing',()=>{const content=[ticket.protocol,'Setor: '+ticket.sector,'Skill: '+ticket.skill,'Status: '+ticket.status,'Criado: '+date(ticket.createdAt),'',ticket.description,'','Proximo passo: '+ticket.nextAction,'','Fonte: '+ticket.sourceTitle,'Recepcao da homologacao. Sem envio ao Hermes ou publicacao externa.'].join('\n');const url=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download=ticket.protocol+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},actions);if(ticket.status!=='cancelado')button('Cancelar pedido',async()=>{if(confirm('Cancelar este pedido?'))await change({action:'iara_cancel',ticketId:ticket.id});},actions);card.append(actions);return card;}));if(!state.iaraTickets.length)tickets.append(make('p','Você ainda não tem pedidos. Descreva o primeiro acima.'));}}
+ const tickets=$('#iara-tickets');if(tickets&&Array.isArray(state.iaraTickets)){const signature=JSON.stringify(state.iaraTickets);tickets.setAttribute('aria-busy','false');if(tickets.dataset.signature!==signature){tickets.dataset.signature=signature;tickets.replaceChildren(...state.iaraTickets.map(ticket=>{const card=make('article',undefined,'iara-ticket');card.append(make('h3',ticket.sectorTitle),make('small',ticket.protocol),make('p',ticket.status==='cancelado'?'Cancelado':'Aguardando encaminhamento à equipe'),make('p',ticket.description),make('p','Próximo passo: '+ticket.nextAction),make('small','Fonte: '+ticket.sourceTitle+' · '+date(ticket.createdAt)));const actions=make('div',undefined,'iara-ticket-actions');button('Baixar briefing',()=>{const content=[ticket.protocol,'Setor: '+ticket.sector,'Skill: '+ticket.skill,'Status: '+ticket.status,'Criado: '+date(ticket.createdAt),'',ticket.description,'','Proximo passo: '+ticket.nextAction,'','Fonte: '+ticket.sourceTitle,'Recepcao da homologacao. Sem envio ao Hermes ou publicacao externa.'].join('\n');const url=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download=ticket.protocol+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},actions);if(ticket.status!=='cancelado')button('Cancelar pedido',async()=>{if(await OpyUI.confirm('Cancelar este pedido?'))await change({action:'iara_cancel',ticketId:ticket.id});},actions);card.append(actions);return card;}));if(!state.iaraTickets.length)tickets.append(make('p','Você ainda não tem pedidos. Descreva o primeiro acima.'));}}
  if(state.submissions){all('[data-opy-submissions]').forEach(box=>{const mod=box.dataset.opySubmissions;const items=state.submissions.filter(s=>s.module===mod);box.replaceChildren(...items.map(s=>{const card=make('article',undefined,'opy-submission-card');card.id='submission-'+s.id;const head=make('div',undefined,'opy-submission-head');head.append(make('span','Protocolo '+s.protocol,'opy-submission-protocol'),make('small',s.category+(s.audience==='private'?' · Somente minha sessão':'')));const meta=make('div',undefined,'opy-submission-meta');meta.append(make('span',`${s.community} · ${s.author} · ${date(s.createdAt)}`));if(s.own)button('Remover registro',()=>change({action:'module_delete',submissionId:s.id}),meta);card.append(head,make('h3',s.title),make('p',s.details),meta);return card;}));if(!items.length)box.append(make('p','Nenhum registro enviado ainda nesta homologação.','opy-module-empty'));});}
 }
 function etniaBubble(role,text,source){const el=make('article',undefined,'etnia-msg'+(role==='user'?' etnia-msg-user':''));el.append(make('strong',role==='user'?'Você':'EtnIA'),make('p',text));if(source)el.append(make('small',source));return el;}
@@ -1798,9 +1877,10 @@ function bindWelcome(){try{navigator.serviceWorker?.controller?.postMessage('cle
  try{const left=sessionStorage.getItem('opy-left');if(left){sessionStorage.removeItem('opy-left');toast(left);}}catch{}
  const presetUser=new URLSearchParams(location.search).get('user');if(presetUser&&$('#login-username')){$('#login-username').value=presetUser.slice(0,80);show('login');setTimeout(()=>$('#login-password')?.focus(),50);}
  all('[data-toggle-password]').forEach(button=>button.onclick=()=>{const input=document.getElementById(button.dataset.togglePassword);const visible=input.type==='text';input.type=visible?'password':'text';button.textContent=visible?'Mostrar senha':'Ocultar senha';button.setAttribute('aria-pressed',String(!visible));});
- async function submit(form,action,extra={}){const statusButton=$('[type=submit]',form);statusButton.disabled=true;const original=statusButton.textContent;statusButton.textContent=action==='login'?'Entrando…':'Criando conta…';try{await api({action,name:form.elements.name?.value,username:form.elements.username.value,password:form.elements.password.value,contact:form.elements.contact?.value,acceptTerms:form.elements.acceptTerms?form.elements.acceptTerms.checked:undefined,...extra});location.replace(safeNext(new URLSearchParams(location.search).get('next')));}catch(error){
+ const regPhone=OpyUI.phoneField($('#register-contact'),'contact'),loginPhone=OpyUI.phoneField($('#login-username'),'login');
+ async function submit(form,action,extra={}){const statusButton=$('[type=submit]',form);statusButton.disabled=true;const original=statusButton.textContent;statusButton.textContent=action==='login'?'Entrando…':'Criando conta…';try{await api({action,name:form.elements.name?.value,username:action==='login'&&loginPhone?loginPhone.value():form.elements.username.value,password:form.elements.password.value,contact:form.elements.contact?(regPhone?regPhone.value():form.elements.contact.value):undefined,acceptTerms:form.elements.acceptTerms?form.elements.acceptTerms.checked:undefined,...extra});location.replace(safeNext(new URLSearchParams(location.search).get('next')));}catch(error){
   // Conta com exclusão pedida: entrar só cancela a exclusão se a pessoa confirmar.
-  if(error.data?.deletionPending){const due=new Date(error.data.deletionDueAt).toLocaleDateString('pt-BR');statusButton.disabled=false;statusButton.textContent=original;if(confirm('Esta conta está marcada para ser excluída de vez em '+due+'. Se você entrar agora, a exclusão é cancelada e a conta volta ao normal. Quer cancelar a exclusão e entrar?'))return submit(form,action,{cancelDeletion:true});showWelcomeError('A exclusão continua marcada para '+due+'. Nada foi alterado.');return;}
+  if(error.data?.deletionPending){const due=new Date(error.data.deletionDueAt).toLocaleDateString('pt-BR');statusButton.disabled=false;statusButton.textContent=original;if(await OpyUI.confirm('Esta conta está marcada para ser excluída de vez em '+due+'. Se você entrar agora, a exclusão é cancelada e a conta volta ao normal. Quer cancelar a exclusão e entrar?'))return submit(form,action,{cancelDeletion:true});showWelcomeError('A exclusão continua marcada para '+due+'. Nada foi alterado.');return;}
   showWelcomeError(error.message);statusButton.disabled=false;statusButton.textContent=original;}}
  // @ livre ou ocupado, em tempo real (com pequena espera para não consultar a cada tecla); força da senha e formato do contato.
  {const u=$('#register-username'),uh=$('#register-username-hint'),pw=$('#register-password'),ph=$('#register-password-hint'),ct=$('#register-contact'),ch=$('#register-contact-hint');let ut=0,useq=0;
@@ -1810,9 +1890,37 @@ function bindWelcome(){try{navigator.serviceWorker?.controller?.postMessage('cle
  // Esqueci minha senha: pede o código e, com ele, a senha nova.
  {const rec=$('#welcome-recover'),forgot=$('#forgot-password'),step2=$('#recover-step2'),submitBtn=$('#recover-submit'),intro=$('#recover-intro');let stage=1;
   const showRec=on=>{rec.hidden=!on;login.hidden=on;if(on){$('#welcome-error').hidden=true;stage=1;step2.hidden=true;submitBtn.textContent='Enviar código';$('#recover-identity').focus();}};
-  if(forgot){forgot.onclick=async()=>{showRec(true);try{const c=await api(null,'?view=public');if(!c.recoveryAvailable)intro.textContent='O envio de código por e-mail ou celular ainda não está ligado. Fale com a equipe do Etnias para receber uma senha provisória.';}catch{}};
+  // P1-2 (UTAC UX-FIX): sem OPY_CODE_WEBHOOK_URL o envio de código não existe. Antes, o botão continuava activo e o
+  // caminho terminava em erro; agora o botão fica desactivado (estado visual + aria-disabled) e o texto diz o que fazer.
+  let recoveryOff=false;
+  const recoveryNote=()=>{let n=rec.querySelector('.welcome-recovery-off');if(n)return n;
+    n=make('p',undefined,'welcome-hint welcome-recovery-off');n.setAttribute('role','status');
+    // Canal da equipe: definido em <meta name="opy-support"> (page.php). Sem ele, cai para a página legal,
+    // que é o sítio onde o canal oficial é publicado. Nunca fica sem destino.
+    // Canais da equipe: <meta name="opy-support" content="mailto:…|https://wa.me/…">. Um ou mais, separados por «|».
+    const canais=(document.querySelector('meta[name="opy-support"]')?.content||'').split('|').map(v=>v.trim())
+      .filter(v=>/^(mailto:|tel:|https:\/\/wa\.me\/)/i.test(v));
+    const rotulo=v=>/^mailto:/i.test(v)?'Fale com a equipe por e-mail':/^tel:/i.test(v)?'Ligue para a equipe':'Fale com a equipe pelo WhatsApp';
+    n.append('O envio de código por e-mail ou celular ainda não está ligado nesta versão. ',
+      'A equipe do Etnias pode emitir uma senha provisória. ');
+    if(canais.length){
+      n.append('Fale com a equipe: ');
+      canais.forEach((v,i)=>{
+        if(i)n.append(i===canais.length-1?' ou ':', ');
+        const a=make('a',rotulo(v),'welcome-link');a.href=v;
+        if(/^https:/i.test(v)){a.target='_blank';a.rel='noopener';}
+        n.append(a);
+      });
+      n.append('.');
+    }else{
+      const a=make('a','Privacidade e contato','welcome-link');a.href='/privacidade/#contato';n.append(a,'.');
+    }
+    rec.append(n);return n;};
+  const markRecoveryOff=()=>{recoveryOff=true;submitBtn.disabled=true;submitBtn.setAttribute('aria-disabled','true');
+    submitBtn.textContent='Envio de código indisponível';intro.textContent='Esta versão ainda não envia código por e-mail ou celular.';recoveryNote();};
+  if(forgot){forgot.onclick=async()=>{showRec(true);try{const c=await api(null,'?view=public');if(!c.recoveryAvailable)markRecoveryOff();}catch{/* sem rede: não bloqueia, o servidor ainda pode responder */}};
    $('#recover-back').onclick=()=>showRec(false);
-   rec.onsubmit=async event=>{event.preventDefault();submitBtn.disabled=true;try{if(stage===1){const r=await api({action:'recover_request',identity:rec.elements.identity.value});if(!r.available){showWelcomeError('O envio de código ainda não está ligado. Fale com a equipe do Etnias.');}else{stage=2;step2.hidden=false;rec.elements.code.required=true;rec.elements.newPassword.required=true;intro.textContent='Se a conta tiver um contato confirmado, o código foi enviado. Ele vale 15 minutos.';submitBtn.textContent='Criar nova senha';rec.elements.code.focus();}}else{await api({action:'recover_confirm',identity:rec.elements.identity.value,code:rec.elements.code.value,newPassword:rec.elements.newPassword.value});showRec(false);toast('Senha nova criada. Agora é só entrar.');}}catch(error){showWelcomeError(error.message);}submitBtn.disabled=false;};}}
+   rec.onsubmit=async event=>{event.preventDefault();if(recoveryOff&&stage===1){recoveryNote();submitBtn.disabled=true;return;}submitBtn.disabled=true;try{if(stage===1){const r=await api({action:'recover_request',identity:rec.elements.identity.value});if(!r.available){showWelcomeError('O envio de código ainda não está ligado. Fale com a equipe do Etnias.');}else{stage=2;step2.hidden=false;rec.elements.code.required=true;rec.elements.newPassword.required=true;intro.textContent='Se a conta tiver um contato confirmado, o código foi enviado. Ele vale 15 minutos.';submitBtn.textContent='Criar nova senha';rec.elements.code.focus();}}else{await api({action:'recover_confirm',identity:rec.elements.identity.value,code:rec.elements.code.value,newPassword:rec.elements.newPassword.value});showRec(false);toast('Senha nova criada. Agora é só entrar.');}}catch(error){showWelcomeError(error.message);}submitBtn.disabled=false;};}}
  login.onsubmit=event=>{event.preventDefault();submit(login,'login');};
  register.onsubmit=event=>{event.preventDefault();submit(register,'register');};
 }
@@ -1918,7 +2026,7 @@ $('#profile-edit-form')?.addEventListener('submit',async e=>{
   const changing=(belonging&&belonging!==(state.me.belonging||''))||(povoNow&&povoNow!==(state.me.povo||''));
   let consentSensitive=false;
   if(changing&&!state.me.consent?.sensitive){
-   if(!confirm('Povo e pertencimento são dados pessoais sensíveis. Você concorda que o Etnias guarde e mostre essa informação no seu perfil, para quem pode ver o seu perfil? Você pode retirar esse consentimento a qualquer momento em Configurações > Seus dados.')){submit.disabled=false;if(status)status.textContent='Perfil não salvo: sem o consentimento, deixe povo e pertencimento em branco.';return;}
+   if(!await OpyUI.confirm('Povo e pertencimento são dados pessoais sensíveis. Você concorda que o Etnias guarde e mostre essa informação no seu perfil, para quem pode ver o seu perfil? Você pode retirar esse consentimento a qualquer momento em Configurações > Seus dados.')){submit.disabled=false;if(status)status.textContent='Perfil não salvo: sem o consentimento, deixe povo e pertencimento em branco.';return;}
    consentSensitive=true;
   }
   await change({consentSensitive,action:'profile_update',name:$('#profile-edit-name').value,affiliation:$('#profile-edit-affiliation').value,pronouns:$('#profile-edit-pronouns')?.value||'',bio:$('#profile-edit-bio').value,belonging,povo:belonging==='indigena'?$('#profile-edit-povo').value:''});

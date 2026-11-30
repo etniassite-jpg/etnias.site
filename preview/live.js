@@ -215,7 +215,7 @@ function paintChat(list,view,sess,asHost){
  if(!list)return;let added=false;
  for(const m of view.chat||[]){if(sess.chat.has(m.id))continue;sess.chat.set(m.id,m);added=true;
   const li=make('li',undefined,'live-msg'+(m.isHost?' is-host':''));li.dataset.id=m.id;
-  li.append(avatarNode(m.author,m.avatar,24),make('strong',m.author+(m.isHost?' · anfitrião':'')),make('span',m.text));
+  li.append(avatarNode(m.author,m.avatar,24),make('strong',m.author+(m.isHost?' · anfitrião':'')),window.OpyUI?OpyUI.richNode('span',m.text):make('span',m.text));
   if(asHost||m.own){const tools=make('span',undefined,'live-msg-tools');
    if(asHost){const pin=make('button','Fixar',undefined);pin.type='button';pin.onclick=()=>liveApi({action:'live_pin',postId:sess.postId,msgId:m.id}).then(()=>asHost?hostTick():viewerTick()).catch(e=>showError(e.message));tools.append(pin);
     if(!m.isHost){const mute=make('button','Silenciar',undefined);mute.type='button';mute.onclick=()=>liveApi({action:'live_mute',postId:sess.postId,userId:m.authorId}).then(()=>toast(m.author+' não pode mais escrever nesta live.')).catch(e=>showError(e.message));tools.append(mute);}}
@@ -224,7 +224,7 @@ function paintChat(list,view,sess,asHost){
  while(list.children.length>200)list.firstElementChild.remove();
  if(added&&list.scrollHeight-list.scrollTop-list.clientHeight<160)list.scrollTop=list.scrollHeight;
 }
-function paintPinned(box,view){if(!box)return;const p=view.live.pinned;box.hidden=!p;if(p){box.replaceChildren(make('span','Fixado · '+p.author,'live-pinned-who'),make('span',p.text));}}
+function paintPinned(box,view){if(!box)return;const p=view.live.pinned;box.hidden=!p;if(p){box.replaceChildren(make('span','Fixado · '+p.author,'live-pinned-who'),window.OpyUI?OpyUI.richNode('span',p.text):make('span',p.text));}}
 
 // ---------- Visualizador (espectador e convidado) ----------
 function closeLiveViewer(){document.querySelector('.live-unmute')?.remove();const v=S.liveViewer;if(!v)return;S.liveViewer=null;v.timers?.forEach(clearInterval);if(v.location)fetch(v.location,{method:'DELETE',credentials:'same-origin'}).catch(()=>{});v.pc?.close();v.guestPc?.close();v.localStream?.getTracks().forEach(t=>t.stop());const video=$('#live-viewer video.live-main');if(video){video.pause();video.srcObject=null;}if(document.fullscreenElement)document.exitFullscreen?.();}

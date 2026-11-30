@@ -1,0 +1,93 @@
+/* Etnias — componentes globais (MEGA-UTAC 2). Lê só as variáveis de tokens.css.
+   Carregado depois de preview.css e opy.css. */
+
+/* ---------- Botões: base, tamanhos e estados ---------- */
+.opy-btn,.opy-primary,.preview-secondary{transition:background-color .15s,border-color .15s,color .15s,box-shadow .15s}
+.opy-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--etn-btn-h-md);padding:0 var(--etn-btn-px-md);border:1px solid transparent;border-radius:var(--etn-radius-ctrl);font:inherit;font-size:var(--etn-btn-fs-md);font-weight:600;line-height:1.2;cursor:pointer;text-decoration:none;white-space:nowrap}
+.opy-btn--sm{min-height:var(--etn-btn-h-sm);padding:0 var(--etn-btn-px-sm);font-size:var(--etn-btn-fs-sm)}
+.opy-btn--lg{min-height:var(--etn-btn-h-lg);padding:0 var(--etn-btn-px-lg);font-size:var(--etn-btn-fs-lg)}
+.opy-btn--primary,.opy-primary{background:var(--etn-primary);border-color:var(--etn-primary);color:var(--etn-on-primary)}
+.opy-btn--secondary{background:var(--etn-surface);border-color:var(--etn-line);color:var(--etn-ink)}
+.opy-btn--danger{background:var(--etn-danger);border-color:var(--etn-danger);color:#fff}
+@media (hover:hover){
+ .opy-btn--primary:hover,.opy-primary:hover{background:var(--etn-primary-hover);border-color:var(--etn-primary-text)}
+ .opy-btn--secondary:hover,.preview-secondary:hover{border-color:var(--etn-primary);color:var(--etn-primary-text)}
+ .opy-btn--danger:hover{background:var(--etn-danger-hover);border-color:var(--etn-danger-hover)}
+}
+.opy-btn:focus-visible,.opy-primary:focus-visible,.preview-secondary:focus-visible{outline:none;box-shadow:var(--etn-focus)}
+.opy-btn:disabled,.opy-btn[aria-disabled=true],.opy-primary:disabled,.preview-secondary:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+@media (hover:hover){.opy-btn:disabled:hover,.opy-primary:disabled:hover{background:var(--etn-primary);border-color:var(--etn-primary)}.opy-btn--secondary:disabled:hover,.preview-secondary:disabled:hover{border-color:var(--etn-line);color:var(--etn-ink)}}
+
+/* ---------- ModalConfirme (<dialog>) ---------- */
+.opy-modal{width:min(440px,92vw);max-height:88dvh;margin:auto;padding:0;border:1px solid var(--etn-line);border-radius:var(--etn-radius-dialog);background:var(--etn-surface);color:var(--etn-ink);box-shadow:0 12px 40px rgba(24,44,52,.18)}
+.opy-modal::backdrop{background:var(--etn-backdrop)}
+.opy-modal[open]{animation:opy-modal-in .16s ease-out}
+@keyframes opy-modal-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.opy-modal[open]{animation:none}}
+.opy-modal-body{display:block;margin:0;padding:22px}
+.opy-modal-title{margin:0 0 8px;font-size:18px;line-height:1.3}
+.opy-modal-msg{margin:0;font-size:15px;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+.opy-modal.is-danger .opy-modal-title{color:var(--etn-danger)}
+:root[data-theme=dark] .opy-modal.is-danger .opy-modal-title{color:var(--etn-verified)}
+.opy-modal-input{display:block;width:100%;margin-top:14px;padding:10px 12px;border:1px solid var(--etn-line);border-radius:var(--etn-radius-ctrl);background:var(--etn-surface);color:var(--etn-ink);font:inherit;font-size:16px}
+.opy-modal-input:focus{outline:none;border-color:var(--etn-azul);box-shadow:var(--etn-focus)}
+.opy-modal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
+@media (max-width:480px){.opy-modal-actions{flex-direction:column-reverse}.opy-modal-actions .opy-btn{width:100%}}
+
+/* ---------- Select próprio ---------- */
+.opy-select{position:relative;display:block;width:100%;margin-top:6px}
+.opy-select-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--etn-line);border-radius:var(--etn-radius-ctrl);background:var(--etn-surface);color:var(--etn-ink);font:inherit;font-size:16px;font-weight:400;text-align:left;cursor:pointer}
+.opy-select.is-placeholder .opy-select-value{color:var(--color-text-secondary,#63574c)}
+.opy-select-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opy-select-caret{flex:none;width:8px;height:8px;margin-top:-4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .15s}
+.opy-select.is-open .opy-select-caret{margin-top:4px;transform:rotate(-135deg)}
+.opy-select-trigger:focus-visible,.opy-select.is-open .opy-select-trigger{outline:none;border-color:var(--etn-azul);box-shadow:var(--etn-focus)}
+.opy-select-list{position:absolute;z-index:60;top:calc(100% + 4px);left:0;right:0;max-height:min(280px,50dvh);margin:0;padding:4px;overflow-y:auto;overscroll-behavior:contain;list-style:none;border:1px solid var(--etn-line);border-radius:var(--etn-radius-ctrl);background:var(--etn-surface);box-shadow:0 8px 24px rgba(24,44,52,.16)}
+.opy-select-option{display:flex;align-items:center;min-height:40px;padding:8px 10px 8px 30px;border-radius:6px;color:var(--etn-ink);font-size:15px;font-weight:400;cursor:pointer;position:relative}
+.opy-select-option.is-empty{color:var(--color-text-secondary,#63574c)}
+.opy-select-option.is-active{background:var(--color-surface-muted,var(--etn-areia))}
+.opy-select-option[aria-selected=true]{color:var(--etn-primary-text);font-weight:600}
+:root[data-theme=dark] .opy-select-option[aria-selected=true]{color:var(--etn-verified)}
+.opy-select-option[aria-selected=true]::before{content:"";position:absolute;left:11px;top:50%;width:5px;height:10px;margin-top:-7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
+.opy-select-option.is-empty[aria-selected=true]{color:var(--color-text-secondary,#63574c);font-weight:400}
+.opy-select-option.is-empty[aria-selected=true]::before{display:none}
+.opy-select.is-invalid .opy-select-trigger{border-color:var(--etn-danger)}
+
+/* ---------- Telefone com DDI ---------- */
+.opy-phone{display:flex;align-items:stretch;gap:6px;margin-top:6px}
+.opy-phone>input{flex:1 1 auto;min-width:0;margin-top:0!important}
+.opy-phone-ddi{display:none;flex:0 0 auto;width:auto;margin-top:0}
+.opy-phone.is-phone .opy-phone-ddi{display:block}
+.opy-phone-ddi .opy-select-trigger{min-width:96px}
+.opy-phone-ddi .opy-select-list{right:auto;min-width:min(280px,80vw)}
+.opy-phone.is-invalid>input{border-color:var(--etn-danger)}
+
+/* ---------- Erros de formulário (novalidate) ---------- */
+.opy-field-error{margin:4px 0 8px;color:var(--etn-danger);font-size:13px;font-weight:600;line-height:1.4}
+:root[data-theme=dark] .opy-field-error{color:var(--etn-verified)}
+input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--etn-danger)!important}
+
+/* ---------- Selo COCAR (perfil verificado) ---------- */
+.opy-verified.opy-cocar{display:inline-grid;place-items:center;width:18px;height:18px;margin-left:5px;padding:0;border-radius:0;background:none;color:var(--etn-verified);font-size:18px;line-height:1;vertical-align:-3px}
+.opy-cocar svg{display:block;width:100%;height:100%}
+.opy-cocar .cocar-band{fill:var(--etn-verified-band)}
+.opy-cocar .cocar-grafismo{fill:none;stroke:var(--etn-ocre)}
+h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:-2px}
+
+/* ---------- Ponto verde "online" (perfil já tinha; agora também no feed) ---------- */
+.author-trigger{position:relative}
+.author-trigger.is-online::after{content:"";position:absolute;right:1px;bottom:1px;width:12px;height:12px;border:2px solid var(--color-surface,#faf7f2);border-radius:50%;background:var(--etn-online)}
+.pf-online::before{background:var(--etn-online)}
+.pf-avatar.is-online::after{background:var(--etn-online)}
+
+/* ---------- Botão Seguir menor e discreto ---------- */
+/* preview.css força min-height:44px!important em .preview-secondary (alvo de toque): aqui o botão fica com 32 px
+   visíveis e, no toque, o ::after estende a área clicável para 46 px. */
+.preview-author .preview-follow{min-height:32px!important;padding:2px 12px;border:1px solid var(--etn-line);background:transparent;color:var(--etn-primary-text);font-size:13px;font-weight:600;border-radius:var(--etn-radius-pill)}
+:root[data-theme=dark] .preview-author .preview-follow{color:var(--etn-verified)}
+.preview-author .preview-follow[aria-pressed=true]{border-color:transparent;background:transparent;color:var(--color-text-secondary,#63574c);font-weight:500}
+@media (pointer:coarse){.preview-author .preview-follow{position:relative}.preview-author .preview-follow::after{content:"";position:absolute;inset:-7px 0}}
+
+/* ---------- Figurinha no texto ("[Maracá]") ---------- */
+.opy-inline-sticker{display:inline-block;width:48px;height:48px;margin:0 2px;vertical-align:middle;object-fit:contain}
+.live-chat .opy-inline-sticker,.live-pinned .opy-inline-sticker{width:32px;height:32px}

@@ -26,7 +26,7 @@ registerHooks({
   }
 });
 process.env.OPY_SESSION_SECRET = 'modules-test-secret-isolated-2026-only';
-process.env.OPY_ADMIN_USERNAMES = 'equipe';
+delete process.env.OPY_ADMIN_USERNAMES; // MEGA-UTAC1: admin pelo ID (OPY_ADMIN_IDS), definido depois do cadastro
 const { default: handler } = await import('../../preview/server/community.mjs');
 const host = '127.0.0.1:8199', origin = 'http://' + host;
 async function call(method, url, body, cookie = '') {
@@ -42,7 +42,9 @@ const register = async name => (await post({ acceptTerms: true, action: 'registe
 // PNG 1×1 válido.
 const png = { name: 'capa.png', data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' };
 
-const equipe = await register('equipe');
+// "equipe" é @ reservado (7006d08a revertido): a conta da equipe usa outro @ e vira admin pelo ID.
+const equipe = await register('equipe.teste');
+process.env.OPY_ADMIN_IDS = state.accounts.find(a => a.username === 'equipe.teste').id;
 const ana = await register('ana');
 
 test('saberes: só a equipe publica; membro acompanha e conclui aulas; remoção apaga capa e progresso', async () => {
@@ -96,7 +98,7 @@ test('mercado: membro anuncia, edita só o seu, avalia uma vez, bloqueio esconde
   const beto = await register('beto'), caio = await register('caio');
   const item = { action: 'market_save', title: 'Cesto de palha', description: 'Feito à mão.', price: 'R$ 80', category: 'Artesanato', location: 'Manaus/AM', photos: [png, png] };
   assert.equal((await post({ ...item, category: 'Carros' }, ana)).status, 400, 'categoria fora da lista');
-  assert.equal((await post({ ...item, photos: [png, png, png, png, png] }, ana)).status, 400, 'até 4 fotos');
+  assert.equal((await post({ ...item, photos: Array(11).fill(png) }, ana)).status, 400, 'até 10 fotos (MEGA-UTAC4)');
   assert.equal((await post({ ...item, price: '' }, ana)).status, 400, 'preço em texto é obrigatório');
   assert.equal(media.size, 0, 'fotos de um anúncio recusado são descartadas');
   const made = await post(item, ana);

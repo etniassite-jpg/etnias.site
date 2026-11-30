@@ -9,6 +9,8 @@ const icons = {
   cam: 'M2 7h14v10H2zM16 10l6-4v12l-6-4',
   flip: 'M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M20 4v5h-5M4 20v-5h5'
 };
+// MEGA-UTAC3 D: consulta ociosa (sem chamada) 3 s -> 15 s, temporário até o WebSocket (Pusher). Toque e chamada ativa não mudam.
+const IDLE_POLL_MS = 15000;
 let call = null, pc = null, local = null, poller = 0, ringer = null, tick = 0, connectedAt = 0, disconnectTimer = 0, busy = false, facing = 'user';
 const ui = {}, originalTitle = document.title;
 
@@ -193,7 +195,7 @@ async function poll() {
 function schedule(ms) {
   clearTimeout(poller);
   // Em chamada: 1 a 2 s. Sem chamada: 3 s com a aba visível, 8 s em segundo plano.
-  const wait = ms || (call ? (call.status === 'active' ? 2000 : 1000) : document.hidden ? 8000 : 3000);
+  const wait = ms || (call ? (call.status === 'active' ? 2000 : 1000) : document.hidden ? 15000 : IDLE_POLL_MS);
   poller = setTimeout(async () => { await poll(); schedule(); }, wait);
 }
 window.addEventListener('beforeunload', e => { if (call?.status === 'active') { e.preventDefault(); e.returnValue = ''; } });
@@ -300,7 +302,7 @@ async function gpoll() {
     if (gc) await gsync(view); else paintGroupBanner(view);
   } catch { /* rede instável: tenta de novo */ }
   finally { gcBusy = false; }
-  if (gc || document.body.dataset.previewRoute === 'messages') gcPoll = setTimeout(gpoll, gc ? 1500 : document.hidden ? 10000 : 5000);
+  if (gc || document.body.dataset.previewRoute === 'messages') gcPoll = setTimeout(gpoll, gc ? 1500 : document.hidden ? 15000 : IDLE_POLL_MS);
 }
 async function enterGroup(opts) {
   if (call || gc) throw Error('Você já está em uma chamada.');
@@ -324,7 +326,7 @@ function gteardown(message) {
   gc.local.getTracks().forEach(t => t.stop()); gc = null;
   if (gui.root?.open) { gui.st.textContent = message || 'Chamada encerrada'; setTimeout(() => { if (!gc && gui.root.open) gui.root.close(); }, 1500); }
   window.dispatchEvent(new CustomEvent('opy:call-ended'));
-  if (document.body.dataset.previewRoute === 'messages') gcPoll = setTimeout(gpoll, 3000);
+  if (document.body.dataset.previewRoute === 'messages') gcPoll = setTimeout(gpoll, IDLE_POLL_MS);
 }
 async function leaveGroup() { const id = gc?.id; gteardown('Você saiu da chamada.'); if (id) await gapi({ action: 'gcall_leave', callId: id }).catch(() => {}); }
 // Aviso de chamada em andamento nas conversas dos meus grupos (página de mensagens).

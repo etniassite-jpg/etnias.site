@@ -399,8 +399,9 @@ try {
   await api({ action:'login', username:'ana.p2', password:'Test-only-2026', cancelDeletion:true });
   assert.equal(state.accounts.find(a => a.id === anaId).deletionRequestedAt, undefined, 'confirmar o cancelamento ao entrar desfaz o pedido de exclusão');
   // P2 (verificação) + P4 (planos) + P3 (impulsionamento): regras no servidor e negativos de autorização.
-  process.env.OPY_ADMIN_USERNAMES = 'adm.p3';
+  // MEGA-UTAC1: administração pelo ID da conta (OPY_ADMIN_IDS), não pelo @.
   const adm = await api(profile('adm.p3')), cli = await api(profile('cli.p3')), viu = await api(profile('viu.p3'));
+  process.env.OPY_ADMIN_IDS = state.accounts.find(a => a.username === 'adm.p3').id;
   const cliId = (await api(null, cli.cookie)).data.me.id, viuId = (await api(null, viu.cookie)).data.me.id;
   const plans = async c => (await view('view=plans', c)).data;
   // Verificação: pedir, não se autoconceder, só a equipe decide, rejeição precisa de motivo.
@@ -463,7 +464,7 @@ try {
   assert.equal((await api({ action:'boost_cancel', boostId:camp.id }, cli.cookie)).status, 409, 'campanha paga segue até o fim');
   assert.equal((await api({ action:'boost_cancel', boostId }, viu.cookie)).status, 404, 'não encerra impulso alheio');
   assert.equal((await api({ action:'boost_cancel', boostId }, cli.cookie)).status, 200);
-  delete process.env.OPY_PLANS_OPEN; delete process.env.OPY_PAYMENTS_TEST; delete process.env.OPY_ADMIN_USERNAMES;
+  delete process.env.OPY_PLANS_OPEN; delete process.env.OPY_PAYMENTS_TEST; delete process.env.OPY_ADMIN_IDS;
   console.log('PASS API: sessões com expiração/revogação, dispositivos independentes, CSRF, IAra privada, duplicação, limite, cancelamento, PII, repost, amizade, DM privada, comentários em conversa, edição de publicação, foto de perfil e preservação dos registros.');
   if (process.argv.includes('--serve')) { await new Promise((done, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', done); }); console.log('Test server: ' + base); await new Promise(() => {}); }
 } finally { server.close(); }

@@ -116,7 +116,7 @@ function message(m, showDay) {
  const bubble=node('div',undefined,'chat-bubble'+(m.own?' is-mine':''));
  if(data?.selected?.group&&!m.own)bubble.append(node('strong',m.fromName,'chat-author'));
  if(m.reply)bubble.append(node('blockquote',(m.reply.name?m.reply.name+': ':'')+m.reply.text));
- if(m.deleted||m.text)bubble.append(node('p',m.deleted?'Mensagem apagada':m.text,m.deleted?'is-deleted':undefined));
+ if(m.deleted)bubble.append(node('p','Mensagem apagada','is-deleted'));else if(m.text)bubble.append(window.OpyUI?OpyUI.richNode('p',m.text):node('p',m.text));
  if(m.sticker){const im=node('img',undefined,'chat-sticker');im.src=m.sticker.url;im.alt='Figurinha: '+m.sticker.name;im.width=128;im.height=128;im.loading='lazy';bubble.append(im);}
  media(m.media,bubble);article.append(bubble);
  const meta=node('div',undefined,'chat-meta');
@@ -326,14 +326,14 @@ $('#chat-options').onclick=()=>dialog('Opções da conversa',box=>{
  if(!selected.group){
   const ownBlock=selected.blockedByMe;
   const block=button(ownBlock?'Desbloquear pessoa':'Bloquear pessoa',async()=>{await action({action:'chat_block',key,blocked:!ownBlock});$('#chat-dialog').close();},menu);if(!ownBlock)block.classList.add('chat-danger');
-  if(!p.archived)danger('Sair da conversa',async()=>{if(!confirm('Sair desta conversa? Ela vai para as arquivadas; para voltar, marque "Mostrar arquivadas" na lista.'))return;await action({action:'chat_preferences',key,archived:true});$('#chat-dialog').close();await choose('');});
+  if(!p.archived)danger('Sair da conversa',async()=>{if(!await OpyUI.confirm('Sair desta conversa? Ela vai para as arquivadas; para voltar, marque "Mostrar arquivadas" na lista.'))return;await action({action:'chat_preferences',key,archived:true});$('#chat-dialog').close();await choose('');});
  } else {
   if(selected.admin){
    button('Editar grupo',()=>dialog('Editar grupo',form=>{const name=field(form,'Nome',selected.name),description=field(form,'Descrição',selected.description,true);description.maxLength=500;button('Salvar grupo',async()=>{await action({action:'chat_group_update',key,name:name.value,description:description.value});$('#chat-dialog').close();},form).className='opy-primary';}),menu);
    const invitable=data.contacts.filter(c=>!selected.members.some(m=>m.key===c.key));
    if(invitable.length)button('Convidar pessoa',()=>dialog('Convidar pessoa',form=>{const target=selectPerson(form,'Pessoa',invitable);button('Enviar convite',async()=>{await action({action:'chat_group_invite',key,memberKey:target.value});$('#chat-dialog').close();},form).className='opy-primary';}),menu);
   }
-  danger('Sair do grupo',async()=>{if(!confirm('Sair do grupo "'+selected.name+'"? Você deixa de receber as mensagens.'))return;await action({action:'chat_group_leave',key});$('#chat-dialog').close();await choose('');});
+  danger('Sair do grupo',async()=>{if(!await OpyUI.confirm('Sair do grupo "'+selected.name+'"? Você deixa de receber as mensagens.'))return;await action({action:'chat_group_leave',key});$('#chat-dialog').close();await choose('');});
   if(selected.description)box.append(node('p',selected.description,'chat-hint'));
   for(const member of selected.members){const row=node('div',undefined,'chat-member-row');row.append(avatarEl(member.name,member.avatar),node('span',member.name+(member.admin?' · administração':''),'chat-member-name'));if(selected.admin && member.key!=='id:'+data.me.id){button('Remover participante',()=>action({action:'chat_group_remove',key,memberKey:member.key}).then(()=>$('#chat-dialog').close()),row);if(!member.admin)button('Tornar administrador',()=>action({action:'chat_group_admin',key,memberKey:member.key}).then(()=>$('#chat-dialog').close()),row);}box.append(row);}
  }

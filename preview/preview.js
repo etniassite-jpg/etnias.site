@@ -1478,9 +1478,11 @@ function renderArea(root){
  const type=root.dataset.area,meta=AREA_META[type];if(!meta)return;
  const params=new URLSearchParams(location.search),id=params.get('id')||'',q=params.get('q')||'',cat=params.get('categoria')||'';
  // Mercado: ?anunciar=novo abre o formulário de anúncio; ?anunciar=ID edita um anúncio próprio.
- const sell=type==='mercado'?params.get('anunciar')||'':'',target=sell&&sell!=='novo'?sell:id;
+ // Eventos e Filmes: ?criar=novo abre o formulário; ?criar=ID edita um item próprio (MEGA-UTAC4).
+ const sell=type==='mercado'?params.get('anunciar')||'':(type==='eventos'||type==='filmes')?params.get('criar')||'':'',target=sell&&sell!=='novo'?sell:id;
+ const form=type==='eventos'?eventForm:type==='filmes'?filmeForm:marketForm;
  const key=[type,id,q,cat,sell].join('|');if(root.dataset.key===key)return;root.dataset.key=key;
- apiGet({view:'area',type,...(target?{id:target}:{}),...(q?{q}:{}),...(cat?{category:cat}:{})}).then(d=>{if(root.dataset.key!==key)return;root.replaceChildren(sell?marketForm(d,sell!=='novo'):id?areaDetail(type,meta,d):areaList(type,meta,d,q,cat));if(id)document.title=d.item.title+' · Etnias';}).catch(e=>{root.replaceChildren(emptyState('Não foi possível abrir',e.message,[['Voltar para '+meta.titulo,location.pathname]]));});
+ apiGet({view:'area',type,...(target?{id:target}:{}),...(q?{q}:{}),...(cat?{category:cat}:{})}).then(d=>{if(root.dataset.key!==key)return;root.replaceChildren(sell?form(d,sell!=='novo'):id?areaDetail(type,meta,d):areaList(type,meta,d,q,cat));if(id)document.title=d.item.title+' · Etnias';}).catch(e=>{root.replaceChildren(emptyState('Não foi possível abrir',e.message,[['Voltar para '+meta.titulo,location.pathname]]));});
 }
 // A busca sem resultado volta com categories vazio: as tags e a barra continuam (última lista boa desta área).
 function areaCategories(type,fresh,cat){const k='opy-area-cats-'+type;const list=Array.isArray(fresh)?fresh:[];let keep=[];try{keep=JSON.parse(sessionStorage.getItem(k)||'[]');}catch{}if(list.length>1){try{sessionStorage.setItem(k,JSON.stringify(list));}catch{}return list;}const out=keep.length>1?keep.slice():list.slice();if(cat&&!out.includes(cat))out.push(cat);return out;}
@@ -1490,20 +1492,24 @@ function areaList(type,meta,d,q,cat){
  const f=make('form',undefined,'area-search');f.setAttribute('role','search');const i=make('input');i.type='search';i.name='q';i.value=q;i.placeholder='Buscar em '+meta.titulo;i.setAttribute('aria-label','Buscar em '+meta.titulo);const b=make('button','Buscar','preview-secondary');b.type='submit';f.append(i,b);
  f.onsubmit=e=>{e.preventDefault();location.href=areaLink(type,{q:i.value.trim(),categoria:'',id:''});};head.append(f);
  if(type==='mercado'){const add=make('a','Anunciar no Mercado','opy-primary area-new');add.href=areaLink(type,{anunciar:'novo',id:'',q:'',categoria:''});head.append(add);}
- const cats=areaCategories(type,d.categories,cat);if(cats.length>1){const chips=make('nav',undefined,'area-chips');chips.setAttribute('aria-label','Categorias');for(const c of ['',...cats]){const a=make('a',c||'Todas','area-chip');a.href=areaLink(type,{categoria:c,id:''});if(c===cat)a.setAttribute('aria-current','true');chips.append(a);}head.append(chips);}
+const cats=areaCategories(type,d.categories,cat);
+ if(type==='eventos'||type==='filmes'){const add=make('a',type==='eventos'?'Criar evento':'Adicionar filme','opy-primary area-new');add.href=areaLink(type,{criar:'novo',id:'',q:'',categoria:''});head.append(add);}
+ // Busca e tags ficam na tela mesmo sem resultado (MEGA-UTAC4, Coletas): só a listagem mostra o aviso de vazio.
+ if(cats.length>1||cat){const chips=make('nav',undefined,'area-chips');chips.setAttribute('aria-label','Categorias');for(const c of ['',...cats]){const a=make('a',c||'Todas','area-chip');a.href=areaLink(type,{categoria:c,id:''});if(c===cat)a.setAttribute('aria-current','true');chips.append(a);}head.append(chips);}
  box.append(head);
- if(!d.items.length){box.append(emptyState(meta.vazio,q?'Tente outra palavra.':'Ainda não há itens nesta área.',[]));return box;}
+ if(!d.items.length){const empty=make('div',undefined,'area-results');empty.append(emptyState(meta.vazio,q||cat?'Tente outra palavra ou outra categoria.':'Ainda não há itens nesta área.',[]));box.append(empty);return box;}
  const grid=make('div',undefined,'area-grid area-grid-'+type);
  for(const x of d.items){const a=make('a',undefined,'area-card');a.href=areaLink(type,{id:String(x.id),q:'',categoria:''});
   const cover=areaCover(x);const fig=make('div',undefined,'area-card-cover');const noCover=()=>{fig.classList.add('is-empty');fig.replaceChildren(make('span',(x.title||'?').trim().slice(0,1).toLocaleUpperCase('pt-BR'),'area-card-initial'));};if(cover){const img=make('img');img.src=cover;img.alt='';img.loading='lazy';img.decoding='async';img.onerror=noCover;fig.append(img);}else noCover();
-  if(type==='mercado'&&x.sold)fig.append(make('span','Vendido','area-badge'));if(type==='empregos'&&!x.open)fig.append(make('span','Encerrada','area-badge'));
+  if(type==='mercado'&&x.sold)fig.append(make('span','Vendido','area-badge'));else if(type==='mercado'&&x.status==='expirado')fig.append(make('span','Expirado','area-badge'));
+  if(x.memberEvent&&x.status!=='aprovado')fig.append(make('span',x.status==='pendente'?'Aguardando aprovação':'Recusado','area-badge'));if(type==='empregos'&&!x.open)fig.append(make('span','Encerrada','area-badge'));
   const body=make('div',undefined,'area-card-body');
   const line=type==='mercado'?(x.member?x.price:areaMoney(x.price,x.currency)):type==='eventos'?areaDate(x.start):type==='coletas'?'Meta '+areaMoney(x.goal,'BRL'):type==='filmes'?[x.genre,x.release].filter(Boolean).join(' · '):type==='empregos'?[x.type,x.location].filter(Boolean).join(' · '):[x.category,x.createdAt?areaDate(x.createdAt):''].filter(Boolean).join(' · ');
   if(line)body.append(noI18n(make('small',line,'area-card-meta')));body.append(noI18n(make('strong',x.title)));if(x.excerpt)body.append(noI18n(make('p',x.excerpt,'area-card-excerpt')));
   if(x.rating?.count)body.append(make('small',marketStars(x.rating),'area-card-rating'));
   if(x.author)body.append(make('small',x.author.name,'area-card-who'));
   a.append(fig,body);grid.append(a);}
- box.append(grid,make('p',type==='mercado'?'Anúncios dos membros aparecem primeiro; os demais foram recuperados do Etnias 1.0. Não há pagamento pelo site: combine direto com quem vende, pelo chat.':'Conteúdo recuperado do Etnias 1.0. Publicar novos itens nesta área chega numa próxima etapa da 2.0.','area-note'));
+ box.append(grid,make('p',type==='mercado'?'Anúncios dos membros aparecem primeiro; os demais foram recuperados do Etnias 1.0. Não há pagamento pelo site: combine direto com quem vende, pelo chat.':type==='eventos'?'Eventos criados por membros aparecem depois que a equipe aprova; os demais foram recuperados do Etnias 1.0.':type==='filmes'?'Filmes cadastrados por membros aparecem primeiro; os demais foram recuperados do Etnias 1.0.':'Conteúdo recuperado do Etnias 1.0. Publicar novos itens nesta área chega numa próxima etapa da 2.0.','area-note'));
  return box;
 }
 function areaICS(x){
@@ -1517,6 +1523,7 @@ function areaDetail(type,meta,d){
  const back=make('a','← '+meta.titulo,'area-back');back.href=location.pathname;box.append(back);
  const cover=type==='mercado'?'':(x.cover||x.image||'');
  if(type==='filmes'&&x.youtube)box.append(youtubeCard(x.youtube,x.title));
+ else if(x.memberFilm&&x.cover){const img=make('img',undefined,'area-cover');img.src=x.cover;img.alt='';box.append(img);}
  else if(cover){const img=make('img',undefined,'area-cover');img.src=cover;img.alt='';box.append(img);}
  if(type==='mercado'&&x.images.length){const g=make('div',undefined,'area-gallery');x.images.forEach((u,k)=>{const b=make('button',undefined,'area-thumb');b.type='button';b.setAttribute('aria-label','Ampliar foto '+(k+1)+' de '+x.images.length);const img=make('img');img.src=u;img.alt='';b.append(img);b.onclick=()=>openLightbox(x.images,k,a?.name||'');g.append(b);});box.append(g);}
  const head=make('header',undefined,'area-detail-head');
@@ -1525,8 +1532,8 @@ function areaDetail(type,meta,d){
  const facts=[];
  if(type==='blogs')facts.push(x.category,areaDate(x.createdAt),x.views?plural(x.views,'leitura','leituras'):'');
  if(type==='paginas')facts.push(x.category);
- if(type==='mercado')facts.push(x.member?x.price:areaMoney(x.price,x.currency),x.member?'':x.condition==='usado'?'Usado':'Novo',x.location,x.category,x.sold?'Vendido':'');
- if(type==='eventos')facts.push((areaDate(x.start)||'')+(x.end&&x.end!==x.start?' até '+areaDate(x.end):''),x.location);
+ if(type==='mercado')facts.push(x.member?x.price:areaMoney(x.price,x.currency),x.member?'':x.condition==='usado'?'Usado':'Novo',x.location,x.category,x.member?marketStatusLabel(x):x.sold?'Vendido':'');
+ if(type==='eventos')facts.push((areaDate(x.start)||'')+(x.end&&x.end!==x.start?' até '+areaDate(x.end):''),x.location,x.memberEvent&&x.status!=='aprovado'?(x.status==='pendente'?'Aguardando aprovação da equipe':'Recusado pela equipe'):'');
  if(type==='filmes')facts.push(x.genre,x.release,x.duration?x.duration+' min':'',x.country);
  if(type==='empregos')facts.push(x.type,x.location,(x.minimum||x.maximum)?areaMoney(Number(x.minimum),x.currency)+' a '+areaMoney(Number(x.maximum),x.currency)+(x.salaryPer?' por '+x.salaryPer:''):'',x.open?'Vaga aberta':'Vaga encerrada');
  const ul=make('ul',undefined,'area-facts');for(const t of facts.filter(Boolean)){ul.append(make('li',t));}head.append(ul);if(x.member)head.append(make('p',d.rating.count?marketStars(d.rating):'Ainda sem avaliações','market-rating'));box.append(head);
@@ -1537,11 +1544,19 @@ function areaDetail(type,meta,d){
  const actions=make('div',undefined,'area-actions');
  const chat=(label)=>{if(a&&!d.own){const b=button(label,()=>openPrivateChat(a.key),actions);b.className='opy-primary';}};
  if(type==='mercado'&&!x.sold&&a&&!d.own){const b=button(x.member?'Tenho interesse':'Falar com quem vende',()=>marketInterest(a.key,x.title),actions);b.className='opy-primary';}
- if(x.member&&d.own){const l=make('a','Editar anúncio','preview-secondary');l.href=areaLink(type,{anunciar:x.id,id:''});actions.append(l);}
+if(x.member&&d.own){const l=make('a',x.status==='expirado'?'Republicar anúncio':'Editar anúncio','preview-secondary');l.href=areaLink(type,{anunciar:x.id,id:''});actions.append(l);}
+ if(x.member&&d.own&&x.status!=='expirado')button(x.sold?'Desfazer vendido':'Marcar como vendido',async()=>{try{await api({action:'market_sold',id:x.id,sold:!x.sold});location.reload();}catch(e){showError(e.message);}},actions);
+ // Eventos e Filmes de membros: editar e apagar (quem criou apaga mesmo com o evento pendente); a equipe aprova ou recusa.
+ if((x.memberEvent||x.memberFilm)&&d.canEdit){const l=make('a',x.memberEvent?'Editar evento':'Editar filme','preview-secondary');l.href=areaLink(type,{criar:x.id,id:''});actions.append(l);}
+ if((x.memberEvent||x.memberFilm)&&d.canRemove){const what=x.memberEvent?'evento':'filme';button(d.own?'Apagar '+what:'Apagar '+what+' (moderação)',async()=>{if(!await OpyUI.confirm(d.own?'Apagar este '+what+'?':'Apagar o '+what+' de '+(a?.name||'outra pessoa')+'? A remoção fica no registro da gestão.'))return;try{await api({action:x.memberEvent?'event_delete':'filme_delete',id:x.id});location.href=location.pathname;}catch(e){showError(e.message);}},actions);}
+ if(x.memberEvent&&d.canReview){button('Aprovar evento',async()=>{try{await api({action:'event_review',id:x.id,decision:'aprovar'});location.reload();}catch(e){showError(e.message);}},actions).className='opy-primary';button('Recusar evento',async()=>{const note=await OpyUI.prompt('Motivo da recusa (a pessoa vê):');if(!note)return;try{await api({action:'event_review',id:x.id,decision:'recusar',note});location.reload();}catch(e){showError(e.message);}},actions);}
+ if(x.memberFilm&&x.videoUrl&&!x.youtube){const l=make('a','Assistir ao vídeo','preview-secondary');l.href=x.videoUrl;l.target='_blank';l.rel='noopener noreferrer nofollow';actions.append(l);}
  if(x.member&&d.canRemove)button(d.own?'Remover anúncio':'Remover anúncio (moderação)',async()=>{if(!await OpyUI.confirm(d.own?'Remover este anúncio? As fotos e as avaliações também saem.':'Remover o anúncio de '+(a?.name||'outra pessoa')+'? A remoção fica no registro da gestão.'))return;await api({action:'market_delete',id:x.id});location.href=location.pathname;},actions);
  if(type==='empregos'&&x.open)chat('Candidatar-se pelo chat');
  if(type==='coletas'){chat('Falar com quem organiza');actions.append(make('p','Contribuições pela 2.0 ainda não estão disponíveis; nenhum pagamento é feito por esta tela.','area-note'));}
- if(type==='eventos'){const url=areaICS(x);if(url){const l=make('a','Adicionar à agenda','preview-secondary');l.href=url;l.download='evento-etnias-'+x.id+'.ics';actions.append(l);}}
+ if(type==='eventos'){const url=areaICS(x);if(url){const l=make('a','Adicionar à agenda','preview-secondary');l.href=url;l.download='evento-etnias-'+x.id+'.ics';actions.append(l);}
+  // Compartilhar não aparece enquanto o evento aguarda aprovação (regra do servidor: canShare).
+  if(d.canShare!==false)button('Compartilhar',async()=>{const data={title:x.title,url:location.href};try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(location.href);toast('Link copiado.');}}catch{}},actions);}
  if(actions.children.length)box.append(actions);
  if(x.member)box.append(marketReviews(x,d,box));
  box.append(areaAuthor(a,type==='mercado'?'Vendido por':type==='paginas'?'Responsável:':type==='empregos'?'Vaga de':type==='coletas'?'Organizado por':'Por'));
@@ -1574,12 +1589,41 @@ function marketForm(d,editing){
  const lc=make('label','Categoria');const catSel=OpyUI.select({label:'Categoria',required:true,placeholder:'Escolha uma categoria',options:[{value:'',label:'Escolha uma categoria'},...d.categoriesFixed.map(c=>({value:c,label:c}))],value:d.categoriesFixed.includes(x?.category)?x.category:''});const cat=catSel.input;lc.append(catSel.root);f.append(lc);
  const place=field('Cidade/UF (opcional)',x?.location,80,0,false);place.placeholder='Ex.: Manaus/AM';
  const kept=(x?.photoIds||[]).map((id,k)=>({id,url:x.images[k]})),added=[];
- const fotos=make('div',undefined,'market-photos');const pick=make('input');pick.type='file';pick.multiple=true;pick.accept='image/png,image/jpeg,image/webp,image/gif';const lp=make('label','Fotos (até 4)');lp.append(pick);
- const paint=()=>{fotos.replaceChildren(...[...kept.map(p=>[p.url,()=>kept.splice(kept.indexOf(p),1)]),...added.map(p=>[p.data,()=>added.splice(added.indexOf(p),1)])].map(([src,drop],k)=>{const fig=make('figure');const img=make('img');img.src=src;img.alt='Foto '+(k+1);const rm=make('button','✕','market-photo-remove');rm.type='button';rm.setAttribute('aria-label','Tirar a foto '+(k+1));rm.onclick=()=>{drop();paint();pick.focus();};fig.append(img,rm);return fig;}));lp.hidden=kept.length+added.length>=4;};
- pick.onchange=async()=>{const files=[...pick.files];pick.value='';try{if(kept.length+added.length+files.length>4)throw Error('Escolha até 4 fotos por anúncio.');for(const file of files){const p=await readSlot(file,900*1024);if(!/^data:image\/(png|jpeg|gif|webp);/.test(p.data))throw Error('As fotos precisam ser PNG, JPG, GIF ou WebP.');added.push(p);}}catch(e){showError(e.message);}paint();};
- paint();f.append(lp,fotos,make('p','Sem pagamento pelo site: quem tiver interesse fala com você pelo chat.','area-note'));
+ const fotos=make('div',undefined,'market-photos');const pick=make('input');pick.type='file';pick.multiple=true;pick.accept='image/png,image/jpeg,image/webp,image/gif';const maxFotos=d.maxPhotos||10;const lp=make('label','Fotos (até '+maxFotos+')');lp.append(pick);
+ const paint=()=>{fotos.replaceChildren(...[...kept.map(p=>[p.url,()=>kept.splice(kept.indexOf(p),1)]),...added.map(p=>[p.data,()=>added.splice(added.indexOf(p),1)])].map(([src,drop],k)=>{const fig=make('figure');const img=make('img');img.src=src;img.alt='Foto '+(k+1);const rm=make('button','✕','market-photo-remove');rm.type='button';rm.setAttribute('aria-label','Tirar a foto '+(k+1));rm.onclick=()=>{drop();paint();pick.focus();};fig.append(img,rm);return fig;}));lp.hidden=kept.length+added.length>=maxFotos;};
+ pick.onchange=async()=>{const files=[...pick.files];pick.value='';try{if(kept.length+added.length+files.length>maxFotos)throw Error('Escolha até '+maxFotos+' fotos por anúncio.');for(const file of files){const p=await readSlot(file,900*1024);if(!/^data:image\/(png|jpeg|gif|webp);/.test(p.data))throw Error('As fotos precisam ser PNG, JPG, GIF ou WebP.');added.push(p);}}catch(e){showError(e.message);}paint();};
+ paint();f.append(lp,fotos,make('p','Sem pagamento pelo site: quem tiver interesse fala com você pelo chat. O anúncio fica ativo por 30 dias.','area-note'));
  const save=make('button',editing?'Salvar alterações':'Publicar anúncio','opy-primary');save.type='submit';const st=make('p','','area-note');st.setAttribute('role','status');f.append(save,st);
  f.onsubmit=async e=>{e.preventDefault();save.disabled=true;st.textContent='Salvando…';try{const r=await api({action:'market_save',...(editing?{id:x.id,keepPhotos:kept.map(p=>p.id)}:{}),title:title.value,description:description.value,price:price.value,category:cat.value,location:place.value,photos:added.map(p=>({name:p.name,data:p.data}))});location.href=location.pathname+'?id='+encodeURIComponent(r.item.id);}catch(err){st.textContent=err.message;showError(err.message);save.disabled=false;}};
+ return f;
+}
+// Status do anúncio do membro: Ativo (com prazo), Vendido ou Expirado (MEGA-UTAC4).
+function marketStatusLabel(x){if(x.status==='vendido')return 'Vendido';if(x.status==='expirado')return 'Expirado';return x.expiresAt?'Ativo até '+areaDate(x.expiresAt):'Ativo';}
+const toLocalInput=ms=>{if(!ms)return '';const d=new Date(ms);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16);};
+function eventForm(d,editing){
+ const x=editing?d.item:null;const back=make('a','← Eventos','area-back');back.href=location.pathname;
+ if(editing&&!d.own)return emptyState('Somente quem criou pode editar','Este evento é de outra pessoa.',[['Voltar para Eventos',location.pathname]]);
+ const f=make('form',undefined,'area-detail set-verify market-form');f.append(back,make('h2',editing?'Editar evento':'Criar evento'));
+ const field=(label,value,max,rows,required=true,type)=>{const l=make('label',label);const i=make(rows?'textarea':'input');if(type)i.type=type;i.value=value||'';if(max)i.maxLength=max;i.required=required;if(rows)i.rows=rows;l.append(i);f.append(l);return i;};
+ const title=field('Título',x?.title,120),description=field('Descrição',x?.description,3000,5),place=field('Local',x?.location,160);place.placeholder='Ex.: Aldeia, cidade/UF ou link da transmissão';
+ const start=field('Início',toLocalInput(x?.startsAt),0,0,true,'datetime-local'),end=field('Término (opcional)',toLocalInput(x?.endsAt),0,0,false,'datetime-local');
+ f.append(make('p',state.me.role?'Como equipe, o evento é publicado direto.':'O evento aparece para todos depois que a equipe aprovar. Até lá, só você e a equipe veem, e você pode apagá-lo quando quiser.','area-note'));
+ const save=make('button',editing?'Salvar alterações':'Enviar evento','opy-primary');save.type='submit';const st=make('p','','area-note');st.setAttribute('role','status');f.append(save,st);
+ f.onsubmit=async e=>{e.preventDefault();save.disabled=true;st.textContent='Salvando…';try{const r=await api({action:'event_save',...(editing?{id:x.id}:{}),title:title.value,description:description.value,location:place.value,startsAt:new Date(start.value).getTime(),endsAt:end.value?new Date(end.value).getTime():''});location.href=location.pathname+'?id='+encodeURIComponent(r.item.id);}catch(err){st.textContent=err.message;showError(err.message);save.disabled=false;}};
+ return f;
+}
+function filmeForm(d,editing){
+ const x=editing?d.item:null;const back=make('a','← Filmes','area-back');back.href=location.pathname;
+ if(editing&&!d.own)return emptyState('Somente quem cadastrou pode editar','Este filme é de outra pessoa.',[['Voltar para Filmes',location.pathname]]);
+ const f=make('form',undefined,'area-detail set-verify market-form');f.append(back,make('h2',editing?'Editar filme':'Adicionar filme'));
+ const field=(label,value,max,rows,required=true,type)=>{const l=make('label',label);const i=make(rows?'textarea':'input');if(type)i.type=type;i.value=value??'';if(max)i.maxLength=max;i.required=required;if(rows)i.rows=rows;l.append(i);f.append(l);return i;};
+ const title=field('Título',x?.title,120),synopsis=field('Sinopse',x?.synopsis,2000,5),year=field('Ano',x?.year,4,0,true,'number'),video=field('Link do vídeo',x?.videoUrl,300,0,true,'url');
+ year.min='1895';year.max=String(new Date().getFullYear()+1);video.placeholder='https://www.youtube.com/watch?v=…';
+ let cover=null;const pick=make('input');pick.type='file';pick.accept='image/png,image/jpeg,image/webp,image/gif';const lc=make('label','Capa (opcional)');lc.append(pick);f.append(lc);
+ const prev=make('div',undefined,'market-photos');f.append(prev);const show=src=>{prev.replaceChildren();if(src){const fig=make('figure');const img=make('img');img.src=src;img.alt='Capa';fig.append(img);prev.append(fig);}};show(x?.cover||'');
+ pick.onchange=async()=>{const file=pick.files[0];try{const p=await readSlot(file,900*1024);if(p&&!/^data:image\/(png|jpeg|gif|webp);/.test(p.data))throw Error('A capa precisa ser PNG, JPG, GIF ou WebP.');cover=p;show(p?.data||x?.cover||'');}catch(e){pick.value='';showError(e.message);}};
+ const save=make('button',editing?'Salvar alterações':'Publicar filme','opy-primary');save.type='submit';const st=make('p','','area-note');st.setAttribute('role','status');f.append(save,st);
+ f.onsubmit=async e=>{e.preventDefault();save.disabled=true;st.textContent='Salvando…';try{const r=await api({action:'filme_save',...(editing?{id:x.id}:{}),title:title.value,synopsis:synopsis.value,year:Number(year.value),videoUrl:video.value,...(cover?{cover:{name:cover.name,data:cover.data}}:{})});location.href=location.pathname+'?id='+encodeURIComponent(r.item.id);}catch(err){st.textContent=err.message;showError(err.message);save.disabled=false;}};
  return f;
 }
 function render(){if(!state)return;syncReactionSet();setTimeout(watchSponsored,0);const areaApp=$('#area-app');if(areaApp)renderArea(areaApp);window.OpyI18n?.sync(state.i18n);liveUi(liveMode);rememberAccount(state.me);

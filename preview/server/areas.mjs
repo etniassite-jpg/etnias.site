@@ -4,8 +4,11 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { profileAccess } from './account.mjs';
 import { marketList, marketDetail, MARKET_CATEGORIES } from './mercado.mjs';
+import { eventList, eventDetail } from './events.mjs';
+import { filmeList, filmeDetail } from './filmes.mjs';
 
-const file = new URL('legado-areas.json', import.meta.url);
+// OPY_LEGADO_AREAS aponta outro arquivo (testes ponta a ponta usam um legado pequeno de exemplo).
+const file = process.env.OPY_LEGADO_AREAS || new URL('legado-areas.json', import.meta.url);
 const data = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
 export const AREAS = ['blogs', 'paginas', 'mercado', 'eventos', 'filmes', 'empregos', 'coletas'];
 const AUTHOR = { blogs: 'authorLegacyId', paginas: 'ownerLegacyId', mercado: 'sellerLegacyId', eventos: 'authorLegacyId', empregos: 'authorLegacyId', coletas: 'authorLegacyId', filmes: '' };
@@ -23,10 +26,11 @@ export function areaView(state, me, params) {
   const allowed = item => { const a = authorOf(item); return !a || profileAccess(state, me.id, a.id) !== 'none'; };
   const strip = ({ id, ...a }) => a;
   const items = (data[type] || []).filter(allowed);
-  // Mercado: anúncios dos membros (id texto) vêm antes dos recuperados do 1.0 (id numérico), com a mesma busca e categorias.
+  // Mercado, Eventos e Filmes: itens dos membros (id texto) vêm antes dos recuperados do 1.0 (id numérico), com a mesma busca e categorias.
   const rawId = String(params.get('id') || '');
-  if (type === 'mercado' && rawId && !/^\d+$/.test(rawId)) return { type, ...marketDetail(state, me, rawId) };
-  const members = type === 'mercado' ? marketList(state, me) : [];
+  const memberDetail = { mercado: marketDetail, eventos: eventDetail, filmes: filmeDetail }[type];
+  if (memberDetail && rawId && !/^\d+$/.test(rawId)) return { type, ...memberDetail(state, me, rawId) };
+  const members = type === 'mercado' ? marketList(state, me) : type === 'eventos' ? eventList(state, me) : type === 'filmes' ? filmeList(state, me) : [];
   const id = Number(rawId);
   if (id) {
     const item = items.find(x => x.id === id);
@@ -39,6 +43,9 @@ export function areaView(state, me, params) {
   const filtered = items.filter(match);
   const summary = x => { const { content, description, ...rest } = x; return { ...rest, excerpt: String(x.summary || description || content || '').replace(/\s+/g, ' ').slice(0, 180), author: (a => a && strip(a))(authorOf(x)) }; };
   const mine = members.filter(match).slice(0, 60).map(({ description, ...x }) => x);
-  return { type, total: items.length, categories: [...new Set([...(type === 'mercado' ? MARKET_CATEGORIES : []), ...items.map(x => x.category).filter(Boolean)])].sort(), items: [...mine, ...filtered.slice(0, 60).map(summary)], origem: data.origem || '', ...(type === 'mercado' ? { categoriesFixed: MARKET_CATEGORIES } : {}) };
+  // Categorias saem de TODOS os itens da área (não dos filtrados): busca ou filtro sem resultado não apaga as tags na tela.
+  return { type, total: items.length, members: members.length, canCreate: type === 'eventos' || type === 'filmes' || type === 'mercado', categories: [...new Set([...(type === 'mercado' ? MARKET_CATEGORIES : []), ...items.map(x => x.category).filter(Boolean)])].sort(), items: [...mine, ...filtered.slice(0, 60).map(summary)], origem: data.origem || '', ...(type === 'mercado' ? { categoriesFixed: MARKET_CATEGORIES } : {}) };
 }
 export const areasAvailable = () => AREAS.filter(t => (data[t] || []).length);
+// Item recuperado do 1.0 por id numérico (pagamentos de Coletas conferem se a campanha existe).
+export const legacyItem = (type, id) => (data[type] || []).find(x => x.id === id) || null;

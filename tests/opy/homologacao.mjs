@@ -188,3 +188,30 @@ test('homologação: admin_remove_post é negado a quem não é da equipe (o adm
   assert.equal(r.status, 403, 'um membro comum conseguiu apagar por admin_remove_post');
   assert.ok(mediasNoDisco(s.dir).length >= 2, 'as fotos não deviam ter saído');
 });
+
+test('homologação (SEG4): purge limpa boosts.views, decidedBy, i18n.languages.by e announcements.by', async t => {
+  const s = await startServer({ env });
+  t.after(() => s.stop());
+  // Estado no formato real de impulsos.mjs / planos.mjs / i18n.mjs / admin.mjs.
+  const U = n => n + "-1111-4111-8111-111111111111";
+  const A = U('a0000000'), B = U('b0000000');
+  const { purgeAccount } = await import('../../preview/server/lgpd.mjs');
+  const st = { accounts: [{ id: A, name: 'Ana' }, { id: B, name: 'Beto' }], posts: [],
+    boosts: [{ id: 'b1', userId: B, impressions: 7, views: { [A]: 1796, [B]: 1797 }, payment: { by: A, at: 1 } }],
+    planRequests: [{ id: 'r', userId: B, decidedBy: A }],
+    verificationRequests: [{ id: 'v', userId: B, decidedBy: A }],
+    i18n: { translators: {}, languages: [{ code: 'gn', by: `id:${A}` }, { code: 'en', by: `id:${B}` }] },
+    announcements: [{ id: 'a1', by: 'Ana', title: 'aviso' }] };
+  purgeAccount(st, A);
+  const dump = JSON.stringify(st);
+  assert.equal(dump.includes(A), false, 'UUID sobreviveu em boosts/decidedBy/i18n');
+  assert.deepEqual(st.boosts[0].views, { [B]: 1797 }, 'views da pessoa apagada');
+  assert.equal(st.boosts[0].impressions, 7, 'o alcance agregado tem de ficar');
+  assert.equal(st.boosts[0].payment.by, '');
+  assert.equal(st.planRequests[0].decidedBy, '');
+  assert.equal(st.verificationRequests[0].decidedBy, '');
+  assert.equal(st.i18n.languages[0].by, '');
+  assert.equal(st.i18n.languages[1].by, `id:${B}`, 'idioma de terceiro foi tocado');
+  assert.equal(st.announcements[0].by, 'Conta excluída');
+  assert.equal(st.announcements[0].title, 'aviso', 'o comunicado não desaparece');
+});

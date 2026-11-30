@@ -170,7 +170,14 @@ export function purgeAccount(state, accountId) {
     return false;
   });
   state.verificationRequests = (state.verificationRequests || []).filter(v => v.userId !== accountId);
-  for (const b of state.boosts || []) if (b.userId === accountId) b.userId = '';
+  for (const v of state.verificationRequests) if (v.decidedBy === accountId || v.decidedBy === me) v.decidedBy = '';
+  for (const b of state.boosts || []) {
+    if (b.userId === accountId) b.userId = '';
+    // SEG4 do UTAC5: views é um mapa { "<uuid>": instante } — o alcance conta-se por Object.keys, mas o ID não pode
+    // ficar (identificador persistente de quem foi apagado). impressions é o contador sem identidade que resta.
+    if (b.views) { delete b.views[accountId]; delete b.views[me]; }
+    if (b.payment && (b.payment.by === accountId || b.payment.by === me)) b.payment.by = '';
+  }
   // Páginas: as da pessoa saem com avatar e capa; nas dos outros ela deixa de seguir, de ter papel e de constar nos eventos.
   state.pages = (state.pages || []).filter(pg => {
     if (pg.ownerId === accountId) { if (pg.avatarId) media.add(pg.avatarId); if (pg.coverId) media.add(pg.coverId); return false; }
@@ -187,6 +194,8 @@ export function purgeAccount(state, accountId) {
   // quem revisou (i18n.mjs:109). O `delete holder[accountId]` de baixo apagava state.i18n[uuid], que nunca existe.
   if (state.i18n) {
     if (state.i18n.translators) delete state.i18n.translators[accountId];
+    // languages[].by guarda "id:<uuid>" de quem criou o idioma (i18n.mjs).
+    for (const lang of state.i18n.languages || []) if (lang.by === me || lang.by === accountId) lang.by = '';
     for (const sug of state.i18n.suggestions || []) {
       if (sug.by === me || sug.by === accountId) { sug.by = ''; sug.byName = 'Conta excluída'; }
       if (sug.reviewedBy === name && uniqueName) sug.reviewedBy = 'Conta excluída';
@@ -209,8 +218,10 @@ export function purgeAccount(state, accountId) {
   // Pagamentos (MEGA-UTAC4): os que a pessoa fez saem. O agregado arrecadado (coletasArrecadado/mercadoPago) é valor por
   // campanha/anúncio, não dado pessoal, e fica — mas a cobrança em si carrega payerId, método e histórico: vai inteira.
   state.payments = (state.payments || []).filter(p => p.payerId !== accountId);
-  // Pedidos de plano (planos.mjs): userId é o dono do pedido. Saem inteiros.
+  // Pedidos de plano (planos.mjs): userId é o dono do pedido. Saem inteiros; nos pedidos de TERCEIROS que esta
+  // pessoa decidiu, o decidedBy (UUID cru do admin) é anonimizado — a decisão fica, o autor não (igual ao adminLog).
   state.planRequests = (state.planRequests || []).filter(r => r.userId !== accountId);
+  for (const r of state.planRequests) if (r.decidedBy === accountId || r.decidedBy === me) r.decidedBy = '';
   // Trilhas de Saberes (saberes.mjs): authorId/author e a capa. Saem com a capa; o progresso dos outros já é limpo abaixo.
   state.trilhas = (state.trilhas || []).filter(t => {
     if (t.authorId !== accountId) return true;
@@ -222,6 +233,8 @@ export function purgeAccount(state, accountId) {
   for (const [slug, list] of Object.entries(state.saberes || {})) if (Array.isArray(list)) state.saberes[slug] = list.filter(x => x !== accountId && x !== me);
   // SEG4-2: snapshot repostado por ela cujo original já não existe é a única cópia — recolhe também.
   for (const p of removedPosts) { const rp = p.repostOf; if (rp && !(state.posts || []).some(q => q.id === rp.id)) ownMediaIds(rp).forEach(m => media.add(m)); }
+  // Comunicados (admin.mjs) guardam o NOME de quem publicou, não o ID.
+  for (const a of state.announcements || []) if (uniqueName && a.by === name) a.by = 'Conta excluída';
   // O log de moderação grava o autor como chave "id:<uuid>" (keyOf em admin.mjs), não como o ID puro.
   for (const e of state.adminLog || []) {
     if (e.by === me || e.by === accountId) { e.by = ''; e.byName = 'Conta excluída'; }

@@ -6,6 +6,7 @@
 // Desenho (um passo seguro, sem reescrever o app): coleções grandes (contas, publicações, mensagens, ligações) viram uma tabela com
 // uma linha por item (JSON do item + colunas de busca); o resto fica em kv(chave, json). Ordem dos itens e das chaves é preservada,
 // então reconstruir = ler as tabelas na ordem. Um app futuro pode então gravar só as linhas que mudaram, em vez de 11 MB por ação.
+import { pathToFileURL } from 'node:url';
 import { readFile, stat, rm } from 'node:fs/promises';
 
 let DatabaseSync;
@@ -109,7 +110,9 @@ if (process.argv[2] === '--schema') {
   process.exit(0);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// SEG4 do UTAC5: `file://${argv[1]}` nunca casa no Windows (C:\\... vs file:///C:/...), o que fazia o ensaio de
+// migração sair com exit 0 e stdout vazio — verde vacuoso. pathToFileURL compara como deve.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [source, target = `${process.env.TMPDIR || '/tmp'}/opy-dryrun-${Date.now()}.sqlite`] = process.argv.slice(2);
   if (!source) { console.error('Uso: node scripts/opy-migrar-sqlite.mjs <community.json> [saida.sqlite]'); process.exit(2); }
   const t0 = Date.now();

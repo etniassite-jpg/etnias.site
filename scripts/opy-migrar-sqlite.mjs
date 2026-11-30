@@ -56,6 +56,59 @@ export function rebuild(db) {
   return out;
 }
 
+// ---------- Esqueleto relacional (MEGA-UTAC1, Frente E): scripts/schema.sql com users, posts e dms ----------
+// Não substitui o ensaio acima (que segue sendo a conferência de ida e volta); prepara a próxima fase, em que o app grava só as
+// linhas que mudam. migrateRelational() leva contas, publicações e DMs do community.json para as tabelas do schema.sql;
+// o que ainda não é coluna vai para extra_json. Nada aqui roda na produção.
+export const SCHEMA_URL = new URL('./schema.sql', import.meta.url);
+export async function applySchema(db) { db.exec(await readFile(SCHEMA_URL, 'utf8')); }
+const stripKey = k => typeof k === 'string' && k.startsWith('id:') ? k.slice(3) : (k ?? null);
+const rest = (item, used) => JSON.stringify(Object.fromEntries(Object.entries(item).filter(([k]) => !used.includes(k))));
+export function migrateRelational(data, db) {
+  const out = { users: 0, posts: 0, dms: 0, ignorados: { posts: 0, dms: 0 } };
+  const ids = new Set();
+  db.exec('BEGIN');
+  try {
+    const u = db.prepare('INSERT INTO users (id, username, name, password_hash, google_key, role, created_at, extra_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    for (const a of data.accounts || []) {
+      const hash = typeof a.password === 'string' ? a.password : a.password?.hash ?? null;
+      u.run(a.id, a.username, a.name ?? '', hash, a.googleKey || null, ['admin', 'moderator'].includes(a.role) ? a.role : '', a.createdAt ?? 0,
+        rest(a, ['id', 'username', 'name', 'password', 'googleKey', 'role', 'createdAt']));
+      ids.add(a.id); out.users++;
+    }
+    const p = db.prepare('INSERT INTO posts (id, author_id, text, audience, community_id, created_at, extra_json) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const x of data.posts || []) {
+      if (!x?.id) { out.ignorados.posts++; continue; }
+      p.run(x.id, ids.has(x.authorId) ? x.authorId : null, x.text ?? '', x.audience || 'public', x.communityId || null, x.createdAt ?? 0,
+        rest(x, ['id', 'authorId', 'text', 'audience', 'communityId', 'createdAt']));
+      out.posts++;
+    }
+    const d = db.prepare('INSERT INTO dms (id, from_id, to_id, client_id, text, created_at, extra_json) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const m of data.dms || []) {
+      const from = stripKey(m.fromKey), to = stripKey(m.toKey);
+      if (!m?.id || !ids.has(from) || !ids.has(to)) { out.ignorados.dms++; continue; }   // DM órfã (conta já excluída) não entra
+      d.run(m.id, from, to, m.clientId || null, m.text ?? '', m.createdAt ?? 0, rest(m, ['id', 'fromKey', 'toKey', 'clientId', 'text', 'createdAt']));
+      out.dms++;
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return out;
+}
+
+if (process.argv[2] === '--schema') {
+  // Confere o esqueleto: aplica o schema.sql num arquivo vazio e lista as tabelas. Opcional: um community.json de TESTE como 4.º argumento.
+  const target = process.argv[3] || `${process.env.TMPDIR || process.env.TEMP || '/tmp'}/opy-schema-${Date.now()}.sqlite`;
+  await rm(target, { force: true });
+  const db = new DatabaseSync(target);
+  await applySchema(db);
+  const tabelas = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map(r => r.name);
+  const itens = process.argv[4] ? migrateRelational(JSON.parse(await readFile(process.argv[4], 'utf8')), db) : null;
+  const fk = db.prepare('PRAGMA foreign_key_check').all().length;
+  db.close();
+  console.log(JSON.stringify({ sqlite: target, tabelas, itens, violacoesFk: fk }, null, 2));
+  process.exit(0);
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [source, target = `${process.env.TMPDIR || '/tmp'}/opy-dryrun-${Date.now()}.sqlite`] = process.argv.slice(2);
   if (!source) { console.error('Uso: node scripts/opy-migrar-sqlite.mjs <community.json> [saida.sqlite]'); process.exit(2); }

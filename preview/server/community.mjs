@@ -23,6 +23,7 @@ import { pushActions, pushAction, sendPush, pushPublicKey } from './push.mjs';
 import { liveActions, liveAction, liveAuth, liveEnabled, settleLives, projectLive, attachRecordings, recordingFile, liveView, liveNow } from './live.mjs';
 import { sendFile, sendBuffer } from './files.mjs';
 import { plainText } from './plain-text.mjs';
+import { sanitizeBody } from './sanitize.mjs';
 import { mp4Seconds, MAX_VIDEO_SECONDS } from './video-meta.mjs';
 import { linkPreview, linkImage } from './link-preview.mjs';
 import { postMediaIds, orphanMediaIds, findPostMedia } from './post-media.mjs';
@@ -636,6 +637,7 @@ export default async function handler(req, res) {
     if (!sameOrigin) fail(403, 'Recarregue a página antes de enviar sua alteração.');
     const body = req.body;
     if (!body || typeof body !== 'object' || JSON.stringify(body).length > MAX_BODY_CHARS) fail(413, 'Conteúdo muito grande. Escolha um arquivo menor.');
+    sanitizeBody(body); // XSS: todo texto de entrada é neutralizado aqui, antes de qualquer módulo (chat, páginas, mercado…) gravar no banco.
     if (body.action === 'logout') {
       if (session) await transact(state => {
         const account = sessionAccount(state, session);

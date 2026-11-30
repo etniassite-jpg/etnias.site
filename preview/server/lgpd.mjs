@@ -128,7 +128,20 @@ export function purgeAccount(state, accountId) {
   });
   state.verificationRequests = (state.verificationRequests || []).filter(v => v.userId !== accountId);
   for (const b of state.boosts || []) if (b.userId === accountId) b.userId = '';
-  for (const e of state.adminLog || []) { if (e.by === accountId) { e.by = ''; e.byName = 'Conta excluída'; } if (e.target === name) e.target = 'Conta excluída'; }
+  // Páginas: as da pessoa saem com avatar e capa; nas dos outros ela deixa de seguir, de ter papel e de constar nos eventos.
+  state.pages = (state.pages || []).filter(pg => {
+    if (pg.ownerId === accountId) { if (pg.avatarId) media.add(pg.avatarId); if (pg.coverId) media.add(pg.coverId); return false; }
+    if (Array.isArray(pg.followers)) pg.followers = pg.followers.filter(f => f?.id !== accountId);
+    if (pg.roles && typeof pg.roles === 'object') delete pg.roles[accountId];
+    for (const ev of pg.events || []) { if (Array.isArray(ev.going)) ev.going = ev.going.filter(id => id !== accountId); if (ev.createdBy === accountId) ev.createdBy = ''; }
+    return true;
+  });
+  // Registros de homologação, pedidos à IARA e histórico de @ guardam o ID (e o nome) da pessoa: saem inteiros.
+  state.submissions = (state.submissions || []).filter(s => s.authorId !== accountId);
+  state.iaraTickets = (state.iaraTickets || []).filter(t => t.ownerId !== accountId);
+  state.usernameHistory = (state.usernameHistory || []).filter(h => h.accountId !== accountId);
+  // O log de moderação grava o autor como chave "id:<uuid>" (keyOf em admin.mjs), não como o ID puro.
+  for (const e of state.adminLog || []) { if (e.by === me || e.by === accountId) { e.by = ''; e.byName = 'Conta excluída'; } if (e.target === name) e.target = 'Conta excluída'; }
   state.accounts = state.accounts.filter(a => a.id !== accountId);
   return { mediaIds: [...media].filter(id => UUID.test(id)), recordingPostIds: recordings.filter(id => UUID.test(id)) };
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as admin from '../../preview/server/admin.mjs';
 
-const env = { OPY_ADMIN_USERNAMES: 'chefe' };
+const env = { OPY_ADMIN_IDS: 'a0000000-0000-4000-8000-000000000001' };
 const boss = { id: 'a0000000-0000-4000-8000-000000000001', name: 'Chefe', username: 'chefe', createdAt: 1 };
 const mod = { id: 'a0000000-0000-4000-8000-000000000002', name: 'Moderadora', username: 'mod', role: 'moderator', createdAt: 1 };
 const ana = { id: 'a0000000-0000-4000-8000-000000000003', name: 'Ana', username: 'ana', createdAt: 1, sessions: [{ id: 's' }] };
@@ -105,5 +105,5 @@ test('senha provisória: só administração, com motivo, derruba sessões e obr
   const entry = s.adminLog.at(-1);
   assert.equal(entry.action, 'Senha provisória emitida'); assert.equal(JSON.stringify(entry).includes(out.temporaryPassword), false, 'a senha não fica no registro');
   const other = fresh(); other.accounts.push({ id: 'a0000000-0000-4000-8000-000000000009', name: 'Servidor', username: 'chefe2', createdAt: 1 });
-  rejects(() => admin.adminAction(other, acc(other, boss), { action: 'admin_reset_password', userKey: 'id:a0000000-0000-4000-8000-000000000009', reason: 'x' }, { OPY_ADMIN_USERNAMES: 'chefe,chefe2' }, 1000), 403);
+  rejects(() => admin.adminAction(other, acc(other, boss), { action: 'admin_reset_password', userKey: 'id:a0000000-0000-4000-8000-000000000009', reason: 'x' }, { OPY_ADMIN_IDS: 'a0000000-0000-4000-8000-000000000001,a0000000-0000-4000-8000-000000000009' }, 1000), 403);
 });

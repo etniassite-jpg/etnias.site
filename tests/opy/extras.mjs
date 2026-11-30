@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { sanitizeSvg } from '../../preview/server/svg-safe.mjs';
 import { extrasAction, reactionSet, reactionAllowed, usernameCheck, usernameInfo, stickerCatalog, stickerById, reverseGeocode } from '../../preview/server/extras.mjs';
 
-process.env.OPY_ADMIN_USERNAMES = 'chefe';
+process.env.OPY_ADMIN_IDS = 'a0000000-0000-4000-8000-0000000000ad';
 const mk = (username, extra = {}) => ({ id: crypto.randomUUID(), username, name: username, ...extra });
-const fresh = () => { const admin = mk('chefe'), ana = mk('ana'), beto = mk('beto'); return { admin, ana, beto, state: { accounts: [admin, ana, beto], posts: [] } }; };
+const fresh = () => { const admin = mk('chefe', { id: 'a0000000-0000-4000-8000-0000000000ad' }), ana = mk('ana'), beto = mk('beto'); return { admin, ana, beto, state: { accounts: [admin, ana, beto], posts: [] } }; };
 const rejects = (fn, status) => assert.throws(fn, e => e.status === status);
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 1h4" fill="#b84a27"/></svg>';
 

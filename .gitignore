@@ -15,6 +15,7 @@ private_html
 public_html/upload/
 public_html/cache/
 public_html/config.php
+public_html/nodejs/config.json
 public_html/enviar-etnias.zip
 public_html/wowonder.sql
 public_html/error_log

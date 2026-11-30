@@ -1,5 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { canMessage } from './account.mjs';
+import { roleOf } from './admin.mjs';
 
 import { stickerById } from './extras.mjs';
 export const chatActions = ['dm', 'chat_typing', 'chat_edit', 'chat_delete', 'chat_react', 'chat_read', 'chat_preferences', 'chat_block', 'chat_report', 'chat_group_create', 'chat_group_accept', 'chat_group_decline', 'chat_group_update', 'chat_group_invite', 'chat_group_remove', 'chat_group_admin', 'chat_group_leave', 'chat_request_accept', 'chat_request_decline'];
@@ -77,16 +78,28 @@ function project(state, me, m) {
     reactions: m.deleted ? {} : Object.fromEntries(reactions.map(r => [r, Object.values(m.reactions || {}).filter(v => v === r).length]).filter(([,n])=>n)),
     reaction: m.deleted ? '' : m.reactions?.[keyOf(me)] || '', call: m.call ? { kind: m.call.kind, status: m.call.status, duration: m.call.duration } : null };
 }
+// F3 (Ronda 4): o anexo de uma conversa com conta em exclusão/desativada não é servido a terceiros — o id já
+// circulou para quem viu a mensagem antes. A equipa e a própria pessoa continuam a ver.
+function ocultoPara(state, me) {
+  const staff = ['admin', 'moderator'].includes(roleOf(me));
+  const mine = keyOf(me);
+  return key => { if (staff || key === mine) return false; const a = (state.accounts || []).find(x => keyOf(x) === key); return !!a && (!!a.deletionRequestedAt || !!a.deactivatedAt); };
+}
 export function chatMedia(state, me, id) {
-  return state.dms?.find(m => !m.deleted && m.media?.id === id && canRead(state, me, m))?.media || null;
+  const oculto = ocultoPara(state, me);
+  return state.dms?.find(m => !m.deleted && m.media?.id === id && canRead(state, me, m) && !oculto(m.fromKey))?.media || null;
 }
 export function chatSnapshot(state, me, params = new URLSearchParams()) {
   const mine = keyOf(me), key = params.get('key') || '';
   // P1-3 (Ronda 2b): o roster do chat é a mesma lista de membros por outra porta. Uma conta em exclusão/
   // desativada não aparece em contactos, pessoas, busca nem nos membros do grupo — exceto para o staff.
   const eu = (state.accounts || []).find(a => a.id === me.id);
-  const staff = ['admin', 'moderator'].includes(eu?.role);
+  // A equipa inclui o admin global por OPY_ADMIN_IDS (roleOf), não só o papel gravado na conta.
+  const staff = ['admin', 'moderator'].includes(roleOf(eu));
   const oculto = a => !staff && !!a && (!!a.deletionRequestedAt || !!a.deactivatedAt);
+  const ocultoKey = k => oculto((state.accounts || []).find(a => keyOf(a) === k));
+  // F3 (Ronda 4): mensagem de conta oculta sai do histórico — inclusive o de um GRUPO — para quem não é equipa.
+  const visivelMsg = m => staff || m.fromKey === mine || !ocultoKey(m.fromKey);
   const others = (state.accounts || []).filter(a => a.id !== me.id && !oculto(a));
   const card = a => ({ key:keyOf(a), name:a.name, username:a.username || '', avatar:avatarOf(a), blocked:!!state.chatBlocks?.[mine]?.includes(keyOf(a)), relation:relationOf(state, mine, keyOf(a)) });
   // Só contatos com conversa liberada entram em grupos e encaminhamentos; desconhecidos aparecem apenas pela busca.
@@ -104,7 +117,7 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
     // F3 (Ronda 3): a lista de conversas é a mesma lista de gente por outra porta — a conta em exclusão/desativada
     // não pode continuar nomeada aqui (nem pela última mensagem) enquanto contactos, pessoas e busca já a escondem.
     if (!t.group) { const outro = (state.accounts || []).find(a => keyOf(a) === k); if (oculto(outro)) return []; }
-    const list = messagesOf(state, me, k), last = list.at(-1), p = state.chatPreferences?.[mine]?.[k] || {};
+    const list = messagesOf(state, me, k).filter(visivelMsg), last = list.at(-1), p = state.chatPreferences?.[mine]?.[k] || {};
     const relation = t.group ? 'accepted' : relationOf(state, mine, k);
     if (relation === 'declined_in') return [];
     const avatar = t.group ? '' : avatarOf(person(state, k));
@@ -118,7 +131,9 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
   let list = [], selected = null, hasMore = false;
   if (key) {
     const t = thread(state, me, key);
-    const fullList = messagesOf(state, me, key);
+    // F3 (Ronda 4): abrir a conversa pelo link directo (?key=id:…) era a mesma porta com outro nome.
+    if (!t.group && ocultoKey(key)) fail(404, 'Conversa não encontrada.');
+    const fullList = messagesOf(state, me, key).filter(visivelMsg);
     const otherAcc = !t.group ? person(state, key) : null;
     const now = Date.now();
     const bucket = typingBucketKey(mine, key);

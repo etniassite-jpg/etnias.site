@@ -107,3 +107,11 @@ test('perguntas de entrada: obrigatórias no pedido, visíveis só para a admini
   communityAction(s, alice, { action: 'community_update', communityId: createdId, name: 'Guardiões do Rio', description: 'x', visibility: 'public' });
   assert.deepEqual(s.communities.find(x => x.id === createdId).entryQuestions, [], 'comunidade pública não tem perguntas');
 });
+
+test('F5 (Ronda 4): o staff global vê o conteúdo de uma comunidade privada; um par não', () => {
+  const s = fresh();
+  const { createdId } = communityAction(s, alice, { action: 'community_create', name: 'Conselho Fechado', category: 'Território & Guardiões', visibility: 'private', description: 'Coordenação privada.' });
+  assert.equal(canViewCommunityContent(s, { ...caio, role: 'admin' }, createdId), true, 'admin global tem de ver o conteúdo');
+  assert.equal(canViewCommunityContent(s, { ...caio, role: 'moderator' }, createdId), true, 'moderação global tem de ver o conteúdo');
+  assert.equal(canViewCommunityContent(s, caio, createdId), false, 'um par não ganhou acesso');
+});

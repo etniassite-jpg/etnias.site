@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { iceServers } from './calls.mjs';
 import { canPostInCommunity } from './communities.mjs';
 import { isInactive } from './account.mjs';
+import { roleOf } from './admin.mjs';
 
 // Transmissão ao vivo (Fase 4 + Live Experience). O vídeo passa pelo MediaMTX (deploy/opy/mediamtx.yml); aqui ficam as regras:
 // quem publica e assiste, formato (9:16 ou 16:9), audiência (batimentos de quem assiste), bate-papo da live com moderação
@@ -244,28 +245,34 @@ export function liveView(state, me, params, env = process.env, now = Date.now())
   const since = Number(params.get('since')) || 0;
   const host = post.authorId === me.id, guest = guestOf(post), amGuest = guest?.userId === me.id;
   const hostAccount = personOf(state, post.authorId), guestAccount = guest ? personOf(state, guest.userId) : null;
-  // F1 (Ronda 3): a conta em exclusão/desativada some do bate-papo para TERCEIROS — nome e texto. A própria
-  // pessoa continua a ver o que escreveu enquanto a exclusão é reversível, como no resto da projeção.
-  const ocultoChat = m => m.authorId !== me.id && isInactive(state, m.authorId);
+  // F1 (Ronda 3/4): a conta em exclusão ou desativada some do bate-papo para TERCEIROS — nome e texto. Quem
+  // transmite e a equipa continuam a ver tudo: sem isso a moderação da live ficava cega justamente na conta que
+  // precisa de ser vigiada (medido na Ronda 4). A própria pessoa revê o que escreveu durante a carência.
+  const moderadorLive = host || ['admin', 'moderator'].includes(roleOf(me));
+  const ocultoChat = m => !moderadorLive && m.authorId !== me.id && isInactive(state, m.authorId);
   const pinnedMsg = post.live.pinnedId ? post.live.chat.find(m => m.id === post.live.pinnedId) : null;
   const pinned = pinnedMsg && !ocultoChat(pinnedMsg) ? pinnedMsg : null;
   const chat = post.live.chat.filter(m => m.createdAt > since && !ocultoChat(m)).slice(-100).map(m => ({ ...m, avatar: avatarOf(personOf(state, m.authorId)), own: m.authorId === me.id, isHost: m.authorId === post.authorId }));
+  // O convidado oculto continua na chamada (o sinal WebRTC depende do lugar), mas o nome não é projetado.
+  const guestName = guest && guest.userId !== me.id && !moderadorLive && isInactive(state, guest.userId) ? '' : guest?.name || '';
   const quick = (post.live.quick || []).filter(r => now - r.at < REACTION_WINDOW_MS);
   const counts = Object.fromEntries(liveReactions.map(e => [e, quick.filter(r => r.emoji === e).length]).filter(([, n]) => n));
   const myInvite = post.live.invites?.[me.id]?.status || '';
   const out = {
     live: { postId: post.id, active: active(post), format: post.live.format || 'portrait', startedAt: post.live.startedAt, endedAt: post.live.endedAt || 0, now, viewers: active(post) ? viewersOf(post, now) : 0, text: post.text,
       host: { key: `id:${post.authorId}`, name: post.author, avatar: avatarOf(hostAccount), following: (state.follows?.[me.id] || []).includes(`id:${post.authorId}`) },
-      guest: guest ? { key: `id:${guest.userId}`, name: guest.name, avatar: avatarOf(guestAccount), mic: guest.mic, camera: guest.camera, joinedAt: guest.joinedAt } : null,
+      guest: guest ? { key: `id:${guest.userId}`, name: guestName, avatar: avatarOf(guestAccount), mic: guest.mic, camera: guest.camera, joinedAt: guest.joinedAt } : null,
       pinned: pinned ? { ...pinned, avatar: avatarOf(personOf(state, pinned.authorId)) } : null, slowSeconds: post.live.slowSeconds || 0, requestsOpen: post.live.requestsOpen !== false,
       role: host ? 'host' : amGuest ? 'guest' : 'viewer', myInvite, muted: (post.live.muted || []).includes(me.id), recording: post.live.recording || '', media: post.media ? { url: post.media.url, kind: post.media.kind } : null },
     chat, quick: { counts, recent: quick.slice(-12).map(r => ({ emoji: r.emoji, at: r.at })) }
   };
   if (host) {
-    out.requests = Object.entries(post.live.invites).filter(([, i]) => i.status === 'requested').map(([uid, i]) => ({ userId: uid, name: i.name, avatar: avatarOf(personOf(state, uid)), at: i.at }));
-    out.invites = Object.entries(post.live.invites).filter(([, i]) => i.status !== 'requested').map(([uid, i]) => ({ userId: uid, name: i.name, status: i.status, expiresAt: i.expiresAt || 0 }));
-    out.mutedPeople = (post.live.muted || []).map(uid => ({ userId: uid, name: personOf(state, uid)?.name || 'Pessoa' }));
-    out.audience = Object.entries(post.live.watchers || {}).filter(([, ts]) => now - ts < WATCH_WINDOW_MS).map(([uid]) => ({ userId: uid, name: personOf(state, uid)?.name || 'Pessoa', avatar: avatarOf(personOf(state, uid)) })).slice(0, 60);
+    // F1 (Ronda 4): as listas de moderação da live também não repetem o nome de quem pediu exclusão/desativou.
+    const vivo = uid => !isInactive(state, uid);
+    out.requests = Object.entries(post.live.invites).filter(([uid, i]) => i.status === 'requested' && vivo(uid)).map(([uid, i]) => ({ userId: uid, name: i.name, avatar: avatarOf(personOf(state, uid)), at: i.at }));
+    out.invites = Object.entries(post.live.invites).filter(([uid, i]) => i.status !== 'requested' && vivo(uid)).map(([uid, i]) => ({ userId: uid, name: i.name, status: i.status, expiresAt: i.expiresAt || 0 }));
+    out.mutedPeople = (post.live.muted || []).filter(vivo).map(uid => ({ userId: uid, name: personOf(state, uid)?.name || 'Pessoa' }));
+    out.audience = Object.entries(post.live.watchers || {}).filter(([uid, ts]) => now - ts < WATCH_WINDOW_MS && vivo(uid)).map(([uid]) => ({ userId: uid, name: personOf(state, uid)?.name || 'Pessoa', avatar: avatarOf(personOf(state, uid)) })).slice(0, 60);
     if (guest) out.signal = { answer: guest.signal.answer, candidates: guest.signal.guestCandidates, hasOffer: !!guest.signal.offer };
   }
   if (amGuest) { out.guestToken = guest.token; out.signal = { offer: guest.signal.offer, candidates: guest.signal.hostCandidates }; }

@@ -133,3 +133,49 @@ test('F5 (Ronda 3): o staff global vê membros e pedidos pendentes de uma comuni
   assert.deepEqual(daEquipe.members.map(m => m.name), ['ana'], 'o staff global ficou cego nos membros');
   assert.deepEqual(daEquipe.pendingRequests.map(m => m.name), ['beto'], 'o staff global ficou cego nos pedidos pendentes');
 });
+
+// Ronda 4 — o que o validador adversarial levantou em cima dos fixes: o anfitrião/equipa não pode ficar cego, a
+// abertura directa da conversa é a mesma porta, o histórico de grupo também é projeção, e o anexo segue a conversa.
+test('F1b (Ronda 4): o anfitrião da live continua a ver o chat oculto (moderação) e não vê o nome nos painéis', async t => {
+  const s = await startServer({ env: { OPY_LIVE_URL: 'http://127.0.0.1:9' } });
+  t.after(() => s.stop());
+  const ana = await conta(s.api, 'ana'), beto = await conta(s.api, 'beto');
+  const live = await s.api({ action: 'live_start', text: 'live do beto' }, { cookie: beto.cookie });
+  const id = (live.data.lives || []).find(l => l.author === 'beto')?.postId;
+  assert.ok(id, 'a live não apareceu no snapshot');
+  await s.api({ action: 'live_chat', postId: id, text: 'MARCADOR moderacao' }, { cookie: ana.cookie });
+  assert.equal((await s.api({ action: 'live_watch', postId: id }, { cookie: ana.cookie })).status, 200);
+  const antes = await s.get(`/api/community?view=live&id=${id}`, { cookie: beto.cookie });
+  assert.equal((antes.data.audience || []).some(p => p.name === 'ana'), true, 'controlo: a ana devia estar na audiência antes');
+
+  await pedirExclusao(s, ana);
+  const depois = await s.get(`/api/community?view=live&id=${id}`, { cookie: beto.cookie });
+  assert.equal(depois.data.chat.some(m => m.text === 'MARCADOR moderacao'), true, 'a moderação ficou cega no chat da live');
+  assert.equal(JSON.stringify(depois.data.audience || []).includes('ana'), false, 'a audiência dela continua exposta ao anfitrião');
+});
+
+test('F3b (Ronda 4): abrir a conversa oculta pelo link directo e o histórico de grupo não projetam a conta', async t => {
+  const s = await startServer({ env: {} });
+  t.after(() => s.stop());
+  const ana = await conta(s.api, 'ana'), beto = await conta(s.api, 'beto'), carla = await conta(s.api, 'carla');
+  await amigos(s.api, ana, beto); await amigos(s.api, ana, carla); await amigos(s.api, beto, carla);
+  assert.equal((await s.api({ action: 'dm', toKey: 'id:' + beto.id, text: 'F3B-DIRECTA da ana' }, { cookie: ana.cookie })).status, 200);
+  const grupo = await s.api({ action: 'chat_group_create', name: 'Grupo F3B', members: ['id:' + ana.id, 'id:' + carla.id] }, { cookie: beto.cookie });
+  assert.equal(grupo.status, 200, JSON.stringify(grupo.data).slice(0, 120));
+  const g = (JSON.parse(await s.file()).chatGroups || []).find(x => x.name === 'Grupo F3B');
+  assert.ok(g, 'o grupo não apareceu no snapshot');
+  await s.api({ action: 'chat_group_accept', key: 'group:' + g.id }, { cookie: ana.cookie });
+  await s.api({ action: 'chat_group_accept', key: 'group:' + g.id }, { cookie: carla.cookie });
+  assert.equal((await s.api({ action: 'dm', toKey: 'group:' + g.id, text: 'F3B-GRUPO da ana' }, { cookie: ana.cookie })).status, 200);
+  // Controlo: a conversa directa e o grupo mostram-na antes da exclusão.
+  const antes = await s.get('/api/community?view=chat&key=id:' + ana.id, { cookie: beto.cookie });
+  assert.equal(antes.status, 200, 'controlo: a conversa directa devia abrir antes');
+  assert.equal(JSON.stringify(antes.data).includes('F3B-DIRECTA'), true, 'controlo: o histórico devia existir');
+
+  await pedirExclusao(s, ana);
+  const dir = await s.get('/api/community?view=chat&key=id:' + ana.id, { cookie: beto.cookie });
+  assert.equal(dir.status, 404, 'a conversa directa continua a abrir para o contacto');
+  const grupoDepois = (await s.get('/api/community?view=chat&key=group:' + g.id, { cookie: carla.cookie })).data;
+  assert.equal(JSON.stringify(grupoDepois.messages || []).includes('F3B-GRUPO'), false, 'o histórico do grupo continua a levar o texto dela');
+  assert.equal(JSON.stringify(grupoDepois.messages || []).includes('"fromName":"ana"'), false, 'o histórico do grupo continua a levar o nome dela');
+});

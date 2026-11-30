@@ -253,11 +253,14 @@ function projectPost(p, me, state, ctx) {
   // post: se ficasse com o pai oculto, era órfã e a UI (que só renderiza respostas debaixo do pai) escondia o
   // texto de OUTRA pessoa — efeito colateral medido e aqui fechado.
   const comentariosOcultos = new Set((p.comments || []).filter(c => ctx.hiddenKeys.has(c.authorKey)).map(c => c.id));
+  // F1 (Ronda 4): o bloco da live no feed também não nomeia o convidado que pediu exclusão/desativou a conta.
+  const liveProj = projectLive(p);
+  if (liveProj && p.live?.guest?.userId && ctx.hiddenKeys.has(`id:${p.live.guest.userId}`)) liveProj.guest = '';
   return {
     id: p.id, text: p.text, mentions: mentionKeys(p.mentions, ctx), author: p.author, authorKey: aKey, following: ctx.followed.has(aKey), friendStatus: friendStatusOf(state, ctx.myKey, aKey),
     origin: p.origin || 'preview', createdAt: p.createdAt, alt: p.alt || '', image: p.image || '', images: p.photos?.length > 1 ? p.photos.map(m => `/api/media?id=${m.id}`) : Array.isArray(p.images) && p.images.length > 1 ? p.images : [],
     avatar: archiveAvatar(p) || personAvatar(author), verified: !!author?.verified, attachmentMissing: !!p.attachmentMissing,
-    media: mapMedia(p.media), file: mapMedia(p.file), link: p.link || null, location: p.location || '', live: projectLive(p),
+    media: mapMedia(p.media), file: mapMedia(p.file), link: p.link || null, location: p.location || '', live: liveProj,
     communityId: p.communityId || '', communityName: p.communityId ? (ctx.communityNames.get(p.communityId) || p.communityName || '') : '',
     audience: p.audience, feeling: p.feeling || '', own: p.authorId === me.id,
     shares: p.shares || 0,

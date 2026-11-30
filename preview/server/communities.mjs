@@ -166,6 +166,9 @@ export function canViewCommunityContent(state, me, communityId) {
   const c = list.find(item => item.id === communityId);
   if (!c) return false;
   if (c.visibility !== 'private') return true;
+  // F5 (Ronda 4): ver os membros e os pedidos de uma comunidade privada e não poder abrir a página era um
+  // fix pela metade — a equipa da rede modera o conteúdo, não só a lista de nomes.
+  if (me && ['admin', 'moderator'].includes(me.role)) return true;
   return !!me && c.members.includes(keyOf(me));
 }
 

@@ -215,3 +215,27 @@ test('homologação (SEG4): purge limpa boosts.views, decidedBy, i18n.languages.
   assert.equal(st.announcements[0].by, 'Conta excluída');
   assert.equal(st.announcements[0].title, 'aviso', 'o comunicado não desaparece');
 });
+
+test('homologação (SEG4-2): stories.views (mapa) e suspension.by saem — a classe dos mapas por conta está fechada', async () => {
+  const { purgeAccount } = await import('../../preview/server/lgpd.mjs');
+  const U = n => n + "-1111-4111-8111-111111111111";
+  const A = U('a0000000'), B = U('b0000000');
+  const st = { accounts: [{ id: A, name: 'Ana' }, { id: B, name: 'Beto', suspension: { by: `id:${A}`, reason: 'motivo', at: 1 } }],
+    posts: [{ id: 'p', authorId: B, comments: [], reactions: { [A]: 'like' }, poll: { options: ['a'], votes: { [A]: 0 } } }],
+    stories: [{ id: 's', authorId: B, views: { [A]: 1796016, [B]: 1796017 }, reactions: { [A]: 'love' } }],
+    market: [{ id: 'm', sellerId: B, reviews: { [A]: { stars: 5 } } }],
+    communities: [{ id: 'c', members: [`id:${A}`, `id:${B}`], requestAnswers: { [`id:${A}`]: { answers: ['x'] } } }],
+    boosts: [{ id: 'b', userId: B, impressions: 1, views: { [A]: 1, [B]: 2 } }] };
+  purgeAccount(st, A);
+  const dump = JSON.stringify(st);
+  assert.equal(dump.includes(A), false, 'UUID sobreviveu em algum mapa chaveado por conta');
+  assert.deepEqual(st.stories[0].views, { [B]: 1796017 }, 'views do story de terceiro');
+  assert.equal(st.stories[0].reactions?.[A], undefined);
+  assert.equal(st.posts[0].reactions[A], undefined);
+  assert.equal(st.posts[0].poll.votes[A], undefined);
+  assert.equal(st.market[0].reviews[A], undefined);
+  assert.deepEqual(st.communities[0].requestAnswers, {});
+  assert.deepEqual(st.boosts[0].views, { [B]: 2 });
+  assert.equal(st.accounts[0].suspension.by, '', 'quem suspendeu continua identificado');
+  assert.equal(st.accounts[0].suspension.reason, 'motivo', 'o motivo da suspensão tem de ficar');
+});

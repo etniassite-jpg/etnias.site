@@ -119,6 +119,8 @@ export function purgeAccount(state, accountId) {
   }
   for (const s of state.stories || []) {
     if (s.authorId === accountId && s.media?.id) media.add(s.media.id);
+    // SEG4-2 do UTAC5: story_seen grava views[me.id] = Date.now() — mapa, não array (o filtro abaixo era no-op).
+    if (s.views && !Array.isArray(s.views)) { delete s.views[accountId]; delete s.views[me]; }
     if (Array.isArray(s.views)) s.views = withoutId(s.views, accountId);
     if (s.reactions && !Array.isArray(s.reactions)) delete s.reactions[accountId];
   }
@@ -280,6 +282,10 @@ export function purgeAccount(state, accountId) {
   for (const a of state.accounts || []) if (a.id !== accountId) mark([a.avatarId, a.coverId]);
   for (const t of state.trilhas || []) mark([t.cover?.id]);
   for (const id of commentGone) if (!stillUsed.has(id)) media.add(id);
+  // SEG4-2 do UTAC5: a suspensão de OUTRA pessoa guarda quem a aplicou (admin.mjs:167, "id:<uuid>"). O motivo e o
+  // prazo ficam (é o que a pessoa lê); o autor da decisão sai. O texto livre de `reason` NÃO é reescrito por nome —
+  // reescrever prosa por nome foi o que apagou o registo de um homónimo no UTAC Coordenação.
+  for (const a of state.accounts || []) if (a.suspension && (a.suspension.by === me || a.suspension.by === accountId)) a.suspension.by = '';
   state.accounts = state.accounts.filter(a => a.id !== accountId);
   return { mediaIds: [...media].filter(id => UUID.test(id)), recordingPostIds: recordings.filter(id => UUID.test(id)) };
 }

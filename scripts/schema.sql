@@ -156,7 +156,7 @@ CREATE INDEX IF NOT EXISTS submissions_author ON submissions(author_id, created_
 CREATE TABLE IF NOT EXISTS iara_tickets (
   id         TEXT PRIMARY KEY,
   owner_id   TEXT REFERENCES users(id) ON DELETE CASCADE,
-  protocol   TEXT NOT NULL DEFAULT '' UNIQUE,    -- "IARA-<uuid em maiúsculas>"
+  protocol   TEXT UNIQUE,                       -- NULL repetido e permitido; '' nao seria (SEG4-2)    -- "IARA-<uuid em maiúsculas>"
   description TEXT NOT NULL DEFAULT '',
   status     TEXT NOT NULL DEFAULT 'aguardando_equipe',
   created_at INTEGER NOT NULL,

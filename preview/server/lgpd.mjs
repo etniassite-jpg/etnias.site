@@ -81,8 +81,10 @@ export function purgeAccount(state, accountId) {
   // Fotos de comentário que saem: só vão para a remoção se nenhuma outra publicação continuar a usá-las (SEG4: foto
   // reutilizada pelo post de outra pessoa era mandada apagar e quebrava a imagem de quem ficou).
   const commentGone = new Set();
+  const removedPosts = [];
   state.posts = (state.posts || []).filter(p => {
     if (p.authorId !== accountId) return true;
+    removedPosts.push(p);
     // As fotos dos comentários da publicação vão com ela: sem post não há comentário, logo não há a quem servir o arquivo.
     gone.add(p.id); if (p.live) recordings.push(p.id); ownMediaIds(p).forEach(m => media.add(m)); commentMediaIds(p.comments).forEach(m => commentGone.add(m)); return false;
   });
@@ -129,7 +131,8 @@ export function purgeAccount(state, accountId) {
   for (const c of state.groupCalls || []) {
     if (c.members && !Array.isArray(c.members)) {
       delete c.members[me]; delete c.members[accountId];
-      for (const [k, m] of Object.entries(c.members)) if (m?.userId === accountId || m?.name === name) delete c.members[k];
+      // SEG4-2: só por IDENTIDADE. Filtrar por nome expulsava um homónimo ("outra Ana") da chamada.
+      for (const [k, m] of Object.entries(c.members)) if (m?.userId === accountId) delete c.members[k];
     } else if (Array.isArray(c.members)) c.members = withoutId(c.members, me);
     if (Array.isArray(c.signals)) c.signals = c.signals.filter(s => s.from !== me && s.to !== me);
     if (c.startedBy === me || c.startedBy === accountId) c.startedBy = '';
@@ -194,12 +197,22 @@ export function purgeAccount(state, accountId) {
   // state.saberes é chaveado por SLUG de trilha (community.mjs:422) e o valor é a lista de IDs inscritos — não é chaveado
   // por conta, ao contrário do que o delete holder[accountId] de baixo supõe. A pessoa sai de todas as listas.
   for (const [slug, list] of Object.entries(state.saberes || {})) if (Array.isArray(list)) state.saberes[slug] = list.filter(x => x !== accountId && x !== me);
-  // Fotos de comentário que saem só vão para o disco se ninguém mais as usa.
-  const stillUsed = new Set();
-  for (const p of state.posts || []) { ownMediaIds(p).forEach(m => stillUsed.add(m)); ownMediaIds(p.repostOf).forEach(m => stillUsed.add(m)); commentMediaIds(p.comments).forEach(m => stillUsed.add(m)); }
-  for (const id of commentGone) if (!stillUsed.has(id)) media.add(id);
+  // SEG4-2: snapshot repostado por ela cujo original já não existe é a única cópia — recolhe também.
+  for (const p of removedPosts) { const rp = p.repostOf; if (rp && !(state.posts || []).some(q => q.id === rp.id)) ownMediaIds(rp).forEach(m => media.add(m)); }
   // O log de moderação grava o autor como chave "id:<uuid>" (keyOf em admin.mjs), não como o ID puro.
-  for (const e of state.adminLog || []) { if (e.by === me || e.by === accountId) { e.by = ''; e.byName = 'Conta excluída'; } if (e.target === name) e.target = 'Conta excluída'; }
+  for (const e of state.adminLog || []) {
+    if (e.by === me || e.by === accountId) { e.by = ''; e.byName = 'Conta excluída'; }
+    if (e.target === name) e.target = 'Conta excluída';
+    // SEG4-2: excerpt (excerto do texto moderado) e reason citam o nome e às vezes o ID. A moderação continua registada,
+    // mas sem identificar a pessoa.
+    for (const f of ['byName', 'target', 'excerpt', 'reason']) {
+      if (typeof e[f] !== 'string' || !e[f]) continue;
+      let v = e[f];
+      if (name.length > 1) v = v.split(name).join('Conta excluída');
+      v = v.split(accountId).join('').split(accountId.toUpperCase()).join('');
+      e[f] = v;
+    }
+  }
   // SEG4: o que ainda guardava o ID. Progresso de trilhas e sugestões dispensadas (por ID), silenciados (por chave) — os da pessoa
   // saem e ela sai das listas dos outros. Denúncias feitas por ela ficam para a moderação, sem o autor; denúncias sobre story dela
   // (com o excerto do texto) saem, porque o story já saiu. Resoluções de alerta: a de quem moderou fica sem nome; as de alertas
@@ -215,6 +228,20 @@ export function purgeAccount(state, accountId) {
     if (id.includes(me)) { delete state.adminResolutions[id]; continue; }
     if (r && (r.by === me || r.by === accountId)) { r.by = ''; r.byName = 'Conta excluída'; }
   }
+  // SEG4-2: as fotos de comentário que saíram só vão para a remoção se NINGUÉM as usa — post, repost, comentário,
+  // story, mensagem, anúncio, capa de filme, avatar/capa de página ou de conta, capa de trilha. A 1.ª versão só olhava
+  // para posts e mandava apagar a foto que outra pessoa tinha no story, no avatar ou num anúncio.
+  const stillUsed = new Set();
+  const mark = vals => { for (const v of vals) if (v) stillUsed.add(v); };
+  for (const p of state.posts || []) { mark(ownMediaIds(p)); mark(ownMediaIds(p.repostOf)); mark(commentMediaIds(p.comments)); }
+  for (const s of state.stories || []) mark([s.media?.id, s.sticker?.mediaId]);
+  for (const m of state.dms || []) mark([m.media?.id]);
+  for (const m of state.market || []) for (const ph of m.photos || []) mark([typeof ph === 'string' ? ph : ph?.id]);
+  for (const f of state.films || []) mark([f.cover?.id]);
+  for (const g of state.pages || []) mark([g.avatarId, g.coverId]);
+  for (const a of state.accounts || []) if (a.id !== accountId) mark([a.avatarId, a.coverId]);
+  for (const t of state.trilhas || []) mark([t.cover?.id]);
+  for (const id of commentGone) if (!stillUsed.has(id)) media.add(id);
   state.accounts = state.accounts.filter(a => a.id !== accountId);
   return { mediaIds: [...media].filter(id => UUID.test(id)), recordingPostIds: recordings.filter(id => UUID.test(id)) };
 }

@@ -27,6 +27,7 @@ export const TARGETS = [
   { label: 'posts[].comments[].text', get: d => (d.posts || []).flatMap((p, i) => (p.comments || []).map((c, j) => campo(c, 'text', `posts[${i}].comments[${j}]`))) },
   { label: 'posts[].repostOf.text', get: d => (d.posts || []).map((p, i) => campo(p.repostOf || {}, 'text', `posts[${i}].repostOf`)) },
   { label: 'posts[].media.name', get: d => (d.posts || []).flatMap((p, i) => [p.media, ...(p.photos || [])].filter(Boolean).map((m, j) => campo(m, 'name', `posts[${i}].media${j ? `[${j - 1}]` : ''}`))) },
+  { label: 'posts[].comments[].media.name', get: d => (d.posts || []).flatMap((p, i) => (p.comments || []).flatMap((c, j) => (c.media || []).map((m, k) => campo(m, 'name', `posts[${i}].comments[${j}].media[${k}]`)))) },
   { label: 'dms[].text', get: d => (d.dms || []).map((m, i) => campo(m, 'text', `dms[${i}]`)) },
   { label: 'accounts[].name', get: d => (d.accounts || []).map((a, i) => campo(a, 'name', `accounts[${i}]`)) },
   { label: 'accounts[].bio', get: d => (d.accounts || []).map((a, i) => campo(a, 'bio', `accounts[${i}]`)) },
@@ -67,7 +68,7 @@ export function renderReport(result, inputPath, applied) {
   lines.push(`Modo: ${applied ? 'APLICADO (saída escrita)' : 'DRY-RUN (nada foi escrito)'}`);
   lines.push('');
   lines.push(`Campos alterados: ${result.changes.length}`);
-  lines.push(`Registros (coleções) com alteração: ${result.recordsTouched}`);
+  lines.push(`Coleções com alteração: ${result.recordsTouched}`);
   lines.push('');
   lines.push('Por alvo:');
   for (const [label, n] of Object.entries(result.perTarget)) lines.push(`  ${label.padEnd(28)} campos=${String(n.fields).padStart(5)}  alterados=${String(n.changed).padStart(4)}`);

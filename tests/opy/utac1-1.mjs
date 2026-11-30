@@ -295,3 +295,80 @@ test('script histórico (SEG4): recusa gravar por cima da entrada', () => {
   assert.throws(() => execFileSync(process.execPath, [script, '--input', input, '--output', input, '--apply'], { stdio: 'pipe' }));
   assert.equal(JSON.parse(readFileSync(input, 'utf8')).posts[0].text, '<script>x</script>', 'a entrada foi alterada');
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// SEG4 (3.ª ronda): achados da 2.ª ronda de validação — incluindo uma regressão que a própria correção criou.
+// ---------------------------------------------------------------------------------------------------------------------
+
+test('LGPD (SEG4-2): homónimo NÃO é expulso da chamada de grupo (o filtro não pode ser por nome)', () => {
+  const C = 'c1111111-1111-4111-8111-111111111111';
+  const s = { accounts: [{ id: A, name: 'Ana' }, { id: C, name: 'Ana' }], posts: [],
+    groupCalls: [{ id: 'g', startedBy: `id:${A}`, members: { [`id:${A}`]: { name: 'Ana' }, [`id:${C}`]: { name: 'Ana' } }, signals: [] }] };
+  purgeAccount(s, A);
+  assert.deepEqual(Object.keys(s.groupCalls[0].members), [`id:${C}`], 'a outra Ana foi expulsa só por ter o mesmo nome');
+  assert.equal(s.groupCalls[0].members[`id:${C}`].name, 'Ana');
+});
+
+test('LGPD (SEG4-2): adminLog não guarda nome nem UUID em excerpt/reason/byName/target', () => {
+  const s = { accounts: [{ id: A, name: 'Ana Souza Ribeiro' }, { id: B, name: 'Beto' }], posts: [],
+    adminLog: [
+      { id: 'l1', by: `id:${A}`, byName: 'Ana Souza Ribeiro', target: 'Beto', action: 'Suspensão', reason: 'Ana Souza Ribeiro ofendeu' },
+      { id: 'l2', by: `id:${B}`, byName: 'Beto', target: 'Ana Souza Ribeiro', action: 'Publicação removida', reason: 'conteúdo', excerpt: `Ana Souza Ribeiro vende, pix ${A}` }] };
+  purgeAccount(s, A);
+  const dump = JSON.stringify(s.adminLog);
+  assert.equal(dump.includes('Ana Souza Ribeiro'), false, 'o nome dela sobreviveu no registo de moderação');
+  assert.equal(dump.includes(A), false, 'o UUID dela sobreviveu no registo de moderação');
+  assert.equal(s.adminLog[1].action, 'Publicação removida', 'a ação de moderação tem de continuar registada');
+  assert.equal(s.adminLog[1].byName, 'Beto', 'o nome de terceiro não é tocado');
+  assert.equal(s.adminLog[0].byName, 'Conta excluída', 'quem foi excluído fica sem nome');
+});
+
+test('LGPD (SEG4-2): mídia partilhada em story/avatar/anúncio de terceiro não é apagada; a exclusiva é', () => {
+  const NO_STORY = M(31), NO_AVATAR = M(32), NO_MARKET = M(33), EXCLUSIVA = M(34);
+  const s = { accounts: [{ id: A }, { id: B, avatarId: NO_AVATAR }],
+    posts: [{ id: 'pB', authorId: B, comments: [{ id: 'cA', authorKey: `id:${A}`, media: [
+      { id: NO_STORY }, { id: NO_AVATAR }, { id: NO_MARKET }, { id: EXCLUSIVA }] }] }],
+    stories: [{ id: 'sB', authorId: B, media: { id: NO_STORY } }],
+    market: [{ id: 'mB', sellerId: B, photos: [{ id: NO_MARKET }] }] };
+  const { mediaIds } = purgeAccount(s, A);
+  for (const id of [NO_STORY, NO_AVATAR, NO_MARKET]) assert.equal(mediaIds.includes(id), false, `${id} está em uso por terceiro e foi mandada apagar`);
+  assert.ok(mediaIds.includes(EXCLUSIVA), 'a foto que só ela usava tem de ser recolhida (senão fica órfã no disco)');
+});
+
+test('sanitizeText(text) (SEG4-2): <title>, comentário HTML e entidades não engolem nem reintroduzem marcação', () => {
+  assert.equal(sanitizeText('<title>x</title>resto', 'text').includes('<title'), false, '<title> come o resto em RCDATA');
+  assert.equal(sanitizeText('a <!-- b', 'text').includes('<!--'), false, 'comentário aberto engole o resto da página');
+  assert.equal(sanitizeText('&lt;b&gt;ola&lt;/b&gt;', 'text'), '&lt;b&gt;ola&lt;/b&gt;', 'texto puro não decodifica entidades');
+  assert.equal(sanitizeText('<b\\script>alert(1)</b>', 'text').includes('<script'), false);
+  // prosa continua intacta
+  assert.equal(sanitizeText('se x<y e y>0 então', 'text'), 'se x<y e y>0 então');
+});
+
+test('schema (SEG4-2): vários tickets sem protocolo não colidem no UNIQUE', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../../scripts/schema.sql', import.meta.url), 'utf8'));
+  const ins = db.prepare('INSERT INTO iara_tickets (id, owner_id, created_at) VALUES (?, NULL, ?)');
+  ins.run('t1', 1); ins.run('t2', 2);
+  assert.equal(db.prepare('SELECT count(*) n FROM iara_tickets').get().n, 2);
+  db.close();
+});
+
+test('script (SEG4-2): nome de foto de comentário também é sanitizado', () => {
+  const r = plan({ posts: [{ text: 'oi', comments: [{ text: 'x', media: [{ id: 'm', name: '<script>a</script>f.jpg' }] }] }] });
+  assert.equal(r.changes.length, 1);
+  assert.equal(r.data.posts[0].comments[0].media[0].name.includes('<script'), false);
+  assert.ok(renderReport(r, 'x.json', false).includes('Coleções com alteração'), 'o rótulo tem de dizer coleções, não registos');
+});
+
+test('LGPD (SEG4-2): snapshot repostado cuja origem já não existe tem a mídia recolhida', () => {
+  const SNAP = M(41);
+  const s = { accounts: [{ id: A }],
+    posts: [{ id: 'rA', authorId: A, comments: [], repostOf: { id: 'origem-sumiu', text: 'x', media: { id: SNAP } } }] };
+  const { mediaIds } = purgeAccount(s, A);
+  assert.ok(mediaIds.includes(SNAP), 'o snapshot era a única cópia da imagem: sem recolher, fica no disco para sempre');
+  // Se o original ainda existe, a mídia é dele e não se toca.
+  const s2 = { accounts: [{ id: A }, { id: B }],
+    posts: [{ id: 'origem', authorId: B, comments: [], media: { id: SNAP } },
+            { id: 'rA', authorId: A, comments: [], repostOf: { id: 'origem', text: 'x', media: { id: SNAP } } }] };
+  assert.equal(purgeAccount(s2, A).mediaIds.includes(SNAP), false, 'a foto é do post original, que fica');
+});

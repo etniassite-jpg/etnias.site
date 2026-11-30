@@ -28,9 +28,11 @@ const TAG_SEQ = /<\/?[a-z!?][^<>]*>/gi;
 const RISKY_TAGS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'applet', 'frameset', 'frame', 'svg', 'math',
   'img', 'image', 'video', 'audio', 'source', 'track', 'link', 'meta', 'base', 'form', 'input', 'button', 'textarea',
   'select', 'option', 'marquee', 'template', 'noscript', 'plaintext', 'xmp', 'isindex', 'keygen', 'details', 'dialog',
-  'slot', 'portal']);
+  'slot', 'portal',
+  // SEG4-2: entram em RCDATA/raw text e engolem o resto do documento ate ao fecho (ou ate ao fim).
+  'title', 'noembed', 'noframes', 'listing', 'pre']);
 function looksLikeMarkup(seq) {
-  if (/[=\/]/.test(seq.slice(1))) return true;          // atributo, fecho ou "svg/onload"
+  if (/[=/\\]/.test(seq.slice(1))) return true;         // atributo, fecho, "svg/onload" ou escape "<b\\script>"
   const m = /^<\/?([a-z][a-z0-9-]*)/i.exec(seq);
   return !!m && RISKY_TAGS.has(m[1].toLowerCase());
 }
@@ -76,9 +78,10 @@ function clean(value, plain) {
   for (let i = 0; i < 6; i++) {
     const prev = s;
     s = stripBlocks(s);
-    s = plain ? s.replace(TAG_SEQ, m => (looksLikeMarkup(m) ? '' : m)) : plainText(s);
+    // SEG4-2: "<!--" sem fecho transforma o resto do documento em comentario. No texto puro, sai.
+    s = plain ? s.replace(/<!--/g, '').replace(TAG_SEQ, m => (looksLikeMarkup(m) ? '' : m)) : plainText(s);
     // Só decodifica entidades quando isso revela marcação ativa — "Tom &amp; Jerry" fica como veio.
-    if (s.includes('&')) {
+    if (!plain && s.includes('&')) {
       const decoded = decodeEntities(s);
       if (TAG.test(decoded) || (SCHEME.test(decoded) && !SCHEME.test(s))) s = decoded;
       SCHEME.lastIndex = 0;

@@ -156,13 +156,13 @@ function paintMenu(it) {
   const copy = make('button', 'Copiar link'); copy.type = 'button'; copy.setAttribute('role', 'menuitem'); copy.onclick = () => { closeMenu(); copyLink(it); }; items.push(copy);
   if (it.own) {
     const del = make('button', 'Excluir story', 'sv-danger'); del.type = 'button'; del.setAttribute('role', 'menuitem');
-    del.onclick = async () => { closeMenu(); pause('confirm'); if (!confirm('Excluir este story?')) { resume('confirm'); return; } try { await change({ action: 'story_delete', storyId: it.id }); closeViewer(); toast('Story excluído.'); } catch (e) { showError(e.message); resume('confirm'); } };
+    del.onclick = async () => { closeMenu(); pause('confirm'); if (!await OpyUI.confirm('Excluir este story?')) { resume('confirm'); return; } try { await change({ action: 'story_delete', storyId: it.id }); closeViewer(); toast('Story excluído.'); } catch (e) { showError(e.message); resume('confirm'); } };
     items.push(del);
   } else {
     const rep = make('button', 'Denunciar', 'sv-danger'); rep.type = 'button'; rep.setAttribute('role', 'menuitem');
     rep.onclick = async () => {
       closeMenu(); pause('confirm');
-      const reason = prompt('Por que este story deve ser revisado pela moderação?', 'Conteúdo impróprio');
+      const reason = await OpyUI.prompt('Por que este story deve ser revisado pela moderação?', 'Conteúdo impróprio', { title: 'Denunciar story', ok: 'Enviar denúncia', maxLength: 300 });
       if (reason === null) { resume('confirm'); return; }
       try { await api({ action: 'story_report', storyId: it.id, reason }); toast('Denúncia enviada. A moderação vai revisar.'); } catch (e) { showError(e.message); } finally { resume('confirm'); }
     };

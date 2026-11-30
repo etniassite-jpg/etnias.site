@@ -270,12 +270,13 @@ button.opy-primary:active,button.opy-primary.opy-pressed{background:var(--color-
 .opy-preview .story-card:has(.story-thumbnail) .story-card-text,.opy-preview .story-card:has(.story-thumbnail) strong{position:relative;z-index:1;color:#fff;text-shadow:0 1px 3px #000c}
 .opy-preview .story-card strong{margin-top:auto;font-size:12px;line-height:1.2}
 .opy-preview .story-card-text{font-size:12px;-webkit-line-clamp:2}
+/* Só as cores que coincidem com a paleta oficial (tokens.css) leem o token; as demais ficam até a decisão D1. */
 :root{
  --color-canvas:#f4ede4;
  --color-surface:#faf7f2;
  --color-surface-subtle:#f5efe6;
  --color-surface-muted:#efe6da;
- --color-text-primary:#2e251b;
+ --color-text-primary:var(--etn-marrom-escuro,#2e251b);
  --color-text-secondary:#63574c;
  --color-terracotta:#b84a27;
  --color-crimson:var(--color-terracotta-text,#963b1f);
@@ -1723,7 +1724,7 @@ body:not(.opy-welcome) .install-bar .install-apk.preview-secondary{display:none}
 /* Perfil no modelo da proposta de identidade visual (pág. 110, perfil do Karuan): foto grande à esquerda,
    nome forte, pílulas verde (seguir) e marrom (mensagem), "i" de informações, "● online | @usuario" e números empilhados.
    Verde e marrom da proposta escurecidos o mínimo para o texto branco passar em contraste AA. */
-:root{--pf-green:#00853d;--pf-brown:#9c6b3f;--pf-brown-text:#7d5530}
+:root{--pf-green:var(--etn-verde-escuro,#00853d);--pf-brown:#9c6b3f;--pf-brown-text:#7d5530}
 :root[data-theme=dark]{--pf-brown-text:#d4a373}
 .pf-head{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:28px;margin-top:-48px;padding:0 28px 22px;text-align:left}
 .pf-avatar{margin-top:0}

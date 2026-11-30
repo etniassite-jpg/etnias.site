@@ -8,9 +8,10 @@ const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFra
 const get = async qs => { const r = await fetch('/api/community?' + qs, { credentials: 'same-origin', cache: 'no-store' }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Error(j.error || 'Não foi possível carregar.'); return j; };
 const input = (label, name, opts = {}) => {
   const l = make('label'); l.append(make('span', label, 'pg-label'));
-  const el = document.createElement(opts.area ? 'textarea' : opts.select ? 'select' : 'input');
+  // Escolhas usam o select próprio (OpyUI.select): devolve o <input hidden> com o mesmo name, então o resto lê .value igual.
+  if (opts.select) { const s = OpyUI.select({ name, label, required: !!opts.required, options: opts.select.map(o => ({ value: o, label: o || '—' })), value: opts.value ?? opts.select[0] }); l.append(s.root); return [l, s.input]; }
+  const el = document.createElement(opts.area ? 'textarea' : 'input');
   el.name = name; if (opts.max) el.maxLength = opts.max; if (opts.type) el.type = opts.type; if (opts.required) el.required = true; if (opts.rows) el.rows = opts.rows; if (opts.placeholder) el.placeholder = opts.placeholder; if (opts.autocomplete) el.autocomplete = opts.autocomplete;
-  if (opts.select) opts.select.forEach(o => el.append(new Option(o, o)));
   if (opts.value !== undefined) el.value = opts.value; l.append(el); return [l, el];
 };
 
@@ -75,7 +76,7 @@ async function paintPage(id) {
   actions.append(follow);
   if (pg.canEdit) { const e = make('button', 'Editar página', 'pf-pill pf-pill-brown'); e.type = 'button'; e.onclick = () => openForm(pg); actions.append(e); }
   const share = make('button', 'Compartilhar', 'pf-pill pf-pill-line'); share.type = 'button';
-  share.onclick = async () => { const url = location.origin + '/paginas/?p=' + pg.id; if (navigator.share) { try { await navigator.share({ title: pg.name + ' no Etnias', url }); } catch {} return; } try { await navigator.clipboard.writeText(url); toast('Link da página copiado.'); } catch { window.prompt('Copie o link:', url); } };
+  share.onclick = async () => { const url = location.origin + '/paginas/?p=' + pg.id; if (navigator.share) { try { await navigator.share({ title: pg.name + ' no Etnias', url }); } catch {} return; } try { await navigator.clipboard.writeText(url); toast('Link da página copiado.'); } catch { OpyUI.copyLink('Copie o link:', url); } };
   actions.append(share);
   idc.append(actions);
   const counts = make('p', undefined, 'pf-counts'); const c1 = make('span', undefined, 'pf-count'); c1.append(make('strong', compact.format(pg.followers)), make('small', pg.followers === 1 ? 'seguidor' : 'seguidores')); counts.append(c1); idc.append(counts);
@@ -116,7 +117,7 @@ function eventItem(pg, e) {
   acts.append(go, make('small', e.goingCount + (e.goingCount === 1 ? ' interessada(o)' : ' interessadas(os)')));
   if (pg.canEvents) {
     const ed = make('button', 'Editar', 'pg-link'); ed.type = 'button'; ed.onclick = () => openEvent(pg, e);
-    const del = make('button', 'Apagar', 'pg-link'); del.type = 'button'; del.onclick = async () => { if (!confirm('Apagar o evento “' + e.title + '”?')) return; try { await change({ action: 'page_event_delete', pageId: pg.id, id: e.id }); await paintPage(pg.id); } catch (er) { showError(er.message); } };
+    const del = make('button', 'Apagar', 'pg-link'); del.type = 'button'; del.onclick = async () => { if (!await OpyUI.confirm('Apagar o evento “' + e.title + '”?')) return; try { await change({ action: 'page_event_delete', pageId: pg.id, id: e.id }); await paintPage(pg.id); } catch (er) { showError(er.message); } };
     acts.append(ed, del);
   }
   li.append(acts); return li;
@@ -139,7 +140,7 @@ function teamCard(pg) {
   const send = make('button', 'Salvar', 'opy-primary'); send.type = 'submit'; form.append(l1, l2, send);
   form.onsubmit = async e => { e.preventDefault(); send.disabled = true; try { await change({ action: 'page_role', pageId: pg.id, username: u.value, role: r.value }); toast('Equipe atualizada.'); await paintPage(pg.id); } catch (er) { showError(er.message); send.disabled = false; } };
   c.append(form);
-  if (pg.role === 'owner') { const del = make('button', 'Apagar página', 'preview-secondary pg-danger'); del.type = 'button'; del.onclick = async () => { if (!confirm('Apagar a página “' + pg.name + '” e a agenda dela? Não dá para desfazer.')) return; try { await change({ action: 'page_delete', pageId: pg.id }); location.href = '/paginas/'; } catch (er) { showError(er.message); } }; c.append(del); }
+  if (pg.role === 'owner') { const del = make('button', 'Apagar página', 'preview-secondary pg-danger'); del.type = 'button'; del.onclick = async () => { if (!await OpyUI.confirm('Apagar a página “' + pg.name + '” e a agenda dela? Não dá para desfazer.')) return; try { await change({ action: 'page_delete', pageId: pg.id }); location.href = '/paginas/'; } catch (er) { showError(er.message); } }; c.append(del); }
   return c;
 }
 

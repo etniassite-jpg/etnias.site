@@ -9,15 +9,17 @@ const fmtDay = t => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2
 const rel = t => { if (!t) return 'sem atividade'; const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`; };
 let data = null, tab = location.hash.replace('#', '') || 'visao', query = '', busy = false;
 let dashRange = '7d', dashMetric = 'members', drawerOpen = false, pendingCat = 'todas';
-const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
+const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['organizacao', 'Organização Etnias'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['coleta', 'OPY Coleta'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['sons', 'Sons e Áudios'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
 const tabMeta = {
   visao: { icon: '📊', label: 'Visão geral' },
   pendencias: { icon: '🔔', label: 'Central de pendências' },
+  organizacao: { icon: '👥', label: 'Organização Etnias' },
   'opy-paginas': { icon: '📄', label: 'OPY Páginas' },
   'opy-blogs': { icon: '✍️', label: 'OPY Blogs' },
   comunidades: { icon: '🌿', label: 'OPY Comunidades' },
   eventos: { icon: '📅', label: 'OPY Eventos' },
   empregos: { icon: '💼', label: 'OPY Empregos' },
+  coleta: { icon: '🤝', label: 'OPY Coleta' },
   mercado: { icon: '🛍️', label: 'Mercado' },
   momentos: { icon: '🎬', label: 'MOMENTOS' },
   decisoes: { icon: '⚖️', label: 'Decisões' },
@@ -27,15 +29,16 @@ const tabMeta = {
   comunicados: { icon: '📢', label: 'Comunicados' },
   registro: { icon: '📜', label: 'Registro' },
   midia: { icon: '🎨', label: 'Reações e figurinhas' },
+  sons: { icon: '🔊', label: 'Sons e Áudios' },
   branding: { icon: '🔐', label: 'Cadastro e login' },
   traducoes: { icon: '🌎', label: 'Traduções' },
   desenvolvimento: { icon: '🛠️', label: 'Desenvolvimento' }
 };
 const navGroups = [
-  { id: 'principal', title: 'Principal', items: ['visao', 'pendencias'] },
-  { id: 'ecossistema', title: 'Ecossistema Opy', items: ['opy-paginas', 'opy-blogs', 'comunidades', 'eventos', 'empregos', 'mercado', 'momentos'] },
+  { id: 'principal', title: 'Principal', items: ['visao', 'pendencias', 'organizacao'] },
+  { id: 'ecossistema', title: 'Ecossistema Opy', items: ['opy-paginas', 'opy-blogs', 'comunidades', 'eventos', 'empregos', 'coleta', 'mercado', 'momentos'] },
   { id: 'moderacao', title: 'Moderação & Pessoas', items: ['decisoes', 'alertas', 'pessoas', 'conteudo', 'comunicados', 'registro'] },
-  { id: 'sistema', title: 'Identidade & Sistema', items: ['midia', 'branding', 'traducoes', 'desenvolvimento'] }
+  { id: 'sistema', title: 'Identidade & Sistema', items: ['midia', 'sons', 'branding', 'traducoes', 'desenvolvimento'] }
 ];
 // Painel de traduções (GET /api/community?view=i18n). Quem só traduz entra direto nele.
 let idata = null, ilang = '', ifilter = 'faltando', iquery = '', ipage = 0, translatorOnly = false;
@@ -708,31 +711,90 @@ views.midia = function () {
   const reactCard = el('section', undefined, 'adm-card'), stickCard = el('section', undefined, 'adm-card');
   box.append(reactCard, stickCard);
   const run = async (fn, ok) => { try { await fn(); toast(ok); await paint(); } catch (e) { toast(e.message, true); } };
+  let selectedEmojiCat = 'Todas';
   async function paint() {
     const [ex, st] = await Promise.all([getx('view=extras'), getx('view=stickers&all=1')]);
+    const emojiCats = ex.emojiCategories || ['Etnias', 'Pessoas', 'Natureza', 'Comida', 'Atividades', 'Viagens', 'Objetos', 'Símbolos', 'Bandeiras'];
     const items = (ex.reactions || []).slice().sort((a, b) => a.order - b.order);
     const active = items.filter(r => r.active).length;
-    const h = el('h2', 'Ícones de reação (curtir)'); const p = el('p', `Aparecem na bandeja ao segurar ou passar o mouse no Curtir. Até 6 ativos (agora ${active}). SVG ou PNG de até 512 KB; o SVG é limpo antes de salvar.`, 'adm-muted');
-    const list = el('ol', undefined, 'adm-react-list');
-    items.forEach((r, i) => {
-      const li = el('li'); const thumb = el('span', undefined, 'adm-react-thumb');
-      if (r.mediaId) { const im = el('img'); im.src = '/api/media?id=' + r.mediaId; im.alt = ''; im.width = 32; im.height = 32; thumb.append(im); } else thumb.textContent = BUILTIN_GLYPH[r.id] || '⭐';
-      const name = el('input'); name.value = r.label; name.maxLength = 24; name.setAttribute('aria-label', 'Nome do ícone ' + r.label);
-      name.onchange = () => run(() => post({ action: 'reaction_save', id: r.id, label: name.value }), 'Nome salvo.');
-      const on = el('input'); on.type = 'checkbox'; on.checked = r.active; const lab = el('label', undefined, 'adm-check'); lab.append(on, document.createTextNode(' Ativo'));
-      on.onchange = () => run(() => post({ action: 'reaction_save', id: r.id, label: name.value, active: on.checked }), on.checked ? 'Ícone ativado.' : 'Ícone desativado.').then(() => {}, () => {});
-      const move = dir => () => { const ids = items.map(x => x.id); const j = i + dir; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; run(() => post({ action: 'reaction_reorder', ids }), 'Ordem salva.'); };
-      const up = btn('↑', move(-1)); up.setAttribute('aria-label', 'Subir ' + r.label); const down = btn('↓', move(1)); down.setAttribute('aria-label', 'Descer ' + r.label);
-      li.append(thumb, name, lab, up, down);
-      if (!r.builtin) { const del = btn('Apagar', () => { if (confirm('Apagar este ícone? Quem reagiu com ele passa a ter a reação Curti.')) run(() => post({ action: 'reaction_delete', id: r.id }), 'Ícone apagado.'); }); li.append(del); }
-      list.append(li);
-    });
-    const form = el('form', undefined, 'adm-inline-form');
-    const label = el('input'); label.placeholder = 'Nome (ex.: Força)'; label.maxLength = 24; label.required = true; label.setAttribute('aria-label', 'Nome do novo ícone');
-    const file = el('input'); file.type = 'file'; file.accept = '.svg,image/svg+xml,image/png,image/webp,image/gif'; file.required = true; file.setAttribute('aria-label', 'Arquivo do ícone');
-    form.append(label, file, btn('Adicionar ícone', () => {}, 'adm-primary')); form.lastChild.type = 'submit';
-    form.onsubmit = e => { e.preventDefault(); run(async () => post({ action: 'reaction_save', label: label.value, ...(await fileBody(file.files[0])) }), 'Ícone adicionado (inativo até você ativar).'); };
-    reactCard.replaceChildren(h, p, list, form);
+    const h = el('h2', 'Ícones de reação e emojis por categoria'); const p = el('p', `Escolha a categoria onde deseja cadastrar ou organizar cada emoji (${active} ativo(s) · ${items.length} total). SVG, PNG, WebP ou GIF de até 512 KB.`, 'adm-muted');
+    const byCat = new Map(emojiCats.map(c => [c, []]));
+    for (const r of items) {
+      const c = emojiCats.includes(r.category) ? r.category : 'Etnias';
+      byCat.get(c).push(r);
+    }
+    if (selectedEmojiCat !== 'Todas' && !emojiCats.includes(selectedEmojiCat)) selectedEmojiCat = 'Todas';
+    const tabsBar = el('div', undefined, 'adm-emoji-tabs');
+    tabsBar.setAttribute('role', 'group');
+    tabsBar.setAttribute('aria-label', 'Filtrar emojis por categoria');
+    const addTab = (catName, count) => {
+      const b = el('button', `${catName} (${count})`, 'adm-emoji-tab');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(selectedEmojiCat === catName));
+      b.onclick = () => { selectedEmojiCat = catName; paint(); };
+      tabsBar.append(b);
+    };
+    addTab('Todas', items.length);
+    for (const c of emojiCats) addTab(c, byCat.get(c).length);
+    const catsWrap = el('div', undefined, 'adm-emoji-cats');
+    const catsToShow = selectedEmojiCat === 'Todas' ? emojiCats : [selectedEmojiCat];
+    for (const cat of catsToShow) {
+      const catItems = byCat.get(cat) || [];
+      const catActive = catItems.filter(r => r.active).length;
+      const sec = el('section', undefined, 'adm-emoji-cat');
+      sec.dataset.emojiCat = cat;
+      const head = el('div', undefined, 'adm-emoji-cat-head');
+      head.append(el('h3', cat), el('span', catItems.length ? `${catActive} ativo(s) · ${catItems.length} total` : 'Em aberto · 0 emojis', 'adm-emoji-badge'));
+      sec.append(head);
+      if (catItems.length) {
+        const list = el('ol', undefined, 'adm-react-list');
+        catItems.forEach((r, ci) => {
+          const li = el('li'); const thumb = el('span', undefined, 'adm-react-thumb');
+          if (r.mediaId || r.assetUrl) { const im = el('img'); im.src = r.mediaId ? '/api/media?id=' + r.mediaId : r.assetUrl; im.alt = ''; im.width = 32; im.height = 32; thumb.append(im); } else thumb.textContent = BUILTIN_GLYPH[r.id] || '⭐';
+          const name = el('input'); name.value = r.label; name.maxLength = 24; name.setAttribute('aria-label', 'Nome do ícone ' + r.label);
+          const catSel = el('select'); catSel.setAttribute('aria-label', 'Categoria do emoji ' + r.label); emojiCats.forEach(c => catSel.append(new Option(c, c))); catSel.value = cat;
+          name.onchange = () => run(() => post({ action: 'reaction_save', id: r.id, label: name.value, category: catSel.value }), 'Nome salvo.');
+          catSel.onchange = () => run(() => post({ action: 'reaction_save', id: r.id, label: name.value, category: catSel.value }), `Movido para ${catSel.value}.`);
+          const on = el('input'); on.type = 'checkbox'; on.checked = r.active; const lab = el('label', undefined, 'adm-check'); lab.append(on, document.createTextNode(' Ativo'));
+          on.onchange = () => run(() => post({ action: 'reaction_save', id: r.id, label: name.value, category: catSel.value, active: on.checked }), on.checked ? 'Ícone ativado.' : 'Ícone desativado.').then(() => {}, () => {});
+          const move = dir => () => {
+            const partner = catItems[ci + dir]; if (!partner) return;
+            const ids = items.map(x => x.id);
+            const i1 = ids.indexOf(r.id), i2 = ids.indexOf(partner.id);
+            if (i1 < 0 || i2 < 0) return;
+            [ids[i1], ids[i2]] = [ids[i2], ids[i1]];
+            run(() => post({ action: 'reaction_reorder', ids }), 'Ordem salva.');
+          };
+          const up = btn('↑', move(-1)); up.setAttribute('aria-label', 'Subir ' + r.label); const down = btn('↓', move(1)); down.setAttribute('aria-label', 'Descer ' + r.label);
+          li.append(thumb, name, catSel, lab, up, down);
+          if (!r.builtin) { const del = btn('Apagar', () => { if (confirm('Apagar este ícone? Quem reagiu com ele passa a ter a reação Curti.')) run(() => post({ action: 'reaction_delete', id: r.id }), 'Ícone apagado.'); }); li.append(del); }
+          list.append(li);
+        });
+        sec.append(list);
+      } else {
+        sec.append(el('p', `Nenhum emoji cadastrado em ${cat} ainda. Envie abaixo para adicionar direto nesta categoria.`, 'adm-empty'));
+      }
+      const form = el('form', undefined, 'adm-inline-form');
+      const label = el('input'); label.placeholder = `Nome (opcional se enviar vários)`; label.maxLength = 24; label.setAttribute('aria-label', `Nome do novo emoji em ${cat}`);
+      const file = el('input'); file.type = 'file'; file.multiple = true; file.accept = '.svg,image/svg+xml,image/png,image/webp,image/gif'; file.required = true; file.setAttribute('aria-label', `Arquivos de emoji em ${cat}`);
+      const actOn = el('input'); actOn.type = 'checkbox'; actOn.checked = true;
+      const actLab = el('label', undefined, 'adm-check'); actLab.append(actOn, document.createTextNode(' Ativar ao enviar'));
+      const addBtn = btn(`Adicionar em ${cat}`, () => {}, 'adm-primary'); addBtn.type = 'submit';
+      form.append(label, file, actLab, addBtn);
+      form.onsubmit = e => {
+        e.preventDefault();
+        run(async () => {
+          const files = [...file.files];
+          for (const f of files) {
+            const nm = (files.length > 1 || !label.value.trim()) ? f.name.replace(/\.[^.]+$/, '').slice(0, 24) : label.value.trim();
+            await post({ action: 'reaction_save', label: nm || cat, category: cat, active: actOn.checked, ...(await fileBody(f)) });
+          }
+        }, `Emoji(s) adicionado(s) em ${cat}.`);
+      };
+      sec.append(form);
+      catsWrap.append(sec);
+    }
+    reactCard.replaceChildren(h, p, tabsBar, catsWrap);
     // figurinhas
     const h2 = el('h2', 'Figurinhas'); const p2 = el('p', 'Pacotes por categoria. Aparecem no botão de figurinhas dos comentários e do chat. PNG, WebP, GIF ou SVG de até 512 KB (PNG com fundo transparente).', 'adm-muted');
     const packForm = el('form', undefined, 'adm-inline-form');
@@ -745,9 +807,10 @@ views.midia = function () {
       const c = el('div', undefined, 'adm-pack'); const head = el('div', undefined, 'adm-pack-head'); head.append(el('strong', pack.name), el('small', pack.category, 'adm-muted'));
       const on = el('input'); on.type = 'checkbox'; on.checked = pack.active; const lab = el('label', undefined, 'adm-check'); lab.append(on, document.createTextNode(' Ativo'));
       on.onchange = () => run(() => post({ action: 'sticker_pack_save', id: pack.id, name: pack.name, category: pack.category, active: on.checked }), 'Pacote atualizado.');
-      head.append(lab, btn('Apagar pacote', () => { if (confirm('Apagar o pacote e as figurinhas dele?')) run(() => post({ action: 'sticker_pack_delete', id: pack.id }), 'Pacote apagado.'); }));
+      head.append(lab);
+      if (!pack.builtin) head.append(btn('Apagar pacote', () => { if (confirm('Apagar o pacote e as figurinhas dele?')) run(() => post({ action: 'sticker_pack_delete', id: pack.id }), 'Pacote apagado.'); }));
       const grid = el('div', undefined, 'adm-sticker-grid');
-      pack.items.forEach(it => { const f = el('figure'); const im = el('img'); im.src = '/api/media?id=' + it.mediaId; im.alt = it.name; im.width = 64; im.height = 64; const x = btn('Remover', () => run(() => post({ action: 'sticker_delete', id: it.id }), 'Figurinha removida.')); x.setAttribute('aria-label', 'Remover figurinha ' + it.name); f.append(im, el('figcaption', it.name), x); grid.append(f); });
+      pack.items.forEach(it => { const f = el('figure'); const im = el('img'); im.src = it.assetUrl || ('/api/media?id=' + it.mediaId); im.alt = it.name; im.width = 64; im.height = 64; f.append(im, el('figcaption', it.name)); if (!pack.builtin) { const x = btn('Remover', () => run(() => post({ action: 'sticker_delete', id: it.id }), 'Figurinha removida.')); x.setAttribute('aria-label', 'Remover figurinha ' + it.name); f.append(x); } grid.append(f); });
       const add = el('form', undefined, 'adm-inline-form'); const nm = el('input'); nm.placeholder = 'Nome'; nm.maxLength = 40; nm.setAttribute('aria-label', 'Nome da figurinha'); const fl = el('input'); fl.type = 'file'; fl.multiple = true; fl.accept = '.svg,image/svg+xml,image/png,image/webp,image/gif'; fl.required = true; fl.setAttribute('aria-label', 'Arquivos das figurinhas');
       add.append(nm, fl, btn('Adicionar', () => {}, 'adm-primary')); add.lastChild.type = 'submit';
       add.onsubmit = e => { e.preventDefault(); run(async () => { for (const file of fl.files) await post({ action: 'sticker_add', packId: pack.id, name: (fl.files.length > 1 || !nm.value) ? file.name.replace(/\.[^.]+$/, '') : nm.value, ...(await fileBody(file)) }); }, 'Figurinhas enviadas.'); };
@@ -1016,6 +1079,18 @@ views.empregos = function () {
   if (typeof window.OpyAdminJobsView !== 'function') return el('p', 'Carregando OPY Empregos…', 'adm-muted');
   return window.OpyAdminJobsView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
 };
+views.coleta = function () {
+  if (typeof window.OpyAdminColetaView !== 'function') return el('p', 'Carregando OPY Coleta…', 'adm-muted');
+  return window.OpyAdminColetaView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
+};
+views.organizacao = function () {
+  if (typeof window.OpyAdminOrgView !== 'function') return el('p', 'Carregando Organização Etnias…', 'adm-muted');
+  return window.OpyAdminOrgView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
+};
+views.sons = function () {
+  if (typeof window.OpyAdminSoundsView !== 'function') return el('p', 'Carregando Gerenciador de Sons…', 'adm-muted');
+  return window.OpyAdminSoundsView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
+};
 function go(next) { tab = next; drawerOpen = false; history.replaceState(null, '', '#' + next); render(); root.querySelector('.adm-main')?.focus(); }
 function render() {
   if (!data) return;
@@ -1028,6 +1103,7 @@ function render() {
   const mkPending = (data.marketAdmin?.kpis?.storesPending || 0) + (data.marketAdmin?.kpis?.storesCorrection || 0) + (data.marketAdmin?.kpis?.commissionsPending || 0);
   const evPending = (data.eventsAdmin?.overview?.pendingApproval || 0) + (data.eventsAdmin?.overview?.openReports || 0);
   const jbPending = (data.jobsAdmin?.overview?.pendingApproval || 0) + (data.jobsAdmin?.overview?.rhPending || 0) + (data.jobsAdmin?.overview?.openReports || 0);
+  const colPending = (data.coletaAdmin?.overview?.pendingApproval || 0) + (data.coletaAdmin?.overview?.pendingAccountability || 0) + (data.coletaAdmin?.overview?.pendingPayouts || 0) + (data.coletaAdmin?.overview?.pendingRefunds || 0) + (data.coletaAdmin?.overview?.openReports || 0);
   const badgeFor = id => id === 'pendencias' ? (data.pendingSummary?.total || 0)
     : id === 'alertas' ? (data.openAlerts || 0)
     : id === 'opy-paginas' ? opyPending
@@ -1035,12 +1111,13 @@ function render() {
     : id === 'comunidades' ? commPending
     : id === 'eventos' ? evPending
     : id === 'empregos' ? jbPending
+    : id === 'coleta' ? colPending
     : id === 'momentos' ? (data.momentosAdmin?.overview?.reportedMoments || 0)
     : id === 'mercado' ? mkPending : 0;
   const visibleIds = new Set(
     (translatorOnly ? tabs.filter(x => x[0] === 'traducoes')
       : marketOnly ? tabs.filter(x => x[0] === 'mercado')
-      : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding) && (x[0] !== 'mercado' || data.marketAdmin) && (x[0] !== 'momentos' || data.momentosAdmin) && (x[0] !== 'eventos' || data.eventsAdmin) && (x[0] !== 'empregos' || data.jobsAdmin))
+      : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding) && (x[0] !== 'mercado' || data.marketAdmin) && (x[0] !== 'momentos' || data.momentosAdmin) && (x[0] !== 'eventos' || data.eventsAdmin) && (x[0] !== 'empregos' || data.jobsAdmin) && (x[0] !== 'coleta' || data.coletaAdmin) && (x[0] !== 'organizacao' || data.organization) && (x[0] !== 'sons' || data.soundsAdmin))
     ).map(x => x[0])
   );
 

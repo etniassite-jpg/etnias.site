@@ -11,7 +11,7 @@ import { activeMarketCategories, ensureMarketConfig, isStoreCommerciallyApproved
 
 export const marketActions = ['market_save', 'market_delete', 'market_review'];
 export const MARKET_CATEGORIES = ['Artesanato', 'Arte e grafismo', 'Alimentos', 'Livros e música', 'Serviços', 'Outros'];
-export const MAX_MARKET_PHOTOS = 4;
+export const MAX_MARKET_PHOTOS = 5;
 const MAX_LISTINGS = 2000, MAX_PER_SELLER = 30;
 function fail(status, message) { throw Object.assign(new Error(message), { status }); }
 function text(value, max, label, required = true) {
@@ -51,8 +51,10 @@ function findVisible(state, me, id) {
 // Cartões da lista, no formato das áreas do 1.0 (o cliente usa o mesmo renderizador).
 export function marketList(state, me) {
   return listOf(state).filter(x => visible(state, me, x)).map(x => ({
-    id: x.id, member: true, title: x.title, excerpt: x.description.replace(/\s+/g, ' ').slice(0, 180), description: x.description, category: x.category, price: x.price, location: x.location,
-    images: x.photos.map(photoUrl), createdAt: x.createdAt, author: person(state, x.sellerId), page: pageBadge(state, x), rating: rating(x)
+    id: x.id, member: true, title: x.title, excerpt: x.description.replace(/\s+/g, ' ').slice(0, 180), description: x.description, category: x.category, price: x.price,
+    priceCents: x.priceCents || 0, promoPriceCents: x.promoPriceCents || 0, promoPrice: x.promoPrice || '',
+    available: x.available !== false && (x.stock === undefined || x.stock > 0), stock: x.stock ?? 10, extraInfo: x.extraInfo || '',
+    location: x.location, images: x.photos.map(photoUrl), createdAt: x.createdAt, author: person(state, x.sellerId), page: pageBadge(state, x), rating: rating(x)
   }));
 }
 export function marketDetail(state, me, id) {
@@ -61,7 +63,13 @@ export function marketDetail(state, me, id) {
   const reviews = Object.entries(x.reviews || {}).filter(([who]) => profileAccess(state, me.id, who) !== 'none')
     .map(([who, r]) => ({ ...person(state, who), stars: r.stars, text: r.text, at: r.at, own: who === me.id })).filter(r => r.key).sort((a, b) => b.at - a.at);
   return {
-    item: { id: x.id, member: true, title: x.title, description: x.description, price: x.price, category: x.category, location: x.location, pageId: x.pageId || '', page: pageBadge(state, x), images: x.photos.map(photoUrl), photoIds: own ? x.photos.map(m => m.id) : [], createdAt: x.createdAt, updatedAt: x.updatedAt },
+    item: {
+      id: x.id, member: true, title: x.title, description: x.description, price: x.price,
+      priceCents: x.priceCents || 0, promoPriceCents: x.promoPriceCents || 0, promoPrice: x.promoPrice || '',
+      available: x.available !== false && (x.stock === undefined || x.stock > 0), stock: x.stock ?? 10, extraInfo: x.extraInfo || '',
+      category: x.category, location: x.location, pageId: x.pageId || '', page: pageBadge(state, x),
+      images: x.photos.map(photoUrl), photoIds: own ? x.photos.map(m => m.id) : [], createdAt: x.createdAt, updatedAt: x.updatedAt
+    },
     author: person(state, x.sellerId), own, canRemove: own || isStaff(me), rating: rating(x), reviews, myReview: x.reviews?.[me.id] || null, categoriesFixed: MARKET_CATEGORIES
   };
 }
@@ -81,8 +89,9 @@ export function marketAction(state, me, body, uploads = []) {
     const category = String(body.category || '');
     if (!allowedCategories.has(category)) fail(400, 'Escolha uma categoria da lista.');
     if (body.keepPhotos != null && !Array.isArray(body.keepPhotos)) fail(400, 'Confira as fotos do anúncio.');
-    const kept = editing ? editing.photos.filter(m => (body.keepPhotos || []).includes(m.id)) : [];
-    if (kept.length + uploads.length > MAX_MARKET_PHOTOS) fail(400, `Escolha até ${MAX_MARKET_PHOTOS} fotos por anúncio.`);
+    const keptMap = editing ? new Map(editing.photos.map(m => [m.id, m])) : new Map();
+    const kept = editing ? (body.keepPhotos || []).map(id => keptMap.get(id)).filter(Boolean) : [];
+    if (kept.length + uploads.length > MAX_MARKET_PHOTOS) fail(400, `Escolha até ${MAX_MARKET_PHOTOS} fotos por produto.`);
     let pageId = editing?.pageId || '';
     if (body.pageId !== undefined) {
       const pid = String(body.pageId || '').trim();
@@ -101,7 +110,18 @@ export function marketAction(state, me, body, uploads = []) {
     }
     const cfgSettings = ensureMarketConfig(state).settings;
     const rawPriceCents = body.priceCents !== undefined ? Math.max(0, Math.round(Number(body.priceCents) || 0)) : undefined;
+    const rawPromoCents = body.promoPriceCents !== undefined ? Math.max(0, Math.round(Number(body.promoPriceCents) || 0)) : (editing?.promoPriceCents ?? 0);
+    const effectiveBase = rawPriceCents ?? editing?.priceCents ?? 0;
+    const promoPriceCents = rawPromoCents > 0 && (!effectiveBase || rawPromoCents < effectiveBase) ? rawPromoCents : 0;
+    const promoPrice = promoPriceCents > 0 ? `R$ ${(promoPriceCents / 100).toFixed(2).replace('.', ',')}` : '';
+    const available = body.available !== undefined ? !!body.available : (editing?.available ?? true);
+    const extraInfo = body.extraInfo !== undefined ? text(body.extraInfo, 1000, 'informações adicionais', false) : (editing?.extraInfo ?? '');
     const stock = body.stock !== undefined ? Math.max(0, Math.min(99999, Math.trunc(Number(body.stock) || 0))) : (editing?.stock ?? 10);
+    let combinedPhotos = [...kept, ...uploads.map(u => ({ id: u.id, kind: u.kind, name: u.name }))];
+    if (Number.isInteger(body.mainIndex) && body.mainIndex > 0 && body.mainIndex < combinedPhotos.length) {
+      const [main] = combinedPhotos.splice(body.mainIndex, 1);
+      combinedPhotos.unshift(main);
+    }
     let commissionPct = editing?.commissionPct ?? 0;
     let commissionStatus = editing?.commissionStatus ?? (commissionPct > 0 ? 'pendente' : 'nenhuma');
     if (body.commissionPct !== undefined && body.commissionPct !== '' && body.commissionPct !== null) {
@@ -115,9 +135,10 @@ export function marketAction(state, me, body, uploads = []) {
     const fields = {
       title: text(body.title, 100, 'título'), description: text(body.description, 2000, 'descrição'), price: priceLabel,
       ...(rawPriceCents !== undefined ? { priceCents: rawPriceCents } : {}),
+      promoPriceCents, promoPrice, available, extraInfo,
       stock, commissionPct, commissionStatus,
       category, location: text(body.location, 80, 'cidade/UF', false), ...(pageId ? { pageId } : { pageId: '' }),
-      photos: [...kept, ...uploads.map(u => ({ id: u.id, kind: u.kind, name: u.name }))]
+      photos: combinedPhotos
     };
     const now = Date.now();
     if (editing) {

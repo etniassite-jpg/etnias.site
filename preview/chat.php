@@ -15,11 +15,11 @@ $chatIcon = function ($name) {
 ?><section id="chat-workspace" class="chat-workspace" data-mobile-view="list" aria-labelledby="chat-title">
  <div class="chat-messenger">
   <aside class="chat-sidebar" aria-label="Conversas e pessoas">
-   <header class="chat-title-row"><h1 id="chat-title">Mensagens</h1><span class="chat-title-actions"><button id="chat-new-group" type="button" class="chat-icon-btn" aria-label="Novo grupo" title="Novo grupo"><?php echo $chatIcon('group'); ?></button><button id="chat-new" type="button" class="chat-icon-btn" aria-label="Nova mensagem" title="Nova mensagem"><?php echo $chatIcon('edit'); ?></button></span></header>
+   <header class="chat-title-row"><h1 id="chat-title">Mensagens</h1><span class="chat-title-actions"><button id="chat-main-btn" type="button" class="chat-icon-btn" aria-label="Mensagens principais" title="Mensagens principais"><?php echo $chatIcon('chat'); ?></button><button id="chat-new-group" type="button" class="chat-icon-btn" aria-label="Novo grupo" title="Novo grupo"><?php echo $chatIcon('group'); ?></button><button id="chat-new" type="button" class="chat-icon-btn" aria-label="Nova mensagem" title="Nova mensagem"><?php echo $chatIcon('edit'); ?></button></span></header>
    <label for="chat-find" class="opy-sr-only">Buscar nas suas conversas</label>
    <div class="chat-search-pill"><?php echo $chatIcon('search'); ?><input type="search" id="chat-find" placeholder="Buscar nas conversas" maxlength="100"></div>
    <p class="chat-privacy">Só participantes leem as conversas. A plataforma guarda as mensagens, sem criptografia de ponta a ponta.</p>
-   <div class="chat-tabs" role="group" aria-label="Caixas de mensagens"><button type="button" data-box="main" aria-pressed="true">Principal</button><button type="button" data-box="requests" aria-pressed="false">Solicitações <span id="chat-requests-count" class="chat-unread" hidden></span></button></div>
+   <div class="chat-tabs" role="group" aria-label="Caixas de mensagens"><button type="button" data-box="main" aria-pressed="true">Principal</button><button type="button" data-box="groups" aria-pressed="false">Grupos <span id="chat-groups-count" class="chat-unread" hidden></span></button><button type="button" data-box="requests" aria-pressed="false">Solicitações <span id="chat-requests-count" class="chat-unread" hidden></span></button></div>
    <div id="chat-invitations"></div>
    <ul id="chat-list" class="chat-people"></ul>
    <label class="chat-archive-toggle"><input type="checkbox" id="chat-archives"> Mostrar arquivadas</label>

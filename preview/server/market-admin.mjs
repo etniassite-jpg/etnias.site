@@ -469,7 +469,9 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
         }
         const stock = Number.isInteger(prod.stock) ? prod.stock : 10;
         if (item.qty > stock) fail(409, `Estoque insuficiente para "${prod.title}" (${stock} disponível).`);
-        const unitCents = Number(prod.priceCents) || parsePriceCents(prod.price);
+        const baseCents = Number(prod.priceCents) || parsePriceCents(prod.price);
+        const promoCents = Number(prod.promoPriceCents || 0);
+        const unitCents = promoCents > 0 && (!baseCents || promoCents < baseCents) ? promoCents : baseCents;
         if (!unitCents) fail(400, `O produto "${prod.title}" possui preço "a combinar" e deve ser negociado pelo chat com a loja.`);
 
         const storeKey = prod.pageId || `seller:${prod.sellerId}`;
@@ -979,6 +981,10 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     const pg = m.pageId ? pages.find(p => p.id === m.pageId) : null;
     const seller = byAcc.get(m.sellerId);
     const priceCents = Number(m.priceCents) || parsePriceCents(m.price);
+    const promoPriceCents = Number(m.promoPriceCents || 0);
+    const effectivePriceCents = promoPriceCents > 0 && (!priceCents || promoPriceCents < priceCents) ? promoPriceCents : priceCents;
+    const stock = Number.isInteger(m.stock) ? m.stock : 10;
+    const available = m.available !== false && stock > 0;
     return {
       id: m.id,
       title: m.title,
@@ -987,11 +993,17 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
       category: m.category,
       price: m.price || (priceCents ? moneyLabel(priceCents) : 'A combinar'),
       priceCents,
-      stock: Number.isInteger(m.stock) ? m.stock : 10,
+      promoPriceCents,
+      promoPrice: promoPriceCents > 0 ? (m.promoPrice || moneyLabel(promoPriceCents)) : '',
+      effectivePriceCents,
+      available,
+      stock,
+      extraInfo: m.extraInfo || '',
       location: m.location || '',
       images: (m.photos || []).map(ph => `/api/media?id=${ph.id}`),
       pageId: m.pageId || '',
       storeName: pg?.name || '',
+      storeHref: pg ? `/paginas/?p=${encodeURIComponent(pg.id)}` : '',
       sellerKey: `id:${m.sellerId}`,
       sellerName: seller?.name || 'Membro',
       commissionPct: m.commissionStatus === 'aprovada' ? Number(m.commissionPct || 0) : 0,
@@ -1005,7 +1017,7 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
   const cart = cartRaw.map(ci => {
     const pr = catalog.find(x => x.id === ci.productId);
     if (!pr) return null;
-    return { ...ci, product: pr, lineCents: (pr.priceCents || 0) * ci.qty, lineFormatted: pr.priceCents ? moneyLabel(pr.priceCents * ci.qty) : 'A combinar' };
+    return { ...ci, product: pr, lineCents: (pr.effectivePriceCents || pr.priceCents || 0) * ci.qty, lineFormatted: (pr.effectivePriceCents || pr.priceCents) ? moneyLabel((pr.effectivePriceCents || pr.priceCents) * ci.qty) : 'A combinar' };
   }).filter(Boolean);
 
   const orders = (state.marketOrders || []).filter(o => o.buyerId === me.id).slice().reverse().map(o => ({
@@ -1026,10 +1038,12 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     orders: (state.marketOrders || []).filter(o => o.pageId === pg.id).slice().reverse().map(o => ({ ...o, statusLabel: ORDER_STATUS_LABELS[o.status] || o.status })),
     campaigns: (state.marketCampaigns || []).filter(c => c.pageId === pg.id).slice().reverse(),
     products: (state.market || []).filter(m => m.pageId === pg.id).map(m => ({
-      id: m.id, title: m.title, price: m.price, priceCents: Number(m.priceCents) || parsePriceCents(m.price),
+      id: m.id, title: m.title, description: m.description, price: m.price, priceCents: Number(m.priceCents) || parsePriceCents(m.price),
+      promoPriceCents: Number(m.promoPriceCents || 0), available: m.available !== false, extraInfo: m.extraInfo || '', location: m.location || '',
       stock: Number.isInteger(m.stock) ? m.stock : 10, category: m.category,
       commissionPct: Number(m.commissionPct || 0), commissionStatus: m.commissionStatus || 'nenhuma',
-      suspended: m.suspended || null, image: m.photos?.[0] ? `/api/media?id=${m.photos[0].id}` : ''
+      suspended: m.suspended || null, image: m.photos?.[0] ? `/api/media?id=${m.photos[0].id}` : '',
+      photos: (m.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}` }))
     }))
   }));
 

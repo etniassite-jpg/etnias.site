@@ -9,8 +9,9 @@ import { newSecret, otpauthUri, verifyCode, newBackupCodes } from './totp.mjs';
 import { COUNTRIES, legacyPhoneToE164, maskEmail, maskPhone, normalizePhone, validCountry } from './phone.mjs';
 import { pageRole } from './pages.mjs';
 import { conexaoPrefsOf, profilePhotosOf, conexaoFavoritesFor, CONEXAO_INTERESTS, CONEXAO_GOALS } from './conexao.mjs';
+import { soundPrefsOf, SOUND_PREF_KEYS } from './sounds.mjs';
 
-export const accountActions = ['video_prefs', 'privacy_update', 'session_revoke', 'sessions_revoke_others', 'follower_remove', 'block_set', 'mute_set', 'account_deactivate', 'account_delete_request', 'data_export', 'consent_update', 'contact_verify_request', 'contact_verify_confirm', 'follow_request_accept', 'follow_request_decline', 'notify_prefs', 'totp_setup', 'totp_enable', 'totp_disable', 'totp_recovery_regenerate', 'contact_update', 'language_prefs_update'];
+export const accountActions = ['video_prefs', 'privacy_update', 'session_revoke', 'sessions_revoke_others', 'follower_remove', 'block_set', 'mute_set', 'account_deactivate', 'account_delete_request', 'data_export', 'consent_update', 'contact_verify_request', 'contact_verify_confirm', 'follow_request_accept', 'follow_request_decline', 'notify_prefs', 'sound_prefs', 'totp_setup', 'totp_enable', 'totp_disable', 'totp_recovery_regenerate', 'contact_update', 'language_prefs_update'];
 export const DELETION_GRACE_DAYS = GRACE;
 const DAY = 864e5;
 const keyOf = id => `id:${id}`;
@@ -68,11 +69,19 @@ const PRIVACY = { profile: ['public', 'friends'], messages: ['everyone', 'friend
 export function privacyOf(account) {
   return Object.fromEntries(Object.entries(PRIVACY).map(([k, opts]) => [k, opts.includes(account?.privacy?.[k]) ? account.privacy[k] : opts[0]]));
 }
-// Avisos que a pessoa pode desligar (no Maracá e no celular). Segurança e convites sempre chegam.
-export const NOTIFY = ['comments', 'reactions', 'mentions', 'follows', 'friends', 'stories', 'lives'];
-const NOTIFY_KIND = { comment: 'comments', reply: 'comments', react: 'reactions', mention: 'mentions', follow: 'follows', follow_request: 'follows', friend: 'friends', live: 'lives', live_invite: 'lives' };
-const NOTIFY_TAG = [['mention-', 'mentions'], ['react-', 'reactions'], ['post-', 'comments'], ['follow', 'follows'], ['friend-', 'friends'], ['story-', 'stories'], ['live', 'lives']];
-export const notifyPrefsOf = account => Object.fromEntries(NOTIFY.map(k => [k, account?.notifyPrefs?.[k] !== false]));
+// Avisos que a pessoa pode desligar (no Maracá e no celular). Segurança e convites de comunidade sempre chegam.
+export const NOTIFY = ['platform', 'comments', 'replies', 'reactions', 'mentions', 'follows', 'friends', 'stories', 'live_invites', 'lives'];
+const NOTIFY_KIND = { platform: 'platform', comment: 'comments', reply: 'replies', react: 'reactions', mention: 'mentions', follow: 'follows', follow_request: 'follows', friend: 'friends', story_react: 'stories', live_invite: 'live_invites', live: 'lives' };
+const NOTIFY_TAG = [['mention-', 'mentions'], ['react-', 'reactions'], ['post-', 'comments'], ['follow', 'follows'], ['friend-', 'friends'], ['story-', 'stories'], ['live-invite', 'live_invites'], ['live', 'lives']];
+export const notifyPrefsOf = account => {
+  const p = account?.notifyPrefs || {};
+  return Object.fromEntries(NOTIFY.map(k => {
+    if (k in p) return [k, p[k] !== false];
+    if (k === 'replies' && 'comments' in p) return [k, p.comments !== false];
+    if (k === 'live_invites' && 'lives' in p) return [k, p.lives !== false];
+    return [k, true];
+  }));
+};
 export const wantsNotice = (account, kind) => !NOTIFY_KIND[kind] || notifyPrefsOf(account)[NOTIFY_KIND[kind]];
 // Push: a categoria vem do tag do aviso (menções usam o tag do post, então quem chama informa).
 export function wantsPush(account, tag, category) {
@@ -123,6 +132,7 @@ export function accountView(state, account, currentSessionId, now = Date.now()) 
     privacy: privacyOf(account),
     followRequests: (state.followRequests?.[key] || []).map(card).filter(Boolean),
     notifyPrefs: notifyPrefsOf(account),
+    soundPrefs: soundPrefsOf(account),
     twoFactor: account.totp?.enabledAt ? { enabled: true, backupLeft: (account.totp.backup || []).length } : { enabled: false },
     sessions: (account.sessions || []).filter(s => s.expiresAt > now).map(s => ({ id: s.id, device: s.device || 'Aparelho sem identificação', createdAt: s.createdAt || 0, expiresAt: s.expiresAt, current: s.id === currentSessionId }))
       .sort((a, b) => Number(b.current) - Number(a.current) || b.createdAt - a.createdAt),
@@ -297,6 +307,29 @@ export function accountAction(state, account, body, currentSessionId, now = Date
       const prefs = body.prefs && typeof body.prefs === 'object' ? body.prefs : null;
       if (!prefs || Object.entries(prefs).some(([k, v]) => !NOTIFY.includes(k) || typeof v !== 'boolean')) fail(400, 'Escolha quais avisos receber.');
       account.notifyPrefs = { ...notifyPrefsOf(account), ...prefs };
+      return {};
+    }
+    case 'sound_prefs': {
+      if (body.reset) {
+        delete account.soundPrefs;
+        return {};
+      }
+      const prefs = body.prefs && typeof body.prefs === 'object' ? body.prefs : null;
+      if (!prefs) fail(400, 'Preferências de som inválidas.');
+      const next = { ...soundPrefsOf(account) };
+      for (const [k, v] of Object.entries(prefs)) {
+        if (SOUND_PREF_KEYS.includes(k)) next[k] = !!v;
+        else if (k === 'masterVolume') {
+          const n = Number(v);
+          if (!Number.isFinite(n)) fail(400, 'Volume inválido.');
+          next.masterVolume = Math.max(0, Math.min(1, Math.round(n * 100) / 100));
+        } else if (k === 'preferredOpeningId') {
+          next.preferredOpeningId = String(v || '').slice(0, 80);
+        } else {
+          fail(400, 'Opção de som desconhecida.');
+        }
+      }
+      account.soundPrefs = next;
       return {};
     }
     case 'follow_request_accept': case 'follow_request_decline': {

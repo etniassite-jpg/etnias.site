@@ -55,16 +55,15 @@ test('localização: exige consentimento, guarda só cidade e UF e pode ser remo
   return assert.rejects(reverseGeocode(ana.id, 'x', '1'), e => e.status === 400);
 });
 
-test('reações: padrão com 5, só admin edita, no máximo 6 ativas, apagar migra para curtir', () => {
+test('reações: padrão com 37 (Maracá + 36 Etnias), só admin edita, apagar migra para curtir', () => {
   const { state, admin, ana } = fresh();
-  assert.equal(reactionSet(state).length, 5);
+  assert.equal(reactionSet(state).length, 37);
   rejects(() => extrasAction(state, ana, { action: 'reaction_save', label: 'x' }, { id: 'm' }), 403);
   extrasAction(state, admin, { action: 'reaction_save', label: 'Força', active: true }, { id: 'media-1' });
   const custom = reactionSet(state).at(-1);
-  assert.equal(reactionSet(state).length, 6); assert.equal(custom.mediaId, 'media-1');
-  rejects(() => extrasAction(state, admin, { action: 'reaction_save', label: 'Sétima', active: true }, { id: 'media-2' }), 409);
-  extrasAction(state, admin, { action: 'reaction_save', label: 'Sétima' }, { id: 'media-2' }); // criada inativa
-  assert.equal(reactionSet(state).length, 6);
+  assert.equal(reactionSet(state).length, 38); assert.equal(custom.mediaId, 'media-1');
+  extrasAction(state, admin, { action: 'reaction_save', label: 'Inativa' }, { id: 'media-2' }); // criada inativa
+  assert.equal(reactionSet(state).length, 38);
   extrasAction(state, admin, { action: 'reaction_reorder', ids: [custom.id, 'like'] });
   assert.equal(reactionSet(state)[0].id, custom.id);
   state.posts.push({ reactions: { [ana.id]: custom.id } });
@@ -75,16 +74,17 @@ test('reações: padrão com 5, só admin edita, no máximo 6 ativas, apagar mig
   assert.equal(reactionAllowed(state, 'inexistente', ''), false);
 });
 
-test('figurinhas: só admin cria pacote/figurinha; catálogo só mostra pacotes ativos', () => {
+test('figurinhas: só admin cria pacote/figurinha; catálogo inclui Emogismo e pacotes ativos', () => {
   const { state, admin, ana } = fresh();
   rejects(() => extrasAction(state, ana, { action: 'sticker_pack_save', name: 'x' }), 403);
   extrasAction(state, admin, { action: 'sticker_pack_save', name: 'Zé Monge', category: 'Zé Monge' });
   const pack = state.stickerPacks[0];
   extrasAction(state, admin, { action: 'sticker_add', packId: pack.id, name: 'Oi' }, { id: 'st-1' });
-  assert.equal(stickerCatalog(state).packs[0].items.length, 1);
+  assert.equal(stickerCatalog(state).packs[0].id, 'pack_emogismo_etnias');
+  assert.equal(stickerCatalog(state).packs[1].items.length, 1);
   assert.ok(stickerById(state, state.stickers[0].id));
   extrasAction(state, admin, { action: 'sticker_pack_save', id: pack.id, name: 'Zé Monge', category: 'Zé Monge', active: false });
-  assert.equal(stickerCatalog(state).packs.length, 0);
+  assert.equal(stickerCatalog(state).packs.length, 1);
   assert.equal(stickerById(state, state.stickers[0].id), undefined);
   rejects(() => extrasAction(state, admin, { action: 'sticker_add', packId: pack.id }, null), 400);
 });

@@ -32,6 +32,51 @@ function readFileDataUrl(file) {
   });
 }
 
+async function optimizeProductImage(file) {
+  const MAX_SIDE = 1400;
+  try {
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = url;
+    });
+    URL.revokeObjectURL(url);
+    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const w = Math.max(1, Math.round((img.naturalWidth || 800) * scale));
+    const h = Math.max(1, Math.round((img.naturalHeight || 800) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+    let dataUrl = canvas.toDataURL('image/webp', 0.82);
+    let ext = '.webp';
+    if (!dataUrl.startsWith('data:image/webp')) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+      ext = '.jpg';
+    }
+    return { name: (file.name || 'produto').replace(/\.[^.]+$/, '') + ext, data: dataUrl };
+  } catch {
+    const s = await shrinkPhoto(file, 1.5 * 1024 * 1024);
+    return { name: s.name, data: await readFileDataUrl(s) };
+  }
+}
+
+function priceNode(p) {
+  const wrap = make('div', undefined, 'mk-price-wrap');
+  const hasPromo = p.promoPriceCents > 0 && (!p.priceCents || p.promoPriceCents < p.priceCents);
+  if (hasPromo) {
+    wrap.append(make('s', p.price, 'mk-price-old'), make('strong', p.promoPrice || money(p.promoPriceCents), 'mk-price mk-price-promo'));
+    if (p.priceCents > 0) {
+      const off = Math.round((1 - p.promoPriceCents / p.priceCents) * 100);
+      if (off > 0) wrap.append(make('span', `-${off}%`, 'mk-promo-tag'));
+    }
+  } else {
+    wrap.append(make('strong', p.price, 'mk-price'));
+  }
+  return wrap;
+}
+
 function renderStoreTab(pg, mountEl, hooks = {}) {
   if (!mountEl) return;
   const onReload = hooks.onReload || (() => {});
@@ -210,12 +255,14 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
       else pic.append(make('span', pr.title.slice(0, 1).toUpperCase(), 'mk-card-init'));
       if (pr.suspended) pic.append(make('span', 'Suspenso', 'mk-badge is-danger'));
       const b = make('div', undefined, 'mk-card-body');
-      b.append(make('small', pr.category), make('strong', pr.title), make('p', `${pr.price} · Estoque: ${pr.stock ?? 10}`, 'mk-price'));
+      b.append(make('small', pr.category), make('strong', pr.title), priceNode(pr), make('small', `Estoque: ${pr.stock ?? 10}${pr.available === false ? ' · Indisponível' : ''}`));
       if (pr.commissionPct > 0) b.append(make('small', `Comissão divulgadores: ${pr.commissionPct}% (${pr.commissionStatus})`));
       const acts = make('div', undefined, 'mk-card-acts');
-      const viewA = make('a', 'Abrir', 'preview-secondary cx-mini-btn'); viewA.href = '/mercado/?id=' + encodeURIComponent(pr.id);
+      const viewA = make('a', 'Abrir', 'preview-secondary cx-mini-btn'); viewA.href = '/mercado/?produto=' + encodeURIComponent(pr.id);
       acts.append(viewA);
       if (canManage) {
+        const editB = button('Editar', () => openStoreProductDialog(pg, onReload, pr), acts);
+        editB.className = 'preview-secondary cx-mini-btn';
         const boostB = button('Impulsionar', async () => {
           const days = prompt('Duração da campanha de impulsionamento em dias (3, 7, 14 ou 30):', '7');
           if (!days) return;
@@ -260,49 +307,145 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
   mountEl.replaceChildren(wrap);
 }
 
-function openStoreProductDialog(pg, onReload) {
+function openStoreProductDialog(pg, onReload, existing = null) {
+  const MAX_PHOTOS = 5;
   const dlg = make('dialog', undefined, 'opy-dialog mk-dialog');
-  dlg.append(make('h2', 'Cadastrar produto na loja ' + (pg.name || pg.pageName)));
+  dlg.append(make('h2', (existing ? 'Editar produto · ' : 'Cadastrar produto na loja ') + (pg.name || pg.pageName)));
   const form = make('form', undefined, 'mk-form');
   const f = (label, el) => { const l = make('label', label); l.append(el); return l; };
-  const title = make('input'); title.required = true; title.maxLength = 100; title.placeholder = 'Ex.: Cesto de arumã trançado';
-  const price = make('input'); price.required = true; price.maxLength = 30; price.placeholder = 'Ex.: 120,00';
-  const stock = make('input'); stock.type = 'number'; stock.min = '0'; stock.value = '10';
-  const comm = make('input'); comm.type = 'number'; comm.min = '0'; comm.max = '50'; comm.value = '0';
+  const title = make('input'); title.required = true; title.maxLength = 100; title.placeholder = 'Ex.: Cesto de arumã trançado'; title.value = existing?.title || '';
+  const price = make('input'); price.required = true; price.maxLength = 30; price.placeholder = 'Ex.: 120,00'; price.value = existing?.priceCents ? (existing.priceCents / 100).toFixed(2).replace('.', ',') : (existing?.price || '');
+  const promoPrice = make('input'); promoPrice.maxLength = 30; promoPrice.placeholder = 'Opcional (Ex.: 95,00)'; promoPrice.value = existing?.promoPriceCents ? (existing.promoPriceCents / 100).toFixed(2).replace('.', ',') : '';
+  const stock = make('input'); stock.type = 'number'; stock.min = '0'; stock.value = String(existing?.stock ?? 10);
+  const availWrap = make('label', undefined, 'mk-check-row');
+  const availChk = make('input'); availChk.type = 'checkbox'; availChk.checked = existing ? existing.available !== false : true;
+  availWrap.append(availChk, make('span', 'Produto disponível para venda na vitrine'));
+  const comm = make('input'); comm.type = 'number'; comm.min = '0'; comm.max = '50'; comm.value = String(existing?.commissionPct ?? 0);
   const cat = make('select');
   for (const c of (hubData?.categories || ['Artesanato', 'Arte e grafismo', 'Alimentos', 'Moda e acessórios', 'Livros e música', 'Serviços', 'Outros'])) cat.append(new Option(c, c));
-  const loc = make('input'); loc.maxLength = 80; loc.value = pg.city || pg.responsible?.city || '';
-  const desc = make('textarea'); desc.rows = 3; desc.required = true; desc.maxLength = 2000;
-  const pic = make('input'); pic.type = 'file'; pic.accept = 'image/png,image/jpeg,image/webp';
+  if (existing?.category) cat.value = existing.category;
+  const loc = make('input'); loc.maxLength = 80; loc.value = existing?.location ?? (pg.city || pg.responsible?.city || '');
+  const desc = make('textarea'); desc.rows = 3; desc.required = true; desc.maxLength = 2000; desc.value = existing?.description || '';
+  const extraInfo = make('textarea'); extraInfo.rows = 2; extraInfo.maxLength = 1000; extraInfo.placeholder = 'Dimensões, materiais, prazo de envio ou cuidados (opcional)'; extraInfo.value = existing?.extraInfo || '';
+
+  // Galeria dinâmica de até 5 fotografias (§3)
+  const items = (existing?.photos || []).map(ph => ({ kind: 'kept', id: ph.id, preview: ph.url }));
+  const galBox = make('div', undefined, 'mk-gal-mgr');
+  const galHead = make('div', undefined, 'mk-gal-head');
+  const galCount = make('strong', '', 'mk-gal-count');
+  const addInput = make('input'); addInput.type = 'file'; addInput.multiple = true; addInput.accept = 'image/png,image/jpeg,image/webp'; addInput.hidden = true;
+  const replaceInput = make('input'); replaceInput.type = 'file'; replaceInput.accept = 'image/png,image/jpeg,image/webp'; replaceInput.hidden = true;
+  let replaceIdx = -1;
+  const addBtn = button('+ Adicionar fotos', () => addInput.click(), galHead);
+  addBtn.type = 'button'; addBtn.className = 'preview-secondary';
+  galHead.append(galCount);
+  const galGrid = make('div', undefined, 'mk-gal-slots');
+
+  const renderGallery = () => {
+    const free = Math.max(0, MAX_PHOTOS - items.length);
+    galCount.textContent = `${items.length} / ${MAX_PHOTOS} fotos · ${free} vaga(s) disponível(is)`;
+    addBtn.disabled = free === 0;
+    galGrid.replaceChildren();
+    items.forEach((it, idx) => {
+      const tile = make('div', undefined, 'mk-gal-tile' + (idx === 0 ? ' is-main' : ''));
+      const img = make('img'); img.src = it.preview; img.alt = `Foto ${idx + 1}`;
+      tile.append(img);
+      if (idx === 0) tile.append(make('span', 'Principal', 'mk-gal-main-badge'));
+      const tools = make('div', undefined, 'mk-gal-tools');
+      if (idx > 0) {
+        const mkMain = button('★', () => { const [m] = items.splice(idx, 1); items.unshift(m); renderGallery(); }, tools);
+        mkMain.type = 'button'; mkMain.title = 'Definir como principal'; mkMain.setAttribute('aria-label', 'Definir como principal');
+        const left = button('←', () => { [items[idx - 1], items[idx]] = [items[idx], items[idx - 1]]; renderGallery(); }, tools);
+        left.type = 'button'; left.title = 'Mover para esquerda';
+      }
+      if (idx < items.length - 1) {
+        const right = button('→', () => { [items[idx + 1], items[idx]] = [items[idx], items[idx + 1]]; renderGallery(); }, tools);
+        right.type = 'button'; right.title = 'Mover para direita';
+      }
+      const rep = button('↻', () => { replaceIdx = idx; replaceInput.click(); }, tools);
+      rep.type = 'button'; rep.title = 'Substituir foto';
+      const del = button('✕', () => { items.splice(idx, 1); renderGallery(); }, tools);
+      del.type = 'button'; del.title = 'Excluir foto';
+      tile.append(tools);
+      galGrid.append(tile);
+    });
+  };
+  addInput.onchange = async () => {
+    const files = Array.from(addInput.files || []).slice(0, MAX_PHOTOS - items.length);
+    for (const file of files) {
+      const opt = await optimizeProductImage(file);
+      items.push({ kind: 'new', name: opt.name, data: opt.data, preview: opt.data });
+    }
+    addInput.value = '';
+    renderGallery();
+  };
+  replaceInput.onchange = async () => {
+    const file = replaceInput.files?.[0];
+    if (file && replaceIdx >= 0 && replaceIdx < items.length) {
+      const opt = await optimizeProductImage(file);
+      items[replaceIdx] = { kind: 'new', name: opt.name, data: opt.data, preview: opt.data };
+      renderGallery();
+    }
+    replaceInput.value = '';
+    replaceIdx = -1;
+  };
+  renderGallery();
+  galBox.append(galHead, galGrid, addInput, replaceInput);
+
   const acts = make('div', undefined, 'cx-dialog-acts');
   const cancel = button('Cancelar', () => dlg.close(), acts); cancel.type = 'button'; cancel.className = 'preview-secondary';
-  const save = make('button', 'Publicar produto', 'opy-primary'); save.type = 'submit'; acts.append(save);
-  form.append(f('Nome do produto', title), f('Preço (R$)', price), f('Estoque inicial', stock), f('Comissão sugerida para divulgadores (%) — opcional', comm), f('Categoria', cat), f('Cidade / UF', loc), f('Descrição', desc), f('Fotografia do produto', pic), acts);
+  const save = make('button', existing ? 'Salvar alterações' : 'Publicar produto', 'opy-primary'); save.type = 'submit'; acts.append(save);
+  form.append(
+    f('Nome do produto *', title),
+    f('Preço (R$) *', price),
+    f('Preço promocional (R$) — opcional', promoPrice),
+    f('Estoque', stock),
+    availWrap,
+    f('Comissão sugerida para divulgadores (%) — opcional', comm),
+    f('Categoria', cat),
+    f('Cidade / UF', loc),
+    f('Descrição completa *', desc),
+    f('Informações adicionais (opcional)', extraInfo),
+    f('Galeria de fotografias (1 a 5 fotos · a primeira é a principal)', galBox),
+    acts
+  );
   form.onsubmit = async e => {
-    e.preventDefault(); save.disabled = true;
+    e.preventDefault();
+    if (!items.length) { showError('Adicione pelo menos 1 fotografia do produto.'); return; }
+    save.disabled = true;
     try {
-      const photos = [];
-      if (pic.files[0]) {
-        const s = await shrinkPhoto(pic.files[0], 1.5 * 1024 * 1024);
-        photos.push({ name: s.name, data: await readFileDataUrl(s) });
-      }
-      const norm = price.value.replace(/[^\d.,]/g, '').replace(/\./g, '').replace(',', '.');
-      const priceCents = Math.round((Number(norm) || 0) * 100);
+      const parseCents = raw => {
+        const norm = String(raw || '').replace(/[^\d.,]/g, '').replace(/\./g, '').replace(',', '.');
+        return Math.round((Number(norm) || 0) * 100);
+      };
+      const priceCents = parseCents(price.value);
+      const promoPriceCents = parseCents(promoPrice.value);
+      // Envia todas na ordem escolhida: as mantidas ficam em keepPhotos e as novas são enviadas na sequência;
+      // se uma foto nova foi colocada antes de uma mantida, reenviamos ou ajustamos mainIndex quando a principal é nova.
+      const keepPhotos = items.filter(it => it.kind === 'kept').map(it => it.id);
+      const photos = items.filter(it => it.kind === 'new').map(it => ({ name: it.name, data: it.data }));
+      const mainIndex = items[0]?.kind === 'new' && keepPhotos.length > 0 ? keepPhotos.length : 0;
       await change({
         action: 'market_save',
+        ...(existing ? { id: existing.id } : {}),
         pageId: pg.id || pg.pageId,
         title: title.value,
         price: priceCents ? money(priceCents) : price.value,
         priceCents,
+        promoPriceCents,
+        available: !!availChk.checked,
+        extraInfo: extraInfo.value,
         stock: Number(stock.value) || 0,
         commissionPct: Number(comm.value) || 0,
         category: cat.value,
         location: loc.value,
         description: desc.value,
+        keepPhotos,
+        mainIndex,
         photos
       });
       dlg.close();
-      toast('Produto cadastrado na loja e publicado no Mercado!');
+      toast(existing ? 'Produto atualizado!' : 'Produto cadastrado na loja e publicado no Mercado!');
       await onReload();
     } catch (err) { showError(err.message); save.disabled = false; }
   };
@@ -312,6 +455,137 @@ function openStoreProductDialog(pg, onReload) {
   dlg.showModal();
 }
 
+function renderProductDetailView(root, d, productId, reload) {
+  const p = (d.catalog || []).find(x => x.id === productId);
+  if (!p) {
+    root.replaceChildren(emptyState('Produto não encontrado', 'Este produto pode ter sido removido ou estar indisponível.', [['Voltar à vitrine', () => { history.pushState(null, '', '/mercado/'); renderMarketPage(root); }]]));
+    return;
+  }
+  const wrap = make('div', undefined, 'mk-detail-page');
+  const back = button('← Voltar para o Mercado', () => {
+    history.pushState(null, '', '/mercado/');
+    renderMarketPage(root);
+  }, wrap);
+  back.className = 'area-back';
+
+  const card = make('article', undefined, 'pf-card mk-detail-card');
+  const layout = make('div', undefined, 'mk-detail-grid');
+
+  // Galeria (§5.1): 1 a 5 fotos; se só houver 1 foto, sem controles desnecessários
+  const imgs = p.images && p.images.length ? p.images : [];
+  let activeIdx = 0;
+  const galCol = make('div', undefined, 'mk-detail-gallery');
+  const stage = make('div', undefined, 'mk-gal-stage');
+  const mainImg = make('img', undefined, 'mk-gal-main');
+  if (imgs.length) {
+    mainImg.src = imgs[0];
+    mainImg.alt = p.title;
+    mainImg.loading = 'eager';
+    stage.append(mainImg);
+  } else {
+    stage.append(make('span', p.title.slice(0, 1).toUpperCase(), 'mk-card-init'));
+  }
+
+  const updateSlide = next => {
+    if (!imgs.length) return;
+    activeIdx = (next + imgs.length) % imgs.length;
+    mainImg.src = imgs[activeIdx];
+    thumbs.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-current', String(i === activeIdx)));
+  };
+
+  const thumbs = make('div', undefined, 'mk-gal-thumbs');
+  if (imgs.length > 1) {
+    const prevB = button('‹', () => updateSlide(activeIdx - 1), stage);
+    prevB.className = 'mk-gal-nav is-prev'; prevB.setAttribute('aria-label', 'Foto anterior');
+    const nextB = button('›', () => updateSlide(activeIdx + 1), stage);
+    nextB.className = 'mk-gal-nav is-next'; nextB.setAttribute('aria-label', 'Próxima foto');
+
+    // Deslize horizontal no celular (§5.1)
+    let touchX = 0;
+    stage.addEventListener('touchstart', e => { touchX = e.changedTouches[0]?.clientX || 0; }, { passive: true });
+    stage.addEventListener('touchend', e => {
+      const dx = (e.changedTouches[0]?.clientX || 0) - touchX;
+      if (Math.abs(dx) > 40) updateSlide(activeIdx + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+
+    imgs.forEach((src, i) => {
+      const tb = make('button', undefined, 'mk-gal-thumb');
+      tb.type = 'button';
+      tb.setAttribute('aria-current', String(i === 0));
+      tb.setAttribute('aria-label', `Foto ${i + 1} de ${imgs.length}`);
+      const im = make('img'); im.src = src; im.alt = ''; im.loading = 'lazy'; im.decoding = 'async';
+      tb.append(im);
+      tb.onclick = () => updateSlide(i);
+      thumbs.append(tb);
+    });
+  }
+  galCol.append(stage);
+  if (imgs.length > 1) galCol.append(thumbs);
+
+  // Informações comerciais e da loja (§5.2, §5.3, §5.4)
+  const infoCol = make('div', undefined, 'mk-detail-info');
+  infoCol.append(make('small', [p.category, p.location].filter(Boolean).join(' · '), 'mk-detail-cat'));
+  infoCol.append(make('h1', p.title));
+  infoCol.append(priceNode(p));
+
+  const availBadge = make('p', p.available && p.stock > 0 ? `Disponível (${p.stock} em estoque)` : 'Produto indisponível no momento', 'mk-avail ' + (p.available && p.stock > 0 ? 'is-ok' : 'is-off'));
+  infoCol.append(availBadge);
+
+  if (p.storeName) {
+    const storeBox = make('div', undefined, 'mk-store-box');
+    storeBox.append(make('span', 'Loja responsável: '));
+    const sLink = make('a', p.storeName + ' →', 'preview-text-link');
+    sLink.href = p.storeHref || ('/paginas/?p=' + encodeURIComponent(p.pageId));
+    storeBox.append(sLink);
+    infoCol.append(storeBox);
+  }
+
+  const acts = make('div', undefined, 'mk-detail-actions');
+  const canBuy = p.available !== false && p.stock > 0 && (p.effectivePriceCents || p.priceCents) > 0;
+  if (canBuy) {
+    const buyNow = button('Comprar agora', async () => {
+      try {
+        await change({ action: 'market_cart_set', productId: p.id, qty: 1, refCode: refCodeSession });
+        activeTab = 'carrinho';
+        history.pushState(null, '', '/mercado/');
+        await reload();
+      } catch (err) { showError(err.message); }
+    }, acts);
+    buyNow.className = 'opy-primary';
+
+    const addCart = button('Adicionar ao carrinho', async () => {
+      try {
+        await change({ action: 'market_cart_set', productId: p.id, qty: 1, refCode: refCodeSession });
+        toast('Adicionado ao carrinho!');
+        await reload();
+      } catch (err) { showError(err.message); }
+    }, acts);
+    addCart.className = 'preview-secondary';
+  }
+  const favB = button(p.interested ? '★ Favoritado' : '☆ Favoritar', async () => {
+    await api({ action: 'market_interest_toggle', productId: p.id });
+    await reload();
+  }, acts);
+  favB.className = 'preview-secondary';
+  const shareB = button('Compartilhar', async () => {
+    const shareUrl = `${location.origin}/mercado/?produto=${encodeURIComponent(p.id)}`;
+    if (navigator.share) { try { await navigator.share({ title: p.title, url: shareUrl }); return; } catch {} }
+    try { await navigator.clipboard.writeText(shareUrl); toast('Link do produto copiado!'); } catch { toast(shareUrl); }
+  }, acts);
+  shareB.className = 'preview-secondary';
+  infoCol.append(acts);
+
+  const descSec = make('div', undefined, 'mk-detail-desc');
+  descSec.append(make('h2', 'Descrição do produto'), make('p', p.description));
+  if (p.extraInfo) descSec.append(make('h3', 'Informações adicionais'), make('p', p.extraInfo));
+  infoCol.append(descSec);
+
+  layout.append(galCol, infoCol);
+  card.append(layout);
+  wrap.append(card);
+  root.replaceChildren(wrap);
+}
+
 async function renderMarketPage(root) {
   if (!root) return;
   if (!hubData) {
@@ -319,6 +593,12 @@ async function renderMarketPage(root) {
     try { await loadHub(); } catch (e) { root.replaceChildren(emptyState('Não foi possível abrir o Mercado', e.message, [['Tentar novamente', () => { hubData = null; renderMarketPage(root); }]])); return; }
   }
   const d = hubData;
+  const reload = async () => { await loadHub(); renderMarketPage(root); };
+  const urlP = new URLSearchParams(location.search);
+  const tabParam = urlP.get('tab');
+  if (tabParam && ['vitrine', 'carrinho', 'pedidos', 'divulgador', 'lojas'].includes(tabParam)) activeTab = tabParam;
+  const prodParam = urlP.get('produto');
+  if (prodParam) { renderProductDetailView(root, d, prodParam, reload); return; }
   const shell = make('div', undefined, 'mk-shell');
 
   const top = make('header', undefined, 'pf-card mk-header');
@@ -344,8 +624,6 @@ async function renderMarketPage(root) {
   top.append(nav);
   shell.append(top);
 
-  const reload = async () => { await loadHub(); renderMarketPage(root); };
-
   if (activeTab === 'vitrine') {
     const fBar = make('div', undefined, 'mk-filters');
     const qi = make('input'); qi.type = 'search'; qi.placeholder = 'Buscar produtos ou lojas…'; qi.value = searchQ;
@@ -362,19 +640,28 @@ async function renderMarketPage(root) {
     } else {
       const grid = make('div', undefined, 'mk-grid');
       list.forEach(p => {
-        const card = make('article', undefined, 'mk-card');
+        const card = make('article', undefined, 'mk-card is-clickable');
+        card.tabIndex = 0;
+        const openDetail = () => {
+          history.pushState(null, '', '/mercado/?produto=' + encodeURIComponent(p.id));
+          renderProductDetailView(root, d, p.id, reload);
+        };
+        card.onclick = e => { if (!e.target.closest('button,a')) openDetail(); };
+        card.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button,a')) { e.preventDefault(); openDetail(); } };
+
         const pic = make('div', undefined, 'mk-card-pic');
-        if (p.images[0]) { const im = make('img'); im.src = p.images[0]; im.alt = p.title; im.loading = 'lazy'; pic.append(im); }
+        if (p.images[0]) { const im = make('img'); im.src = p.images[0]; im.alt = p.title; im.loading = 'lazy'; im.decoding = 'async'; pic.append(im); }
         else pic.append(make('span', p.title.slice(0, 1).toUpperCase(), 'mk-card-init'));
         if (p.storeName) pic.append(make('span', p.storeName, 'mk-badge'));
+        if (!p.available || p.stock <= 0) pic.append(make('span', 'Indisponível', 'mk-badge is-danger'));
         const body = make('div', undefined, 'mk-card-body');
-        body.append(make('small', [p.category, p.location].filter(Boolean).join(' · ')), make('strong', p.title), make('p', p.price, 'mk-price'), make('p', p.excerpt, 'mk-excerpt'));
+        body.append(make('small', [p.category, p.location].filter(Boolean).join(' · ')), make('strong', p.title), priceNode(p), make('p', p.excerpt, 'mk-excerpt'));
         const acts = make('div', undefined, 'mk-card-acts');
         const likeB = button(p.liked ? '♥' : '♡', async () => { await api({ action: 'market_like_toggle', productId: p.id }); await reload(); }, acts);
         likeB.className = 'cx-mini-btn' + (p.liked ? ' is-on' : ''); likeB.setAttribute('aria-label', 'Curtir produto');
         const favB = button(p.interested ? '★' : '☆', async () => { await api({ action: 'market_interest_toggle', productId: p.id }); await reload(); }, acts);
-        favB.className = 'cx-mini-btn' + (p.interested ? ' is-on' : ''); favB.setAttribute('aria-label', 'Salvar interesse');
-        if (p.priceCents > 0 && p.stock > 0) {
+        favB.className = 'cx-mini-btn' + (p.interested ? ' is-on' : ''); favB.setAttribute('aria-label', 'Favoritar produto');
+        if (p.available !== false && (p.effectivePriceCents || p.priceCents) > 0 && p.stock > 0) {
           const addB = button('+ Carrinho', async () => {
             try { await change({ action: 'market_cart_set', productId: p.id, qty: 1, refCode: refCodeSession }); toast('Adicionado ao carrinho!'); await reload(); } catch (err) { showError(err.message); }
           }, acts);
@@ -382,7 +669,7 @@ async function renderMarketPage(root) {
         }
         if (d.affiliate?.status === 'ativo' && p.commissionPct > 0) {
           const refB = button(`Indicar (${p.commissionPct}%)`, async () => {
-            const url = `${location.origin}/mercado/?id=${encodeURIComponent(p.id)}&ref=${encodeURIComponent(d.affiliate.code)}`;
+            const url = `${location.origin}/mercado/?produto=${encodeURIComponent(p.id)}&ref=${encodeURIComponent(d.affiliate.code)}`;
             try { await navigator.clipboard.writeText(url); toast('Link de indicação copiado!'); } catch { toast(url); }
           }, acts);
           refB.className = 'preview-secondary cx-mini-btn';

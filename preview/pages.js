@@ -277,6 +277,7 @@ async function paintPage(id) {
     ['sobre', 'Sobre'],
     ['agenda', 'Agenda e eventos'],
     ['vagas', `Vagas${pg.jobs?.length ? ' (' + pg.jobs.length + ')' : ''}`],
+    ['coletas', `Coletas${pg.coletas?.length ? ' (' + pg.coletas.length + ')' : ''}`],
     ...(pg.shopEnabled ? [['loja', `Loja (${pg.products.length})`]] : []),
     ...(pg.stats ? [['gerenciar', 'Minha Página']] : [])
   ];
@@ -292,6 +293,7 @@ async function paintPage(id) {
     else if (activeTab === 'sobre') contentSlot.append(aboutSection(pg));
     else if (activeTab === 'agenda') contentSlot.append(agendaSection(pg));
     else if (activeTab === 'vagas') contentSlot.append(jobsSection(pg));
+    else if (activeTab === 'coletas') contentSlot.append(coletasSection(pg));
     else if (activeTab === 'loja') contentSlot.append(shopSection(pg));
     else if (activeTab === 'gerenciar') contentSlot.append(manageSection(pg));
   };
@@ -891,6 +893,45 @@ function jobsSection(pg) {
     const acts = make('div', undefined, 'pg-event-actions');
     const openA = make('a', pg.canEdit ? `Ver vaga e candidatos (${j.applicationsCount})` : 'Ver vaga e candidatar-se →', 'opy-primary');
     openA.href = j.href;
+    acts.append(openA);
+    li.append(t, acts);
+    ul.append(li);
+  }
+  wrap.append(ul);
+  return wrap;
+}
+
+function coletasSection(pg) {
+  const wrap = make('section', undefined, 'pf-card pg-jobs');
+  const ch = make('div', undefined, 'pf-card-head');
+  ch.append(make('h2', 'Campanhas de Coleta'));
+  if (pg.canEdit) {
+    const add = make('button', '+ Criar campanha', 'opy-primary');
+    add.type = 'button';
+    add.onclick = () => {
+      if (window.OpyColeta?.openCreateModal) window.OpyColeta.openCreateModal({ pageId: pg.id, creatorType: 'pagina_opy', onSaved: () => paintPage(pg.id) });
+      else location.href = '/coletas/';
+    };
+    ch.append(add);
+  }
+  wrap.append(ch);
+  const coletas = pg.coletas || [];
+  if (!coletas.length) {
+    wrap.append(make('p', pg.canEdit ? 'Nenhuma campanha vinculada ainda. Crie uma campanha solidária pela sua Página.' : 'Esta Página não possui campanhas de arrecadação ativas.', 'pf-empty'));
+    return wrap;
+  }
+  const ul = make('ul', undefined, 'pg-events');
+  for (const c of coletas) {
+    const li = make('li');
+    const t = make('div');
+    const hRow = make('div', undefined, 'pg-event-head');
+    const titleA = make('a', c.title, 'pg-event-title'); titleA.href = '/coletas/?c=' + encodeURIComponent(c.id);
+    hRow.append(titleA);
+    if (c.emergencial) hRow.append(make('span', 'Emergencial', 'pg-badge'));
+    t.append(hRow, make('span', `${c.categoryName} · ${c.pct}% da meta (${areaMoney(c.grossRaised, 'BRL')} / ${areaMoney(c.goalAmount, 'BRL')})`));
+    const acts = make('div', undefined, 'pg-event-actions');
+    const openA = make('a', 'Ver campanha e contribuir →', 'opy-primary');
+    openA.href = '/coletas/?c=' + encodeURIComponent(c.id);
     acts.append(openA);
     li.append(t, acts);
     ul.append(li);

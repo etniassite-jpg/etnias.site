@@ -32,22 +32,28 @@ function tuneComposer(){
  }
 }
 
-// 13 — filtros de mídia com ícone e nome.
-const CHIP_ICONS={
- following:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M17 11.5a2.8 2.8 0 1 0 0-5.6M21.5 20a5.2 5.2 0 0 0-4-5',
- news:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',
- text:'M4 7h8M8 7v11M14.5 11.5l5 6.5M19.5 11.5l-5 6.5',
- videos:'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM10 8.8l5.5 3.2-5.5 3.2z',
- files:'M3 6a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 14h6',
- archive_audio:'M3 6a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 14h6',
- location:'M12 21s7-6.5 7-12a7 7 0 1 0-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
- audio:'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M8 21h8'
+// 13 — filtros de mídia com ícone ilustrado e nome.
+const CHIP_IMG_ICONS={
+ following:'/assets/opy/icons/feed-seguindo.png?v=20261129a',
+ news:'/assets/opy/icons/feed-explorar.png?v=20261129a',
+ text:'/assets/opy/icons/feed-textos.png?v=20261129a',
+ videos:'/assets/opy/icons/feed-momentos.png?v=20261129a',
+ files:'/assets/opy/icons/feed-arquivos.png?v=20261129a',
+ archive_audio:'/assets/opy/icons/feed-arquivos.png?v=20261129a',
+ location:'/assets/opy/icons/feed-local.png?v=20261129a',
+ audio:'/assets/opy/icons/feed-audio.png?v=20261129a'
 };
 function tuneChips(){
  all('[data-feed-view]').forEach(b=>{
   if(b.dataset.iconed)return;b.dataset.iconed='1';
   const label=b.textContent.trim();b.textContent='';
-  const d=CHIP_ICONS[b.dataset.feedView];if(d)b.append(icon(d));
+  const src=CHIP_IMG_ICONS[b.dataset.feedView];
+  if(src){
+   const im=document.createElement('img');
+   im.src=src;im.alt='';im.width=24;im.height=24;im.decoding='async';
+   im.className='opy-mini-icon opy-chip-img';
+   b.append(im);
+  }
   const t=document.createElement('span');t.textContent=label;b.append(t);
  });
 }
@@ -89,7 +95,7 @@ window.OpyStickers={
     for(const b of tabs.children)b.setAttribute('aria-selected',String(b.dataset.pack===current));
     const pack=packs.find(p=>p.id===current);
     grid.replaceChildren(...pack.items.map(it=>{const b=document.createElement('button');b.type='button';b.className='opy-sticker-btn';b.setAttribute('aria-label',it.name);
-     const im=document.createElement('img');im.src='/api/media?id='+it.mediaId;im.alt='';im.width=72;im.height=72;im.loading='lazy';im.decoding='async';b.append(im);
+     const im=document.createElement('img');im.src=it.assetUrl||('/api/media?id='+it.mediaId);im.alt='';im.width=72;im.height=72;im.loading='lazy';im.decoding='async';b.append(im);
      b.onclick=()=>onPick({id:it.id,name:it.name,url:im.src});return b;}));
    };
    for(const p of packs){const b=document.createElement('button');b.type='button';b.setAttribute('role','tab');b.dataset.pack=p.id;b.textContent=p.name;b.title=p.category;b.onclick=()=>{current=p.id;paint();};tabs.append(b);}

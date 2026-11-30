@@ -121,6 +121,26 @@ export const ADMIN_PERMISSION_GROUPS = [
       { id: 'market_reports_view', label: 'Consultar indicadores e relatórios comerciais do Mercado' },
       { id: 'market_settings_manage', label: 'Gerenciar configurações gerais do módulo Mercado' }
     ]
+  },
+  {
+    id: 'organization',
+    label: 'I. Organização Etnias',
+    items: [
+      { id: 'org_view', label: 'Consultar estrutura da Organização Etnias' },
+      { id: 'org_members_manage', label: 'Cadastrar e gerenciar integrantes da organização' },
+      { id: 'org_structure_manage', label: 'Gerenciar departamentos, cargos, categorias e vínculos' },
+      { id: 'org_public_manage', label: 'Controlar apresentação pública da organização' },
+      { id: 'org_invites_manage', label: 'Enviar e gerenciar convites institucionais' },
+      { id: 'org_audit_view', label: 'Consultar histórico e auditoria da organização' }
+    ]
+  },
+  {
+    id: 'sounds',
+    label: 'J. Sons e Identidade Sonora',
+    items: [
+      { id: 'sounds_view', label: 'Consultar biblioteca e mapa de sons' },
+      { id: 'sounds_manage', label: 'Gerenciar biblioteca, eventos e configurações de sons' }
+    ]
   }
 ];
 
@@ -140,7 +160,9 @@ export const LEVEL_PRESETS = {
     'team_view', 'audit_view',
     'blogs_view', 'blogs_approve', 'blogs_request_correction', 'blogs_reject', 'blogs_suspend', 'blogs_feature', 'blogs_categories_manage', 'blogs_reports_manage', 'blogs_settings_manage',
     'communities_view', 'communities_analyze_requests', 'communities_approve', 'communities_reject', 'communities_request_correction', 'communities_suspend', 'communities_categories_manage', 'communities_reports_manage', 'communities_stats_view', 'communities_settings_manage', 'communities_block', 'communities_feature',
-    'market_view', 'market_stores_view', 'market_stores_analyze', 'market_stores_approve', 'market_products_view', 'market_products_moderate', 'market_categories_manage', 'market_affiliates_manage', 'market_commissions_approve', 'market_campaigns_manage', 'market_reports_view', 'market_settings_manage'
+    'market_view', 'market_stores_view', 'market_stores_analyze', 'market_stores_approve', 'market_products_view', 'market_products_moderate', 'market_categories_manage', 'market_affiliates_manage', 'market_commissions_approve', 'market_campaigns_manage', 'market_reports_view', 'market_settings_manage',
+    'org_view', 'org_members_manage', 'org_structure_manage', 'org_public_manage', 'org_invites_manage', 'org_audit_view',
+    'sounds_view', 'sounds_manage'
   ]),
   moderator: permsFrom([
     'pages_view',

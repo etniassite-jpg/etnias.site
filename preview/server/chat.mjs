@@ -73,7 +73,7 @@ function project(state, me, m) {
   return { id: m.id, fromKey: m.fromKey, fromName: m.fromName, own: m.fromKey === keyOf(me), text: m.deleted ? '' : m.text,
     createdAt: m.createdAt, editedAt: m.editedAt || null, deleted: !!m.deleted,
     media: !m.deleted && m.media ? { url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name } : null,
-    sticker: !m.deleted && m.sticker ? { id: m.sticker.id, name: m.sticker.name, url: `/api/media?id=${m.sticker.mediaId}` } : null,
+    sticker: !m.deleted && m.sticker ? { id: m.sticker.id, name: m.sticker.name, url: m.sticker.assetUrl || (m.sticker.id ? stickerById(state, m.sticker.id)?.assetUrl : '') || (m.sticker.mediaId ? `/api/media?id=${m.sticker.mediaId}` : '') } : null,
     reply: m.replyTo ? { text: reply && !reply.deleted ? reply.text.slice(0,160) : 'Mensagem apagada', name: reply?.fromName || '' } : null,
     reactions: m.deleted ? {} : Object.fromEntries(reactions.map(r => [r, Object.values(m.reactions || {}).filter(v => v === r).length]).filter(([,n])=>n)),
     reaction: m.deleted ? '' : m.reactions?.[keyOf(me)] || '', call: m.call ? { kind: m.call.kind, status: m.call.status, duration: m.call.duration } : null };
@@ -183,7 +183,7 @@ export function chatAction(state, me, body, upload) {
     if(body.replyTo){const reply=messageOf(state,me,body.replyTo);if(reply.deleted || reply.call || messageKey(me,reply)!==body.toKey)fail(400,'Escolha uma mensagem desta conversa para responder.');}
     const bucket=typingBucketKey(mine,body.toKey);
     if(state.chatTyping?.[bucket]) delete state.chatTyping[bucket][mine];
-    state.dms.push({id:randomUUID(),clientId:body.clientId || randomUUID(),digest,fromKey:mine,fromName:me.name,toKey:body.toKey,toName:t.name,text:copy,createdAt:Date.now(),replyTo:body.replyTo || null,...(upload ? {media:{id:upload.id,name:upload.name,kind:upload.kind}} : {}),...(sticker ? {sticker:{id:sticker.id,mediaId:sticker.mediaId,name:sticker.name}} : {})});
+    state.dms.push({id:randomUUID(),clientId:body.clientId || randomUUID(),digest,fromKey:mine,fromName:me.name,toKey:body.toKey,toName:t.name,text:copy,createdAt:Date.now(),replyTo:body.replyTo || null,...(upload ? {media:{id:upload.id,name:upload.name,kind:upload.kind}} : {}),...(sticker ? {sticker:{id:sticker.id,mediaId:sticker.mediaId,assetUrl:sticker.assetUrl,name:sticker.name}} : {})});
     // Aviso no aparelho de quem recebe; para quem recebe, a conversa 1:1 tem a chave de quem enviou.
     const threadKey=t.group ? body.toKey : mine;
     return {notify:t.members.filter(k=>k!==mine && k.startsWith('id:')).map(k=>k.slice(3)), push:{title:t.group ? `${me.name} · ${t.name}` : me.name, body:copy ? copy.slice(0,120) : 'Enviou um anexo', href:'/chat/?p='+encodeURIComponent(threadKey), tag:'chat-'+threadKey}};

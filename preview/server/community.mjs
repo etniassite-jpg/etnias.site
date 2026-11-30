@@ -63,10 +63,24 @@ import {
   searchJobs,
   professionalProfileFor
 } from './jobs.mjs';
+import {
+  coletaActions,
+  coletaUploadActions,
+  coletaAction,
+  coletaPrepareUpload,
+  coletaHomeView,
+  coletaDetailView,
+  coletaPortalView,
+  coletaMedia,
+  coletaMaracaItems,
+  searchColeta
+} from './coleta.mjs';
 import { blogActions, blogUploadActions, blogAction, blogsPrepareUpload, blogsHomeView, blogDetailView, articleDetailView, myBlogView, blogMedia, authorBlogForProfile, searchBlogs } from './blogs.mjs';
 import { isPagePublic } from './opy-pages-admin.mjs';
+import { orgPublicView } from './organization.mjs';
+import { soundUploadActions, soundsPrepareUpload, soundsRuntimeView, soundMedia } from './sounds.mjs';
 import { effectiveLevel, activeTeamEntry, hasPerm } from './rbac.mjs';
-import { markStaffUsername, extrasActions, extrasUploadActions, extrasAction, extrasPrepareUpload, extrasMedia, reactionConfig, reactionIds, reactionSet, reactionAllowed, usernameCheck, usernameCheckAllowed, usernameInfo, reverseGeocode, stickerCatalog, stickerById } from './extras.mjs';
+import { markStaffUsername, EMOJI_CATEGORIES, extrasActions, extrasUploadActions, extrasAction, extrasPrepareUpload, extrasMedia, reactionConfig, reactionIds, reactionSet, reactionAllowed, usernameCheck, usernameCheckAllowed, usernameInfo, reverseGeocode, stickerCatalog, stickerById } from './extras.mjs';
 import { verifyCode, useBackup, createTwoFactorChallenge, verifyTwoFactorChallenge } from './totp.mjs';
 import { accountActions, accountAction, accountView, profileAccess, isBlockedPair, isInactive, stampSession, reactivateOnLogin, canComment, canSeeStory, canReplyStory, followNeedsApproval, wantsNotice, wantsPush, recordSecurityEvent } from './account.mjs';
 import { communityActions, communityUploadActions, ensureCommunities, canViewCommunityContent, canPostInCommunity, projectCommunities, communityAction, communitiesPrepareUpload, communityMedia, communityStatsView, hasModPerm, isMemberSuspended, MOD_PERMISSION_GROUPS, MOD_PRESETS, syncCommunityChat } from './communities.mjs';
@@ -75,6 +89,7 @@ import { conexaoActions, conexaoUploadActions, conexaoAction, conexaoPrepareUplo
 
 const reactions = ['like', 'heart', 'laugh', 'wow', 'sad'];
 const feelings = ['feliz', 'agradecido', 'pensativo', 'animado'];
+const postBgColors = ['terracota', 'floresta', 'urucum', 'ocre', 'noite', 'rio'];
 const saberTracks = ['saberes-comunicacao', 'saberes-territorio', 'saberes-economia'];
 const musicTracks = ['canto-alvorada', 'floresta-viva', 'memoria-dos-rios'];
 const moduleNames = ['saberes', 'guardiao', 'fotografos', 'musica', 'doar'];
@@ -284,16 +299,16 @@ function projectPost(p, me, state, ctx) {
     id: p.id, text: p.text, mentions: mentionKeys(p.mentions, ctx), author: p.author, authorKey: aKey, following: ctx.followed.has(aKey), friendStatus: friendStatusOf(state, ctx.myKey, aKey),
     origin: p.origin || 'preview', createdAt: p.createdAt, alt: p.alt || '', image: p.image || '', images: p.photos?.length > 1 ? p.photos.map(m => `/api/media?id=${m.id}`) : Array.isArray(p.images) && p.images.length > 1 ? p.images : [],
     avatar: archiveAvatar(p) || personAvatar(author), verified: !!author?.verified, attachmentMissing: !!p.attachmentMissing,
-    media: mapMedia(p.media), ...(Array.isArray(p.subtitles) && p.subtitles.length ? { subtitles: p.subtitles } : {}), file: mapMedia(p.file), link: p.link || null, location: p.location || '', live: projectLive(p),
+    media: mapMedia(p.media), ...(Array.isArray(p.subtitles) && p.subtitles.length ? { subtitles: p.subtitles } : {}), file: mapMedia(p.file), audio: mapMedia(p.audio), link: p.link || null, location: p.location || '', live: projectLive(p),
     communityId: p.communityId || '', communityName: p.communityId ? (ctx.communityNames.get(p.communityId) || p.communityName || '') : '',
     communityVisibility: p.communityVisibility || 'public', communityApproval: p.communityApproval || '', communityHidden: !!p.communityHidden,
-    audience: p.audience, feeling: p.feeling || '', own: p.authorId === me.id,
+    audience: p.audience, feeling: p.feeling || '', bgColor: p.bgColor || '', own: p.authorId === me.id,
     shares: p.shares || 0,
     repostOf: p.repostOf ? { ...p.repostOf, media: mapMedia(p.repostOf.media), file: mapMedia(p.repostOf.file), images: p.repostOf.photos?.length > 1 ? p.repostOf.photos.map(m => `/api/media?id=${m.id}`) : p.repostOf.images || [], photos: undefined } : null,
     reactions: Object.fromEntries(ctx.reactionIds.map(r => [r, Object.values(p.reactions || {}).filter(v => v === r).length])), reaction: p.reactions?.[me.id] || '',
     reactedBy: reactorNames(p, me, ctx),
-    comments: (p.comments || []).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), text: c.text, media: c.media ? { url: `/api/media?id=${c.media.id}`, kind: 'image' } : null, sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
-      parentId: c.parentId || '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), own: c.authorKey === ctx.myKey })),
+    comments: (p.comments || []).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), text: c.text, media: c.media ? { url: `/api/media?id=${c.media.id}`, kind: 'image' } : null, sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: c.sticker.assetUrl || `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
+      parentId: c.parentId || '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), authorLiked: !!p.authorId && (c.likes || []).includes(`id:${p.authorId}`), own: c.authorKey === ctx.myKey })),
     editedAt: p.editedAt || 0, saved: (p.saves || []).includes(me.id), commentsClosed: (!!p.authorId && !canComment(state, me.id, p.authorId)) || (!!page && page.allowComments === false && !pageRole(page, ctx.accountsById.get(me.id))),
     poll: p.poll ? { options: p.poll.options, counts: p.poll.options.map((_, i) => Object.values(p.poll.votes).filter(v => v === i).length), voted: p.poll.votes[me.id] ?? null } : null
   };
@@ -303,7 +318,7 @@ function matchesKind(p, kind) {
   const isKind = (x, k) => x?.media?.kind === k;
   if (kind === 'photos') return isImage(p) || isImage(p.repostOf);
   if (kind === 'videos') return isKind(p, 'video') || isKind(p.repostOf, 'video');
-  if (kind === 'audio') return isKind(p, 'audio') || isKind(p.repostOf, 'audio');
+  if (kind === 'audio') return isKind(p, 'audio') || !!p.audio || isKind(p.repostOf, 'audio') || !!p.repostOf?.audio;
   if (kind === 'archive_audio') return p.origin === 'legacy' || isKind(p, 'audio') || isKind(p.repostOf, 'audio');
   // Ao vivo: lives em andamento e gravações de lives. Textos / Menções: apenas publicações de texto (incluindo # e @).
   if (kind === 'live') return !!p.live;
@@ -417,63 +432,113 @@ function peopleFor(state, me, ctx, pagePosts, counts) {
 // Notificações agregadas por publicação, como nas redes que as pessoas já usam.
 // shortcut: reações e seguidores antigos não têm data gravada (entram pela data da publicação ou do evento de seguir); gravar datas em todas as reações quando houver banco relacional (Fase 3).
 function notificationItems(state, me, ctx) {
-  const seenAt = ctx.accountsById.get(me.id)?.notificationsSeenAt || 0;
+  const mineAcc = ctx.accountsById.get(me.id);
+  const seenAt = mineAcc?.notificationsSeenAt || 0;
+  const readMap = mineAcc?.notificationsReadMap && typeof mineAcc.notificationsReadMap === 'object' ? mineAcc.notificationsReadMap : {};
   const nameOf = key => ctx.accountsById.get(String(key).slice(3))?.name || 'Alguém';
+  const uidOf = key => String(key || '').startsWith('id:') ? String(key).slice(3) : '';
   const others = names => names.length <= 1 ? names[0] || 'Alguém' : names.length === 2 ? `${names[0]} e ${names[1]}` : `${names[0]} e mais ${names.length - 1}`;
   const excerpt = p => (p.text || '').replace(/\s+/g, ' ').trim().slice(0, 60) || (p.media ? 'sua foto' : 'sua publicação');
+  const now = Date.now();
   const items = [];
-  for (const k of state.friendRequests?.[ctx.myKey] || []) items.push({ id: `friend:${k}`, kind: 'friend', key: k, text: `${nameOf(k)} enviou uma solicitação de amizade.`, avatar: avatarOfKey(ctx, k), createdAt: Date.now(), actionable: true });
-  for (const k of state.followRequests?.[ctx.myKey] || []) items.push({ id: `follow-req:${k}`, kind: 'follow_request', key: k, text: `${nameOf(k)} pediu para seguir você.`, avatar: avatarOfKey(ctx, k), href: '/configuracoes/#seguidores', createdAt: Date.now(), actionable: true });
+  for (const k of state.friendRequests?.[ctx.myKey] || []) items.push({ id: `friend:${k}`, kind: 'friend', key: k, actor_user_id: uidOf(k), destination_type: 'profile', destination_id: k, text: `${nameOf(k)} enviou uma solicitação de amizade.`, avatar: avatarOfKey(ctx, k), href: `/perfil/?u=${encodeURIComponent(k)}`, createdAt: now, actionable: true });
+  for (const k of state.followRequests?.[ctx.myKey] || []) items.push({ id: `follow-req:${k}`, kind: 'follow_request', key: k, actor_user_id: uidOf(k), destination_type: 'settings', destination_id: 'seguidores', text: `${nameOf(k)} pediu para seguir você.`, avatar: avatarOfKey(ctx, k), href: '/configuracoes/#seguidores', createdAt: now, actionable: true });
   for (const c of ctx.communities) {
-    if (c.invited) items.push({ id: `invite:${c.id}`, kind: 'invite', communityId: c.id, text: `Você foi convidada(o) para a comunidade "${c.name}".`, href: `/grupos/?c=${encodeURIComponent(c.id)}`, createdAt: Date.now(), actionable: true });
-    if (c.canModerate && c.pendingRequests?.length) items.push({ id: `pending:${c.id}`, kind: 'pending', communityId: c.id, text: `${c.pendingRequests.length} ${c.pendingRequests.length === 1 ? 'pedido de entrada pendente' : 'pedidos de entrada pendentes'} em "${c.name}".`, href: `/grupos/?c=${encodeURIComponent(c.id)}`, createdAt: Date.now(), actionable: true });
+    if (c.invited) items.push({ id: `invite:${c.id}`, kind: 'invite', communityId: c.id, destination_type: 'community', destination_id: c.id, text: `Você foi convidada(o) para a comunidade "${c.name}".`, href: `/grupos/?c=${encodeURIComponent(c.id)}`, createdAt: now, actionable: true });
+    if (c.canModerate && c.pendingRequests?.length) items.push({ id: `pending:${c.id}`, kind: 'pending', communityId: c.id, destination_type: 'community', destination_id: c.id, text: `${c.pendingRequests.length} ${c.pendingRequests.length === 1 ? 'pedido de entrada pendente' : 'pedidos de entrada pendentes'} em "${c.name}".`, href: `/grupos/?c=${encodeURIComponent(c.id)}`, createdAt: now, actionable: true });
   }
-  const pwAt = ctx.accountsById.get(me.id)?.passwordChangedAt;
-  for (const ev of ctx.accountsById.get(me.id)?.securityEvents || []) if (Date.now() - ev.at < 30 * 864e5) items.push({ id: `access:${ev.at}`, kind: 'security', text: `Novo acesso à sua conta pelo ${ev.device}. Se não foi você, troque a senha e saia desse aparelho.`, href: '/configuracoes/#seguranca', createdAt: ev.at });
-  if (pwAt && Date.now() - pwAt < 30 * 864e5) items.push({ id: `password:${pwAt}`, kind: 'security', text: 'Sua senha foi alterada. Se não foi você, fale com a equipe Etnias agora.', href: '/configuracoes/', createdAt: pwAt });
-  for (const ev of (state.followEvents || [])) if (ev.to === ctx.myKey && profileAccess(state, me.id, ev.from) !== 'none') items.push({ id: `follow:${ev.from}:${ev.at}`, kind: 'follow', key: `id:${ev.from}`, following: ctx.followed.has(`id:${ev.from}`), canFollow: true, text: `${nameOf(`id:${ev.from}`)} começou a seguir você.`, avatar: avatarOfKey(ctx, `id:${ev.from}`), href: `/perfil/?u=${encodeURIComponent(`id:${ev.from}`)}`, createdAt: ev.at });
-  for (const p of state.posts) if (p.live && !p.live.endedAt && p.authorId !== me.id && ctx.followed.has(authorKeyOf(p))) items.push({ id: `live:${p.id}`, kind: 'live', text: `${p.author} está ao vivo agora.`, avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.startedAt });
-  for (const p of state.posts) if (p.live && !p.live.endedAt && p.live.invites?.[me.id]?.status === 'pending') items.push({ id: `live-invite:${p.id}`, kind: 'live_invite', text: `${p.author} convidou você para participar da live.`, avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.invites[me.id].at, actionable: true });
+  const pwAt = mineAcc?.passwordChangedAt;
+  for (const ev of mineAcc?.securityEvents || []) if (now - ev.at < 30 * 864e5) items.push({ id: `access:${ev.at}`, kind: 'security', destination_type: 'settings', destination_id: 'seguranca', text: `Novo acesso à sua conta pelo ${ev.device}. Se não foi você, troque a senha e saia desse aparelho.`, href: '/configuracoes/#seguranca', createdAt: ev.at });
+  if (pwAt && now - pwAt < 30 * 864e5) items.push({ id: `password:${pwAt}`, kind: 'security', destination_type: 'settings', destination_id: 'seguranca', text: 'Sua senha foi alterada. Se não foi você, fale com a equipe Etnias agora.', href: '/configuracoes/#seguranca', createdAt: pwAt });
+  for (const a of state.announcements || []) {
+    if (!a.endedAt && a.until > now) items.push({ id: `platform:${a.id}`, kind: 'platform', destination_type: 'announcement', destination_id: a.id, text: `${a.title ? a.title + ' — ' : ''}${a.text || ''}`.slice(0, 140), preview: (a.text || '').slice(0, 80), avatar: '', href: a.link || `/#comunicado-${encodeURIComponent(a.id)}`, createdAt: a.createdAt || now });
+  }
+  for (const ev of (state.followEvents || [])) if (ev.to === ctx.myKey && profileAccess(state, me.id, ev.from) !== 'none') items.push({ id: `follow:${ev.from}:${ev.at}`, kind: 'follow', key: `id:${ev.from}`, actor_user_id: ev.from, destination_type: 'profile', destination_id: `id:${ev.from}`, following: ctx.followed.has(`id:${ev.from}`), canFollow: true, text: `${nameOf(`id:${ev.from}`)} começou a seguir você.`, avatar: avatarOfKey(ctx, `id:${ev.from}`), href: `/perfil/?u=${encodeURIComponent(`id:${ev.from}`)}`, createdAt: ev.at });
+  for (const s of state.stories || []) {
+    if (s.authorId !== me.id || s.expiresAt <= now) continue;
+    const entries = Object.entries(s.reactions || {}).filter(([id, rx]) => rx && id !== me.id && ctx.accountsById.has(id) && !isBlockedPair(state, ctx.myKey, `id:${id}`));
+    if (!entries.length) continue;
+    const times = s.reactionTimes || {};
+    entries.sort((a, b) => (times[b[0]] || s.createdAt) - (times[a[0]] || s.createdAt));
+    const [lastId, lastRx] = entries[0];
+    const names = entries.map(([id]) => nameOf(`id:${id}`));
+    const summary = others(names.slice(0, 2).concat(names.length > 2 ? Array(names.length - 2).fill('') : []));
+    const storyPreview = (s.text || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'seu Momento';
+    items.push({ id: `story-react:${s.id}`, kind: 'story_react', actor_user_id: lastId, story_id: s.id, destination_type: 'story', destination_id: s.id, text: `${summary} ${entries.length === 1 ? `reagiu (${lastRx})` : 'reagiram'} ao seu Momento.`, preview: storyPreview, avatar: avatarOfKey(ctx, `id:${lastId}`), href: `/#story-${encodeURIComponent(s.id)}`, createdAt: times[lastId] || s.createdAt });
+  }
+  for (const p of state.posts) if (p.live && !p.live.endedAt && p.authorId !== me.id && ctx.followed.has(authorKeyOf(p))) items.push({ id: `live:${p.id}`, kind: 'live', actor_user_id: p.authorId, post_id: p.id, live_id: p.id, destination_type: 'live', destination_id: p.id, text: `${p.author} está ao vivo agora.`, preview: excerpt(p), avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.startedAt });
+  for (const p of state.posts) if (p.live && !p.live.endedAt && p.live.invites?.[me.id]?.status === 'pending') items.push({ id: `live-invite:${p.id}`, kind: 'live_invite', actor_user_id: p.authorId, post_id: p.id, live_id: p.id, destination_type: 'live_invite', destination_id: p.id, text: `${p.author} convidou você para participar da live.`, preview: excerpt(p), avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.invites[me.id].at, actionable: true });
   for (const p of state.posts) {
     const mentioned = p.mentions?.includes(me.id);
     const mentionComment = (p.comments || []).filter(c => c.mentions?.includes(me.id)).at(-1);
     if ((mentioned || mentionComment) && visible(p, me, state)) {
-      if (mentioned) items.push({ id: `mention:${p.id}`, kind: 'mention', text: `${p.author} mencionou você: "${excerpt(p)}"`, avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.createdAt });
-      if (mentionComment) items.push({ id: `mention-comment:${p.id}`, kind: 'mention', text: `${nameOf(mentionComment.authorKey)} mencionou você em um comentário: "${mentionComment.text.slice(0, 80)}"`, avatar: avatarOfKey(ctx, mentionComment.authorKey), href: `/#post-${p.id}`, createdAt: mentionComment.createdAt });
+      if (mentioned) items.push({ id: `mention:${p.id}`, kind: 'mention', actor_user_id: p.authorId, post_id: p.id, destination_type: 'post', destination_id: p.id, text: `${p.author} mencionou você: "${excerpt(p)}"`, preview: excerpt(p), avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.createdAt });
+      if (mentionComment) items.push({ id: `mention-comment:${p.id}`, kind: 'mention', actor_user_id: uidOf(mentionComment.authorKey), post_id: p.id, comment_id: mentionComment.id, destination_type: 'comment', destination_id: mentionComment.id, text: `${nameOf(mentionComment.authorKey)} mencionou você em um comentário: "${mentionComment.text.slice(0, 80)}"`, preview: excerpt(p), avatar: avatarOfKey(ctx, mentionComment.authorKey), href: `/#post-${p.id}?comment=${encodeURIComponent(mentionComment.id)}`, createdAt: mentionComment.createdAt });
     }
     if (p.authorId !== me.id && !(p.comments || []).some(c => c.authorKey === ctx.myKey)) continue;
     if (!visible(p, me, state)) continue;
     const href = `/#post-${p.id}`;
+    const postExcerpt = excerpt(p);
     if (p.authorId === me.id) {
       const reactors = Object.entries(p.reactions || {}).filter(([id, r]) => r && id !== me.id).map(([id]) => `id:${id}`);
-      if (reactors.length) items.push({ id: `react:${p.id}`, kind: 'react', text: `${others(reactors.slice(0, 2).map(nameOf).concat(reactors.length > 2 ? Array(reactors.length - 2).fill('') : []))} ${reactors.length === 1 ? 'reagiu' : 'reagiram'} a "${excerpt(p)}".`, avatar: avatarOfKey(ctx, reactors[0]), href, createdAt: p.reactedAt || p.createdAt });
+      if (reactors.length) items.push({ id: `react:${p.id}`, kind: 'react', actor_user_id: uidOf(reactors[0]), post_id: p.id, destination_type: 'post', destination_id: p.id, text: `${others(reactors.slice(0, 2).map(nameOf).concat(reactors.length > 2 ? Array(reactors.length - 2).fill('') : []))} ${reactors.length === 1 ? 'reagiu' : 'reagiram'} a "${postExcerpt}".`, preview: postExcerpt, avatar: avatarOfKey(ctx, reactors[0]), href, createdAt: p.reactedAt || p.createdAt });
       const comments = (p.comments || []).filter(c => c.authorKey !== ctx.myKey);
-      if (comments.length) { const last = comments.at(-1); const authors = [...new Set(comments.map(c => c.authorKey))]; items.push({ id: `comment:${p.id}`, kind: 'comment', text: `${others(authors.slice(0, 2).map(nameOf).concat(authors.length > 2 ? Array(authors.length - 2).fill('') : []))} ${authors.length === 1 ? 'comentou' : 'comentaram'}: "${last.text.slice(0, 80)}"`, avatar: avatarOfKey(ctx, last.authorKey), href, createdAt: last.createdAt }); }
+      if (comments.length) {
+        const last = comments.at(-1);
+        const authors = [...new Set(comments.map(c => c.authorKey))];
+        const cHref = `/#post-${p.id}?comment=${encodeURIComponent(last.id)}`;
+        items.push({ id: `comment:${p.id}`, kind: 'comment', actor_user_id: uidOf(last.authorKey), post_id: p.id, comment_id: last.id, ...(last.parentId ? { reply_id: last.id } : {}), destination_type: last.parentId ? 'reply' : 'comment', destination_id: last.id, text: `${others(authors.slice(0, 2).map(nameOf).concat(authors.length > 2 ? Array(authors.length - 2).fill('') : []))} ${authors.length === 1 ? 'comentou' : 'comentaram'}: "${last.text.slice(0, 80)}"`, preview: postExcerpt, avatar: avatarOfKey(ctx, last.authorKey), href: cHref, createdAt: last.createdAt });
+      }
     } else {
       const mine = new Set((p.comments || []).filter(c => c.authorKey === ctx.myKey).map(c => c.id));
-      const replies = (p.comments || []).filter(c => c.parentId && mine.has(c.parentId) && c.authorKey !== ctx.myKey);
-      if (replies.length) { const last = replies.at(-1); items.push({ id: `reply:${p.id}`, kind: 'reply', text: `${nameOf(last.authorKey)} respondeu seu comentário: "${last.text.slice(0, 80)}"`, avatar: avatarOfKey(ctx, last.authorKey), href, createdAt: last.createdAt }); }
+      const myThreads = new Set((p.comments || []).filter(c => c.authorKey === ctx.myKey && c.parentId).map(c => c.parentId));
+      const replies = (p.comments || []).filter(c => c.parentId && (mine.has(c.parentId) || myThreads.has(c.parentId)) && c.authorKey !== ctx.myKey);
+      if (replies.length) {
+        const last = replies.at(-1);
+        const rHref = `/#post-${p.id}?comment=${encodeURIComponent(last.id)}`;
+        const direct = mine.has(last.parentId);
+        items.push({ id: `reply:${p.id}`, kind: 'reply', actor_user_id: uidOf(last.authorKey), post_id: p.id, comment_id: last.parentId, reply_id: last.id, destination_type: 'reply', destination_id: last.id, text: `${nameOf(last.authorKey)} ${direct ? 'respondeu seu comentário' : 'respondeu na conversa'}: "${last.text.slice(0, 80)}"`, preview: postExcerpt, avatar: avatarOfKey(ctx, last.authorKey), href: rHref, createdAt: last.createdAt });
+      }
     }
   }
   for (const pn of state.pageNotices || []) {
     if (pn.userId !== me.id) continue;
-    items.push({ id: `page:${pn.id}`, kind: 'page', text: `${pn.title} — ${pn.body}`, avatar: '', href: pn.href || '/paginas/', createdAt: pn.createdAt });
+    items.push({ id: `page:${pn.id}`, kind: 'page', destination_type: 'page', destination_id: pn.id, text: `${pn.title} — ${pn.body}`, avatar: '', href: pn.href || '/paginas/', createdAt: pn.createdAt });
   }
   for (const bn of state.blogNotices || []) {
     if (bn.userId !== me.id) continue;
-    items.push({ id: `blog:${bn.id}`, kind: 'blog', text: `${bn.title} — ${bn.body}`, avatar: '', href: bn.href || '/blogs/', createdAt: bn.createdAt });
+    items.push({ id: `blog:${bn.id}`, kind: 'blog', destination_type: 'blog', destination_id: bn.id, text: `${bn.title} — ${bn.body}`, avatar: '', href: bn.href || '/blogs/', createdAt: bn.createdAt });
   }
   for (const cn of conexaoMaracaItems(state, me, ctx)) items.push(cn);
   for (const mn of marketMaracaItems(state, me)) items.push(mn);
   for (const en of eventsMaracaItems(state, me)) items.push(en);
   for (const jn of jobsMaracaItems(state, me)) items.push(jn);
+  for (const coln of coletaMaracaItems(state, me)) items.push(coln);
   for (const cn of state.communityNotices || []) {
     if (cn.userId !== me.id) continue;
-    items.push({ id: `comm:${cn.id}`, kind: 'community', text: `${cn.title} — ${cn.body}`, avatar: '', href: cn.href || '/grupos/', createdAt: cn.createdAt });
+    items.push({ id: `comm:${cn.id}`, kind: 'community', destination_type: 'community', destination_id: cn.id, text: `${cn.title} — ${cn.body}`, avatar: '', href: cn.href || '/grupos/', createdAt: cn.createdAt });
   }
-  const mine = ctx.accountsById.get(me.id);
-  items.sort((a, b) => Number(!!b.actionable) - Number(!!a.actionable) || b.createdAt - a.createdAt);
-  return items.filter(i => i.actionable || wantsNotice(mine, i.kind)).slice(0, 60).map(i => ({ ...i, unread: !!i.actionable || i.createdAt > seenAt }));
+  const deduped = [];
+  const seenIds = new Set();
+  for (const it of items) {
+    if (!it || seenIds.has(it.id)) continue;
+    seenIds.add(it.id);
+    deduped.push(it);
+  }
+  deduped.sort((a, b) => Number(!!b.actionable) - Number(!!a.actionable) || b.createdAt - a.createdAt);
+  return deduped.filter(i => i.actionable || wantsNotice(mineAcc, i.kind)).slice(0, 60).map(i => {
+    const readAt = i.actionable ? null : (readMap[i.id] || (i.createdAt <= seenAt ? seenAt : null));
+    const unread = !!i.actionable || !readAt;
+    return {
+      ...i,
+      notification_id: i.id,
+      notification_type: i.kind,
+      target_user_id: me.id,
+      created_at: i.createdAt,
+      read_at: readAt,
+      unread
+    };
+  });
 }
 // Quem reagiu a uma publicação (ao tocar no número de reações), 40 por vez, com o vínculo de quem está vendo.
 function reactorsView(state, me, params) {
@@ -499,7 +564,8 @@ function searchView(state, me, params) {
   const blogHits = q ? searchBlogs(state, me.id, q) : { blogs: [], articles: [] };
   const eventsHits = q ? searchEvents(state, me, q) : [];
   const jobsHits = q ? searchJobs(state, me, q) : [];
-  return { people, posts: posts.posts, postsHasMore: posts.hasMore, blogs: blogHits.blogs, blogArticles: blogHits.articles, events: eventsHits, jobs: jobsHits };
+  const coletaHits = q ? searchColeta(state, me, q) : [];
+  return { people, posts: posts.posts, postsHasMore: posts.hasMore, blogs: blogHits.blogs, blogArticles: blogHits.articles, events: eventsHits, jobs: jobsHits, coletas: coletaHits };
 }
 function profileView(state, me, params) {
   const ctx = feedContext(state, me);
@@ -562,8 +628,9 @@ function snapshot(state, me) {
   if (pick?.inPage) { const inPage = posts.find(p => p.id === pick.post.id); if (inPage) inPage.sponsored = tag; }
   const presence = presenceMap(new Set([myKey, ...posts.map(p => p.authorKey), ...(directory || []).map(d => d.key), ...(chatView.conversations || []).map(c => c.key)]), ctx.accountsById);
   const activeLvl = effectiveLevel(state, ctx.accountsById.get(me.id));
-  return { presence, me: { ...me, role: activeLvl || me.role, availability: (ctx.accountsById.get(me.id)?.availability) || '', muted: state.mutes?.[myKey] || [] }, reactionSet: reactionSet(state), reactionAll: reactionConfig(state).map(r => ({ id: r.id, label: r.label, ...(r.mediaId ? { mediaId: r.mediaId } : {}) })), usernameInfo: usernameInfo((state.accounts || []).find(a => a.id === me.id) || {}, state), i18n: i18nFor(state, (state.accounts || []).find(a => a.id === me.id)), announcements: announcementsFor(state, me), feedCampaigns: feedCampaignsFor(state), posts, postsHasMore: page.hasMore, stories, dms, directory, communities, unreadChatCount, unreadNotifications: notificationItems(state, me, ctx).filter(i => i.unread).length, pushPublicKey: pushPublicKey(), liveEnabled: liveEnabled(), lives: liveNow(state, me), povos: povosOf(state), sponsored, group: { joined: primaryGroup ? primaryGroup.joined : !!state.interests[me.id], count: primaryGroup ? primaryGroup.membersCount : Object.values(state.interests).filter(Boolean).length }, saberes, music, submissions, etnia, iaraTickets: iaraTickets(state, me.id),
+  return { presence, me: { ...me, role: activeLvl || me.role, availability: (ctx.accountsById.get(me.id)?.availability) || '', muted: state.mutes?.[myKey] || [] }, reactionSet: reactionSet(state), reactionAll: reactionConfig(state).map(r => ({ id: r.id, label: r.label, category: r.category || 'Etnias', ...(r.mediaId ? { mediaId: r.mediaId } : {}), ...(r.assetUrl ? { assetUrl: r.assetUrl } : {}) })), usernameInfo: usernameInfo((state.accounts || []).find(a => a.id === me.id) || {}, state), i18n: i18nFor(state, (state.accounts || []).find(a => a.id === me.id)), announcements: announcementsFor(state, me), feedCampaigns: feedCampaignsFor(state), posts, postsHasMore: page.hasMore, stories, dms, directory, communities, unreadChatCount, unreadNotifications: notificationItems(state, me, ctx).filter(i => i.unread).length, pushPublicKey: pushPublicKey(), liveEnabled: liveEnabled(), lives: liveNow(state, me), povos: povosOf(state), sponsored, group: { joined: primaryGroup ? primaryGroup.joined : !!state.interests[me.id], count: primaryGroup ? primaryGroup.membersCount : Object.values(state.interests).filter(Boolean).length }, saberes, music, submissions, etnia, iaraTickets: iaraTickets(state, me.id),
     myPages: postablePages(state, (state.accounts || []).find(a => a.id === me.id)),
+    soundsRuntime: soundsRuntimeView(state, (state.accounts || []).find(a => a.id === me.id)),
     rail: { events: upcomingEvents(state), saberes: (saberesView(state, me, new URLSearchParams()).trilhas || []).slice(0, 3).map(t => ({ id: t.id, title: t.title, povo: t.povo || '', cover: t.cover, lessonsCount: t.lessonsCount })) } };
 }
 function pdfAt(bytes) {
@@ -642,7 +709,7 @@ export { mediaInput, googleKeyOf, phoneOf };
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  let upload, fileUpload, posterUpload = null, photoUploads = [];
+  let upload, fileUpload, posterUpload = null, audioUpload = null, photoUploads = [];
   try {
     const secret = sessionSecret();
     const pathname = new URL(req.url, 'http://local').pathname;
@@ -759,7 +826,7 @@ export default async function handler(req, res) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         return res.end(JSON.stringify(callsView(state, me, path.searchParams)));
       }
-      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
+      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
         const view = path.searchParams.get('view');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         if (view === 'username_check') { if (!usernameCheckAllowed(me.id)) fail(429, 'Muitas verificações. Aguarde um minuto.'); const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ ...usernameCheck(state, acc, path.searchParams.get('u')), ...usernameInfo(acc, state) })); }
@@ -772,12 +839,17 @@ export default async function handler(req, res) {
         if (view === 'jobs') return res.end(JSON.stringify(jobsHomeView(state, me, path.searchParams)));
         if (view === 'job') return res.end(JSON.stringify(jobDetailView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'jobs_portal') return res.end(JSON.stringify(myJobsPortalView(state, me)));
+        if (view === 'coletas') return res.end(JSON.stringify(coletaHomeView(state, me, path.searchParams)));
+        if (view === 'coleta') return res.end(JSON.stringify(coletaDetailView(state, me, String(path.searchParams.get('id') || ''))));
+        if (view === 'coleta_portal') return res.end(JSON.stringify(coletaPortalView(state, me)));
         if (view === 'pages') return res.end(JSON.stringify(pagesList(state, me, path.searchParams)));
         if (view === 'page') return res.end(JSON.stringify(pageView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'blogs') return res.end(JSON.stringify(blogsHomeView(state, me, path.searchParams)));
         if (view === 'blog') return res.end(JSON.stringify(blogDetailView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'blog_article') return res.end(JSON.stringify(articleDetailView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'my_blog') return res.end(JSON.stringify(myBlogView(state, me)));
+        if (view === 'organization') return res.end(JSON.stringify(orgPublicView(state)));
+        if (view === 'sounds') return res.end(JSON.stringify(soundsRuntimeView(state, (state.accounts || []).find(a => a.id === me.id))));
         if (view === 'community_meta') {
           const cid = String(path.searchParams.get('communityId') || '');
           return res.end(JSON.stringify({
@@ -788,7 +860,7 @@ export default async function handler(req, res) {
           }));
         }
         if (view === 'stickers') return res.end(JSON.stringify(stickerCatalog(state, path.searchParams.get('all') === '1' && roleOf((state.accounts || []).find(a => a.id === me.id)) === 'admin')));
-        if (view === 'extras') { const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ usernameInfo: usernameInfo(acc, state), location: acc.location || null, reactions: roleOf(acc) === 'admin' ? reactionConfig(state) : undefined })); }
+        if (view === 'extras') { const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ usernameInfo: usernameInfo(acc, state), location: acc.location || null, emojiCategories: EMOJI_CATEGORIES, reactions: roleOf(acc) === 'admin' ? reactionConfig(state) : undefined })); }
         if (view === 'link') return res.end(JSON.stringify({ preview: await linkPreview(me.id, path.searchParams.get('url')) }));
         if (view === 'reactors') return res.end(JSON.stringify(reactorsView(state, me, path.searchParams)));
         if (view === 'notifications') return res.end(JSON.stringify({ items: notificationItems(state, me, feedContext(state, me)) }));
@@ -811,12 +883,13 @@ export default async function handler(req, res) {
         const campaignAsset = (state.feedCampaigns || []).some(c => c.mediaId === id && (c.active !== false || roleOf(account) === 'admin'));
         const isBlogStaff = !!activeTeamEntry(state, account) && hasPerm(state, account, 'blogs_view');
         const jobDoc = jobsMedia(state, account, id);
-        const docMedia = marketDocMedia(state, account, id) || (jobDoc?.privateNoStore ? jobDoc : null);
+        const coletaDoc = coletaMedia(state, account, id);
+        const docMedia = marketDocMedia(state, account, id) || (jobDoc?.privateNoStore ? jobDoc : null) || (coletaDoc?.privateNoStore ? coletaDoc : null);
         if (docMedia?.privateNoStore) {
           res.setHeader('Cache-Control', 'no-store');
-          if (!jobDoc) transact(s => { marketDocMedia(s, (s.accounts || []).find(a => a.id === account?.id), id); }).catch(() => {});
+          if (!jobDoc && !coletaDoc) transact(s => { marketDocMedia(s, (s.accounts || []).find(a => a.id === account?.id), id); }).catch(() => {});
         }
-        const named = docMedia || ((extrasMedia(state, id)) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc));
+        const named = docMedia || ((extrasMedia(state, id)) || soundMedia(state, id) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         const media = await readMedia(id);
         if (!media || media.statusCode !== 200) fail(404, 'Anexo não encontrado.');
@@ -967,6 +1040,7 @@ export default async function handler(req, res) {
         const primaryLanguage = String(body.primaryLanguage ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
         const rawOthers = Array.isArray(body.otherLanguages) ? body.otherLanguages : String(body.otherLanguages ?? '').split(',');
         const otherLanguages = [...new Set(rawOthers.map(s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean))].slice(0, 8);
+        const pronouns = body.pronouns === undefined ? '' : text(plainText(String(body.pronouns)).replace(/\s+/g, ' '), 30, false);
         const accountId = randomUUID();
         const passwordHash = await hashPasswordAsync(password);
         const issued = await createSession(accountId, secret);
@@ -978,7 +1052,7 @@ export default async function handler(req, res) {
           if (googleKey && accounts.some(item => (item.googleKey || '').toLowerCase() === googleKey)) fail(409, 'Esse e-mail já tem conta. Entre, ou recupere a senha.');
           if (!usernameCheck(state, null, username).ok) fail(409, 'Esse usuário não está disponível. Escolha outro.');
           const locale = typeof body.locale === 'string' && languagesOf(state).some(l => l.code === body.locale) ? body.locale : undefined;
-          const account = { id: accountId, username, name, password: passwordHash, googleKey, phone, country, ...(primaryLanguage ? { primaryLanguage } : {}), ...(otherLanguages.length ? { otherLanguages } : {}), ...(locale ? { locale } : {}), createdAt: Date.now() };
+          const account = { id: accountId, username, name, password: passwordHash, googleKey, phone, country, ...(primaryLanguage ? { primaryLanguage } : {}), ...(otherLanguages.length ? { otherLanguages } : {}), ...(pronouns ? { pronouns } : {}), ...(locale ? { locale } : {}), createdAt: Date.now() };
           markStaffUsername(state, username);
           recordConsent(account, 'terms', true, account.createdAt);
           addSession(account, issued.session);
@@ -1055,7 +1129,7 @@ export default async function handler(req, res) {
     // Senha provisória emitida pela administração: nada funciona até a pessoa trocá-la (a regra vale no servidor, não só na tela).
     if (signedIn.mustChangePassword && body.action !== 'password_change') fail(403, 'Troque a senha provisória para continuar.');
     let activeMe = member(signedIn);
-    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
+    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
       if (!['public', 'friends', 'private'].includes(body.audience)) fail(400, 'Escolha quem pode ver a publicação.');
@@ -1068,7 +1142,7 @@ export default async function handler(req, res) {
       // Carrossel: até 10 fotos; a primeira vira o media da publicação (filtros, miniaturas e reposts seguem iguais).
       if (body.photos != null && (!Array.isArray(body.photos) || body.photos.length > 10)) fail(400, 'Escolha até 10 fotos por publicação.');
       if (body.photos?.length && (body.media || body.file)) fail(400, 'Uma publicação com várias fotos não leva vídeo nem arquivo.');
-      if (!body.text?.trim() && !body.media && !body.file && !body.photos?.length) fail(400, 'Escreva o que fica visível para quem vê a publicação.');
+      if (!body.text?.trim() && !body.media && !body.file && !body.photos?.length && !body.audio) fail(400, 'Escreva o que fica visível para quem vê a publicação.');
       photoUploads = (body.photos || []).map(mediaInput);
       if (photoUploads.some(p => p?.kind !== 'image')) fail(400, 'No carrossel, todas precisam ser fotos PNG, JPG, GIF ou WebP.');
       upload = photoUploads[0] || mediaInput(body.media);
@@ -1084,8 +1158,12 @@ export default async function handler(req, res) {
       fileUpload = mediaInput(body.file);
       if (fileUpload && fileUpload.kind !== 'file') fail(400, 'O arquivo precisa ser PDF, TXT, DOC ou DOCX.');
       if (upload?.kind === 'file' && fileUpload) fail(400, 'A publicação leva um único arquivo.');
+      audioUpload = mediaInput(body.audio);
+      if (audioUpload && audioUpload.kind !== 'audio') fail(400, 'O áudio precisa ser MP3, M4A, OGG ou WebM.');
+      body._bgColor = typeof body.bgColor === 'string' && postBgColors.includes(body.bgColor) && !upload && !fileUpload && !photoUploads.length && !body.poll ? body.bgColor : '';
       if (upload) await saveMedia(upload.id, upload.bytes, upload.type);
       if (fileUpload) await saveMedia(fileUpload.id, fileUpload.bytes, fileUpload.type);
+      if (audioUpload) await saveMedia(audioUpload.id, audioUpload.bytes, audioUpload.type);
     }
     if (pageUploadActions.includes(body.action)) upload = await pagesPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (blogUploadActions.includes(body.action)) upload = await blogsPrepareUpload(body, signedIn, { mediaInput, saveMedia });
@@ -1094,7 +1172,9 @@ export default async function handler(req, res) {
     if (marketUploadActions.includes(body.action)) upload = await marketPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (eventUploadActions.includes(body.action)) upload = await eventsPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (jobUploadActions.includes(body.action)) upload = await jobsPrepareUpload(body, signedIn, { mediaInput, saveMedia });
+    if (coletaUploadActions.includes(body.action)) upload = await coletaPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (extrasUploadActions.includes(body.action)) upload = await extrasPrepareUpload(body, signedIn, { mediaInput, saveMedia });
+    if (soundUploadActions.includes(body.action) && body.media) upload = await soundsPrepareUpload(body, { mediaInput, saveMedia });
     if (body.action === 'comment' && body.media) {
       // COMENT-003: foto no comentário (o app já reduz a foto; aqui só imagem de até 2 MB).
       upload = mediaInput(body.media);
@@ -1146,7 +1226,7 @@ export default async function handler(req, res) {
     const rotateActions = ['contact_update'];
     const rotatedSession = rotateActions.includes(body.action) ? await createSession(signedIn.id, secret) : null;
     if (rotatedSession) stampSession(rotatedSession.session, req.headers['user-agent']);
-    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, blogResult = null, communityResult = null, conexaoResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
+    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, blogResult = null, communityResult = null, conexaoResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
     const idOf = key => /^id:/.test(key || '') ? key.slice(3) : null;
     const { data } = await transact(state => {
       removedIds = [];
@@ -1167,6 +1247,7 @@ export default async function handler(req, res) {
       if (pageActions.includes(body.action)) { pageResult = pageAction(state, currentAccount, body, upload); if (pageResult?.removedIds) removedIds.push(...pageResult.removedIds); return; }
       if (eventActions.includes(body.action)) { eventResult = eventAction(state, currentAccount, body, upload); if (eventResult?.removedIds) removedIds.push(...eventResult.removedIds); return; }
       if (jobActions.includes(body.action)) { jobResult = jobAction(state, currentAccount, body, upload); if (jobResult?.removedIds) removedIds.push(...jobResult.removedIds); return; }
+      if (coletaActions.includes(body.action)) { coletaResult = coletaAction(state, currentAccount, body, upload); if (coletaResult?.removedIds) removedIds.push(...coletaResult.removedIds); return; }
       if (blogActions.includes(body.action)) { blogResult = blogAction(state, currentAccount, body, upload); if (blogResult?.removedIds) removedIds.push(...blogResult.removedIds); return; }
       if (conexaoActions.includes(body.action)) { conexaoResult = conexaoAction(state, currentAccount, body, upload); if (conexaoResult?.removedIds) removedIds.push(...conexaoResult.removedIds); activeMe = member(currentAccount); return; }
       if (extrasActions.includes(body.action)) { const r = extrasAction(state, currentAccount, body, upload); if (r.removedIds) removedIds.push(...r.removedIds); activeMe = member(currentAccount); return; }
@@ -1282,8 +1363,15 @@ export default async function handler(req, res) {
           if (body.action === 'story_react') {
             if (body.reaction !== '' && !storyReactions.includes(body.reaction)) fail(400, 'Reação inválida.');
             story.reactions ||= {};
-            if (!body.reaction || story.reactions[me.id] === body.reaction) delete story.reactions[me.id];
-            else { story.reactions[me.id] = body.reaction; pushNotice = { to: [story.authorId], payload: { title: `${me.name} reagiu ao seu story`, body: `${body.reaction}${story.text ? ' ' + story.text.slice(0, 60) : ''}`, href: '/', tag: `story-${story.id}` } }; }
+            story.reactionTimes ||= {};
+            if (!body.reaction || story.reactions[me.id] === body.reaction) {
+              delete story.reactions[me.id];
+              delete story.reactionTimes[me.id];
+            } else {
+              story.reactions[me.id] = body.reaction;
+              story.reactionTimes[me.id] = Date.now();
+              pushNotice = { to: [story.authorId], payload: { title: `${me.name} reagiu ao seu Momento`, body: `${body.reaction}${story.text ? ' ' + story.text.slice(0, 60) : ''}`, href: `/#story-${encodeURIComponent(story.id)}`, tag: `story-${story.id}` } };
+            }
             break;
           }
           // A resposta vai como mensagem privada, com as mesmas regras do chat (solicitação quando ainda não há vínculo).
@@ -1317,7 +1405,7 @@ export default async function handler(req, res) {
             if (mp4Seconds(upload.bytes) > mCfg.maxSeconds + 1) fail(400, `O momento passa de ${mCfg.maxSeconds} segundos.`);
             if (upload.bytes.length > mCfg.maxSizeMb * 1024 * 1024) fail(400, `O momento passa do limite de ${mCfg.maxSizeMb} MB.`);
           }
-          state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', ...(targetCommunity ? { communityVisibility: commVisibility, ...(commPending ? { communityApproval: 'pending' } : {}) } : {}), feeling: body.feeling || '', location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(upload.kind === 'video' ? { bytes: upload.bytes.length } : {}), ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(upload?.kind === 'video' && body._parsedSubtitles?.length ? { subtitles: body._parsedSubtitles } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
+          state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', ...(targetCommunity ? { communityVisibility: commVisibility, ...(commPending ? { communityApproval: 'pending' } : {}) } : {}), feeling: body.feeling || '', ...(body._bgColor ? { bgColor: body._bgColor } : {}), location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(upload.kind === 'video' ? { bytes: upload.bytes.length } : {}), ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(upload?.kind === 'video' && body._parsedSubtitles?.length ? { subtitles: body._parsedSubtitles } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(audioUpload ? { audio: { id: audioUpload.id, kind: 'audio', name: audioUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
           { const created = state.posts[0]; const ids = mentionsIn(state, created.text, me.id).filter(id => visible(created, { id }, state));
             if (ids.length) { created.mentions = ids; mentionNotice = { to: ids, payload: { title: `${me.name} mencionou você`, body: created.text.slice(0, 120), href: `/#post-${created.id}`, tag: `mention-${created.id}` } }; } }
           break;
@@ -1355,6 +1443,19 @@ export default async function handler(req, res) {
         }
         case 'notifications_seen':
           currentAccount.notificationsSeenAt = Date.now(); break;
+        case 'notifications_read_one': {
+          const nid = String(body.notificationId || '').trim().slice(0, 160);
+          if (nid) {
+            currentAccount.notificationsReadMap ||= {};
+            currentAccount.notificationsReadMap[nid] = Date.now();
+            const keys = Object.keys(currentAccount.notificationsReadMap);
+            if (keys.length > 300) {
+              keys.sort((a, b) => currentAccount.notificationsReadMap[a] - currentAccount.notificationsReadMap[b]);
+              for (const k of keys.slice(0, keys.length - 300)) delete currentAccount.notificationsReadMap[k];
+            }
+          }
+          break;
+        }
         case 'password_change': {
           const next = passwordOf(body.next);
           if (!checkPassword(passwordOf(body.current), currentAccount.password || dummyPassword)) fail(403, 'A senha atual não confere.');
@@ -1383,7 +1484,7 @@ export default async function handler(req, res) {
             if (body.replyTo) { const parent = post.comments.find(c => c.id === body.replyTo); if (!parent) fail(404, 'Comentário não encontrado.'); parentId = parent.parentId || parent.id; }
             const sticker = body.stickerId ? stickerById(state, String(body.stickerId)) : null;
             if (body.stickerId && !sticker) fail(404, 'Figurinha não encontrada.');
-            const comment = { id: randomUUID(), author: me.name, authorKey: `id:${me.id}`, text: (sticker || upload) && !String(body.text || '').trim() ? '' : text(plainText(body.text), 500), createdAt: Date.now(), ...(upload ? { media: { id: upload.id, kind: 'image', type: upload.type, name: upload.name } } : {}), ...(sticker ? { sticker: { id: sticker.id, mediaId: sticker.mediaId, name: sticker.name } } : {}), ...(parentId ? { parentId } : {}) };
+            const comment = { id: randomUUID(), author: me.name, authorKey: `id:${me.id}`, text: (sticker || upload) && !String(body.text || '').trim() ? '' : text(plainText(body.text), 500), createdAt: Date.now(), ...(upload ? { media: { id: upload.id, kind: 'image', type: upload.type, name: upload.name } } : {}), ...(sticker ? { sticker: { id: sticker.id, ...(sticker.mediaId ? { mediaId: sticker.mediaId } : {}), ...(sticker.assetUrl ? { assetUrl: sticker.assetUrl } : {}), name: sticker.name } } : {}), ...(parentId ? { parentId } : {}) };
             post.comments.push(comment);
             const to = [post.authorId, idOf(post.comments.find(c => c.id === parentId)?.authorKey)].filter(id => id && id !== me.id);
             if (to.length) pushNotice = { to, payload: { title: `${me.name} comentou`, body: comment.text.slice(0, 120), href: `/#post-${post.id}`, tag: `post-${post.id}` } };
@@ -1573,6 +1674,7 @@ export default async function handler(req, res) {
     });
     upload = null;
     fileUpload = null;
+    audioUpload = null;
     photoUploads = [];
     // Entrega em segundo plano: a resposta não espera os serviços de push.
     // Respeita os avisos que cada pessoa desligou em Configurações.
@@ -1606,6 +1708,7 @@ export default async function handler(req, res) {
     if (pageResult && pageActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...pageResult }));
     if (eventResult && eventActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...eventResult }));
     if (jobResult && jobActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...jobResult }));
+    if (coletaResult && coletaActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...coletaResult }));
     if (blogResult && blogActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...blogResult }));
     if (conexaoResult && conexaoActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...conexaoResult }));
     if (marketStoreResult && marketStoreActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...marketStoreResult }));
@@ -1633,6 +1736,7 @@ export default async function handler(req, res) {
     if (upload) await deleteMedia(upload.id).catch(() => {});
     if (posterUpload) await deleteMedia(posterUpload.id).catch(() => {});
     if (fileUpload) await deleteMedia(fileUpload.id).catch(() => {});
+    if (audioUpload) await deleteMedia(audioUpload.id).catch(() => {});
     for (const p of photoUploads) if (p) await deleteMedia(p.id).catch(() => {});
     res.statusCode = error.status || 503;
     if (res.statusCode >= 500) console.error(`ERRO ${res.statusCode} ${req.method} ${String(req.url).split('?')[0]}: ${error.message}`);

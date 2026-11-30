@@ -852,38 +852,41 @@ function renderProfileActions(person,own,actions){
  if(!actions)return;
  if(own){
   const participating=person.conexao?.participate!==false;
-  const partBtn=button(participating?'No Conexão: Ativo':'Participar do Conexão',async()=>{
+  const partBtn=button(participating?'Conexão: Ativo':'Ativar Conexão',async()=>{
    partBtn.disabled=true;
    try{await toggleParticipateFromProfile(!participating);}finally{partBtn.disabled=false;}
   },actions);
   partBtn.className=(participating?'pf-pill pf-pill-green':'pf-pill pf-pill-line')+' cx-part-toggle';
   partBtn.setAttribute('aria-pressed',String(participating));
   partBtn.title=participating?'Seu perfil aparece no Conexão. Toque para pausar sua participação.':'Toque para participar do módulo Conexão.';
-  const cxLink=make('a','Abrir Conexão','pf-pill pf-pill-line');
+  const cxLink=make('a','Conexão','pf-pill pf-pill-line');
   cxLink.href='/conexao/';
+  cxLink.title='Abrir Conexão';
   actions.append(cxLink);
  }else if(person.key?.startsWith('id:')){
-  const likeB=button(person.isLiked?'Curtido no Conexão':'Curtir no Conexão',async()=>{
+  const likeB=button(person.isLiked?'Curtido ♥':'Conexão ♥',async()=>{
    try{
     const r=await api({action:'conexao_like',targetKey:person.key,like:!person.isLiked});
     person.isLiked=!!r.liked;
-    likeB.textContent=person.isLiked?'Curtido no Conexão':'Curtir no Conexão';
+    likeB.textContent=person.isLiked?'Curtido ♥':'Conexão ♥';
     likeB.setAttribute('aria-pressed',String(person.isLiked));
     toast(person.isLiked?'Você curtiu '+person.name+' no Conexão.':'Curtida removida.');
    }catch(e){showError(e.message);}
   },actions);
-  likeB.className='pf-pill pf-pill-line';likeB.setAttribute('aria-pressed',String(!!person.isLiked));
+  likeB.className='pf-pill pf-pill-line';likeB.title='Curtir no Conexão';likeB.setAttribute('aria-pressed',String(!!person.isLiked));
 
-  const favB=button(person.isFavorite?'Favoritado ★':'Favoritar ★',async()=>{
+  const favB=button(person.isFavorite?'★ Salvo':'★',async()=>{
    try{
     const r=await api({action:'conexao_favorite',targetKey:person.key,favorited:!person.isFavorite});
     person.isFavorite=!!r.favorited;
-    favB.textContent=person.isFavorite?'Favoritado ★':'Favoritar ★';
+    favB.textContent=person.isFavorite?'★ Salvo':'★';
+    favB.setAttribute('aria-label',person.isFavorite?'Favoritado':'Favoritar');
+    favB.title=person.isFavorite?'Favoritado nos seus favoritos privados':'Favoritar';
     favB.setAttribute('aria-pressed',String(person.isFavorite));
     toast(person.isFavorite?'Salvo nos seus favoritos privados.':'Removido dos favoritos.');
    }catch(e){showError(e.message);}
   },actions);
-  favB.className='pf-pill pf-pill-line';favB.setAttribute('aria-pressed',String(!!person.isFavorite));
+  favB.className='pf-pill pf-pill-line';favB.setAttribute('aria-label',person.isFavorite?'Favoritado':'Favoritar');favB.title=person.isFavorite?'Favoritado':'Favoritar';favB.setAttribute('aria-pressed',String(!!person.isFavorite));
  }
 }
 

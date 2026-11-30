@@ -86,7 +86,7 @@ function conditionalRead(req, res) {
     return end(body, ...rest);
   };
 }
-const types = { '.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.ttf':'font/ttf','.woff2':'font/woff2','.webmanifest':'application/manifest+json','.txt':'text/plain; charset=utf-8','.xml':'application/xml; charset=utf-8','.json':'application/json; charset=utf-8','.apk':'application/vnd.android.package-archive' };
+const types = { '.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.mp4':'video/mp4','.webm':'video/webm','.mp3':'audio/mpeg','.ogg':'audio/ogg','.wav':'audio/wav','.ttf':'font/ttf','.woff2':'font/woff2','.webmanifest':'application/manifest+json','.txt':'text/plain; charset=utf-8','.xml':'application/xml; charset=utf-8','.json':'application/json; charset=utf-8','.apk':'application/vnd.android.package-archive' };
 const port = Number(process.env.PORT) || 8101;
 // Na VPS o container precisa ouvir 0.0.0.0; o proxy HTTPS do host fica na frente. Localmente segue em 127.0.0.1.
 const host = process.env.HOST || '127.0.0.1';
@@ -160,7 +160,29 @@ const server = http.createServer(async (req, res) => {
   // Assets com versão na URL (?v=) nunca mudam: o navegador guarda por um ano e as páginas seguintes não baixam 1,8 MB de novo.
   // Páginas HTML são revalidadas a cada visita; o resto fica uma hora.
   const cache = basename(file) === 'sw.js' ? 'no-cache' : url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600';
-  try { res.setHeader('Content-Type', types[extname(file)]); res.setHeader('Cache-Control', cache); res.end(await readFile(file)); } catch { res.writeHead(404); res.end(); }
+  try {
+    const info = await stat(file);
+    if (!info.isFile()) { res.writeHead(404); return res.end(); }
+    const mime = types[extname(file)];
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', cache);
+    res.setHeader('Accept-Ranges', 'bytes');
+    const range = req.headers.range;
+    if (range && /^bytes=\d*-\d*$/.test(range)) {
+      const [s, e] = range.slice(6).split('-');
+      const start = s ? Number(s) : Math.max(0, info.size - Number(e || 0));
+      const end = e && s ? Math.min(info.size - 1, Number(e)) : info.size - 1;
+      if (start <= end && start < info.size) {
+        const data = await readFile(file);
+        res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${info.size}`, 'Content-Length': end - start + 1 });
+        return res.end(req.method === 'HEAD' ? undefined : data.subarray(start, end + 1));
+      }
+      res.writeHead(416, { 'Content-Range': `bytes */${info.size}` });
+      return res.end();
+    }
+    res.setHeader('Content-Length', info.size);
+    res.end(req.method === 'HEAD' ? undefined : await readFile(file));
+  } catch { res.writeHead(404); res.end(); }
  } catch (error) { console.error(`ERRO 400 ${req.method} ${String(req.url).split('?')[0]}: ${error.message}`); if (!res.headersSent) res.writeHead(400); res.end('Requisição inválida.'); }
 });
 server.headersTimeout = 20_000; server.requestTimeout = 10 * 60_000; server.keepAliveTimeout = 10_000;

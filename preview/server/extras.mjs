@@ -10,12 +10,22 @@ export const extrasUploadActions = ['reaction_save', 'sticker_add'];
 const DAY = 864e5;
 export const USERNAME_COOLDOWN_DAYS = 15;
 export const USERNAME_HOLD_DAYS = 90;
-export const MAX_ACTIVE_REACTIONS = 6;
-const MAX_CUSTOM_REACTIONS = 12;
+export const EMOJI_CATEGORIES = ['Etnias', 'Pessoas', 'Natureza', 'Comida', 'Atividades', 'Viagens', 'Objetos', 'Símbolos', 'Bandeiras'];
+export const MAX_ACTIVE_REACTIONS = 500;
+const MAX_CUSTOM_REACTIONS = 500;
 const MAX_STICKERS_PER_PACK = 60;
-const STICKER_CATEGORIES = ['Celebridades indígenas', 'Política', 'Atualidades', 'Zé Monge', 'Outros'];
+const STICKER_CATEGORIES = [...EMOJI_CATEGORIES, 'Celebridades indígenas', 'Política', 'Atualidades', 'Zé Monge', 'Outros'];
 const RESERVED = new Set(['admin', 'administrador', 'administrator', 'root', 'etnias', 'etnia', 'opy', 'suporte', 'support', 'moderacao', 'moderador', 'api', 'www', 'sistema', 'system', 'ajuda', 'help', 'contato', 'oficial', 'equipe', 'null', 'undefined', 'entrar', 'sair', 'perfil', 'conta', 'configuracoes', 'grupos', 'paginas', 'chat', 'iara', 'etnia', 'staff', 'security', 'seguranca']);
-export const BUILTIN_REACTIONS = [['like', 'Curti'], ['heart', 'Amei'], ['laugh', 'Haha'], ['wow', 'Surpresa'], ['sad', 'Triste']];
+export const BUILTIN_REACTIONS = [['like', 'Maracá'], ['heart', 'Amei'], ['laugh', 'Haha'], ['wow', 'Surpresa'], ['sad', 'Triste']];
+export const EMOGISMO_ITEMS = Array.from({ length: 36 }, (_, i) => {
+  const num = String(i + 1).padStart(2, '0');
+  return {
+    id: `etnia_${num}`,
+    stickerId: `emogismo_${num}`,
+    label: `Etnia ${num}`,
+    assetUrl: `/assets/opy/icons/emogismo/etnia-${num}.png`
+  };
+});
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const cleanText = (value, max, required = true) => {
   const v = typeof value === 'string' ? value.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim() : '';
@@ -28,13 +38,39 @@ const keyOf = id => `id:${id}`;
 
 /* ---------- ícones de reação ---------- */
 export function reactionConfig(state) {
-  if (!Array.isArray(state.reactionConfig)) state.reactionConfig = BUILTIN_REACTIONS.map(([id, label], order) => ({ id, label, builtin: true, active: true, order }));
+  if (!Array.isArray(state.reactionConfig)) {
+    state.reactionConfig = [
+      { id: 'like', label: 'Maracá', builtin: true, active: true, order: 0, assetUrl: '/assets/opy/icons/maraca-like-color.png' },
+      ...EMOGISMO_ITEMS.map((em, idx) => ({
+        id: em.id, label: em.label, builtin: true, active: true, order: 1 + idx, assetUrl: em.assetUrl
+      })),
+      ...BUILTIN_REACTIONS.filter(([id]) => id !== 'like').map(([id, label], idx) => ({
+        id, label, builtin: true, active: false, order: 1 + EMOGISMO_ITEMS.length + idx
+      }))
+    ];
+    state.emogismoMigrated = true;
+  } else {
+    const likeItem = state.reactionConfig.find(r => r.id === 'like');
+    if (likeItem && !likeItem.mediaId && !likeItem.assetUrl) likeItem.assetUrl = '/assets/opy/icons/maraca-like-color.png';
+    if (likeItem && likeItem.label === 'Curti') likeItem.label = 'Maracá';
+    if (!state.emogismoMigrated) {
+      for (const r of state.reactionConfig) {
+        if (['heart', 'laugh', 'wow', 'sad'].includes(r.id)) r.active = false;
+      }
+      for (const em of EMOGISMO_ITEMS) {
+        const existing = state.reactionConfig.find(r => r.id === em.id);
+        if (existing) existing.active = true;
+        else state.reactionConfig.push({ id: em.id, label: em.label, builtin: true, active: true, order: state.reactionConfig.length, assetUrl: em.assetUrl });
+      }
+      state.emogismoMigrated = true;
+    }
+  }
   return state.reactionConfig;
 }
 export const reactionIds = state => reactionConfig(state).map(r => r.id);
 export function reactionSet(state) {
   return [...reactionConfig(state)].filter(r => r.active).sort((a, b) => a.order - b.order).slice(0, MAX_ACTIVE_REACTIONS)
-    .map(r => ({ id: r.id, label: r.label, builtin: !!r.builtin, ...(r.mediaId ? { mediaId: r.mediaId } : {}) }));
+    .map(r => ({ id: r.id, label: r.label, builtin: !!r.builtin, category: EMOJI_CATEGORIES.includes(r.category) ? r.category : 'Etnias', ...(r.mediaId ? { mediaId: r.mediaId } : {}), ...(r.assetUrl ? { assetUrl: r.assetUrl } : {}) }));
 }
 export const reactionAllowed = (state, id, current) => id === '' || (reactionConfig(state).some(r => r.id === id && (r.active || id === current)));
 
@@ -141,11 +177,12 @@ export function extrasAction(state, account, body, upload) {
       const label = cleanText(body.label, 24);
       let item = body.id ? items.find(r => r.id === body.id) : null;
       if (body.id && !item) fail(404, 'Reação não encontrada.');
+      const nextCat = typeof body.category === 'string' && EMOJI_CATEGORIES.includes(body.category) ? body.category : '';
       if (!item) {
         if (!upload) fail(400, 'Envie o ícone (SVG ou PNG).');
         if (items.filter(r => !r.builtin).length >= MAX_CUSTOM_REACTIONS) fail(409, `Limite de ${MAX_CUSTOM_REACTIONS} ícones próprios.`);
-        item = { id: 'r_' + randomUUID().slice(0, 8), label, builtin: false, active: false, order: items.length, mediaId: upload.id }; items.push(item);
-      } else { item.label = label; if (upload && !item.builtin) item.mediaId = upload.id; else if (upload) { item.mediaId = upload.id; } }
+        item = { id: 'r_' + randomUUID().slice(0, 8), label, builtin: false, active: false, order: items.length, category: nextCat || 'Etnias', mediaId: upload.id }; items.push(item);
+      } else { item.label = label; if (nextCat) item.category = nextCat; if (upload && !item.builtin) item.mediaId = upload.id; else if (upload) { item.mediaId = upload.id; } }
       if (typeof body.active === 'boolean') {
         if (body.active && !item.active && items.filter(r => r.active).length >= MAX_ACTIVE_REACTIONS) fail(409, `No máximo ${MAX_ACTIVE_REACTIONS} ícones ativos. Desative outro antes.`);
         if (!body.active && item.active && items.filter(r => r.active).length <= 1) fail(409, 'Deixe ao menos um ícone ativo.');
@@ -209,9 +246,22 @@ export function extrasAction(state, account, body, upload) {
 
 export function stickerCatalog(state, includeInactive = false) {
   const packs = (state.stickerPacks || []).filter(p => includeInactive || p.active).sort((a, b) => a.order - b.order);
-  return { categories: STICKER_CATEGORIES, packs: packs.map(p => ({ id: p.id, name: p.name, category: p.category, active: p.active, items: (state.stickers || []).filter(s => s.packId === p.id).map(s => ({ id: s.id, name: s.name, mediaId: s.mediaId })) })) };
+  const customPacks = packs.map(p => ({ id: p.id, name: p.name, category: p.category, active: p.active, items: (state.stickers || []).filter(s => s.packId === p.id).map(s => ({ id: s.id, name: s.name, mediaId: s.mediaId })) }));
+  const emogismoPack = {
+    id: 'pack_emogismo_etnias',
+    name: 'Emogismo Etnias (36)',
+    category: 'Etnias',
+    active: true,
+    builtin: true,
+    items: EMOGISMO_ITEMS.map(em => ({ id: em.stickerId, name: em.label, assetUrl: em.assetUrl }))
+  };
+  return { categories: STICKER_CATEGORIES, packs: [emogismoPack, ...customPacks] };
 }
-export const stickerById = (state, id) => (state.stickers || []).find(s => s.id === id && (state.stickerPacks || []).some(p => p.id === s.packId && p.active));
+export const stickerById = (state, id) => {
+  const em = EMOGISMO_ITEMS.find(x => x.stickerId === id);
+  if (em) return { id: em.stickerId, name: em.label, assetUrl: em.assetUrl };
+  return (state.stickers || []).find(s => s.id === id && (state.stickerPacks || []).some(p => p.id === s.packId && p.active));
+};
 
 /* ---------- localização por geocodificação reversa (OpenStreetMap/Nominatim) ---------- */
 const geoCache = new Map(); const geoUser = new Map(); let geoLast = 0;

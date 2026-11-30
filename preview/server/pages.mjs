@@ -17,6 +17,7 @@ import {
   upcomingEventsUnified
 } from './events.mjs';
 import { deleteJobsOfPage, jobsForPage } from './jobs.mjs';
+import { deleteColetasOfPage, coletasForPage } from './coleta.mjs';
 
 export const pageActions = [
   'page_create', 'page_update', 'page_submit', 'page_settings', 'page_media',
@@ -264,9 +265,11 @@ export function pageView(state, me, id) {
     staff: Object.entries(page.roles || {}).map(([aid, r]) => ({ ...person(state, aid), role: r })).filter(p => p.key),
     events,
     jobs: jobsForPage(state, page.id, mine, now),
+    coletas: coletasForPage(state, page.id),
     products,
     eventsLink: '/eventos/',
     jobsLink: '/empregos/',
+    coletasLink: '/coletas/',
     marketLink: '/mercado/',
     categories: catsTree.map(c => c.name),
     categoriesTree: catsTree
@@ -592,6 +595,7 @@ export function pageAction(state, account, body, upload) {
       if (Array.isArray(state.chatGroups)) state.chatGroups = state.chatGroups.filter(g => g.pageId !== p.id);
       removedIds.push(...deleteEventsOfPage(state, p.id));
       removedIds.push(...deleteJobsOfPage(state, p.id));
+      deleteColetasOfPage(state, p.id);
       state.pages = pages.filter(x => x !== p);
       return { removedIds };
     }

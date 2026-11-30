@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, join, extname, sep, basename } from 'node:path';
 import handler, { MAX_BODY_CHARS, purgeDueAccounts } from '../preview/server/community.mjs';
+import { paymentWebhook } from '../preview/server/pagamentos.mjs';
 import middleware from '../preview/middleware.js';
 import { verifySession, sessionCookie } from '../preview/server/session.mjs';
 import { sendFile } from '../preview/server/files.mjs';
@@ -111,6 +112,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (path === '/api/health') { res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store'); return res.end('{"ok":true}'); }
   if (pathname.startsWith('/legado/')) return await serveLegacy(req, res, pathname);
+  // Webhook do gateway de pagamento (MEGA-UTAC4): sem sessão, autenticado pela assinatura HMAC; desligado fora de PAGAMENTOS_MODO=mock.
+  if (path === '/api/webhook/pagamento') return await paymentWebhook(req, res);
   compressText(req, res);
   if (pathname.startsWith('/live/') && !pathname.startsWith('/live/recordings/')) return await proxyLive(req, res, pathname);
   if (path === '/api/community' || path === '/api/media' || path === '/api/link-image' || path === '/api/live/auth' || pathname.startsWith('/live/recordings/')) {

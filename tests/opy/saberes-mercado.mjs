@@ -96,7 +96,7 @@ test('mercado: membro anuncia, edita só o seu, avalia uma vez, bloqueio esconde
   const beto = await register('beto'), caio = await register('caio');
   const item = { action: 'market_save', title: 'Cesto de palha', description: 'Feito à mão.', price: 'R$ 80', category: 'Artesanato', location: 'Manaus/AM', photos: [png, png] };
   assert.equal((await post({ ...item, category: 'Carros' }, ana)).status, 400, 'categoria fora da lista');
-  assert.equal((await post({ ...item, photos: [png, png, png, png, png] }, ana)).status, 400, 'até 4 fotos');
+  assert.equal((await post({ ...item, photos: Array(11).fill(png) }, ana)).status, 400, 'até 10 fotos (MEGA-UTAC4)');
   assert.equal((await post({ ...item, price: '' }, ana)).status, 400, 'preço em texto é obrigatório');
   assert.equal(media.size, 0, 'fotos de um anúncio recusado são descartadas');
   const made = await post(item, ana);

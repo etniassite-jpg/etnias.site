@@ -157,14 +157,17 @@ const server = http.createServer(async (req, res) => {
   if (indexable) res.removeHeader('X-Robots-Tag');
   const file = resolve(root, '.' + decodeURIComponent(pathname) + (pathname.endsWith('/') ? 'index.html' : ''));
   if (!file.startsWith(root + sep) || !types[extname(file)]) { res.writeHead(404); return res.end(); }
+  // Rota antiga de prévia/testes redireciona para /sobre/ em produção.
+  if (path === '/sobre-a-previa') { res.writeHead(301, { Location: '/sobre/' }); return res.end(); }
   // Assets com versão na URL (?v=) nunca mudam: o navegador guarda por um ano e as páginas seguintes não baixam 1,8 MB de novo.
-  // Páginas HTML são revalidadas a cada visita; o resto fica uma hora.
-  const cache = basename(file) === 'sw.js' ? 'no-cache' : url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600';
+  // Páginas HTML, sw.js, manifest e APK oficial são revalidados para garantir atualizações limpas; o resto fica uma hora.
+  const cache = (basename(file) === 'sw.js' || basename(file) === 'manifest.webmanifest' || extname(file) === '.apk') ? 'no-cache' : url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600';
   try {
     const info = await stat(file);
     if (!info.isFile()) { res.writeHead(404); return res.end(); }
     const mime = types[extname(file)];
     res.setHeader('Content-Type', mime);
+    if (extname(file) === '.apk') res.setHeader('Content-Disposition', 'attachment; filename="etnias.apk"');
     res.setHeader('Cache-Control', cache);
     res.setHeader('Accept-Ranges', 'bytes');
     const range = req.headers.range;

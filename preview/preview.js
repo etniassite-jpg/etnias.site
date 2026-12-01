@@ -3475,63 +3475,129 @@ if(!['entrar','messages'].includes(document.body.dataset.previewRoute))setInterv
 function offerInstall(){
   const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
-  // Dentro do app nativo (Capacitor) não há o que instalar.
+  const OFFICIAL_ORIGIN='https://etnias.site';
+  const OFFICIAL_APK=OFFICIAL_ORIGIN+'/assets/app/etnias-android.apk';
+  const isOfficialProd=location.hostname==='etnias.site'||location.hostname==='www.etnias.site';
+  const ua=navigator.userAgent||'';
+  const ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const iosOtherBrowser=ios&&/CriOS|FxiOS|EdgiOS|OPiOS|Instagram|FBAN|FBAV|WhatsApp/i.test(ua);
+  const android=/android/i.test(ua);
+
+  function openIosInstallGuide(){
+    if(!isOfficialProd){location.href=OFFICIAL_ORIGIN+'/?instalar=1';return;}
+    document.querySelectorAll('dialog.install-ios-dialog').forEach(d=>{try{d.close();}catch{}d.remove();});
+    const dlg=make('dialog',undefined,'opy-dialog install-ios-dialog');
+    dlg.setAttribute('aria-labelledby','install-ios-title');
+    const head=make('div',undefined,'install-ios-head');
+    const ico=document.createElement('img');
+    ico.src='/assets/opy/apple-touch-icon.png?v=20261105.2';ico.alt='Etnias';ico.width=52;ico.height=52;ico.className='install-ios-icon';
+    const titleWrap=make('div');
+    const h2=make('h2','Instalar Etnias no iPhone / iPad');h2.id='install-ios-title';
+    const badge=make('span','Versão oficial · etnias.site','install-ios-badge');
+    titleWrap.append(h2,badge);
+    const xBtn=make('button','✕','install-close');xBtn.type='button';xBtn.setAttribute('aria-label','Fechar');xBtn.onclick=()=>dlg.close();
+    head.append(ico,titleWrap,xBtn);
+    dlg.append(head);
+    if(iosOtherBrowser){
+      const warn=make('div',undefined,'install-ios-warn');
+      warn.append(make('p','Para instalar o aplicativo oficial no iPhone/iPad, abra https://etnias.site no Safari.'));
+      const copyBtn=button('Copiar link etnias.site',async()=>{
+        try{await navigator.clipboard.writeText(OFFICIAL_ORIGIN+'/');toast('Link https://etnias.site copiado. Abra no Safari.');}
+        catch{toast('Abra https://etnias.site no Safari.');}
+      },warn);
+      copyBtn.className='opy-primary';
+      dlg.append(warn);
+    }
+    const ol=make('ol',undefined,'install-ios-steps');
+    const s1=make('li');
+    s1.append(document.createTextNode('No Safari, toque no botão '),make('strong','Compartilhar'),' (ícone de quadrado com seta para cima na barra do navegador).');
+    const s2=make('li');
+    s2.append(document.createTextNode('Role as opções e toque em '),make('strong','Adicionar à Tela de Início'),'.');
+    const s3=make('li');
+    s3.append(document.createTextNode('Confirme tocando em '),make('strong','Adicionar'),' no canto superior direito.');
+    ol.append(s1,s2,s3);
+    const note=make('p','O aplicativo abre em tela cheia conectado diretamente à versão oficial do Etnias.site, com login, publicações, mensagens e notificações.','install-ios-foot');
+    const actions=make('div',undefined,'install-ios-actions');
+    const okBtn=button('Entendi',()=>dlg.close(),actions);okBtn.className='opy-primary';
+    dlg.append(ol,note,actions);
+    dlg.addEventListener('close',()=>dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
+  all('[data-opy-install-ios]').forEach(btn=>{
+    if(btn.dataset.opyInstallBound)return;
+    btn.dataset.opyInstallBound='1';
+    btn.addEventListener('click',openIosInstallGuide);
+  });
+  all('a.landing-app[href*="etnias-android.apk"]').forEach(a=>{a.href=OFFICIAL_APK;});
+
+  // Dentro do app nativo (Capacitor) ou PWA já instalado não há o que instalar.
   if(standalone||window.Capacitor)return;
+  const wantsInstall=new URLSearchParams(location.search).get('instalar')==='1';
+  if(wantsInstall&&ios&&isOfficialProd)setTimeout(openIosInstallGuide,350);
+
   let deferred=null;
-  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
-  const android=/android/i.test(navigator.userAgent);
-  const apk=make('a','Baixar o app para Android','preview-secondary install-apk');
-  apk.href='/assets/app/etnias-android.apk';
+  const apk=make('a','Baixar app para Android','preview-secondary install-apk');
+  apk.href=OFFICIAL_APK;
   apk.setAttribute('download','etnias.apk');
   const bar=make('div',undefined,'install-bar');
   bar.setAttribute('role','region');
-  bar.setAttribute('aria-label','Instalar o Etnias');
+  bar.setAttribute('aria-label','Instalar o aplicativo oficial Etnias');
   const mark=document.createElement('img');
   mark.className='install-mark';
   mark.src='/assets/opy/apple-touch-icon.png?v=20261105.2';
   mark.alt='';
   mark.width=44;
   mark.height=44;
-  const install=make('button','Toque para instalar','opy-primary');
+  const install=make('button',ios?'Instalar no iPhone (iOS)':'Instalar aplicativo','opy-primary');
   install.type='button';
   const steps=document.createElement('p');
   steps.className='install-note';
   steps.hidden=true;
-  steps.textContent='No iPhone, o site não abre a instalação. Na barra do Safari: Compartilhar, Adicionar à Tela de Início, Adicionar.';
+  steps.textContent=isOfficialProd
+    ?'No iPhone/iPad, toque em Compartilhar no Safari e depois em Adicionar à Tela de Início.'
+    :'Este é um ambiente de homologação. A instalação abre a versão oficial em https://etnias.site.';
   const hide=()=>{bar.remove();document.body.classList.remove('has-install');};
   const panel=document.querySelector('.welcome-panel');
-  // Dentro da rede a faixa pode ser fechada e some por 30 dias; na tela de entrada ela fica.
   const closedKey='opy-install-fechado';
-  if(!panel){try{if(Date.now()-Number(localStorage.getItem(closedKey)||0)<30*864e5)return;}catch{}}
+  if(!panel&&!wantsInstall){try{if(Date.now()-Number(localStorage.getItem(closedKey)||0)<30*864e5)return;}catch{}}
   const close=make('button','✕','install-close');
   close.type='button';
   close.setAttribute('aria-label','Fechar');
   close.addEventListener('click',()=>{try{localStorage.setItem(closedKey,String(Date.now()));}catch{}hide();});
   const mount=()=>{
-    apk.className=(deferred?'preview-secondary':'opy-primary')+' install-apk';
-    bar.replaceChildren(mark,...(deferred||ios?[install]:[]),...(android?[apk]:[]),...(panel?[]:[close]),steps);
+    apk.className=(deferred&&isOfficialProd?'preview-secondary':'opy-primary')+' install-apk';
+    const showInstallBtn=(isOfficialProd&&(deferred||ios))||(!isOfficialProd&&(ios||android));
+    if(!showInstallBtn&&!android)return;
+    bar.replaceChildren(mark,...(showInstallBtn?[install]:[]),...(android?[apk]:[]),...(panel?[]:[close]),steps);
     document.body.classList.add('has-install');
     if(!bar.isConnected){
       const notice=document.querySelector('.preview-notice');
       if(panel)panel.prepend(bar);
       else if(notice)notice.insertAdjacentElement('afterend',bar);
-      // Dentro do conteúdo: o cabeçalho continua no topo e os menus fixos não cobrem a faixa.
       else (document.querySelector('#conteudo')||document.body).prepend(bar);
     }
   };
   install.addEventListener('click',async()=>{
+    if(!isOfficialProd){location.href=OFFICIAL_ORIGIN+'/?instalar=1';return;}
     if(deferred){
       install.disabled=true;
       try{deferred.prompt();const choice=await deferred.userChoice;deferred=null;if(choice.outcome==='accepted')hide();}
       finally{install.disabled=false;}
       return;
     }
+    if(ios){openIosInstallGuide();return;}
     steps.hidden=false;
     install.setAttribute('aria-expanded','true');
   });
-  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferred=event;steps.hidden=true;mount();});
+  window.addEventListener('beforeinstallprompt',event=>{
+    event.preventDefault();
+    if(!isOfficialProd)return;
+    deferred=event;steps.hidden=true;mount();
+  });
   window.addEventListener('appinstalled',hide);
-  if(ios||android)mount();
+  if(ios||android||wantsInstall)mount();
 }
 offerInstall();
 if(!window.__opyPressBound){

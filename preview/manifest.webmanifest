@@ -1,16 +1,21 @@
 {
+  "id": "https://etnias.site/",
   "name": "Etnias",
   "short_name": "Etnias",
-  "description": "A aldeia digital do Etnias.",
+  "description": "A rede social oficial dos povos indígenas do Brasil.",
   "lang": "pt-BR",
-  "start_url": "/",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
+  "orientation": "portrait-primary",
   "background_color": "#31271d",
-  "theme_color": "#f4ede4",
+  "theme_color": "#f6f0e8",
+  "categories": ["social", "lifestyle"],
   "icons": [
     { "src": "/assets/opy/icon-192.png?v=20261105.2", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/opy/icon-192.png?v=20261105.2", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
     { "src": "/assets/opy/icon-512.png?v=20261105.2", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/opy/icon-512.png?v=20261105.2", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "/assets/opy/apple-touch-icon.png?v=20261105.2", "sizes": "180x180", "type": "image/png", "purpose": "any" }
   ]
 }

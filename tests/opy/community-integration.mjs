@@ -280,9 +280,9 @@ try {
   assert.equal(prof.data.person.key, 'id:' + meId); assert.ok(prof.data.posts.length >= 3);
   assert.ok(prof.data.posts.every(p => p.authorKey === 'id:' + meId));
   assert.equal((await view('view=profile&key=id:nao-existe', third.cookie)).status, 404);
-  const reactOld = await api({ action:'react', postId:page2.data.posts[0].id, reaction:'heart' }, third.cookie);
+  const reactOld = await api({ action:'react', postId:page2.data.posts[0].id, reaction:'like' }, third.cookie);
   assert.equal(reactOld.data.touched?.id, page2.data.posts[0].id, 'ação devolve a publicação alterada mesmo fora da primeira página');
-  assert.equal(reactOld.data.touched.reaction, 'heart');
+  assert.equal(reactOld.data.touched.reaction, 'like');
   // Conta do Etnias antigo: entra com a senha original (bcrypt) e sai migrada para scrypt.
   const bcryptjs = (await import(new URL('../../preview/node_modules/bcryptjs/index.js', import.meta.url).href)).default;
   state.accounts.push({ id: '11111111-2222-4333-8444-555555555555', username: 'antiga.etnias', name: 'Conta Antiga', googleKey: 'antiga@example.com', createdAt: 1600000000000, legacyId: 42, legacyPassword: await bcryptjs.hash('Senha-antiga-2026', 4), avatarUrl: '/legado/upload/photos/a.jpg' });
@@ -304,7 +304,7 @@ try {
   const snap = await api(null, login.cookie);
   assert.ok(snap.data.unreadNotifications >= 2, 'reação e comentário de outra pessoa contam como não lidas');
   const notes = await view('view=notifications', login.cookie);
-  assert.ok(notes.data.items.some(i => i.kind === 'comment' && i.text.includes('Comentário da fase 2') && i.href === '/#post-' + target.id));
+  assert.ok(notes.data.items.some(i => i.kind === 'comment' && i.text.includes('Comentário da fase 2') && i.href.startsWith('/#post-' + target.id + '?comment=')), 'aviso leva direto ao comentário');
   assert.ok(notes.data.items.some(i => i.kind === 'react' && i.unread));
   assert.equal((await api({ action:'notifications_seen' }, login.cookie)).status, 200);
   assert.equal((await api(null, login.cookie)).data.unreadNotifications, 0, 'abrir as notificações zera a contagem');
@@ -445,7 +445,7 @@ try {
   const own = (await api(null, cli.cookie)).data; assert.equal(own.sponsored?.id === post.id || own.posts.some(p => p.id === post.id && p.sponsored), false, 'autor não vê o próprio impulso como patrocinado');
   const boostId = tagged.sponsored.boostId;
   assert.equal((await api({ action:'boost_seen', boostId }, viu.cookie)).status, 200);
-  assert.equal((await api({ action:'react', postId:post.id, reaction:'heart' }, viu.cookie)).status, 200);
+  assert.equal((await api({ action:'react', postId:post.id, reaction:'like' }, viu.cookie)).status, 200);
   const fin = (await plans(cli.cookie)).finance; const it = fin.items.find(b => b.id === boostId);
   assert.deepEqual([it.results.alcance, it.results.visualizacoes, it.results.engajamento], [1, 1, 1], 'resultados só de eventos reais');
   const post2 = (await api({ action:'publish', text:'Campanha P3', audience:'public' }, cli.cookie)).data.posts.find(p => p.text === 'Campanha P3');

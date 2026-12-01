@@ -28,6 +28,7 @@ registerHooks({
 process.env.OPY_SESSION_SECRET = 'modules-test-secret-isolated-2026-only';
 process.env.OPY_ADMIN_USERNAMES = 'equipe';
 const { default: handler } = await import('../../preview/server/community.mjs');
+const { MAX_MARKET_PHOTOS } = await import('../../preview/server/mercado.mjs');
 const host = '127.0.0.1:8199', origin = 'http://' + host;
 async function call(method, url, body, cookie = '') {
   const headers = {};
@@ -96,7 +97,7 @@ test('mercado: membro anuncia, edita só o seu, avalia uma vez, bloqueio esconde
   const beto = await register('beto'), caio = await register('caio');
   const item = { action: 'market_save', title: 'Cesto de palha', description: 'Feito à mão.', price: 'R$ 80', category: 'Artesanato', location: 'Manaus/AM', photos: [png, png] };
   assert.equal((await post({ ...item, category: 'Carros' }, ana)).status, 400, 'categoria fora da lista');
-  assert.equal((await post({ ...item, photos: [png, png, png, png, png] }, ana)).status, 400, 'até 4 fotos');
+  assert.equal((await post({ ...item, photos: Array(MAX_MARKET_PHOTOS + 1).fill(png) }, ana)).status, 400, `até ${MAX_MARKET_PHOTOS} fotos`);
   assert.equal((await post({ ...item, price: '' }, ana)).status, 400, 'preço em texto é obrigatório');
   assert.equal(media.size, 0, 'fotos de um anúncio recusado são descartadas');
   const made = await post(item, ana);

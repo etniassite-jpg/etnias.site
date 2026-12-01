@@ -111,11 +111,27 @@ function canOrg(state, viewer, env, perm) {
   return !!perms[perm];
 }
 
+// state.adminTeam é um objeto { [accountId]: registro } (rbac.mjs); bases antigas podem ter uma lista.
+const isTeamEntryActive = t => !!t && !t.blocked && t.status !== 'bloqueado';
+function adminTeamEntries(state) {
+  const team = state.adminTeam;
+  if (Array.isArray(team)) return team.filter(Boolean);
+  if (team && typeof team === 'object') return Object.entries(team).map(([accountId, t]) => ({ ...t, accountId: t?.accountId || accountId }));
+  return [];
+}
+
 function revokeAdminIfEnded(state, org, accountId, actor, reason) {
-  if (!accountId || !Array.isArray(state.adminTeam)) return;
-  const entry = state.adminTeam.find(t => t.accountId === accountId && !t.blocked);
+  if (!accountId || !state.adminTeam || typeof state.adminTeam !== 'object') return;
+  const entry = Array.isArray(state.adminTeam)
+    ? state.adminTeam.find(t => t?.accountId === accountId && isTeamEntryActive(t))
+    : (isTeamEntryActive(state.adminTeam[accountId]) ? state.adminTeam[accountId] : null);
   if (!entry) return;
-  entry.blocked = true;
+  if (!Array.isArray(state.adminTeam)) {
+    entry.status = 'bloqueado';
+    entry.blockedBy = actor.name;
+  } else {
+    entry.blocked = true;
+  }
   entry.blockedAt = Date.now();
   entry.blockedById = actor.id;
   entry.blockedReason = reason || 'Vínculo institucional encerrado na Organização Etnias.';
@@ -171,7 +187,7 @@ export function orgAdminView(state, viewer, env = process.env) {
     departmentName: org.departments.find(d => d.id === r.departmentId)?.name || '',
     membersCount: activeMembers.filter(m => m.roleIds.includes(r.id)).length
   }));
-  const adminsCount = (state.adminTeam || []).filter(t => !t.blocked).length || 1;
+  const adminsCount = adminTeamEntries(state).filter(isTeamEntryActive).length || 1;
   return {
     kpis: {
       totalMembers: members.length,
@@ -543,8 +559,8 @@ export function orgAction(state, actor, body, env = process.env) {
       for (const a of (state.accounts || [])) {
         if (a.role === 'admin' && !a.deactivatedAt) adminKeys.add(`id:${a.id}`);
       }
-      for (const t of (state.adminTeam || [])) {
-        if (t?.accountId && !t.blocked) adminKeys.add(`id:${t.accountId}`);
+      for (const t of adminTeamEntries(state)) {
+        if (t.accountId && isTeamEntryActive(t) && t.status !== 'convite') adminKeys.add(`id:${t.accountId}`);
       }
       for (const m of org.members) {
         if (m.status === 'active' && m.accountId && ['general_admin', 'org_admin'].includes(m.orgAccessLevel)) {

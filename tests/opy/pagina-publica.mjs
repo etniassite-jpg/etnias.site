@@ -4,6 +4,8 @@ import { initialState } from '../../preview/server/store.mjs';
 
 // Exercise the real handler without any remote storage or recovered database.
 let state = initialState();
+// Este teste cobre o que a Página publica, não a fila de aprovação (coberta em opy-pages.mjs): aprovação automática.
+state.opyPagesConfig = { settings: { requireApproval: false, autoApproveAdmins: true, maxPagesPerUser: 5 }, categories: [] };
 const media = new Map();
 globalThis.opyIntegrationStore = {
   readState: async () => ({ data: structuredClone(state) }),

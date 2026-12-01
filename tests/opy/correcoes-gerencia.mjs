@@ -4,6 +4,8 @@ import { initialState } from '../../preview/server/store.mjs';
 
 // Exercise the real handler without any remote storage or recovered database.
 let state = initialState();
+// Este teste cobre papéis e conversa da comunidade, não a fila de aprovação (coberta em communities-v12.mjs).
+state.communitiesConfig = { settings: { requireApproval: false } };
 const media = new Map();
 globalThis.opyIntegrationStore = {
   readState: async () => ({ data: structuredClone(state) }),

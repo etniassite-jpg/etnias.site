@@ -2312,10 +2312,13 @@ function openingVariantFor(v){
  const s=String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  if(/\b(ela|dela|mulher|feminino|feminina)\b/.test(s))return 'mulher';
  if(/\b(ele|dele|homem|homen|masculino)\b/.test(s))return 'homem';
- return 'none';
+ return 'default';
 }
+let openingLaunched=false,openingPending=null;
 function syncOpeningVariant(pronouns){
- try{localStorage.setItem('opy-opening-variant',openingVariantFor(pronouns));}catch{}
+ const v=openingVariantFor(pronouns);
+ try{localStorage.setItem('opy-opening-variant',v);}catch{}
+ if(openingPending){const fn=openingPending;openingPending=null;fn(v);}
 }
 function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncReactionSet();setTimeout(watchSponsored,0);const areaApp=$('#area-app');if(areaApp)renderArea(areaApp);window.OpyI18n?.sync(state.i18n);liveUi(liveMode);rememberAccount(state.me);window.OpyConexao?.mount?.();
  all('[data-community-name]').forEach(el=>el.textContent=state.me.name);all('[data-community-username]').forEach(el=>el.textContent='@'+state.me.username);all('[data-community-avatar]').forEach(el=>{if(state.me.avatar){if(el.querySelector('img')?.getAttribute('src')!==state.me.avatar){const im=make('img');im.src=state.me.avatar;im.alt='';el.replaceChildren(im);}}else if(el.querySelector('img')?.getAttribute('src')!==defaultAvatarUrl(state.me.name)){const im=make('img');im.src=defaultAvatarUrl(state.me.name);im.alt='';el.replaceChildren(im);}el.title=state.me.name;});all('[data-community-contact]').forEach(el=>{const digits=state.me.phone||'';const phone=digits.length>=10?digits.replace(/(\d{2})(\d{4,5})(\d{4})/,'($1) $2-$3'):'não informado nesta conta';el.textContent='Chave Google: '+(state.me.googleKey||'não informada nesta conta')+' · Telefone: '+phone;});
@@ -2332,7 +2335,7 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
  if(prInput&&!$('#profile-edit-pronouns-hint')){
   prInput.removeAttribute('list');
   prInput.placeholder='Ex.: ele, ela, homem, mulher, lgbt';
-  const hint=make('p','Opcional. Digite livremente (ex.: ele, ela, homem, mulher, lgbt). O vídeo de abertura só é exibido para termos como ele/homem ou ela/mulher.','pf-hint');
+  const hint=make('p','Opcional. Digite livremente (ex.: ele, ela, homem, mulher, lgbt). Define também a variante do vídeo de abertura.','pf-hint');
   hint.id='profile-edit-pronouns-hint';
   prInput.setAttribute('aria-describedby',hint.id);
   (prInput.closest('label')||prInput).after(hint);
@@ -3556,38 +3559,58 @@ labelBottomBar();
  let disabled=false;
  try{disabled=localStorage.getItem('opy-opening')==='off';}catch{}
  if(!force&&disabled)return;
- let variant='none';
- try{variant=localStorage.getItem('opy-opening-variant')||'none';}catch{}
- if(state?.me?.pronouns!==undefined)variant=openingVariantFor(state.me.pronouns);
- if(!force&&variant!=='mulher'&&variant!=='homem')return;
- const wrap=make('div',undefined,'opy-opening-splash');wrap.id='opy-opening-splash';wrap.setAttribute('role','dialog');wrap.setAttribute('aria-label','Abertura do Etnias');
- const vid=document.createElement('video');
- vid.src=variant==='mulher'?'/assets/opy/opening-etnias-mulher.mp4?v=20261129t':'/assets/opy/opening-etnias.mp4';vid.autoplay=true;vid.muted=false;vid.volume=1;vid.playsInline=true;vid.preload='auto';
- const bar=make('div',undefined,'opy-opening-bar');
- const prefBtn=button(disabled?'Ativar abertura':'Desativar abertura',()=>{
-  const nextOff=!disabled;
-  disabled=nextOff;
-  try{localStorage.setItem('opy-opening',nextOff?'off':'on');}catch{}
-  prefBtn.textContent=nextOff?'Ativar abertura':'Desativar abertura';
-  toast(nextOff?'Animação de abertura desativada. Reative em Configurações > Aparência.':'Animação de abertura ativada.');
-  if(nextOff)close();
- },bar);prefBtn.className='opy-opening-btn';
- const skipBtn=button('Pular ✕',()=>close(),bar);skipBtn.className='opy-opening-btn';
- let closed=false,timer=0;
- const close=()=>{if(closed)return;closed=true;clearTimeout(timer);document.removeEventListener('keydown',onEsc);document.body.classList.add('opy-opening-reveal');wrap.classList.add('is-closing');setTimeout(()=>{try{vid.pause();}catch{}wrap.remove();document.body.classList.remove('opy-opening-reveal');},880);};
- const onEsc=e=>{if(e.key==='Escape')close();};
- document.addEventListener('keydown',onEsc);
- vid.addEventListener('click',()=>{if(vid.muted)vid.muted=false;});
- vid.addEventListener('ended',close);
- vid.addEventListener('error',close);
- timer=setTimeout(close,12000);
- wrap.append(vid,bar);document.body.append(wrap);
- const p=vid.play();
- if(p&&typeof p.catch==='function'){
-  p.catch(()=>{
-   vid.muted=true;
-   const p2=vid.play();if(p2&&typeof p2.catch==='function')p2.catch(()=>{});
-  });
+ const launch=(chosen)=>{
+  if(openingLaunched)return;
+  openingLaunched=true;
+  openingPending=null;
+  let variant=chosen||'default';
+  if(state?.me?.pronouns!==undefined)variant=openingVariantFor(state.me.pronouns);
+  const wrap=make('div',undefined,'opy-opening-splash');wrap.id='opy-opening-splash';wrap.setAttribute('role','dialog');wrap.setAttribute('aria-label','Abertura do Etnias');
+  const vid=document.createElement('video');
+  vid.src=variant==='mulher'?'/assets/opy/opening-etnias-mulher.mp4?v=20261201a':'/assets/opy/opening-etnias.mp4?v=20261201a';
+  vid.autoplay=true;vid.muted=false;vid.volume=1;vid.playsInline=true;vid.setAttribute('playsinline','');vid.preload='auto';
+  const bar=make('div',undefined,'opy-opening-bar');
+  const soundBtn=button('🔊 Ativar som',()=>{
+   vid.muted=false;vid.defaultMuted=false;vid.removeAttribute('muted');vid.volume=1;
+   soundBtn.hidden=true;
+   try{const rp=vid.play();if(rp&&typeof rp.catch==='function')rp.catch(()=>{});}catch{}
+  },bar);soundBtn.className='opy-opening-btn';soundBtn.hidden=true;
+  const prefBtn=button(disabled?'Ativar abertura':'Desativar abertura',()=>{
+   const nextOff=!disabled;
+   disabled=nextOff;
+   try{localStorage.setItem('opy-opening',nextOff?'off':'on');}catch{}
+   prefBtn.textContent=nextOff?'Ativar abertura':'Desativar abertura';
+   toast(nextOff?'Animação de abertura desativada. Reative em Configurações > Aparência.':'Animação de abertura ativada.');
+   if(nextOff)close();
+  },bar);prefBtn.className='opy-opening-btn';
+  const skipBtn=button('Pular ✕',()=>close(),bar);skipBtn.className='opy-opening-btn';
+  let closed=false,timer=0;
+  const close=()=>{if(closed)return;closed=true;clearTimeout(timer);document.removeEventListener('keydown',onEsc);document.body.classList.add('opy-opening-reveal');wrap.classList.add('is-closing');setTimeout(()=>{try{vid.pause();}catch{}wrap.remove();document.body.classList.remove('opy-opening-reveal');},880);};
+  const onEsc=e=>{if(e.key==='Escape')close();};
+  document.addEventListener('keydown',onEsc);
+  vid.addEventListener('click',()=>{if(vid.muted){vid.muted=false;vid.defaultMuted=false;vid.removeAttribute('muted');soundBtn.hidden=true;}});
+  vid.addEventListener('ended',close);
+  vid.addEventListener('error',close);
+  timer=setTimeout(close,14000);
+  wrap.append(vid,bar);document.body.append(wrap);
+  const p=vid.play();
+  if(p&&typeof p.catch==='function'){
+   p.catch(()=>{
+    vid.muted=true;vid.defaultMuted=true;vid.setAttribute('muted','');
+    soundBtn.hidden=false;
+    const p2=vid.play();if(p2&&typeof p2.catch==='function')p2.catch(()=>{});
+   });
+  }
+ };
+ let saved='';
+ try{saved=localStorage.getItem('opy-opening-variant')||'';}catch{}
+ if(force||state?.me?.pronouns!==undefined){
+  launch(state?.me?.pronouns!==undefined?openingVariantFor(state.me.pronouns):(saved||'default'));
+ }else if(saved==='mulher'||saved==='homem'||saved==='default'){
+  launch(saved);
+ }else{
+  openingPending=v=>launch(v);
+  setTimeout(()=>{if(!openingLaunched)launch('default');},1200);
  }
 })();
 (()=>{

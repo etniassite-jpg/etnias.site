@@ -1,6 +1,6 @@
 // Etnias — service worker: esqueleto do app guardado para abrir sem internet (e mais rápido em rede lenta), página offline e leitura do que já foi
 // visto. Dados privados (API e imagens da rede) ficam só neste aparelho, expiram em 7 dias e são apagados ao sair da conta.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL = `opy-shell-${VERSION}`, API = `opy-api-${VERSION}`, MEDIA = `opy-media-${VERSION}`;
 const KEEP = [SHELL, API, MEDIA];
 const MAX_AGE = 7 * 24 * 3600e3;
@@ -63,7 +63,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
-  if (path.startsWith('/live/') || path === '/api/health' || path.startsWith('/.well-known/') || path.startsWith('/api/live') || path === '/sw.js') return;
+  if (path.startsWith('/live/') || path === '/api/health' || path.startsWith('/.well-known/') || path.startsWith('/api/live') || path === '/sw.js' || /\.(mp4|webm|apk)$/i.test(path)) return;
   if (path.startsWith('/assets/') || path === '/manifest.webmanifest') { event.respondWith(staleWhileRevalidate(request)); return; }
   if (path === '/api/community') { if (!PRIVATE_VIEWS.has(url.searchParams.get('view') || '')) event.respondWith(apiNetworkFirst(request)); return; }
   if (path === '/api/media') { event.respondWith(imageCacheFirst(request)); return; }

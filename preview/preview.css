@@ -1392,7 +1392,7 @@ html.sv-lock,html.sv-lock body{overflow:hidden;overscroll-behavior:none}
 #opy-creator[data-mode=live] .cr-tools,#opy-creator[data-mode=momento] .cr-tools,#opy-creator[data-step=review] .cr-tools,#opy-creator[data-step=text] .cr-tools{display:none}
 #opy-creator[data-mode=momento] .cr-shutter::after{background:#e01e1e}
 #opy-creator.is-recording .cr-shutter-ring{border-color:#e01e1e;animation:cr-rec 240s linear forwards}
-.cr-review[data-orient=landscape] video,.cr-review[data-orient=portrait] video{object-fit:contain;background:#000}
+.cr-review[data-orient=landscape] video,.cr-review[data-orient=portrait] video{inset:52px 0 132px 0;height:calc(100% - 184px);object-fit:contain;background:#000}
 .cr-rec-hud{position:absolute;top:calc(56px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:6;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.72);color:#fff;font:700 13px/1 inherit;backdrop-filter:blur(6px)}
 .cr-rec-hud[hidden]{display:none}
 .cr-rec-dot{width:9px;height:9px;border-radius:50%;background:#e01e1e;animation:cr-blink 1s infinite}

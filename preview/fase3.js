@@ -176,6 +176,9 @@ function openRecorder(){
   .catch(err=>{hint.textContent=err&&err.name==='NotAllowedError'?'Permita a câmera e o microfone no navegador para gravar. Ou use "Gravar com a câmera".':'Não foi possível abrir a câmera neste aparelho.';});
 }
 function addRecorder(){
+ // Quando o estúdio oficial OpyCreator (modo Momento: 1 toque, segurar, alternar câmera, câmera nativa e upload fragmentado)
+ // estiver presente, não injeta o botão legado "Gravar segurando" nem renomeia #record-video.
+ if(window.OpyCreator||document.getElementById('opy-creator'))return;
  const native=document.getElementById('record-video');
  if(!native||document.getElementById('record-hold'))return;
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder||!window.isSecureContext)return;

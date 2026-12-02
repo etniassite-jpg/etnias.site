@@ -1,4 +1,4 @@
-import { mkdir, readFile, open, rename, unlink } from 'node:fs/promises';
+import { mkdir, readFile, open, rename, unlink, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -71,9 +71,17 @@ export function createLocalStore(directory, initialState) {
     } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   }
   function forget(id) { const hit = recent.get(id); if (hit) { recent.delete(id); recentBytes -= hit.buffer.length; } }
+  async function mediaFile(id) {
+    try {
+      const file = binPath(id);
+      const [info, type] = await Promise.all([stat(file), readFile(typePath(id), 'utf8')]);
+      if (!info.isFile()) return null;
+      return { file, info, type: type.trim() };
+    } catch { return null; }
+  }
   async function deleteMedia(id) {
     forget(id);
     for (const path of [mediaPath(id), binPath(id), typePath(id)]) await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
   }
-  return { readState, transact, saveMedia, readMedia, deleteMedia };
+  return { readState, transact, saveMedia, readMedia, mediaFile, deleteMedia, directory };
 }

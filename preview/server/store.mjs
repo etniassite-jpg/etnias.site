@@ -45,4 +45,6 @@ export async function saveMedia(id, bytes, type) {
   await put(`opy-v2/media/${id}`, bytes, { ...credentials, access: 'private', contentType: type, addRandomSuffix: false });
 }
 export async function readMedia(id) { return local ? local.readMedia(id) : get(`opy-v2/media/${id}`, options); }
+export async function mediaFile(id) { return local ? local.mediaFile(id) : null; }
+export const localDataDir = () => local ? local.directory : '';
 export async function deleteMedia(id) { if (local) return local.deleteMedia(id); await del(`opy-v2/media/${id}`, credentials); }

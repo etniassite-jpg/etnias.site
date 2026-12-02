@@ -19,9 +19,13 @@ export function momentosConfigOf(state = {}) {
     return Number.isFinite(num) ? Math.min(max, Math.max(min, Math.round(num))) : fallback;
   };
   return {
-    maxSeconds: clamp(c.maxSeconds, 15, 240, 240),
-    maxSizeMb: clamp(c.maxSizeMb, 5, 100, 40),
-    maxResolution: ['360p', '480p', '720p'].includes(c.maxResolution) ? c.maxResolution : '720p',
+    maxSeconds: clamp(c.maxSeconds, 15, 3600, 1800),
+    maxSizeMb: clamp(c.maxSizeMb, 10, 4096, 2048),
+    maxResolution: ['360p', '480p', '720p', '1080p'].includes(c.maxResolution) ? c.maxResolution : '1080p',
+    maxInputFps: clamp(c.maxInputFps, 30, 120, 120),
+    maxOutputFps: clamp(c.maxOutputFps, 24, 60, 60),
+    maxUploadsPerUser: clamp(c.maxUploadsPerUser, 1, 5, 2),
+    maxImageSizeMb: clamp(c.maxImageSizeMb, 2, 50, 30),
     maxConcurrent: clamp(c.maxConcurrent, 1, 4, 1),
     tempCleanupHours: clamp(c.tempCleanupHours, 1, 168, 24),
     adaptiveQuality: c.adaptiveQuality !== false,
@@ -174,14 +178,22 @@ export function momentosAdminAction(state, actor, body, env = process.env, now =
     const prev = momentosConfigOf(state);
     const maxSeconds = Number(body.maxSeconds ?? prev.maxSeconds);
     const maxSizeMb = Number(body.maxSizeMb ?? prev.maxSizeMb);
+    const maxInputFps = Number(body.maxInputFps ?? prev.maxInputFps);
+    const maxOutputFps = Number(body.maxOutputFps ?? prev.maxOutputFps);
+    const maxUploadsPerUser = Number(body.maxUploadsPerUser ?? prev.maxUploadsPerUser);
+    const maxImageSizeMb = Number(body.maxImageSizeMb ?? prev.maxImageSizeMb);
     const maxConcurrent = Number(body.maxConcurrent ?? prev.maxConcurrent);
     const tempCleanupHours = Number(body.tempCleanupHours ?? prev.tempCleanupHours);
     const storageAlertPct = Number(body.storageAlertPct ?? prev.storageAlertPct);
     const maxResolution = String(body.maxResolution ?? prev.maxResolution);
 
-    if (!Number.isFinite(maxSeconds) || maxSeconds < 15 || maxSeconds > 240) fail(400, 'Duração máxima deve ficar entre 15 s e 240 s.');
-    if (!Number.isFinite(maxSizeMb) || maxSizeMb < 5 || maxSizeMb > 100) fail(400, 'Tamanho máximo deve ficar entre 5 MB e 100 MB.');
-    if (!['360p', '480p', '720p'].includes(maxResolution)) fail(400, 'Escolha resolução máxima 360p, 480p ou 720p.');
+    if (!Number.isFinite(maxSeconds) || maxSeconds < 15 || maxSeconds > 3600) fail(400, 'Duração máxima deve ficar entre 15 s e 3600 s (60 min).');
+    if (!Number.isFinite(maxSizeMb) || maxSizeMb < 10 || maxSizeMb > 4096) fail(400, 'Tamanho máximo de vídeo deve ficar entre 10 MB e 4096 MB (4 GB).');
+    if (!['360p', '480p', '720p', '1080p'].includes(maxResolution)) fail(400, 'Escolha resolução máxima 360p, 480p, 720p ou 1080p.');
+    if (!Number.isFinite(maxInputFps) || maxInputFps < 30 || maxInputFps > 120) fail(400, 'FPS máximo aceito deve ficar entre 30 e 120.');
+    if (!Number.isFinite(maxOutputFps) || maxOutputFps < 24 || maxOutputFps > 60) fail(400, 'FPS máximo de saída deve ficar entre 24 e 60.');
+    if (!Number.isFinite(maxUploadsPerUser) || maxUploadsPerUser < 1 || maxUploadsPerUser > 5) fail(400, 'Uploads simultâneos por usuário deve ficar entre 1 e 5.');
+    if (!Number.isFinite(maxImageSizeMb) || maxImageSizeMb < 2 || maxImageSizeMb > 50) fail(400, 'Tamanho máximo por imagem deve ficar entre 2 MB e 50 MB.');
     if (!Number.isFinite(maxConcurrent) || maxConcurrent < 1 || maxConcurrent > 4) fail(400, 'Tarefas simultâneas deve ficar entre 1 e 4.');
     if (!Number.isFinite(tempCleanupHours) || tempCleanupHours < 1 || tempCleanupHours > 168) fail(400, 'Limpeza de temporários deve ficar entre 1 h e 168 h.');
     if (!Number.isFinite(storageAlertPct) || storageAlertPct < 50 || storageAlertPct > 95) fail(400, 'Alerta de capacidade deve ficar entre 50% e 95%.');
@@ -190,6 +202,10 @@ export function momentosAdminAction(state, actor, body, env = process.env, now =
       maxSeconds: Math.round(maxSeconds),
       maxSizeMb: Math.round(maxSizeMb),
       maxResolution,
+      maxInputFps: Math.round(maxInputFps),
+      maxOutputFps: Math.round(maxOutputFps),
+      maxUploadsPerUser: Math.round(maxUploadsPerUser),
+      maxImageSizeMb: Math.round(maxImageSizeMb),
       maxConcurrent: Math.round(maxConcurrent),
       tempCleanupHours: Math.round(tempCleanupHours),
       adaptiveQuality: body.adaptiveQuality !== false,

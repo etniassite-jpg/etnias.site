@@ -52,6 +52,27 @@ services:
       - opy-data:/data
       # Leitura e escrita: a exclusão definitiva de conta (LGPD) apaga também as gravações de live da pessoa.
       - live-recordings:/recordings
+  video-worker:
+    # Serviço separado para processamento, compressão e otimização assíncrona de vídeos (4K/8K -> 1080p, H.264/AAC).
+    # Isola CPU e memória do servidor principal (opy) compartilhando apenas o volume de mídia /data.
+    image: casa-opy:local
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: 1.5
+    pids_limit: 256
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+    command: ["node", "preview/server/video-worker.mjs"]
+    environment:
+      NODE_ENV: production
+      OPY_LOCAL_DATA_DIR: /data
+      OPY_VIDEO_THREADS: ${OPY_VIDEO_THREADS:-2}
+      OPY_VIDEO_MAX_RETRIES: ${OPY_VIDEO_MAX_RETRIES:-3}
+    volumes:
+      - opy-data:/data
   redis:
     # Fila (Redis Streams + Consumer Groups), presença e indicadores efêmeros de digitação. Rede interna sem porta pública.
     image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe

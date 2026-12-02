@@ -1,5 +1,5 @@
-// Regras do MOMENTOS (especificação de 14/11/2026): vídeo de até 4 minutos (240 s).
-export const MAX_VIDEO_SECONDS = 240;
+// Regras de vídeo (Etnias 2.0): padrão até 30 minutos (1800 s), configurável pelo painel admin.
+export const MAX_VIDEO_SECONDS = 1800;
 // Duração de um MP4/MOV lida do cabeçalho (moov > mvhd), sem programa externo. Devolve segundos ou 0 se não der para saber
 // (WebM, arquivo fora do padrão): nesse caso quem decide é a checagem feita no aparelho antes do envio.
 export function mp4Seconds(bytes) {

@@ -30,13 +30,14 @@ function shortWhen(value) {
  return new Intl.DateTimeFormat('pt-BR',{weekday:'long'}).format(new Date(value));
 }
 
-const MAX_VIDEO_BYTES=40*1024*1024;
+const MAX_VIDEO_BYTES=2*1024*1024*1024;
+const MAX_IMAGE_BYTES=30*1024*1024;
 const MAX_AUDIO_BYTES=8*1024*1024;
 const MAX_FILE_BYTES=2*1024*1024;
 const accepts={
  document:'application/pdf,text/plain,.pdf,.txt,.doc,.docx',
  camera:'image/jpeg,image/png,image/webp',
- gallery:'image/*,video/mp4,video/webm,video/quicktime,.mov',
+ gallery:'image/*,video/*,video/mp4,video/webm,video/quicktime,.mov,.mkv,.m4v',
  audio:'audio/*,.mp3,.m4a,.ogg,.webm,.wav,.aac'
 };
 
@@ -528,28 +529,52 @@ async function send(job){
  if(!job&&pending.get(key))return;
  if(!job){
   if(!submittedText.trim()&&!attachment)return;
-  job={action:'dm',toKey:key,text:submittedText,clientId:crypto.randomUUID(),replyTo:reply?.id || null,media:attachment?{name:attachment.name,data:attachment.data}:null};
+  job={action:'dm',toKey:key,text:submittedText,clientId:crypto.randomUUID(),replyTo:reply?.id || null,...(attachment?.chunked?{chunkedFile:attachment.file,chunkedKind:attachment.kind,chunkedName:attachment.name}:{media:attachment?{name:attachment.name,data:attachment.data}:null})};
  }
  closeInlineMenus();
  generation++;loading=false;pending.set(destination,job);sending=true;paintDraft();
- const hasMedia=!!job.media;
+ const hasMedia=!!(job.media||job.chunkedFile);
  if(hasMedia){
   setUploadProgress(4,'Iniciando envio…','busy');
   status('Enviando anexo…');
  }else status('Enviando…');
  try{
-  const next=hasMedia
-   ? await uploadRequest(job,(pct,phase)=>{
+  let next;
+  if(job.chunkedFile&&window.OpyUploader){
+   const ac=new AbortController();
+   const progHost=$('#chat-upload-progress');
+   const cancelBtn=progHost?($('#chat-upload-cancel')||Object.assign(node('button','Cancelar','preview-secondary'),{id:'chat-upload-cancel',type:'button'})):null;
+   if(cancelBtn&&progHost&&!cancelBtn.isConnected)progHost.append(cancelBtn);
+   if(cancelBtn){cancelBtn.hidden=false;cancelBtn.onclick=()=>{try{ac.abort();}catch{}};}
+   try{
+    const upRes=await window.OpyUploader.uploadFile(job.chunkedFile,{
+     kind:job.chunkedKind||'video',
+     waitForReady:true,
+     signal:ac.signal,
+     onProgress:p=>{
       if(key!==destination)return;
-      if(phase==='processing')setUploadProgress(100,'Processando no servidor…','busy');
-      else setUploadProgress(pct,'Enviando arquivo…','busy');
-     })
-   : await request(job);
+      setUploadProgress(p.percent||0,p.label||'Enviando…',p.phase==='ready'?'done':'busy');
+      status(p.label||'Enviando…');
+     }
+    });
+    next=await request({action:'dm',toKey:destination,text:job.text,clientId:job.clientId,replyTo:job.replyTo,uploadedMediaId:upRes.mediaId});
+   }finally{
+    if(cancelBtn)cancelBtn.hidden=true;
+   }
+  }else{
+   next=hasMedia
+    ? await uploadRequest(job,(pct,phase)=>{
+       if(key!==destination)return;
+       if(phase==='processing')setUploadProgress(100,'Processando no servidor…','busy');
+       else setUploadProgress(pct,'Enviando arquivo…','busy');
+      })
+    : await request(job);
+  }
   data=next;
   pending.delete(destination);drafts.delete(destination);
   if(key===destination){
    if($('#chat-text').value===submittedText&&submittedText===job.text){$('#chat-text').value='';grow();}
-   if(attachment===submittedAttachment&&attachment?.data===job.media?.data){revokePreview(attachment);attachment=null;$('#chat-file').value='';}
+   if(attachment===submittedAttachment&&(attachment?.data===job.media?.data||attachment?.file===job.chunkedFile)){revokePreview(attachment);attachment=null;$('#chat-file').value='';}
    if(reply===submittedReply&&reply?.id===job.replyTo)reply=null;
    older=false;render();$('#chat-log').scrollTop=$('#chat-log').scrollHeight;
   }
@@ -577,15 +602,23 @@ function normalizeMime(file){
 }
 
 async function fileData(file){
- const isVideo=/^video\//i.test(file.type)||/\.(mp4|mov|webm)$/i.test(file.name||'');
+ const isVideo=/^video\//i.test(file.type)||/\.(mp4|mov|m4v|webm|mkv|3gp)$/i.test(file.name||'');
  const isAudio=!isVideo&&(/^audio\//i.test(file.type)||/\.(mp3|m4a|ogg|wav|aac)$/i.test(file.name||''));
  const isImage=!isVideo&&!isAudio&&(/^image\//i.test(file.type)||/\.(jpe?g|png|webp|gif|heic|heif|bmp)$/i.test(file.name||''));
+ if(isVideo&&file.size>MAX_VIDEO_BYTES)throw Error('Escolha um vídeo de até 2 GB.');
+ if(isVideo&&window.OpyUploader){
+  return {name:file.name,kind:'video',file,size:file.size,chunked:true,previewUrl:URL.createObjectURL(file)};
+ }
  if(isImage){
+  if(file.size>MAX_IMAGE_BYTES)throw Error('Escolha uma imagem de até 30 MB.');
+  if(file.size>2*1024*1024&&window.OpyUploader){
+   return {name:file.name,kind:'image',file,size:file.size,chunked:true,previewUrl:URL.createObjectURL(file)};
+  }
   file=await (window.OpyShared?.shrinkPhoto||(f=>f))(file,1.5*1024*1024);
  }
- if(isVideo&&file.size>MAX_VIDEO_BYTES)throw Error('Escolha um vídeo de até 40 MB.');
+ if(isVideo&&file.size>40*1024*1024)throw Error('Escolha um vídeo de até 40 MB.');
  if(isAudio&&file.size>MAX_AUDIO_BYTES)throw Error('Escolha um áudio de até 8 MB.');
- if(!isVideo&&!isAudio&&file.size>MAX_FILE_BYTES)throw Error('Escolha um anexo de até 2 MB.');
+ if(!isVideo&&!isAudio&&!isImage&&file.size>MAX_FILE_BYTES)throw Error('Escolha um anexo de até 2 MB.');
  const mime=normalizeMime(file);
  const content=await new Promise((resolve,reject)=>{
   const reader=new FileReader();

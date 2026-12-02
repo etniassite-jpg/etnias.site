@@ -43,11 +43,14 @@ window.OpyAdminMomentosView = function ({ data, el, btn, pill, table, fmtDate, p
     cfgCard.append(el('h3', 'Parâmetros ativos do MOMENTOS'));
     cfgCard.append(table(['Regra', 'Valor atual'], [
       ['Duração máxima', `${m.config.maxSeconds} segundos (${(m.config.maxSeconds / 60).toFixed(1)} min)`],
-      ['Tamanho máximo por envio', `${m.config.maxSizeMb} MB`],
-      ['Resolução máxima de saída', m.config.maxResolution],
+      ['Tamanho máximo por vídeo', m.config.maxSizeMb >= 1024 ? `${(m.config.maxSizeMb / 1024).toFixed(m.config.maxSizeMb % 1024 ? 1 : 0)} GB (${m.config.maxSizeMb} MB)` : `${m.config.maxSizeMb} MB`],
+      ['Resolução máxima de saída', `${m.config.maxResolution} (aceita 4K/8K+ sem rejeitar)`],
+      ['Taxa de quadros (entrada → saída)', `Até ${m.config.maxInputFps ?? 120} FPS → até ${m.config.maxOutputFps ?? 60} FPS`],
+      ['Uploads simultâneos por usuário', String(m.config.maxUploadsPerUser ?? 2)],
+      ['Tamanho máximo por imagem', `${m.config.maxImageSizeMb ?? 30} MB`],
       ['Tarefas simultâneas na conversão', String(m.config.maxConcurrent)],
       ['Limpeza de arquivos temporários', `A cada ${m.config.tempCleanupHours} h`],
-      ['Qualidade adaptativa (360p / 480p / 720p)', m.config.adaptiveQuality ? 'Ativada' : 'Desativada']
+      ['Qualidade adaptativa (360p / 480p / 720p / 1080p)', m.config.adaptiveQuality ? 'Ativada' : 'Desativada']
     ]));
     box.append(cfgCard);
 
@@ -161,26 +164,29 @@ window.OpyAdminMomentosView = function ({ data, el, btn, pill, table, fmtDate, p
     if (m.role !== 'admin') i.disabled = true;
     l.append(i); return [l, i];
   };
-  const [lSec, iSec] = numField('maxSeconds', 'Duração máxima (segundos, até 240)', cfg.maxSeconds ?? 240, 15, 240);
-  const [lMb, iMb] = numField('maxSizeMb', 'Tamanho máximo do arquivo (MB)', cfg.maxSizeMb ?? 40, 5, 100);
-  const lRes = el('label', 'Resolução máxima de saída');
+  const [lSec, iSec] = numField('maxSeconds', 'Duração máxima (segundos, padrão 1800 = 30 min)', cfg.maxSeconds ?? 1800, 15, 3600);
+  const [lMb, iMb] = numField('maxSizeMb', 'Tamanho máximo do vídeo original (MB, padrão 2048 = 2 GB)', cfg.maxSizeMb ?? 2048, 10, 4096);
+  const lRes = el('label', 'Resolução máxima de saída (4K/8K+ reduzido automaticamente)');
   const sRes = el('select'); sRes.name = 'maxResolution';
-  [['360p', '360p (Econômica)'], ['480p', '480p (Padrão)'], ['720p', '720p (HD recomendada)']].forEach(([v, t]) => { const o = el('option', t); o.value = v; sRes.append(o); });
-  sRes.value = cfg.maxResolution || '720p';
+  [['360p', '360p (Econômica)'], ['480p', '480p (Padrão)'], ['720p', '720p (HD)'], ['1080p', '1080p (Full HD recomendada)']].forEach(([v, t]) => { const o = el('option', t); o.value = v; sRes.append(o); });
+  sRes.value = cfg.maxResolution || '1080p';
   if (m.role !== 'admin') sRes.disabled = true;
   lRes.append(sRes);
 
+  const [lFpsOut, iFpsOut] = numField('maxOutputFps', 'FPS máximo de saída (até 60)', cfg.maxOutputFps ?? 60, 24, 60);
+  const [lUpUser, iUpUser] = numField('maxUploadsPerUser', 'Uploads simultâneos por usuário', cfg.maxUploadsPerUser ?? 2, 1, 5);
+  const [lImgMb, iImgMb] = numField('maxImageSizeMb', 'Tamanho máximo por imagem (MB)', cfg.maxImageSizeMb ?? 30, 2, 50);
   const [lConc, iConc] = numField('maxConcurrent', 'Tarefas simultâneas de conversão', cfg.maxConcurrent ?? 1, 1, 4);
   const [lClean, iClean] = numField('tempCleanupHours', 'Limpeza de temporários (horas)', cfg.tempCleanupHours ?? 24, 1, 168);
   const [lAlert, iAlert] = numField('storageAlertPct', 'Alerta de armazenamento (%)', cfg.storageAlertPct ?? 80, 50, 95);
 
-  const lAdp = el('label', 'Qualidade adaptativa ativa (360p / 480p / 720p)');
+  const lAdp = el('label', 'Qualidade adaptativa ativa (360p / 480p / 720p / 1080p)');
   const cAdp = el('input'); cAdp.type = 'checkbox'; cAdp.checked = cfg.adaptiveQuality !== false;
   if (m.role !== 'admin') cAdp.disabled = true;
   lAdp.className = 'opy-perm-item';
   lAdp.prepend(cAdp);
 
-  grid.append(lSec, lMb, lRes, lConc, lClean, lAlert, lAdp);
+  grid.append(lSec, lMb, lRes, lFpsOut, lUpUser, lImgMb, lConc, lClean, lAlert, lAdp);
   form.append(grid);
   if (m.role === 'admin') {
     const lReason = el('label', 'Motivo no registro de auditoria');
@@ -195,6 +201,9 @@ window.OpyAdminMomentosView = function ({ data, el, btn, pill, table, fmtDate, p
         maxSeconds: Number(iSec.value),
         maxSizeMb: Number(iMb.value),
         maxResolution: sRes.value,
+        maxOutputFps: Number(iFpsOut.value),
+        maxUploadsPerUser: Number(iUpUser.value),
+        maxImageSizeMb: Number(iImgMb.value),
         maxConcurrent: Number(iConc.value),
         tempCleanupHours: Number(iClean.value),
         storageAlertPct: Number(iAlert.value),

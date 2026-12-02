@@ -3,8 +3,10 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
 import { createHash } from 'node:crypto';
-import { readState, transact, saveMedia as storeSaveMedia, readMedia, deleteMedia, archiveAvatar } from './store.mjs';
+import { readState, transact, saveMedia as storeSaveMedia, readMedia, mediaFile, localDataDir, deleteMedia, archiveAvatar } from './store.mjs';
 import { scheduleTranscode, transcoding, transcodeAudioToMp4, ffmpegAvailable } from './transcode.mjs';
+import { claimUploadedMedia, mediaProcessingState, DEFAULT_CHUNK_BYTES } from './uploads.mjs';
+import { readVideoMetrics } from './video-worker.mjs';
 // Vídeo novo é guardado como veio e, em segundo plano, trocado por uma versão leve (720p, MP4 com início rápido) quando o ffmpeg existe.
 // Áudios gravados no navegador/celular (webm, ogg, wav, aac) viram M4A/AAC (+faststart) universal para tocar tanto em Android/Chrome quanto em iPhone/Safari.
 const saveMedia = async (id, bytes, type) => {
@@ -646,7 +648,8 @@ function snapshot(state, me) {
   if (pick?.inPage) { const inPage = posts.find(p => p.id === pick.post.id); if (inPage) inPage.sponsored = tag; }
   const presence = presenceMap(new Set([myKey, ...posts.map(p => p.authorKey), ...posts.flatMap(p => (p.comments || []).map(c => c.authorKey)), ...(directory || []).map(d => d.key), ...(chatView.conversations || []).map(c => c.key)]), ctx.accountsById);
   const activeLvl = effectiveLevel(state, ctx.accountsById.get(me.id));
-  return { presence, me: { ...me, role: activeLvl || me.role, availability: (ctx.accountsById.get(me.id)?.availability) || '', muted: state.mutes?.[myKey] || [] }, reactionSet: reactionSet(state), reactionAll: reactionConfig(state).map(r => ({ id: r.id, label: r.label, category: r.category || 'Etnias', ...(r.mediaId ? { mediaId: r.mediaId } : {}), ...(r.assetUrl ? { assetUrl: r.assetUrl } : {}) })), usernameInfo: usernameInfo((state.accounts || []).find(a => a.id === me.id) || {}, state), i18n: i18nFor(state, (state.accounts || []).find(a => a.id === me.id)), announcements: announcementsFor(state, me), feedCampaigns: feedCampaignsFor(state), posts, postsHasMore: page.hasMore, stories, dms, directory, communities, unreadChatCount, unreadNotifications: notificationItems(state, me, ctx).filter(i => i.unread).length, pushPublicKey: pushPublicKey(), liveEnabled: liveEnabled(), lives: liveNow(state, me), povos: povosOf(state), sponsored, group: { joined: primaryGroup ? primaryGroup.joined : !!state.interests[me.id], count: primaryGroup ? primaryGroup.membersCount : Object.values(state.interests).filter(Boolean).length }, saberes, music, submissions, etnia, iaraTickets: iaraTickets(state, me.id),
+  const mCfg = momentosConfigOf(state);
+  return { presence, me: { ...me, role: activeLvl || me.role, availability: (ctx.accountsById.get(me.id)?.availability) || '', muted: state.mutes?.[myKey] || [] }, mediaLimits: { maxVideoMb: mCfg.maxSizeMb, maxVideoSeconds: mCfg.maxSeconds, maxImageMb: mCfg.maxImageSizeMb, maxResolution: mCfg.maxResolution, maxUploadsPerUser: mCfg.maxUploadsPerUser, chunkSizeBytes: DEFAULT_CHUNK_BYTES }, reactionSet: reactionSet(state), reactionAll: reactionConfig(state).map(r => ({ id: r.id, label: r.label, category: r.category || 'Etnias', ...(r.mediaId ? { mediaId: r.mediaId } : {}), ...(r.assetUrl ? { assetUrl: r.assetUrl } : {}) })), usernameInfo: usernameInfo((state.accounts || []).find(a => a.id === me.id) || {}, state), i18n: i18nFor(state, (state.accounts || []).find(a => a.id === me.id)), announcements: announcementsFor(state, me), feedCampaigns: feedCampaignsFor(state), posts, postsHasMore: page.hasMore, stories, dms, directory, communities, unreadChatCount, unreadNotifications: notificationItems(state, me, ctx).filter(i => i.unread).length, pushPublicKey: pushPublicKey(), liveEnabled: liveEnabled(), lives: liveNow(state, me), povos: povosOf(state), sponsored, group: { joined: primaryGroup ? primaryGroup.joined : !!state.interests[me.id], count: primaryGroup ? primaryGroup.membersCount : Object.values(state.interests).filter(Boolean).length }, saberes, music, submissions, etnia, iaraTickets: iaraTickets(state, me.id),
     myPages: postablePages(state, (state.accounts || []).find(a => a.id === me.id)),
     soundsRuntime: soundsRuntimeView(state, (state.accounts || []).find(a => a.id === me.id)),
     rail: { events: upcomingEvents(state), saberes: (saberesView(state, me, new URLSearchParams()).trilhas || []).slice(0, 3).map(t => ({ id: t.id, title: t.title, povo: t.povo || '', cover: t.cover, lessonsCount: t.lessonsCount })) } };
@@ -657,8 +660,9 @@ function pdfAt(bytes) {
   while (index < Math.min(bytes.length, bom + 8) && [0x20, 0x09, 0x0a, 0x0d].includes(bytes[index])) index += 1;
   return bytes.subarray(index, index + 5).toString() === '%PDF-';
 }
-// Vídeo de celular passa fácil de 20 MB; o resto (fotos já reduzidas no aparelho, áudio, PDF) fica em 2 MB.
+// Vídeos grandes (até 2 GB) entram pelo upload fragmentado (/api/uploads/*); inline base64 mantém teto de 40 MB e imagens até 30 MB.
 export const MAX_VIDEO_BYTES = 40 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
 export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 export const MAX_BODY_CHARS = Math.ceil(MAX_VIDEO_BYTES * 4 / 3) + 1024 * 1024;
 function mediaInput(value) {
@@ -717,10 +721,13 @@ function mediaInput(value) {
     const mb = (bytes.length / 1048576).toFixed(1).replace('.', ',');
     fail(413, `O áudio tem ${mb} MB e o limite é 8 MB. Envie um arquivo menor ou grave pela tela do chat.`);
   }
-  if (!type.startsWith('video/') && !type.startsWith('audio/') && bytes.length > 2 * 1024 * 1024) {
+  if (type.startsWith('image/') && bytes.length > MAX_IMAGE_BYTES) {
     const mb = (bytes.length / 1048576).toFixed(1).replace('.', ',');
-    fail(413, type.startsWith('image/') ? `A foto tem ${mb} MB e o limite é 2 MB. Escolha outra foto ou tire uma nova.`
-      : type === 'application/pdf' ? `O PDF tem ${mb} MB e o limite é 2 MB. Comprima o PDF (há sites gratuitos para isso) ou envie só as páginas que importam.`
+    fail(413, `A foto tem ${mb} MB e o limite é 30 MB. Escolha outra foto ou reduza o tamanho.`);
+  }
+  if (!type.startsWith('video/') && !type.startsWith('audio/') && !type.startsWith('image/') && bytes.length > 2 * 1024 * 1024) {
+    const mb = (bytes.length / 1048576).toFixed(1).replace('.', ',');
+    fail(413, type === 'application/pdf' ? `O PDF tem ${mb} MB e o limite é 2 MB. Comprima o PDF (há sites gratuitos para isso) ou envie só as páginas que importam.`
       : `O arquivo tem ${mb} MB e o limite é 2 MB. Reduza o arquivo e tente de novo.`);
   }
   return { id: randomUUID(), bytes, type, kind: type.startsWith('image/') ? 'image' : type.startsWith('video/') ? 'video' : type.startsWith('audio/') ? 'audio' : 'file', name };
@@ -842,7 +849,22 @@ export default async function handler(req, res) {
       }
       if (path.searchParams.get('view') === 'admin' && path.pathname.replace(/\/$/, '') === '/api/community') {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        return res.end(JSON.stringify(adminView(state, account, path.searchParams)));
+        const adm = adminView(state, account, path.searchParams);
+        if (adm?.momentosAdmin && localDataDir()) {
+          const vm = await readVideoMetrics(localDataDir()).catch(() => null);
+          if (vm) {
+            adm.momentosAdmin.transcode = {
+              ...adm.momentosAdmin.transcode,
+              pending: (adm.momentosAdmin.transcode?.pending || 0) + vm.queued + vm.processing,
+              done: (adm.momentosAdmin.transcode?.done || 0) + vm.done,
+              failed: (adm.momentosAdmin.transcode?.failed || 0) + vm.failed,
+              savedMb: Number((vm.savedBytes / 1048576).toFixed(2)),
+              workerOnline: vm.workerOnline,
+              system: vm.system
+            };
+          }
+        }
+        return res.end(JSON.stringify(adm));
       }
       if (path.searchParams.get('view') === 'area' && path.pathname.replace(/\/$/, '') === '/api/community') {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -959,6 +981,21 @@ export default async function handler(req, res) {
         }
         const named = docMedia || ((extrasMedia(state, id)) || soundMedia(state, id) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
+        // Nunca disponibiliza vídeo parcialmente processado (Seção 11): responde 202 enquanto o worker otimiza.
+        const proc = await mediaProcessingState(localDataDir(), id);
+        if (proc && (proc.status === 'queued' || proc.status === 'processing' || proc.status === 'retry')) {
+          res.statusCode = 202;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          return res.end(JSON.stringify({ processing: true, status: proc.status, progress: proc.progress }));
+        }
+        // Streaming direto do disco com Range 206 (zero buffering do vídeo inteiro em RAM).
+        const onDisk = await mediaFile(id);
+        if (onDisk) {
+          if (named.kind === 'file') res.setHeader('Content-Disposition', `attachment; filename="${named.name.replace(/[^a-zA-Z0-9._-]/g, '_')}"`);
+          if (onDisk.type === 'image/svg+xml') res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'none'");
+          return sendFile(req, res, onDisk.file, onDisk.info, onDisk.type);
+        }
         const media = await readMedia(id);
         if (!media || media.statusCode !== 200) fail(404, 'Anexo não encontrado.');
         if (named.kind === 'file') res.setHeader('Content-Disposition', `attachment; filename="${named.name.replace(/[^a-zA-Z0-9._-]/g, '_')}"`);
@@ -1283,13 +1320,18 @@ export default async function handler(req, res) {
       } else body.location = '';
       // Carrossel: até 10 fotos; a primeira vira o media da publicação (filtros, miniaturas e reposts seguem iguais).
       if (body.photos != null && (!Array.isArray(body.photos) || body.photos.length > 10)) fail(400, 'Escolha até 10 fotos por publicação.');
-      if (body.photos?.length && (body.media || body.file)) fail(400, 'Uma publicação com várias fotos não leva vídeo nem arquivo.');
-      if (!body.text?.trim() && !body.media && !body.file && !body.photos?.length && !body.audio) fail(400, 'Escreva o que fica visível para quem vê a publicação.');
+      if (body.photos?.length && (body.media || body.uploadedMediaId || body.file)) fail(400, 'Uma publicação com várias fotos não leva vídeo nem arquivo.');
+      if (!body.text?.trim() && !body.media && !body.uploadedMediaId && !body.file && !body.photos?.length && !body.audio) fail(400, 'Escreva o que fica visível para quem vê a publicação.');
       photoUploads = (body.photos || []).map(mediaInput);
       if (photoUploads.some(p => p?.kind !== 'image')) fail(400, 'No carrossel, todas precisam ser fotos PNG, JPG, GIF ou WebP.');
-      upload = photoUploads[0] || mediaInput(body.media);
-      // MOMENTOS: vídeo de até 4 minutos (configurável até 240 s). Em MP4 a duração vem do próprio arquivo; a capa (primeiro quadro) é opcional.
-      if (upload?.kind === 'video' && mp4Seconds(upload.bytes) > MAX_VIDEO_SECONDS + 1) fail(400, 'O momento passa de 4 minutos. Escolha um momento de até 4 minutos (240 segundos).');
+      if (body.uploadedMediaId) {
+        const claimed = await claimUploadedMedia(localDataDir(), signedIn.id, body.uploadedMediaId, ['video', 'image']);
+        upload = { id: claimed.id, kind: claimed.kind, name: claimed.name, bytes: { length: claimed.bytes }, preUploaded: true };
+      } else {
+        upload = photoUploads[0] || mediaInput(body.media);
+      }
+      // MOMENTOS / Vídeos: padrão até 30 min (1800 s, configurável). Em MP4 inline a duração vem do cabeçalho; no upload fragmentado o ffprobe já validou.
+      if (upload?.kind === 'video' && !upload.preUploaded && mp4Seconds(upload.bytes) > MAX_VIDEO_SECONDS + 1) fail(400, 'O vídeo passa da duração máxima permitida.');
       if (upload?.kind === 'video' && body.subtitles != null) body._parsedSubtitles = normalizeSubtitles(body.subtitles);
       if (upload?.kind === 'video' && body.poster) {
         try { posterUpload = mediaInput(body.poster); } catch { posterUpload = null; }
@@ -1303,7 +1345,7 @@ export default async function handler(req, res) {
       audioUpload = mediaInput(body.audio);
       if (audioUpload && audioUpload.kind !== 'audio') fail(400, 'O áudio precisa ser MP3, M4A, OGG ou WebM.');
       body._bgColor = typeof body.bgColor === 'string' && postBgColors.includes(body.bgColor) && !upload && !fileUpload && !photoUploads.length && !body.poll ? body.bgColor : '';
-      if (upload) await saveMedia(upload.id, upload.bytes, upload.type);
+      if (upload && !upload.preUploaded) await saveMedia(upload.id, upload.bytes, upload.type);
       if (fileUpload) await saveMedia(fileUpload.id, fileUpload.bytes, fileUpload.type);
       if (audioUpload) await saveMedia(audioUpload.id, audioUpload.bytes, audioUpload.type);
     }
@@ -1324,8 +1366,13 @@ export default async function handler(req, res) {
       await saveMedia(upload.id, upload.bytes, upload.type);
     }
     if (body.action === 'dm') {
-      upload = mediaInput(body.media);
-      if (upload) await saveMedia(upload.id, upload.bytes, upload.type);
+      if (body.uploadedMediaId) {
+        const claimed = await claimUploadedMedia(localDataDir(), signedIn.id, body.uploadedMediaId, ['video', 'image']);
+        upload = { id: claimed.id, kind: claimed.kind, name: claimed.name, bytes: claimed.bytes, preUploaded: true };
+      } else {
+        upload = mediaInput(body.media);
+        if (upload) await saveMedia(upload.id, upload.bytes, upload.type);
+      }
     }
     if (body.action === 'profile_media') {
       if (!['avatar', 'cover'].includes(body.kind)) fail(400, 'Escolha foto de perfil ou capa.');
@@ -1348,10 +1395,15 @@ export default async function handler(req, res) {
     }
     if (body.action === 'story_create') {
       body.text = text(body.text ?? '', 280, false);
-      upload = mediaInput(body.media);
-      if (upload && !['image', 'video'].includes(upload.kind)) fail(400, 'Escolha uma foto ou um vídeo para o story.');
+      if (body.uploadedMediaId) {
+        const claimed = await claimUploadedMedia(localDataDir(), signedIn.id, body.uploadedMediaId, ['video', 'image']);
+        upload = { id: claimed.id, kind: claimed.kind, name: claimed.name, preUploaded: true };
+      } else {
+        upload = mediaInput(body.media);
+        if (upload && !['image', 'video'].includes(upload.kind)) fail(400, 'Escolha uma foto ou um vídeo para o story.');
+        if (upload) await saveMedia(upload.id, upload.bytes, upload.type);
+      }
       if (!body.text && !upload) fail(400, 'Escreva um texto ou escolha uma foto ou um vídeo.');
-      if (upload) await saveMedia(upload.id, upload.bytes, upload.type);
     }
     if (body.action === 'admin_branding_upload' && !body.remove) {
       if (roleOf(signedIn) !== 'admin') fail(403, 'Só administradores podem enviar imagens do cadastro e login.');
@@ -1542,10 +1594,10 @@ export default async function handler(req, res) {
             ? (targetCommunity.visibility === 'private' ? 'private' : (body.communityPostVisibility === 'private' ? 'private' : 'public'))
             : '';
           const commPending = !!(targetCommunity && targetCommunity.requirePostApproval && !hasModPerm(targetCommunity, `id:${me.id}`, 'posts_approve'));
-          if (upload?.kind === 'video') {
+          if (upload?.kind === 'video' && !upload.preUploaded) {
             const mCfg = momentosConfigOf(state);
-            if (mp4Seconds(upload.bytes) > mCfg.maxSeconds + 1) fail(400, `O momento passa de ${mCfg.maxSeconds} segundos.`);
-            if (upload.bytes.length > mCfg.maxSizeMb * 1024 * 1024) fail(400, `O momento passa do limite de ${mCfg.maxSizeMb} MB.`);
+            if (mp4Seconds(upload.bytes) > mCfg.maxSeconds + 1) fail(400, `O vídeo passa de ${Math.round(mCfg.maxSeconds / 60)} minutos.`);
+            if (upload.bytes.length > mCfg.maxSizeMb * 1024 * 1024) fail(400, `O vídeo passa do limite de ${mCfg.maxSizeMb} MB.`);
           }
           state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', ...(targetCommunity ? { communityVisibility: commVisibility, ...(commPending ? { communityApproval: 'pending' } : {}) } : {}), feeling: body.feeling || '', ...(body._bgColor ? { bgColor: body._bgColor } : {}), location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(upload.kind === 'video' ? { bytes: upload.bytes.length } : {}), ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(upload?.kind === 'video' && body._parsedSubtitles?.length ? { subtitles: body._parsedSubtitles } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(audioUpload ? { audio: { id: audioUpload.id, kind: 'audio', name: audioUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
           { const created = state.posts[0]; const ids = mentionsIn(state, created.text, me.id).filter(id => visible(created, { id }, state));
@@ -1907,7 +1959,7 @@ export default async function handler(req, res) {
         }).catch(() => {});
       }
     }
-    if (upload) await deleteMedia(upload.id).catch(() => {});
+    if (upload && !upload.preUploaded) await deleteMedia(upload.id).catch(() => {});
     if (posterUpload) await deleteMedia(posterUpload.id).catch(() => {});
     if (fileUpload) await deleteMedia(fileUpload.id).catch(() => {});
     if (audioUpload) await deleteMedia(audioUpload.id).catch(() => {});

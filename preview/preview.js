@@ -2361,7 +2361,6 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
   if([...commTarget.options].some(o=>o.value===prev))commTarget.value=prev;
  }
  const chatHeaderLink=$('.messages-notification-container a');
- if(chatHeaderLink&&!chatHeaderLink.dataset.inbox){chatHeaderLink.dataset.inbox='1';chatHeaderLink.addEventListener('click',openInboxPopover);}
  if(chatHeaderLink){
   let badge=$('.opy-header-badge',chatHeaderLink);
   const count=state.unreadChatCount||0;

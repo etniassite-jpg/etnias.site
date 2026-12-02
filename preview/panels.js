@@ -299,7 +299,7 @@ function etniaPanel(body,ctx){
 
 /* ---------- ligação com os botões ---------- */
 const PANELS={
- chat:{title:'Mensagens',href:null,build:chatPanel,page:'messages',sel:'.messages-notification-container a'},
+ // O ícone do Chat no topo abre diretamente a tela principal reorganizada (/chat/), sem subtela/pop-up reduzido.
  // NOTIF-001: notificações só na janela flutuante (sem "Abrir completo"); a página /notificacoes/ fica para links de push.
  notif:{title:'Notificações',href:null,build:notifPanel,page:'notifications',sel:'.notification-container a'},
  etnia:{title:'Iara',href:'/etnia/',hrefLabel:'Tela cheia',build:etniaPanel,page:'etnia',sel:'.opy-bottom [data-opy-destination=etnia]'}
@@ -318,7 +318,7 @@ function bind(){
   }
  }
 }
-window.OpyPanels={open:(id)=>{const p=PANELS[id];const t=$(p.sel);if(p)openPanel(id,p.title,t,p.build,{href:p.href,hrefLabel:p.hrefLabel});},close:()=>closePanel(true)};
+window.OpyPanels={open:(id)=>{if(id==='chat'){location.href='/chat/';return;}const p=PANELS[id];const t=p&&$(p.sel);if(p)openPanel(id,p.title,t,p.build,{href:p.href,hrefLabel:p.hrefLabel});},close:()=>closePanel(true)};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
 // Troca de rota por navegação interna: fecha o painel.
 window.addEventListener('pagehide',()=>closePanel(false));

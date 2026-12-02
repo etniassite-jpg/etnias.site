@@ -3626,9 +3626,9 @@ html:not([data-theme="dark"]) .chat-bubble:not(.is-mine) a.opy-mention{color:#00
 html:not([data-theme="dark"]) .chat-bubble.is-mine a.opy-mention{color:#F2E7B2}
 
 /* ===== INSTALACAO OFICIAL ANDROID & iOS (TEMA ESCURO PRESERVADO) ===== */
-.welcome-app-cta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:20px 0 0}
-.landing-app-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0 0}
-.welcome-app-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;height:36px;padding:0 16px;border-radius:6px;border:0;font:inherit;font-size:14px;font-weight:600;line-height:1;letter-spacing:.01em;text-decoration:none;white-space:nowrap;cursor:pointer;transition:background .15s ease,border-color .15s ease,transform .12s ease}
+.welcome-app-cta{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:20px 0 0;max-width:100%}
+.landing-app-row{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:12px 0 0;max-width:100%}
+.welcome-app-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;height:auto;max-width:100%;padding:8px 16px;border-radius:6px;border:0;font:inherit;font-size:14px;font-weight:600;line-height:1.25;letter-spacing:.01em;text-align:center;text-decoration:none;white-space:normal;overflow-wrap:break-word;box-sizing:border-box;cursor:pointer;transition:background .15s ease,border-color .15s ease,transform .12s ease}
 .welcome-app-btn:active{transform:scale(.98)}
 .welcome-app-btn:focus-visible{outline:2px solid #00843D;outline-offset:2px}
 .welcome-app-btn.is-android{background:var(--color-terracotta,#c85630);color:#fff}
@@ -3637,7 +3637,15 @@ html:not([data-theme="dark"]) .welcome-app-btn.is-android{background:#00843D;col
 html:not([data-theme="dark"]) .welcome-app-btn.is-android:hover{background:#009F50}
 html:not([data-theme="dark"]) .welcome-app-btn.is-ios{background:#B98753;color:#fff;border:0}
 html:not([data-theme="dark"]) .welcome-app-btn.is-ios:hover{background:#A27343}
-@media(max-width:700px){.welcome-app-cta{margin-top:16px;gap:8px}.welcome-app-btn{min-height:34px;height:34px;padding:0 13px;font-size:13px;border-radius:6px}}
+@media(max-width:700px){.welcome-app-cta,.landing-app-row{margin-top:16px;gap:8px}.welcome-app-btn{flex:1 1 150px;min-height:38px;height:auto;padding:8px 14px;font-size:13.5px;line-height:1.25;border-radius:6px}}
+/* Barra flutuante/topo de instalacao: garante texto sempre dentro do botao no padrao do Etnias */
+.install-bar{gap:10px;align-items:center;flex-wrap:wrap;box-sizing:border-box}
+.install-bar .opy-primary,.install-bar .install-apk,.welcome .install-bar .install-apk.opy-primary,body:not(.opy-welcome) .install-bar .opy-primary,body:not(.opy-welcome) .install-bar .install-apk{display:inline-flex;align-items:center;justify-content:center;flex:1 1 140px;width:auto;max-width:100%;min-width:0;min-height:40px!important;height:auto;margin:0;padding:8px 14px;border-radius:6px;font-size:13.5px;font-weight:600;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:break-word;box-sizing:border-box}
+.install-bar .install-close{flex:0 0 36px;width:36px;height:36px;min-height:36px!important;padding:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent;color:var(--color-text-secondary);font-size:16px;line-height:1}
+html:not([data-theme="dark"]) .install-bar .opy-primary{background:#00843D;color:#fff;border:0}
+html:not([data-theme="dark"]) .install-bar .opy-primary:hover{background:#009F50}
+html:not([data-theme="dark"]) .install-bar .install-apk.preview-secondary{background:#B98753;color:#fff;border:0}
+html:not([data-theme="dark"]) .install-bar .install-apk.preview-secondary:hover{background:#A27343}
 .install-ios-dialog{max-width:440px;width:min(440px,92vw);padding:20px;border-radius:18px;background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border-subtle)}
 .install-ios-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .install-ios-icon{border-radius:12px;flex:0 0 52px;border:1px solid var(--color-border-subtle)}

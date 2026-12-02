@@ -116,7 +116,12 @@ function project(state, me, m) {
     reaction: m.deleted ? '' : m.reactions?.[keyOf(me)] || '', call: m.call ? { kind: m.call.kind, status: m.call.status, duration: m.call.duration } : null };
 }
 export function chatMedia(state, me, id) {
-  return state.dms?.find(m => !m.deleted && m.media?.id === id && canRead(state, me, m))?.media || null;
+  const mine = keyOf(me);
+  const msgMedia = state.dms?.find(m => !m.deleted && m.media?.id === id && canRead(state, me, m))?.media;
+  if (msgMedia) return msgMedia;
+  const grp = (state.chatGroups || []).find(g => g.avatarId === id && (g.members?.includes(mine) || g.invited?.includes(mine)));
+  if (grp) return { id, kind: 'image', name: 'grupo.jpg' };
+  return null;
 }
 export function chatSnapshot(state, me, params = new URLSearchParams()) {
   const mine = keyOf(me), key = params.get('key') || '';
@@ -137,12 +142,12 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
     const list = messagesOf(state, me, k), last = list.at(-1), p = state.chatPreferences?.[mine]?.[k] || {};
     const relation = t.group ? 'accepted' : relationOf(state, mine, k);
     if (relation === 'declined_in') return [];
-    const avatar = t.group ? '' : avatarOf(person(state, k));
+    const avatar = t.group ? (t.group.avatarId ? `/api/media?id=${t.group.avatarId}` : '') : avatarOf(person(state, k));
     const verified = t.group ? false : !!person(state, k)?.verified;
     if (relation === 'request_in') { requests.push({ key:k, name:t.name, avatar, verified, last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at:last?.createdAt || 0 }); return []; }
     const readIndex = p.readId ? (state.dms || []).findIndex(m => m.id === p.readId) : -1;
     const unread = list.filter(m => m.fromKey !== mine && (state.dms || []).indexOf(m) > readIndex).length;
-    return [{ key:k, name:t.name, avatar, verified, group:!!t.group, last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at:last?.createdAt || 0,
+    return [{ key:k, name:t.name, avatar, verified, group:!!t.group, membersCount:t.group ? t.group.members.length : 0, last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at:last?.createdAt || 0,
       unread:p.unread ? Math.max(1, unread) : unread,
       pinned:!!p.pinned, muted:!!p.muted, archived:!!p.archived, pending: relation === 'request_out', declined: relation === 'declined_out' }];
   }).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.at-a.at);
@@ -159,7 +164,7 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
       .map(([k]) => { try { return person(state, k).name; } catch { return ''; } })
       .filter(Boolean);
     const sharedMedia = fullList.filter(m => !m.deleted && m.media).slice(-12).reverse().map(m => ({ id: m.media.id, url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name, at: m.createdAt }));
-    selected = { key, name:t.name, username:otherAcc?.username || '', avatar:otherAcc ? avatarOf(otherAcc) : '', verified:!!otherAcc?.verified, bio:otherAcc?.bio || '', affiliation:otherAcc?.affiliation || '', group:!!t.group, blocked:!isPublicRoom(t.group) && t.members.some(k=>k!==mine && blocked(state,mine,k)), admin:!!t.group?.admins.includes(mine),
+    selected = { key, name:t.name, username:otherAcc?.username || '', avatar:t.group ? (t.group.avatarId ? `/api/media?id=${t.group.avatarId}` : '') : (otherAcc ? avatarOf(otherAcc) : ''), verified:!!otherAcc?.verified, bio:otherAcc?.bio || '', affiliation:otherAcc?.affiliation || '', group:!!t.group, blocked:!isPublicRoom(t.group) && t.members.some(k=>k!==mine && blocked(state,mine,k)), admin:!!t.group?.admins.includes(mine),
       description:t.group?.description || '', typing, sharedMedia,
       relation: t.group ? 'accepted' : relationOf(state, mine, key), blockedByMe: !t.group && !!state.chatBlocks?.[mine]?.includes(key), members:t.group ? t.members.map(k => { const a=person(state,k);return {key:k,name:a.name,username:a.username||'',avatar:avatarOf(a),verified:!!a.verified,admin:t.group.admins.includes(k)}; }) : [] };
     list = fullList;
@@ -180,7 +185,7 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
   }
   requests.sort((a, b) => b.at - a.at);
   return { me:{id:me.id,name:me.name}, contacts, people, found, requests, conversations, selected, messages:list, hasMore,
-    invitations:(state.chatGroups || []).filter(g=>g.invited.includes(mine)).map(g=>({key:`group:${g.id}`,name:g.name})),
+    invitations:(state.chatGroups || []).filter(g=>g.invited.includes(mine)).map(g=>({key:`group:${g.id}`,name:g.name,avatar:g.avatarId?`/api/media?id=${g.avatarId}`:''})),
     reports:(state.chatReports || []).filter(r=>r.authorKey===mine).map(r=>({id:r.id,createdAt:r.createdAt,status:'Registrada; revisão humana ainda não conectada'})) };
 }
 export function chatAction(state, me, body, upload) {
@@ -282,7 +287,7 @@ export function chatAction(state, me, body, upload) {
     if(state.chatGroups.length>=5000)fail(409,'O chat atingiu o limite de grupos do servidor.');
     if(!Array.isArray(body.members) || body.members.length<1 || body.members.length>11)fail(400,'Convide de 1 a 11 pessoas.');
     const invited=[...new Set(body.members)];for(const k of invited){person(state,k);if(k===mine || blocked(state,mine,k))fail(403,'Não é possível convidar esta pessoa.');if(relationOf(state,mine,k)!=='accepted')fail(403,'Convide só pessoas com quem você já conversa.');}
-    const createdGroup = {id:randomUUID(),createdBy:mine,name,description:'',members:[mine],admins:[mine],invited,joinedAt:{[mine]:Date.now()}};
+    const createdGroup = {id:randomUUID(),createdBy:mine,name,description:text(body.description || '',500,false),...(upload?.kind==='image'?{avatarId:upload.id}:{}),members:[mine],admins:[mine],invited,joinedAt:{[mine]:Date.now()}};
     state.chatGroups.push(createdGroup);
     return { rt:{ kind:'chat_group_create', key:`group:${createdGroup.id}`, group:true, members:[mine, ...invited], groupName:name } };
   }
@@ -309,7 +314,14 @@ export function chatAction(state, me, body, upload) {
   }
   if(g.conexaoRoom)fail(409,'A sala coletiva do Conexão é gerenciada automaticamente pela plataforma.');
   if(!g.admins.includes(mine))fail(403,'Apenas administradores podem alterar o grupo.');
-  if(body.action==='chat_group_update'){g.name=text(body.name,60);g.description=text(body.description || '',500,false);return { rt:{ kind:'chat_group_update', key, group:true, members:g.members, groupName:g.name } };}
+  if(body.action==='chat_group_update'){
+    if(body.name!==undefined)g.name=text(body.name,60);
+    if(body.description!==undefined)g.description=text(body.description || '',500,false);
+    let removedId;
+    if(upload?.kind==='image'){if(g.avatarId)removedId=g.avatarId;g.avatarId=upload.id;}
+    else if(body.removeAvatar===true&&g.avatarId){removedId=g.avatarId;g.avatarId=null;}
+    return { ...(removedId?{removedId}:{}), rt:{ kind:'chat_group_update', key, group:true, members:g.members, groupName:g.name } };
+  }
   const target=body.memberKey;person(state,target);
   if(body.action==='chat_group_invite'){
     if(g.members.length+g.invited.length>=12)fail(409,'Este grupo aceita até 12 pessoas nesta prévia.');

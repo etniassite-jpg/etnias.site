@@ -170,3 +170,29 @@ test('caixa de entrada traz fotos e as pessoas com quem dá para começar a conv
  s.chatBlocks={ [key(alice)]: [key(outsider)] };
  assert.ok(!chat.chatSnapshot(s, alice, new URLSearchParams()).people.some(p=>p.key===key(outsider)), 'bloqueados ficam fora');
 });
+
+test('grupos privados aceitam imagem, atualizacao, remocao e protegem acesso ao avatar contra nao membros', () => {
+ const s=fresh();
+ const av1={ id:randomUUID(), kind:'image', name:'grupo.png' };
+ act(s, alice, { action:'chat_group_create', name:'Grupo Territorio', description:'Organizacao local', members:[key(bob)] }, av1);
+ const g=s.chatGroups[0], k='group:'+g.id;
+ assert.equal(g.avatarId, av1.id);
+ assert.equal(g.description, 'Organizacao local');
+ assert.equal(chat.chatMedia(s, alice, av1.id)?.id, av1.id, 'criador acessa imagem do grupo');
+ assert.equal(chat.chatMedia(s, bob, av1.id)?.id, av1.id, 'convidado acessa imagem do grupo');
+ assert.equal(chat.chatMedia(s, outsider, av1.id), null, 'nao participante nao acessa imagem do grupo');
+ const snapAlice=chat.chatSnapshot(s, alice, new URLSearchParams({ key:k }));
+ assert.equal(snapAlice.selected.avatar, '/api/media?id='+av1.id);
+ assert.equal(snapAlice.conversations.find(c=>c.key===k).avatar, '/api/media?id='+av1.id);
+ const snapBob=chat.chatSnapshot(s, bob, new URLSearchParams());
+ assert.equal(snapBob.invitations[0].avatar, '/api/media?id='+av1.id);
+ const av2={ id:randomUUID(), kind:'image', name:'grupo2.png' };
+ const up=act(s, alice, { action:'chat_group_update', key:k, name:'Grupo Atualizado', description:'Nova desc' }, av2);
+ assert.equal(up.removedId, av1.id);
+ assert.equal(g.avatarId, av2.id);
+ assert.equal(chat.chatMedia(s, alice, av2.id)?.id, av2.id);
+ const rm=act(s, alice, { action:'chat_group_update', key:k, removeAvatar:true });
+ assert.equal(rm.removedId, av2.id);
+ assert.equal(g.avatarId, null);
+ assert.equal(chat.chatMedia(s, alice, av2.id), null);
+});

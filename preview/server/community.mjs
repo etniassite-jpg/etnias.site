@@ -1374,6 +1374,11 @@ export default async function handler(req, res) {
         if (upload) await saveMedia(upload.id, upload.bytes, upload.type);
       }
     }
+    if ((body.action === 'chat_group_create' || body.action === 'chat_group_update') && body.avatar) {
+      upload = mediaInput(body.avatar);
+      if (!upload || upload.kind !== 'image' || upload.bytes.length > 2 * 1024 * 1024) fail(400, 'A imagem do grupo precisa ser PNG, JPG, GIF ou WebP de até 2 MB.');
+      await saveMedia(upload.id, upload.bytes, upload.type);
+    }
     if (body.action === 'profile_media') {
       if (!['avatar', 'cover'].includes(body.kind)) fail(400, 'Escolha foto de perfil ou capa.');
       if (body.media !== null) {

@@ -3467,11 +3467,28 @@ if(etniaForm){
  all('[data-etnia-suggest]').forEach(b=>b.addEventListener('click',()=>{field.value=b.textContent;etniaForm.requestSubmit();}));
 }
 $('#preview-password')?.addEventListener('click',()=>openPasswordDialog(false));
-all('#preview-logout,#opy-account-logout,[data-opy-logout]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{await api({action:'logout'});location.replace('/entrar/');}catch(e){showError(e.message);button.disabled=false;}}));
+all('#preview-logout,#opy-account-logout,[data-opy-logout]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{window.OpyRealtime?.disconnectAll();await api({action:'logout'});location.replace('/entrar/');}catch(e){showError(e.message);button.disabled=false;}}));
 if(document.body.dataset.previewRoute==='entrar')bindWelcome();
 refresh().then(()=>{openHashPost();handleHashActions();const sid=new URLSearchParams(location.search).get('story');if(sid&&window.OpyStories)window.OpyStories.open(sid,{fromLink:true});});window.addEventListener('hashchange',handleHashActions);window.addEventListener('hashchange',openHashPost);bindPullToRefresh();
+// Tempo real (WebSockets/Pusher): atualiza Maracá, contadores de chat, presença e EtnIA sem polling contínuo.
+// O intervalo abaixo atua apenas como fallback degradado quando o WebSocket não está conectado.
+if(window.OpyRealtime&&document.body.dataset.previewRoute!=='entrar'){
+ let rtRefreshTimer=0;
+ const scheduleRtRefresh=()=>{if(rtRefreshTimer)return;rtRefreshTimer=setTimeout(()=>{rtRefreshTimer=0;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},350);};
+ window.OpyRealtime.on('notification.created',()=>{notifData.loaded=false;if(state){state.unreadNotifications=(state.unreadNotifications||0)+1;render();}scheduleRtRefresh();});
+ window.OpyRealtime.on('notification.unread_count.updated',env=>{notifData.loaded=false;if(state&&typeof env?.payload?.unread_count==='number'){state.unreadNotifications=env.payload.unread_count;render();}});
+ window.OpyRealtime.on('notification.read',()=>{notifData.loaded=false;});
+ window.OpyRealtime.on('notification.read_all',()=>{notifData.loaded=false;if(state){state.unreadNotifications=0;render();}});
+ window.OpyRealtime.on('conversation.unread_count.updated',env=>{if(state&&typeof env?.payload?.unread_chat_count==='number'){state.unreadChatCount=env.payload.unread_chat_count;render();}});
+ window.OpyRealtime.on('user.presence.updated',env=>{if(state?.presence&&env?.payload?.key){if(env.payload.status)state.presence[env.payload.key]=env.payload.status;else delete state.presence[env.payload.key];render();}});
+ window.OpyRealtime.on('ai.response.started',env=>{const log=$('#etnia-log');if(!log)return;log.querySelectorAll('[data-pending]').forEach(n=>n.remove());const b=etniaBubble('etnia','','');b.dataset.aiResponseId=env?.payload?.response_id||'';b.dataset.streaming='1';log.append(b);if(log.dataset.stick!=='0')log.scrollTop=log.scrollHeight;});
+ window.OpyRealtime.on('ai.response.delta',env=>{const log=$('#etnia-log');const rid=env?.payload?.response_id;if(!log||!rid)return;let b=log.querySelector(`[data-ai-response-id="${CSS.escape(rid)}"]`);if(!b){b=etniaBubble('etnia','','');b.dataset.aiResponseId=rid;log.append(b);}const p=b.querySelector('p');if(p)p.textContent+=(env?.payload?.delta||'');if(log.dataset.stick!=='0')log.scrollTop=log.scrollHeight;});
+ window.OpyRealtime.on('ai.response.completed',()=>{scheduleRtRefresh();});
+ window.OpyRealtime.on('ai.response.failed',env=>{const status=$('#etnia-status');if(status)status.textContent=env?.payload?.error||'Não foi possível concluir a resposta.';scheduleRtRefresh();});
+ window.addEventListener('opy:rt-resync',()=>{notifData.loaded=false;scheduleRtRefresh();});
+}
 // Com o visualizador de stories ou a live abertos, a atualização periódica espera: redesenhar a página atrás deles só trava a animação.
-if(!['entrar','messages'].includes(document.body.dataset.previewRoute))setInterval(()=>{if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},document.body.dataset.previewRoute==='messages'?4000:20000);
+if(!['entrar','messages'].includes(document.body.dataset.previewRoute))setInterval(()=>{if(window.OpyRealtime?.isConnected())return;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},document.body.dataset.previewRoute==='messages'?4000:20000);
 function offerInstall(){
   const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});

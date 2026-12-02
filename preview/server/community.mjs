@@ -28,10 +28,13 @@ import { publicBrandingView, publicBrandingMediaIds } from './auth-branding.mjs'
 import { googleAuthConfig, startGoogleAuth, handleGoogleCallback } from './google-auth.mjs';
 import { recordConsent, sensitiveChange, purgeAccount, dueForPurge, TERMS_VERSION } from './lgpd.mjs';
 
-import { chatActions, chatSnapshot, chatAction, chatMedia } from './chat.mjs';
-import { callActions, callAction, callsView, settleCalls } from './calls.mjs';
+import { chatActions, chatSnapshot, chatAction, chatMedia, recordTypingEphemeral } from './chat.mjs';
+import { callActions, callAction, callsView, settleCalls, validateCallIce } from './calls.mjs';
 import { groupCallActions, groupCallAction, groupCallsView, settleGroupCalls } from './groupcalls.mjs';
-import { touchPresence, presenceOf, presenceMap, AVAILABILITY } from './presence.mjs';
+import { touchPresence, presenceOf, presenceMap, AVAILABILITY, setPresenceRedisBridge } from './presence.mjs';
+import { getRealtime } from './realtime/index.mjs';
+import { emitRealtimeAfterAction } from './realtime/emitter.mjs';
+import { userNotificationsChannel, userChatChannel, userCallsChannel, chatChannel, aiChatChannel, callChannel, conversationIdFromKey, aiConversationId } from './realtime/channels.mjs';
 import { adminActions, adminAction, adminView, announcementsFor, feedCampaignsFor, roleOf, isSuspended, suspensionMessage, log as adminLog } from './admin.mjs';
 import { i18nActions, i18nAction, i18nView, i18nFor, languagesOf } from './i18n.mjs';
 import { pushActions, pushAction, sendPush, pushPublicKey } from './push.mjs';
@@ -723,6 +726,15 @@ function mediaInput(value) {
   return { id: randomUUID(), bytes, type, kind: type.startsWith('image/') ? 'image' : type.startsWith('video/') ? 'video' : type.startsWith('audio/') ? 'audio' : 'file', name };
 }
 setLiveVisibility((post, me, state) => visible(post, me, state));
+setPresenceRedisBridge({
+  touchPresenceRedis: (...args) => getRealtime().touchPresenceRedis(...args),
+  readPresenceRedis: (...args) => getRealtime().readPresenceRedis(...args)
+});
+function requestToken(req) {
+  const auth = String(req.headers.authorization || '');
+  if (auth.startsWith('Bearer ')) return { token: auth.slice(7).trim(), isBearer: true };
+  return { token: sessionCookie(req), isBearer: false };
+}
 // Proxy WHEP (assistir): a sessão precisa existir, não estar revogada, e a pessoa precisa poder ver a live.
 // Sessão assinada E ainda ativa na conta (encerrada em "Sair de todos os aparelhos" ou troca de senha deixa de valer).
 export async function sessionActive(session) {
@@ -758,8 +770,17 @@ export default async function handler(req, res) {
         stampSession, reactivateOnLogin, addSession, isSuspended
       });
     }
-    const session = await verifySession(sessionCookie(req), secret);
-    await slideSession(res, session, secret);
+    // Autenticação de canais privados WebSockets / Pusher (Cookie com CSRF same-origin ou Bearer token).
+    if (pathname.replace(/\/$/, '') === '/api/broadcasting/auth') {
+      if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); fail(405, 'Operação não permitida.'); }
+      const authRes = await getRealtime().authorizeRequest(req, { readState, verifySession, sessionCookie, sessionAccount, secret });
+      res.statusCode = authRes.status;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.end(JSON.stringify(authRes.body));
+    }
+    const { token: authToken, isBearer } = requestToken(req);
+    const session = await verifySession(authToken, secret);
+    if (!isBearer) await slideSession(res, session, secret);
     if (session) touchPresence(session.accountId);
     // Telas públicas de entrada: personalização do cadastro/login, capacidades do servidor e verificação de @.
     if (req.method === 'GET' && pathname.replace(/\/$/, '') === '/api/community') {
@@ -855,6 +876,24 @@ export default async function handler(req, res) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         return res.end(JSON.stringify(callsView(state, me, path.searchParams)));
       }
+      if (path.searchParams.get('view') === 'realtime_config' && path.pathname.replace(/\/$/, '') === '/api/community') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.end(JSON.stringify({
+          ...getRealtime().publicConfig(),
+          channels: {
+            notifications: userNotificationsChannel(me.id),
+            chat: userChatChannel(me.id),
+            calls: userCallsChannel(me.id),
+            ai_etnia: aiChatChannel(aiConversationId(me.id, 'etnia')),
+            ai_iara: aiChatChannel(aiConversationId(me.id, 'iara'))
+          }
+        }));
+      }
+      if (path.searchParams.get('view') === 'realtime_health' && path.pathname.replace(/\/$/, '') === '/api/community') {
+        if (roleOf(account) !== 'admin') fail(403, 'Acesso restrito à administração.');
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.end(JSON.stringify(await getRealtime().health()));
+      }
       if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
         const view = path.searchParams.get('view');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -930,16 +969,18 @@ export default async function handler(req, res) {
       return res.end(JSON.stringify(snapshot(state, me)));
     }
     if (req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); fail(405, 'Operação não permitida.'); }
-    const origin = req.headers.origin;
-    let sameOrigin = false;
-    try { const parsed = new URL(origin); sameOrigin = ['https:', 'http:'].includes(parsed.protocol) && parsed.host === req.headers.host; } catch (_) {}
-    if (!sameOrigin) fail(403, 'Recarregue a página antes de enviar sua alteração.');
+    if (!isBearer) {
+      const origin = req.headers.origin;
+      let sameOrigin = false;
+      try { const parsed = new URL(origin); sameOrigin = ['https:', 'http:'].includes(parsed.protocol) && parsed.host === req.headers.host; } catch (_) {}
+      if (!sameOrigin) fail(403, 'Recarregue a página antes de enviar sua alteração.');
+    }
     const body = req.body;
     if (!body || typeof body !== 'object' || JSON.stringify(body).length > MAX_BODY_CHARS) fail(413, 'Conteúdo muito grande. Escolha um arquivo menor.');
     // Limite por pessoa em memória, antes de gravar mídia ou o banco (AUD-20): uma ação que falha também conta,
     // e um 429 não regrava nem invalida o estado. Ações frequentes por natureza (live, chamada) têm cota própria.
     if (session) {
-      const frequent = ['live_watch', 'live_react', 'live_signal', 'boost_seen', 'gcall_beat', 'gcall_signal', 'chat_typing'].includes(body.action);
+      const frequent = ['live_watch', 'live_react', 'live_signal', 'boost_seen', 'gcall_beat', 'gcall_signal', 'chat_typing', 'call_ice'].includes(body.action);
       const rateKey = `act:${session.accountId}${frequent ? ':f' : ''}`;
       if (tooMany(rateKey, frequent ? 240 : 30, 60_000)) fail(429, 'Você enviou muitas ações. Aguarde um minuto para continuar.');
       note(rateKey, 60_000);
@@ -1158,7 +1199,79 @@ export default async function handler(req, res) {
     // Senha provisória emitida pela administração: nada funciona até a pessoa trocá-la (a regra vale no servidor, não só na tela).
     if (signedIn.mustChangePassword && body.action !== 'password_change') fail(403, 'Troque a senha provisória para continuar.');
     let activeMe = member(signedIn);
-    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
+    // Eventos puramente efêmeros (digitação e trickle ICE): validados no estado atual sem regravar community.json.
+    if (body.action === 'chat_typing') {
+      const stNow = (await readState()).data;
+      const typingRes = recordTypingEphemeral(stNow, activeMe, body);
+      if (!typingRes.skipped) {
+        const convId = conversationIdFromKey(activeMe.id, typingRes.key);
+        if (convId) {
+          const rt = getRealtime();
+          rt.setTypingEphemeral(convId, activeMe.id, typingRes.active).catch(() => {});
+          await rt.publishEphemeral('chat', chatChannel(convId), typingRes.active ? 'typing.started' : 'typing.stopped', {
+            entityId: convId,
+            payload: { conversation_id: convId, key: typingRes.key, user_id: activeMe.id, user_name: activeMe.name, typing: typingRes.active },
+            ttlMs: 6000
+          });
+        }
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.end(JSON.stringify(body.chatView ? chatSnapshot(stNow, activeMe, new URLSearchParams({ key: body.viewKey || '' })) : { ok: true }));
+    }
+    if (body.action === 'call_ice') {
+      const stNow = (await readState()).data;
+      const ice = validateCallIce(stNow, activeMe, body);
+      await getRealtime().publishEphemeral('calls', callChannel(ice.callId), 'call.signal.ice_candidate', {
+        entityId: ice.callId,
+        payload: { call_id: ice.callId, from_key: ice.fromKey, to_key: ice.toKey, candidate: ice.candidate, ...(ice.group ? { group: true } : {}) },
+        ttlMs: 15_000
+      });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.end(JSON.stringify({ ok: true }));
+    }
+    if (body.action === 'etnia_cancel') {
+      const convId = aiConversationId(activeMe.id, 'etnia');
+      await getRealtime().publishDomainEvent('ai', aiChatChannel(convId), 'ai.response.cancelled', {
+        entityId: String(body.responseId || convId),
+        payload: { conversation_id: convId, response_id: String(body.responseId || ''), cancelled_by: activeMe.id }
+      });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.end(JSON.stringify({ ok: true, conversation_id: convId }));
+    }
+    if (body.action === 'etnia_async') {
+      const question = text(body.text, 1000);
+      const convId = aiConversationId(activeMe.id, 'etnia');
+      const userMsgId = randomUUID();
+      let earlier = '';
+      let userMsg = null;
+      await transact(state => {
+        if (!state.etnia || typeof state.etnia !== 'object' || Array.isArray(state.etnia)) state.etnia = {};
+        const thread = Array.isArray(state.etnia[activeMe.id]) ? state.etnia[activeMe.id] : [];
+        earlier = [...thread].reverse().find(item => item.role === 'user')?.text || '';
+        userMsg = { id: userMsgId, role: 'user', text: question, createdAt: Date.now() };
+        thread.push(userMsg);
+        state.etnia[activeMe.id] = thread.slice(-40);
+      });
+      const rt = getRealtime();
+      rt.persistAiReply = async ({ userId, reply }) => {
+        await transact(state => {
+          if (!state.etnia || typeof state.etnia !== 'object' || Array.isArray(state.etnia)) state.etnia = {};
+          const thread = Array.isArray(state.etnia[userId]) ? state.etnia[userId] : [];
+          thread.push({ id: reply.id, role: 'etnia', text: reply.text, sourceTitle: reply.sourceTitle || '', revised: reply.revised || '', createdAt: reply.createdAt || Date.now() });
+          state.etnia[userId] = thread.slice(-40);
+        });
+      };
+      await rt.publishDomainEvent('ai', aiChatChannel(convId), 'ai.message.created', {
+        entityId: userMsgId,
+        seq: 1,
+        payload: { conversation_id: convId, message: userMsg }
+      });
+      await rt.enqueueAiJob({ type: 'etnia', conversationId: convId, userId: activeMe.id, messageId: userMsgId, question, earlier });
+      res.statusCode = 202;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.end(JSON.stringify({ ok: true, status: 'queued', conversation_id: convId, message_id: userMsgId }));
+    }
+    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
       if (!['public', 'friends', 'private'].includes(body.audience)) fail(400, 'Escolha quem pode ver a publicação.');
@@ -1255,7 +1368,7 @@ export default async function handler(req, res) {
     const rotateActions = ['contact_update'];
     const rotatedSession = rotateActions.includes(body.action) ? await createSession(signedIn.id, secret) : null;
     if (rotatedSession) stampSession(rotatedSession.session, req.headers['user-agent']);
-    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, blogResult = null, communityResult = null, conexaoResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
+    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, gcallResult = null, chatResult = null, etniaRt = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, blogResult = null, communityResult = null, conexaoResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
     const idOf = key => /^id:/.test(key || '') ? key.slice(3) : null;
     const { data } = await transact(state => {
       removedIds = [];
@@ -1268,7 +1381,7 @@ export default async function handler(req, res) {
       settleGroupCalls(state);
       settleLives(state);
       if (callActions.includes(body.action)) { callResult = callAction(state, me, body); return; }
-      if (groupCallActions.includes(body.action)) { const r = groupCallAction(state, me, body); if (r.notify?.length) pushNotice = { to: r.notify, payload: r.push }; return; }
+      if (groupCallActions.includes(body.action)) { gcallResult = groupCallAction(state, me, body); if (gcallResult.notify?.length) pushNotice = { to: gcallResult.notify, payload: gcallResult.push }; return; }
       if (liveActions.includes(body.action)) { liveResult = liveAction(state, me, body); if (liveResult.notify?.length) pushNotice = { to: liveResult.notify, payload: liveResult.push }; return; }
       if (adminActions.includes(body.action)) { adminResult = adminAction(state, currentAccount, body, process.env, Date.now(), upload); if (adminResult.removedIds) removedIds.push(...adminResult.removedIds); return; }
       if (i18nActions.includes(body.action)) { i18nAction(state, currentAccount, body); return; }
@@ -1301,10 +1414,10 @@ export default async function handler(req, res) {
         return;
       }
       if (chatActions.includes(body.action)) {
-        const result = chatAction(state, me, body, upload);
-        if (result.removedId) removedIds.push(result.removedId);
-        if (result.duplicate && upload) removedIds.push(upload.id);
-        if (result.notify?.length) pushNotice = { to: result.notify, payload: result.push };
+        chatResult = chatAction(state, me, body, upload);
+        if (chatResult.removedId) removedIds.push(chatResult.removedId);
+        if (chatResult.duplicate && upload) removedIds.push(upload.id);
+        if (chatResult.notify?.length) pushNotice = { to: chatResult.notify, payload: chatResult.push };
         return;
       }
       if (communityActions.includes(body.action)) {
@@ -1686,9 +1799,11 @@ export default async function handler(req, res) {
           const earlier = [...thread].reverse().find(item => item.role === 'user')?.text || '';
           const answer = answerEtnia(question, earlier);
           const at = Date.now();
-          thread.push({ role: 'user', text: question, createdAt: at });
-          thread.push({ role: 'etnia', text: answer.text, sourceTitle: answer.sourceTitle, revised: answer.revised, createdAt: at + 1 });
+          const userMsg = { id: randomUUID(), role: 'user', text: question, createdAt: at };
+          const replyMsg = { id: randomUUID(), role: 'etnia', text: answer.text, sourceTitle: answer.sourceTitle, revised: answer.revised, createdAt: at + 1 };
+          thread.push(userMsg, replyMsg);
           state.etnia[me.id] = thread.slice(-40);
+          etniaRt = { userMsgId: userMsg.id, userMessage: userMsg, replyId: replyMsg.id, replyMessage: replyMsg };
           break;
         }
         case 'module_delete': {
@@ -1705,6 +1820,21 @@ export default async function handler(req, res) {
     fileUpload = null;
     audioUpload = null;
     photoUploads = [];
+    // Eventos em tempo real (pós-persistência): grava no outbox e despacha para Redis/Pusher sem bloquear falhas do provedor.
+    await emitRealtimeAfterAction({
+      rt: getRealtime(),
+      action: body.action,
+      data,
+      me: activeMe,
+      body,
+      chatRt: chatResult?.rt || null,
+      callRt: callResult?.rt || null,
+      gcallRt: gcallResult?.rt || null,
+      pushNotice,
+      mentionNotice,
+      etniaRt,
+      helpers: { member, feedContext, notificationItems, chatSnapshot }
+    }).catch(error => console.error('realtime:', error.message));
     // Entrega em segundo plano: a resposta não espera os serviços de push.
     // Respeita os avisos que cada pessoa desligou em Configurações.
     const wants = (notice, cat) => notice && { ...notice, to: notice.to.filter(id => wantsPush(data.accounts.find(a => a.id === id), notice.payload.tag, cat)) };
@@ -1762,6 +1892,17 @@ export default async function handler(req, res) {
     if (touched && visible(touched, activeMe, fresh)) out.touched = projectPost(touched, activeMe, fresh, feedContext(fresh, activeMe));
     return res.end(JSON.stringify(out));
   } catch (error) {
+    if (error?.extra?.busy && error?.extra?.targetKey && req.body?.action === 'call_start') {
+      const authTok = requestToken(req).token;
+      const busySess = await verifySession(authTok, process.env.OPY_SESSION_SECRET).catch(() => null);
+      if (busySess?.accountId) {
+        getRealtime().publishEphemeral('calls', userCallsChannel(busySess.accountId), 'call.busy', {
+          entityId: error.extra.targetKey,
+          payload: { target_key: error.extra.targetKey, reason: 'peer_in_call' },
+          ttlMs: 10_000
+        }).catch(() => {});
+      }
+    }
     if (upload) await deleteMedia(upload.id).catch(() => {});
     if (posterUpload) await deleteMedia(posterUpload.id).catch(() => {});
     if (fileUpload) await deleteMedia(fileUpload.id).catch(() => {});

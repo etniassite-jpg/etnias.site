@@ -1,0 +1,337 @@
+openapi: 3.1.0
+info:
+  title: Etnias 2.0 (Casa Opy) — API REST & Autenticação Realtime
+  version: 1.0.0
+  description: >
+    Especificação OpenAPI 3.1 independente para integração de clientes Web, Capacitor e React Native
+    com o backend Etnias 2.0 (Node.js ESM) e autorização de canais privados Pusher Channels.
+    Todos os exemplos utilizam dados fictícios e nenhuma credencial privada é exposta.
+servers:
+  - url: https://etnias.site
+    description: Produção oficial
+  - url: https://homolog.179-66-136-125.sslip.io
+    description: Ambiente de homologação
+security:
+  - BearerAuth: []
+  - SessionCookie: []
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: OpySessionToken
+      description: Token de sessão assinado emitido no login (recomendado para apps React Native).
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: opy_visitor
+      description: Cookie HttpOnly assinado (Web e Capacitor; exige cabeçalho Origin same-origin em POST).
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          example: Você não tem permissão para assinar este canal.
+    RealtimeConfigResponse:
+      type: object
+      required: [enabled, provider, authEndpoint, channels]
+      properties:
+        enabled:
+          type: boolean
+          example: true
+        provider:
+          type: string
+          enum: [pusher, null]
+          example: pusher
+        key:
+          type: string
+          description: Chave pública do app Pusher (nunca inclui secret).
+          example: demo_public_key_123456
+        cluster:
+          type: string
+          example: sa1
+        forceTLS:
+          type: boolean
+          example: true
+        authEndpoint:
+          type: string
+          example: /api/broadcasting/auth
+        channels:
+          type: object
+          properties:
+            notifications:
+              type: string
+              example: private-user.00000000-0000-4000-8000-000000000001.notifications
+            chat:
+              type: string
+              example: private-user.00000000-0000-4000-8000-000000000001.chat
+            calls:
+              type: string
+              example: private-user.00000000-0000-4000-8000-000000000001.calls
+            ai_etnia:
+              type: string
+              example: private-ai-chat.etnia_00000000-0000-4000-8000-000000000001
+            ai_iara:
+              type: string
+              example: private-ai-chat.iara_00000000-0000-4000-8000-000000000001
+    BroadcastingAuthRequest:
+      type: object
+      required: [socket_id, channel_name]
+      properties:
+        socket_id:
+          type: string
+          pattern: '^\d+\.\d+$'
+          example: '123456.789012'
+        channel_name:
+          type: string
+          pattern: '^private-[A-Za-z0-9_\-=@,.;]{3,190}$'
+          example: private-chat.dm_00000000-0000-4000-8000-000000000001_00000000-0000-4000-8000-000000000002
+    BroadcastingAuthResponse:
+      type: object
+      required: [auth]
+      properties:
+        auth:
+          type: string
+          description: Assinatura HMAC-SHA256 no formato "<PUSHER_APP_KEY>:<signature>".
+          example: demo_public_key_123456:8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4
+    AiAsyncAcceptedResponse:
+      type: object
+      required: [ok, status, conversation_id, message_id]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        status:
+          type: string
+          enum: [queued]
+        conversation_id:
+          type: string
+          example: etnia_00000000-0000-4000-8000-000000000001
+        message_id:
+          type: string
+          format: uuid
+
+paths:
+  /api/broadcasting/auth:
+    post:
+      summary: Autorizar assinatura de canal privado Pusher Channels
+      description: >
+        Valida a sessão do usuário (Bearer ou Cookie + Origin), aplica rate limiting e verifica as regras
+        de negócio do canal solicitado (notificações, chat, DM/grupo, IA ou chamada ativa) no estado atual.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BroadcastingAuthRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BroadcastingAuthRequest'
+      responses:
+        '200':
+          description: Canal autorizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BroadcastingAuthResponse'
+        '400':
+          description: Parâmetros socket_id ou channel_name inválidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Sessão ausente, expirada ou revogada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Sem permissão para o canal (usuário diferente, bloqueio, fora do grupo, chamada encerrada ou CSRF inválido)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Limite de taxa excedido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Provedor de tempo real não configurado/indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/community:
+    get:
+      summary: Leituras REST e resincronização de estado (suporta ETag / 304)
+      parameters:
+        - name: view
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - realtime_config
+              - notifications
+              - chat
+              - calls
+              - gcalls
+              - realtime_health
+          description: >
+            `realtime_config` retorna chave pública, cluster e canais do usuário;
+            `notifications`, `chat`, `calls` e `gcalls` realizam a carga inicial e resincronização após reconexão;
+            `realtime_health` é restrito a administradores.
+        - name: key
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Chave da conversa (`id:<uuid>` ou `group:<uuid>`) quando `view=chat`.
+        - name: id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: ID da chamada ativa quando `view=calls`.
+      responses:
+        '200':
+          description: Snapshot atualizado do recurso solicitado
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/RealtimeConfigResponse'
+                  - type: object
+        '304':
+          description: Estado inalterado (ETag correspondente via If-None-Match)
+        '401':
+          description: Não autenticado
+        '403':
+          description: Conta suspensa ou acesso administrativo negado
+
+    post:
+      summary: Comandos REST que persistem no servidor e disparam eventos WebSockets pós-persistência
+      description: >
+        Toda escrita de negócio entra por REST, persiste no estado oficial primeiro e depois enfileira os eventos
+        padronizados no Outbox/Redis/Pusher. Apenas `chat_typing` e `call_ice` são roteados de forma puramente efêmera.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - title: Enviar mensagem no chat (DM ou grupo)
+                  type: object
+                  required: [action, toKey]
+                  properties:
+                    action: { const: dm }
+                    toKey: { type: string, example: 'id:00000000-0000-4000-8000-000000000002' }
+                    text: { type: string, maxLength: 2000 }
+                    clientId: { type: string, format: uuid }
+                    replyTo: { type: string, format: uuid }
+                - title: Indicador de digitação (efêmero, sem gravar no banco)
+                  type: object
+                  required: [action, key]
+                  properties:
+                    action: { const: chat_typing }
+                    key: { type: string }
+                    typing: { type: boolean, default: true }
+                - title: Marcar mensagem como lida
+                  type: object
+                  required: [action, key, messageId]
+                  properties:
+                    action: { const: chat_read }
+                    key: { type: string }
+                    messageId: { type: string, format: uuid }
+                - title: Marcar notificações como lidas
+                  type: object
+                  required: [action]
+                  properties:
+                    action: { type: string, enum: [notifications_seen, notifications_read_one] }
+                    notificationId: { type: string }
+                - title: Pergunta assíncrona à EtnIA (streaming via private-ai-chat)
+                  type: object
+                  required: [action, text]
+                  properties:
+                    action: { const: etnia_async }
+                    text: { type: string, maxLength: 1000 }
+                - title: Cancelar resposta em andamento da EtnIA
+                  type: object
+                  required: [action]
+                  properties:
+                    action: { const: etnia_cancel }
+                    responseId: { type: string }
+                - title: Iniciar chamada 1:1 WebRTC
+                  type: object
+                  required: [action, toKey, kind, offer]
+                  properties:
+                    action: { const: call_start }
+                    toKey: { type: string }
+                    kind: { type: string, enum: [audio, video] }
+                    offer:
+                      type: object
+                      required: [type, sdp]
+                      properties:
+                        type: { const: offer }
+                        sdp: { type: string }
+                - title: Atender chamada 1:1 WebRTC
+                  type: object
+                  required: [action, callId, answer]
+                  properties:
+                    action: { const: call_accept }
+                    callId: { type: string, format: uuid }
+                    answer:
+                      type: object
+                      required: [type, sdp]
+                      properties:
+                        type: { const: answer }
+                        sdp: { type: string }
+                - title: Recusar ou encerrar chamada 1:1
+                  type: object
+                  required: [action, callId]
+                  properties:
+                    action: { type: string, enum: [call_decline, call_end] }
+                    callId: { type: string, format: uuid }
+                    failed: { type: boolean }
+                - title: Enviar candidato ICE (trickle ICE efêmero)
+                  type: object
+                  required: [action, callId, candidate]
+                  properties:
+                    action: { const: call_ice }
+                    callId: { type: string, format: uuid }
+                    to: { type: string, description: Obrigatório apenas em chamadas de grupo }
+                    candidate:
+                      type: object
+                      required: [candidate]
+                      properties:
+                        candidate: { type: string }
+                        sdpMid: { type: [string, 'null'] }
+                        sdpMLineIndex: { type: [integer, 'null'] }
+      responses:
+        '200':
+          description: Ação persistida e eventos enfileirados
+        '202':
+          description: Solicitação assíncrona de IA aceita e enfileirada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAsyncAcceptedResponse'
+        '400':
+          description: Payload inválido
+        '401':
+          description: Sessão inválida
+        '403':
+          description: Sem permissão ou bloqueio ativo
+        '409':
+          description: Conflito de estado (ex.: destinatário ocupado em outra chamada)
+        '429':
+          description: Limite de ações por minuto excedido

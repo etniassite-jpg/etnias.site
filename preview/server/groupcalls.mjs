@@ -50,26 +50,28 @@ export function groupCallAction(state, me, body, now = Date.now()) {
       notify = g.members.filter(k => k !== mine && k.startsWith('id:')).map(k => k.slice(3));
     }
     join(c, me, now);
-    return { callId: c.id, notify, push: { title: `${me.name} · ${g.name}`, body: 'Chamada em grupo agora. Toque para entrar.', href: '/chat/?p=' + encodeURIComponent(body.groupKey) } };
+    return { callId: c.id, notify, push: { title: `${me.name} · ${g.name}`, body: 'Chamada em grupo agora. Toque para entrar.', href: '/chat/?p=' + encodeURIComponent(body.groupKey) }, rt: { action: 'gcall_start', callId: c.id, groupKey: c.groupKey, groupName: c.groupName, kind: c.kind, actorKey: mine, notify } };
   }
   const c = uuid.test(body.callId || '') && state.groupCalls.find(x => x.id === body.callId && !x.endedAt);
   if (!c) fail(404, 'Esta chamada em grupo já terminou.');
   if (!groupOf(state, c.groupKey)?.members.includes(mine)) fail(403, 'Você não participa deste grupo.');
-  if (body.action === 'gcall_join') { join(c, me, now); return { callId: c.id }; }
+  if (body.action === 'gcall_join') { join(c, me, now); return { callId: c.id, rt: { action: 'gcall_join', callId: c.id, groupKey: c.groupKey, actorKey: mine, members: Object.keys(c.members) } }; }
   if (!c.members[mine]) fail(409, 'Entre na chamada antes.');
   if (body.action === 'gcall_beat') { c.members[mine].seen = now; return { callId: c.id }; }
   if (body.action === 'gcall_leave') {
+    const prevMembers = Object.keys(c.members);
     delete c.members[mine]; c.signals = c.signals.filter(s => s.to !== mine && s.from !== mine);
     if (!Object.keys(c.members).length) { c.endedAt = now; c.signals = []; }
-    return { callId: c.id };
+    return { callId: c.id, rt: { action: 'gcall_leave', callId: c.id, groupKey: c.groupKey, actorKey: mine, ended: !!c.endedAt, members: prevMembers } };
   }
   // gcall_signal: oferta ou resposta para outra pessoa da sala.
   if (typeof body.to !== 'string' || !Object.hasOwn(c.members, body.to) || body.to === mine) fail(404, 'Esta pessoa saiu da chamada.');
   if (!['offer', 'answer'].includes(body.type) || typeof body.sdp !== 'string' || !body.sdp.startsWith('v=0') || body.sdp.length > SDP_MAX) fail(400, 'Sinal de chamada inválido.');
   c.members[mine].seen = now;
   c.signals = c.signals.filter(s => !(s.from === mine && s.to === body.to && s.type === body.type));
-  c.signals.push({ seq: ++c.seq, from: mine, to: body.to, type: body.type, sdp: body.sdp, at: now });
-  return { callId: c.id };
+  const sig = { seq: ++c.seq, from: mine, to: body.to, type: body.type, sdp: body.sdp, at: now };
+  c.signals.push(sig);
+  return { callId: c.id, rt: { action: 'gcall_signal', callId: c.id, signal: sig } };
 }
 // Salas ativas dos meus grupos (para o aviso "chamada em andamento") e, na sala em que estou, os sinais para mim.
 export function groupCallsView(state, me, params = new URLSearchParams(), env = process.env, now = Date.now()) {

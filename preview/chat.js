@@ -797,8 +797,31 @@ window.addEventListener('pagehide',stopRecording);document.addEventListener('vis
 window.addEventListener('offline',()=>status('Sem conexão. Escreva e tente enviar quando a internet voltar.'));
 window.addEventListener('online',refresh);
 window.addEventListener('opy:call-ended',()=>refresh());
-const opyEvery=(fn,ms)=>{let act=Date.now(),n=0;['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{act=Date.now();},{passive:true}));return setInterval(()=>{if(document.hidden)return;const idle=Date.now()-act,every=(idle<60000?1:idle<300000?2:4)*(document.documentElement.dataset.saver==='on'?2:1);if(++n%every===0||every===1)fn();},ms);};
+// Integração WebSockets / Pusher para Chat: assina a conversa aberta e substitui o polling contínuo.
+let activeRtConvId='';
+function syncChatRtSubscription(){
+ if(!window.OpyRealtime||!data?.me?.id)return;
+ const nextConvId=key?window.OpyRealtime.conversationIdFromKey(data.me.id,key):'';
+ if(nextConvId===activeRtConvId)return;
+ if(activeRtConvId)window.OpyRealtime.unsubscribeChat(activeRtConvId);
+ activeRtConvId=nextConvId;
+ if(activeRtConvId)window.OpyRealtime.subscribeChat(activeRtConvId);
+}
+if(window.OpyRealtime){
+ let rtChatTimer=0;
+ const scheduleChatRt=()=>{if(rtChatTimer)return;rtChatTimer=setTimeout(()=>{rtChatTimer=0;if(!$('#chat-dialog').open&&!optionsMenuOpen&&!attachMenuOpen&&!stickerTrayOpen)refresh();},180);};
+ ['message.created','message.updated','message.deleted','message.read','conversation.created','conversation.updated','typing.started','typing.stopped','channel.access.revoked'].forEach(ev=>{
+  window.OpyRealtime.on(ev,()=>scheduleChatRt());
+ });
+ window.addEventListener('opy:rt-resync',()=>scheduleChatRt());
+ window.addEventListener('opy:rt-state',e=>{if(e?.detail?.connected){activeRtConvId='';syncChatRtSubscription();}});
+ window.addEventListener('pagehide',()=>{if(activeRtConvId){window.OpyRealtime.unsubscribeChat(activeRtConvId);activeRtConvId='';}});
+}
+const opyEvery=(fn,ms)=>{let act=Date.now(),n=0;['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{act=Date.now();},{passive:true}));return setInterval(()=>{if(document.hidden||window.OpyRealtime?.isConnected()){syncChatRtSubscription();return;}const idle=Date.now()-act,every=(idle<60000?1:idle<300000?2:4)*(document.documentElement.dataset.saver==='on'?2:1);if(++n%every===0||every===1)fn();},ms);};
 opyEvery(()=>{if(!$('#chat-dialog').open&&!optionsMenuOpen&&!attachMenuOpen&&!stickerTrayOpen)refresh();},4000);
 try{const d=JSON.parse(sessionStorage.getItem('opy_chat_draft')||'null');sessionStorage.removeItem('opy_chat_draft');if(d&&d.key===key&&typeof d.text==='string'){$('#chat-text').value=d.text.slice(0,1000);grow();}}catch{}
-refresh();
+Promise.resolve(refresh()).then(()=>syncChatRtSubscription());
+// Garante sincronização de canal quando a pessoa troca de conversa sem esperar o intervalo.
+window.addEventListener('popstate',()=>setTimeout(syncChatRtSubscription,100));
+$('#chat-list')?.addEventListener('click',()=>setTimeout(syncChatRtSubscription,150));
 })();

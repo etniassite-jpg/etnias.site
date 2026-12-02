@@ -1,12 +1,13 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { relationOf } from './chat.mjs';
 
-// Chamadas 1:1 por WebRTC. O servidor só troca a oferta e a resposta SDP (sem trickle ICE)
+// Chamadas 1:1 por WebRTC. O servidor troca oferta/resposta SDP e candidatos ICE efêmeros via WebSockets/API
 // e registra o resultado na conversa; áudio e vídeo trafegam direto entre as pessoas ou pelo TURN próprio.
-export const callActions = ['call_start', 'call_accept', 'call_decline', 'call_end'];
+export const callActions = ['call_start', 'call_accept', 'call_decline', 'call_end', 'call_ice'];
 export const RING_MS = 45000;
 const MAX_ACTIVE_MS = 4 * 60 * 60 * 1000;
 const SDP_MAX = 20000;
+const ICE_MAX = 2048;
 const TURN_TTL_S = 6 * 60 * 60;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const keyOf = me => `id:${me.id}`;
@@ -60,6 +61,50 @@ function callOf(state, me, id) {
   if (!call || ![call.fromKey, call.toKey].includes(keyOf(me))) fail(404, 'Chamada não encontrada.');
   return call;
 }
+export function validateCallIce(state, me, body, now = Date.now()) {
+  const mine = keyOf(me);
+  const call = uuid.test(body.callId || '') && state.calls?.find(c => c.id === body.callId);
+  if (call) {
+    if (![call.fromKey, call.toKey].includes(mine)) fail(403, 'Você não participa desta chamada.');
+    if (!live(call) || (call.status === 'ringing' && now - call.createdAt > RING_MS)) fail(409, 'Esta chamada já terminou.');
+    const cand = body.candidate;
+    if (!cand || typeof cand !== 'object' || typeof cand.candidate !== 'string' || cand.candidate.length > ICE_MAX) {
+      fail(400, 'Candidato ICE inválido.');
+    }
+    const targetKey = call.fromKey === mine ? call.toKey : call.fromKey;
+    return {
+      callId: call.id,
+      fromKey: mine,
+      toKey: targetKey,
+      candidate: {
+        candidate: cand.candidate,
+        sdpMid: typeof cand.sdpMid === 'string' ? cand.sdpMid.slice(0, 64) : null,
+        sdpMLineIndex: Number.isInteger(cand.sdpMLineIndex) ? cand.sdpMLineIndex : null
+      }
+    };
+  }
+  const gc = uuid.test(body.callId || '') && state.groupCalls?.find(c => c.id === body.callId && !c.endedAt);
+  if (gc) {
+    if (!gc.members?.[mine]) fail(403, 'Você não participa desta chamada em grupo.');
+    if (typeof body.to !== 'string' || !gc.members?.[body.to] || body.to === mine) fail(404, 'Destinatário fora da chamada.');
+    const cand = body.candidate;
+    if (!cand || typeof cand !== 'object' || typeof cand.candidate !== 'string' || cand.candidate.length > ICE_MAX) {
+      fail(400, 'Candidato ICE inválido.');
+    }
+    return {
+      callId: gc.id,
+      fromKey: mine,
+      toKey: body.to,
+      group: true,
+      candidate: {
+        candidate: cand.candidate,
+        sdpMid: typeof cand.sdpMid === 'string' ? cand.sdpMid.slice(0, 64) : null,
+        sdpMLineIndex: Number.isInteger(cand.sdpMLineIndex) ? cand.sdpMLineIndex : null
+      }
+    };
+  }
+  fail(404, 'Chamada não encontrada.');
+}
 export function callAction(state, me, body, now = Date.now()) {
   const mine = keyOf(me);
   state.calls ||= [];
@@ -72,28 +117,35 @@ export function callAction(state, me, body, now = Date.now()) {
     // Só liga para quem tem conversa liberada (aceita, amizade ou seguir de volta): evita chamadas de desconhecidos.
     if (relationOf(state, mine, body.toKey) !== 'accepted') fail(403, 'Você poderá ligar quando a conversa com esta pessoa estiver aceita.');
     if (inCall(state, mine, now)) fail(409, 'Você já está em uma chamada.');
-    if (inCall(state, body.toKey, now)) fail(409, `${other.name} está em outra chamada. Tente mais tarde.`);
+    if (inCall(state, body.toKey, now)) {
+      throw Object.assign(new Error(`${other.name} está em outra chamada. Tente mais tarde.`), { status: 409, extra: { busy: true, targetKey: body.toKey } });
+    }
     const offer = description(body.offer, 'offer');
     const call = { id: randomUUID(), kind: body.kind, fromKey: mine, fromName: me.name, toKey: body.toKey, toName: other.name, status: 'ringing', createdAt: now, answeredAt: 0, endedAt: 0, offer };
     state.calls.push(call);
-    return { callId: call.id };
+    return { callId: call.id, rt: { action: 'call_start', call: { ...call }, offer } };
   }
   const call = callOf(state, me, body.callId);
   if (body.action === 'call_accept') {
     if (call.toKey !== mine) fail(403, 'Só quem recebe a chamada pode atender.');
     if (call.status !== 'ringing') fail(409, 'Esta chamada já terminou.');
-    call.answer = description(body.answer, 'answer');
+    const answer = description(body.answer, 'answer');
+    call.answer = answer;
     call.status = 'active';
     call.answeredAt = now;
     delete call.offer;
-    return { callId: call.id };
+    return { callId: call.id, rt: { action: 'call_accept', call: { ...call }, answer } };
   }
   if (!live(call)) return { callId: call.id };
   if (body.action === 'call_decline') {
     if (call.toKey !== mine || call.status !== 'ringing') fail(409, 'Não há chamada para recusar.');
     finish(state, call, 'declined', now);
+    return { callId: call.id, rt: { action: 'call_decline', call: { ...call }, status: 'declined', actorKey: mine } };
   } else if (body.action === 'call_end') {
-    finish(state, call, call.status === 'ringing' ? (call.toKey === mine ? 'declined' : 'missed') : body.failed === true && now - call.answeredAt < 30000 ? 'failed' : 'ended', now);
+    const wasRinging = call.status === 'ringing';
+    const nextStatus = wasRinging ? (call.toKey === mine ? 'declined' : 'missed') : body.failed === true && now - call.answeredAt < 30000 ? 'failed' : 'ended';
+    finish(state, call, nextStatus, now);
+    return { callId: call.id, rt: { action: 'call_end', call: { ...call }, status: nextStatus, cancelled: wasRinging && call.fromKey === mine, actorKey: mine } };
   }
   return { callId: call.id };
 }

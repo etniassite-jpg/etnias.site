@@ -1,0 +1,387 @@
+asyncapi: 3.0.0
+info:
+  title: Etnias 2.0 (Casa Opy) — Contrato de Eventos em Tempo Real (Pusher Channels)
+  version: 1.0.0
+  description: >
+    Especificação AsyncAPI 3.0 dos canais privados e envelopes padronizados publicados pelo backend
+    Etnias 2.0 via Pusher Channels para clientes Web, Capacitor e React Native.
+    Todos os canais são estritamente privados (`private-*`) e autorizados por `POST /api/broadcasting/auth`.
+
+servers:
+  pusherProduction:
+    host: ws-sa1.pusher.com
+    protocol: wss
+    description: Cluster Pusher Channels (região América do Sul — sa1)
+
+channels:
+  userNotifications:
+    address: private-user.{userId}.notifications
+    description: Canal privado de notificações gerais (Maracá) e contagem de não lidas do usuário.
+    parameters:
+      userId:
+        description: UUID v4 da conta autenticada (deve coincidir com a sessão).
+    messages:
+      notificationCreated: { $ref: '#/components/messages/NotificationCreated' }
+      notificationUpdated: { $ref: '#/components/messages/NotificationUpdated' }
+      notificationRead: { $ref: '#/components/messages/NotificationRead' }
+      notificationReadAll: { $ref: '#/components/messages/NotificationReadAll' }
+      notificationDeleted: { $ref: '#/components/messages/NotificationDeleted' }
+      notificationUnreadCountUpdated: { $ref: '#/components/messages/NotificationUnreadCountUpdated' }
+
+  userChat:
+    address: private-user.{userId}.chat
+    description: Lista de conversas, contadores globais do chat, presença e revogação de acesso.
+    parameters:
+      userId:
+        description: UUID v4 da conta autenticada.
+    messages:
+      conversationCreated: { $ref: '#/components/messages/ConversationCreated' }
+      conversationUpdated: { $ref: '#/components/messages/ConversationUpdated' }
+      conversationUnreadCountUpdated: { $ref: '#/components/messages/ConversationUnreadCountUpdated' }
+      userPresenceUpdated: { $ref: '#/components/messages/UserPresenceUpdated' }
+      channelAccessRevoked: { $ref: '#/components/messages/ChannelAccessRevoked' }
+
+  chatConversation:
+    address: private-chat.{conversationId}
+    description: >
+      Eventos da conversa aberta. Formato do `conversationId` compatível com Pusher:
+      `dm_<uuidMenor>_<uuidMaior>` para conversas 1:1 ou `group_<groupUuid>` para grupos.
+    parameters:
+      conversationId:
+        description: Identificador canônico da conversa (`dm_<a_uuid>_<b_uuid>` ou `group_<uuid>`).
+    messages:
+      messageCreated: { $ref: '#/components/messages/MessageCreated' }
+      messageUpdated: { $ref: '#/components/messages/MessageUpdated' }
+      messageDeleted: { $ref: '#/components/messages/MessageDeleted' }
+      messageDelivered: { $ref: '#/components/messages/MessageDelivered' }
+      messageRead: { $ref: '#/components/messages/MessageRead' }
+      typingStarted: { $ref: '#/components/messages/TypingStarted' }
+      typingStopped: { $ref: '#/components/messages/TypingStopped' }
+
+  aiChat:
+    address: private-ai-chat.{conversationId}
+    description: >
+      Canal estritamente isolado por usuário para conversas assíncronas com a EtnIA (`etnia_<userId>`)
+      ou IAra (`iara_<userId>`).
+    parameters:
+      conversationId:
+        description: Identificador da conversa de IA pertencente exclusivamente ao usuário autenticado.
+    messages:
+      aiMessageCreated: { $ref: '#/components/messages/AiMessageCreated' }
+      aiResponseStarted: { $ref: '#/components/messages/AiResponseStarted' }
+      aiResponseDelta: { $ref: '#/components/messages/AiResponseDelta' }
+      aiResponseCompleted: { $ref: '#/components/messages/AiResponseCompleted' }
+      aiResponseFailed: { $ref: '#/components/messages/AiResponseFailed' }
+      aiResponseCancelled: { $ref: '#/components/messages/AiResponseCancelled' }
+
+  userCalls:
+    address: private-user.{userId}.calls
+    description: Canal privado para recebimento de chamadas, encerramentos e estado ocupado.
+    parameters:
+      userId:
+        description: UUID v4 da conta autenticada.
+    messages:
+      callIncoming: { $ref: '#/components/messages/CallIncoming' }
+      callRejected: { $ref: '#/components/messages/CallRejected' }
+      callCancelled: { $ref: '#/components/messages/CallCancelled' }
+      callEnded: { $ref: '#/components/messages/CallEnded' }
+      callMissed: { $ref: '#/components/messages/CallMissed' }
+      callBusy: { $ref: '#/components/messages/CallBusy' }
+      callFailed: { $ref: '#/components/messages/CallFailed' }
+
+  callSession:
+    address: private-call.{callId}
+    description: Sinalização WebRTC (estado, SDP e ICE) de uma sessão de chamada ativa (1:1 ou grupo).
+    parameters:
+      callId:
+        description: UUID v4 da chamada ativa.
+    messages:
+      callRinging: { $ref: '#/components/messages/CallRinging' }
+      callAccepted: { $ref: '#/components/messages/CallAccepted' }
+      callRejected: { $ref: '#/components/messages/CallRejected' }
+      callCancelled: { $ref: '#/components/messages/CallCancelled' }
+      callEnded: { $ref: '#/components/messages/CallEnded' }
+      callMissed: { $ref: '#/components/messages/CallMissed' }
+      callFailed: { $ref: '#/components/messages/CallFailed' }
+      callSignalOffer: { $ref: '#/components/messages/CallSignalOffer' }
+      callSignalAnswer: { $ref: '#/components/messages/CallSignalAnswer' }
+      callSignalIceCandidate: { $ref: '#/components/messages/CallSignalIceCandidate' }
+
+components:
+  schemas:
+    EventEnvelopeBase:
+      type: object
+      required: [event_id, event, version, occurred_at, entity_id, payload]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+          description: Identificador único do evento para deduplicação idempotente no cliente.
+        event:
+          type: string
+        version:
+          const: '1.0'
+        occurred_at:
+          type: string
+          format: date-time
+        entity_id:
+          type: string
+        seq:
+          type: integer
+          minimum: 0
+          description: Número de sequência crescente quando ordenação estrita é relevante.
+        payload:
+          type: object
+
+  messages:
+    NotificationCreated:
+      name: notification.created
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelopeBase'
+          - properties:
+              event: { const: notification.created }
+              payload:
+                type: object
+                required: [user_id, kind, title, body, href]
+                properties:
+                  user_id: { type: string, format: uuid }
+                  kind: { type: string }
+                  title: { type: string }
+                  body: { type: string }
+                  href: { type: string }
+                  tag: { type: string }
+                  actor_id: { type: string }
+                  actor_name: { type: string }
+    NotificationUpdated:
+      name: notification.updated
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    NotificationRead:
+      name: notification.read
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelopeBase'
+          - properties:
+              event: { const: notification.read }
+              payload:
+                type: object
+                required: [user_id, notification_id, read_at]
+                properties:
+                  user_id: { type: string, format: uuid }
+                  notification_id: { type: string }
+                  read_at: { type: integer }
+    NotificationReadAll:
+      name: notification.read_all
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelopeBase'
+          - properties:
+              event: { const: notification.read_all }
+              payload:
+                type: object
+                required: [user_id, seen_at]
+                properties:
+                  user_id: { type: string, format: uuid }
+                  seen_at: { type: integer }
+    NotificationDeleted:
+      name: notification.deleted
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    NotificationUnreadCountUpdated:
+      name: notification.unread_count.updated
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelopeBase'
+          - properties:
+              event: { const: notification.unread_count.updated }
+              payload:
+                type: object
+                required: [user_id, unread_count]
+                properties:
+                  user_id: { type: string, format: uuid }
+                  unread_count: { type: integer, minimum: 0 }
+
+    ConversationCreated:
+      name: conversation.created
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    ConversationUpdated:
+      name: conversation.updated
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    ConversationUnreadCountUpdated:
+      name: conversation.unread_count.updated
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelopeBase'
+          - properties:
+              event: { const: conversation.unread_count.updated }
+              payload:
+                type: object
+                required: [user_id, unread_chat_count]
+                properties:
+                  user_id: { type: string, format: uuid }
+                  unread_chat_count: { type: integer, minimum: 0 }
+    UserPresenceUpdated:
+      name: user.presence.updated
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelopeBase'
+          - properties:
+              event: { const: user.presence.updated }
+              payload:
+                type: object
+                required: [user_id, key, status]
+                properties:
+                  user_id: { type: string, format: uuid }
+                  key: { type: string }
+                  status: { type: string, enum: ['', online, busy, dnd] }
+                  updated_at: { type: integer }
+    ChannelAccessRevoked:
+      name: channel.access.revoked
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelopeBase'
+          - properties:
+              event: { const: channel.access.revoked }
+              payload:
+                type: object
+                required: [channel, reason]
+                properties:
+                  channel: { type: string }
+                  conversation_id: { type: string }
+                  reason: { type: string }
+
+    MessageCreated:
+      name: message.created
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelopeBase'
+          - properties:
+              event: { const: message.created }
+              payload:
+                type: object
+                required: [conversation_id, message]
+                properties:
+                  conversation_id: { type: string }
+                  key: { type: string }
+                  group: { type: boolean }
+                  message:
+                    type: object
+                    required: [id, fromKey, fromName, text, createdAt]
+                    properties:
+                      id: { type: string, format: uuid }
+                      fromKey: { type: string }
+                      fromName: { type: string }
+                      text: { type: string }
+                      createdAt: { type: integer }
+    MessageUpdated:
+      name: message.updated
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    MessageDeleted:
+      name: message.deleted
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    MessageDelivered:
+      name: message.delivered
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    MessageRead:
+      name: message.read
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    TypingStarted:
+      name: typing.started
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    TypingStopped:
+      name: typing.stopped
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+
+    AiMessageCreated:
+      name: ai.message.created
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    AiResponseStarted:
+      name: ai.response.started
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    AiResponseDelta:
+      name: ai.response.delta
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelopeBase'
+          - properties:
+              event: { const: ai.response.delta }
+              seq: { type: integer }
+              payload:
+                type: object
+                required: [conversation_id, response_id, delta]
+                properties:
+                  conversation_id: { type: string }
+                  response_id: { type: string, format: uuid }
+                  delta: { type: string }
+    AiResponseCompleted:
+      name: ai.response.completed
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    AiResponseFailed:
+      name: ai.response.failed
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    AiResponseCancelled:
+      name: ai.response.cancelled
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+
+    CallIncoming:
+      name: call.incoming
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallRinging:
+      name: call.ringing
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallAccepted:
+      name: call.accepted
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallRejected:
+      name: call.rejected
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallCancelled:
+      name: call.cancelled
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallEnded:
+      name: call.ended
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallMissed:
+      name: call.missed
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallBusy:
+      name: call.busy
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallFailed:
+      name: call.failed
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallSignalOffer:
+      name: call.signal.offer
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallSignalAnswer:
+      name: call.signal.answer
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'
+    CallSignalIceCandidate:
+      name: call.signal.ice_candidate
+      payload:
+        $ref: '#/components/schemas/EventEnvelopeBase'

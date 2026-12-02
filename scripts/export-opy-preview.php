@@ -47,7 +47,12 @@ if (!is_dir($emogismoDest)) mkdir($emogismoDest, 0755, true);
 foreach (glob($root . '/public_html/assets/opy/icons/emogismo/*.png') as $file) {
     copy($file, $emogismoDest . '/' . basename($file));
 }
-foreach (array('preview.css','preview.js','chat.js','calls.js','live.js','stories.js','creator.js','videos.js','theme.js','admin.js','admin-pages.js','admin-blogs.js','admin-communities.js','admin-events.js','admin-jobs.js','admin-coleta.js','admin-market.js','admin-momentos.js','admin.css','saberes.js','i18n.js','fase3.js','panels.js','pages.js','blogs.js','communities.js','conexao.js','market.js','events.js','jobs.js','coleta.js','emojis.json') as $file) copy($root . '/preview/' . $file, $destination . '/assets/' . $file);
+foreach (array('preview.css','preview.js','realtime.js','chat.js','calls.js','live.js','stories.js','creator.js','videos.js','theme.js','admin.js','admin-pages.js','admin-blogs.js','admin-communities.js','admin-events.js','admin-jobs.js','admin-coleta.js','admin-market.js','admin-momentos.js','admin.css','saberes.js','i18n.js','fase3.js','panels.js','pages.js','blogs.js','communities.js','conexao.js','market.js','events.js','jobs.js','coleta.js','emojis.json') as $file) copy($root . '/preview/' . $file, $destination . '/assets/' . $file);
+if (is_file($root . '/preview/vendor/pusher.min.js')) {
+    $vendorDest = $destination . '/assets/vendor';
+    if (!is_dir($vendorDest)) mkdir($vendorDest, 0755, true);
+    copy($root . '/preview/vendor/pusher.min.js', $vendorDest . '/pusher.min.js');
+}
 $folder = $destination . '/assets/i18n'; if (!is_dir($folder)) mkdir($folder, 0755, true);
 foreach (glob($root . '/preview/i18n/*.json') as $file) if (basename($file) !== 'source.json') copy($file, $folder . '/' . basename($file));
 $folder = $destination . '/assets/fonts'; if (!is_dir($folder)) mkdir($folder, 0755, true);
@@ -68,7 +73,17 @@ file_put_contents($project . '/vercel.json', json_encode($config, JSON_PRETTY_PR
 file_put_contents($project . '/.vercelignore', ".vercel\n.env*\n.git*\n*.log\nnode_modules\n");
 echo 'Exported ' . count($paths) . " static preview pages. No database or private media included.\n";
 
-foreach (array('server','api','i18n') as $dir) { if (!is_dir($project.'/'.$dir)) mkdir($project.'/'.$dir,0755,true); foreach (glob($root.'/preview/'.$dir.'/*') as $file) copy($file,$project.'/'.$dir.'/'.basename($file)); }
+foreach (array('server','api','i18n') as $dir) {
+    if (!is_dir($project.'/'.$dir)) mkdir($project.'/'.$dir,0755,true);
+    foreach (glob($root.'/preview/'.$dir.'/*') as $file) {
+        if (is_file($file)) copy($file,$project.'/'.$dir.'/'.basename($file));
+        elseif (is_dir($file)) {
+            $subDest = $project.'/'.$dir.'/'.basename($file);
+            if (!is_dir($subDest)) mkdir($subDest, 0755, true);
+            foreach (glob($file.'/*') as $subFile) if (is_file($subFile)) copy($subFile, $subDest.'/'.basename($subFile));
+        }
+    }
+}
 foreach (array('package.json','package-lock.json','public-posts.json') as $file) copy($root.'/preview/'.$file,$project.'/'.$file);
 if (!is_file($root.'/preview/middleware.js')) throw new RuntimeException('Missing preview/middleware.js welcome gate');
 copy($root.'/preview/middleware.js', $project.'/middleware.js');

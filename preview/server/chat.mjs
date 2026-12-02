@@ -20,6 +20,26 @@ function chatMentionKeys(state, ids) {
 export const chatActions = ['dm', 'chat_typing', 'chat_edit', 'chat_delete', 'chat_react', 'chat_read', 'chat_preferences', 'chat_block', 'chat_report', 'chat_group_create', 'chat_group_accept', 'chat_group_decline', 'chat_group_update', 'chat_group_invite', 'chat_group_remove', 'chat_group_admin', 'chat_group_leave', 'chat_request_accept', 'chat_request_decline'];
 const keyOf = me => `id:${me.id}`;
 const typingBucketKey = (mine, key) => key.startsWith('group:') ? key : [mine, key].sort().join('|');
+// Estado efêmero de digitação em memória (TTL 6,5 s) para evitar regravações de disco; sincronizado também via Redis/Pusher.
+const ephemeralTyping = new Map();
+function setEphemeralTyping(bucket, mine, active, now = Date.now()) {
+  const entry = ephemeralTyping.get(bucket) || {};
+  if (!active) delete entry[mine];
+  else entry[mine] = now;
+  for (const [k, ts] of Object.entries(entry)) if (now - ts >= 6500) delete entry[k];
+  if (Object.keys(entry).length) ephemeralTyping.set(bucket, entry);
+  else ephemeralTyping.delete(bucket);
+}
+export function recordTypingEphemeral(state, me, body, now = Date.now()) {
+  const mine = keyOf(me), key = body.key || body.toKey;
+  const t = thread(state, me, key);
+  if (!isPublicRoom(t.group) && t.members.some(k => k !== mine && blocked(state, mine, k))) fail(403, 'Conversa bloqueada.');
+  if (!t.group && relationOf(state, mine, key) !== 'accepted') return { skipped: true };
+  const bucket = typingBucketKey(mine, key);
+  const active = body.typing !== false;
+  setEphemeralTyping(bucket, mine, active, now);
+  return { skipped: false, key, group: !!t.group, members: t.members, active };
+}
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const reactions = ['👍', '❤️', '👏', '😂', '😢'];
 function fail(status, message) { throw Object.assign(new Error(message), { status }); }
@@ -133,7 +153,8 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
     const otherAcc = !t.group ? person(state, key) : null;
     const now = Date.now();
     const bucket = typingBucketKey(mine, key);
-    const typing = Object.entries(state.chatTyping?.[bucket] || {})
+    const mergedTyping = { ...(state.chatTyping?.[bucket] || {}), ...(ephemeralTyping.get(bucket) || {}) };
+    const typing = Object.entries(mergedTyping)
       .filter(([k, ts]) => k !== mine && now - ts < 6500 && t.members.includes(k) && !blocked(state, mine, k))
       .map(([k]) => { try { return person(state, k).name; } catch { return ''; } })
       .filter(Boolean);
@@ -201,12 +222,18 @@ export function chatAction(state, me, body, upload) {
     if(body.replyTo){const reply=messageOf(state,me,body.replyTo);if(reply.deleted || reply.call || messageKey(me,reply)!==body.toKey)fail(400,'Escolha uma mensagem desta conversa para responder.');}
     const bucket=typingBucketKey(mine,body.toKey);
     if(state.chatTyping?.[bucket]) delete state.chatTyping[bucket][mine];
+    setEphemeralTyping(bucket, mine, false);
     const tagged = chatMentionsIn(state, copy, me.id);
-    state.dms.push({id:randomUUID(),clientId:body.clientId || randomUUID(),digest,fromKey:mine,fromName:me.name,toKey:body.toKey,toName:t.name,text:copy,...(tagged.length ? {mentions:tagged} : {}),createdAt:Date.now(),replyTo:body.replyTo || null,...(upload ? {media:{id:upload.id,name:upload.name,kind:upload.kind}} : {}),...(sticker ? {sticker:{id:sticker.id,mediaId:sticker.mediaId,assetUrl:sticker.assetUrl,name:sticker.name}} : {})});
+    const createdMsg = {id:randomUUID(),clientId:body.clientId || randomUUID(),digest,fromKey:mine,fromName:me.name,toKey:body.toKey,toName:t.name,text:copy,...(tagged.length ? {mentions:tagged} : {}),createdAt:Date.now(),replyTo:body.replyTo || null,...(upload ? {media:{id:upload.id,name:upload.name,kind:upload.kind}} : {}),...(sticker ? {sticker:{id:sticker.id,mediaId:sticker.mediaId,assetUrl:sticker.assetUrl,name:sticker.name}} : {})};
+    state.dms.push(createdMsg);
     // Aviso no aparelho de quem recebe; para quem recebe, a conversa 1:1 tem a chave de quem enviou.
     const threadKey=t.group ? body.toKey : mine;
     const mentionHit = tagged.some(id => t.members.includes(`id:${id}`));
-    return {notify:t.members.filter(k=>k!==mine && k.startsWith('id:')).map(k=>k.slice(3)), push:{title:t.group ? (mentionHit ? `${me.name} mencionou você · ${t.name}` : `${me.name} · ${t.name}`) : me.name, body:copy ? copy.slice(0,120) : 'Enviou um anexo', href:'/chat/?p='+encodeURIComponent(threadKey), tag:'chat-'+threadKey}};
+    return {
+      notify:t.members.filter(k=>k!==mine && k.startsWith('id:')).map(k=>k.slice(3)),
+      push:{title:t.group ? (mentionHit ? `${me.name} mencionou você · ${t.name}` : `${me.name} · ${t.name}`) : me.name, body:copy ? copy.slice(0,120) : 'Enviou um anexo', href:'/chat/?p='+encodeURIComponent(threadKey), tag:'chat-'+threadKey},
+      rt:{ kind:'dm', key:body.toKey, group:!!t.group, members:t.members, message:project(state, me, createdMsg), seq:state.dms.length }
+    };
   }
   if(['chat_edit','chat_delete','chat_react','chat_report'].includes(body.action)) {
     const m=messageOf(state,me,body.messageId);
@@ -222,30 +249,32 @@ export function chatAction(state, me, body, upload) {
       if(body.scope==='me'){m.hiddenFor=[...new Set([...(m.hiddenFor || []),mine])];return {};}
       if(m.fromKey!==mine)fail(403,'Só quem enviou pode apagar para todos.');
       const removedId=m.media?.id; m.text='';m.deleted=true;m.reactions={};delete m.media;delete m.replyTo;
-      return {removedId};
+      const tDel = thread(state, me, messageKey(me, m));
+      return {removedId, rt:{ kind:'chat_delete', key:messageKey(me, m), group:!!tDel.group, members:tDel.members, messageId:m.id }};
     }
     if(m.deleted)fail(409,'Esta mensagem foi apagada.');
     const t=thread(state,me,messageKey(me,m));
     if(!isPublicRoom(t.group) && t.members.some(k=>k!==mine && blocked(state,mine,k)))fail(403,'Conversa bloqueada.');
     if(body.action==='chat_edit'){if(m.fromKey!==mine)fail(403,'Só quem enviou pode editar.');m.text=text(body.text,2000);m.editedAt=Date.now();}
     else {if(!reactions.includes(body.reaction) && body.reaction!=='')fail(400,'Escolha uma reação disponível.');m.reactions ||= {};m.reactions[mine]=body.reaction;}
-    return {};
+    return { rt:{ kind:body.action, key:messageKey(me, m), group:!!t.group, members:t.members, message:project(state, me, m) } };
   }
   if(body.action==='chat_request_accept'||body.action==='chat_request_decline') {
     person(state,key);
     if(relationOf(state,mine,key)!=='request_in')fail(409,'Não há solicitação desta pessoa.');
     consent(state,mine,key,body.action==='chat_request_accept'?'accepted':'declined');
-    return {};
+    return { rt:{ kind:body.action, key, members:[mine, key] } };
   }
   if(body.action==='chat_block') {
     person(state,key);if(key===mine)fail(400,'Escolha outra pessoa.');if(typeof body.blocked!=='boolean')fail(400,'Escolha bloquear ou desbloquear.');
-    state.chatBlocks ||= {};const set=new Set(state.chatBlocks[mine] || []);body.blocked?set.add(key):set.delete(key);state.chatBlocks[mine]=[...set];return {};
+    state.chatBlocks ||= {};const set=new Set(state.chatBlocks[mine] || []);body.blocked?set.add(key):set.delete(key);state.chatBlocks[mine]=[...set];
+    return { rt:{ kind:'chat_block', key, blocked:body.blocked, members:[mine, key] } };
   }
   if(['chat_read','chat_preferences'].includes(body.action)) {
-    thread(state,me,key); state.chatPreferences ||= {};state.chatPreferences[mine] ||= {};const p=state.chatPreferences[mine][key] ||= {};
-    if(body.action==='chat_read'){const list=messagesOf(state,me,key);if(!list.some(m=>m.id===body.messageId))fail(404,'Mensagem não encontrada.');const i=state.dms.findIndex(m=>m.id===body.messageId),old=state.dms.findIndex(m=>m.id===p.readId);if(i>=old)p.readId=body.messageId;p.unread=false;}
+    const tRead = thread(state,me,key); state.chatPreferences ||= {};state.chatPreferences[mine] ||= {};const p=state.chatPreferences[mine][key] ||= {};
+    if(body.action==='chat_read'){const list=messagesOf(state,me,key);if(!list.some(m=>m.id===body.messageId))fail(404,'Mensagem não encontrada.');const i=state.dms.findIndex(m=>m.id===body.messageId),old=state.dms.findIndex(m=>m.id===p.readId);if(i>=old)p.readId=body.messageId;p.unread=false; return { rt:{ kind:'chat_read', key, group:!!tRead.group, members:tRead.members, messageId:body.messageId, readerId:me.id } };}
     else for(const field of ['pinned','muted','archived','unread'])if(body[field]!==undefined){if(typeof body[field]!=='boolean')fail(400,'Preferência inválida.');p[field]=body[field];}
-    return {};
+    return { rt:{ kind:'chat_preferences', key, group:!!tRead.group, members:[mine] } };
   }
   if(body.action==='chat_group_create') {
     const name=text(body.name,60);state.chatGroups ||= [];
@@ -253,7 +282,9 @@ export function chatAction(state, me, body, upload) {
     if(state.chatGroups.length>=5000)fail(409,'O chat atingiu o limite de grupos do servidor.');
     if(!Array.isArray(body.members) || body.members.length<1 || body.members.length>11)fail(400,'Convide de 1 a 11 pessoas.');
     const invited=[...new Set(body.members)];for(const k of invited){person(state,k);if(k===mine || blocked(state,mine,k))fail(403,'Não é possível convidar esta pessoa.');if(relationOf(state,mine,k)!=='accepted')fail(403,'Convide só pessoas com quem você já conversa.');}
-    state.chatGroups.push({id:randomUUID(),createdBy:mine,name,description:'',members:[mine],admins:[mine],invited,joinedAt:{[mine]:Date.now()}});return {};
+    const createdGroup = {id:randomUUID(),createdBy:mine,name,description:'',members:[mine],admins:[mine],invited,joinedAt:{[mine]:Date.now()}};
+    state.chatGroups.push(createdGroup);
+    return { rt:{ kind:'chat_group_create', key:`group:${createdGroup.id}`, group:true, members:[mine, ...invited], groupName:name } };
   }
   const g=groupOf(state,key);
   if(!g)fail(404,'Grupo não encontrado.');
@@ -264,32 +295,39 @@ export function chatAction(state, me, body, upload) {
       g.joinedAfter ||= {};g.joinedAfter[mine]=state.dms.at(-1)?.id || null;
       g.members.push(mine);g.joinedAt[mine]=Date.now();
     }
-    g.invited=g.invited.filter(k=>k!==mine);return {};
+    g.invited=g.invited.filter(k=>k!==mine);
+    return { rt:{ kind:body.action, key, group:true, members:g.members, actorKey:mine } };
   }
   thread(state,me,key);
   if(g.communityId)fail(409,'Esta conversa segue a comunidade: entre, saia ou gerencie pela página da comunidade.');
   if(body.action==='chat_group_leave') {
-    if(g.pageId || g.conexaoRoom || g.eventId) { g.members=g.members.filter(k=>k!==mine); g.admins=g.admins.filter(k=>k!==mine); return {}; }
+    const prevMembers = [...g.members];
+    if(g.pageId || g.conexaoRoom || g.eventId) { g.members=g.members.filter(k=>k!==mine); g.admins=g.admins.filter(k=>k!==mine); return { rt:{ kind:'chat_group_leave', key, group:true, members:prevMembers, removedKey:mine } }; }
     if(g.admins.includes(mine) && g.admins.length===1 && g.members.length>1)fail(409,'Defina outra pessoa administradora antes de sair.');
-    g.members=g.members.filter(k=>k!==mine);g.admins=g.admins.filter(k=>k!==mine);g.invited=g.members.length ? g.invited : [];return {};
+    g.members=g.members.filter(k=>k!==mine);g.admins=g.admins.filter(k=>k!==mine);g.invited=g.members.length ? g.invited : [];
+    return { rt:{ kind:'chat_group_leave', key, group:true, members:prevMembers, removedKey:mine } };
   }
   if(g.conexaoRoom)fail(409,'A sala coletiva do Conexão é gerenciada automaticamente pela plataforma.');
   if(!g.admins.includes(mine))fail(403,'Apenas administradores podem alterar o grupo.');
-  if(body.action==='chat_group_update'){g.name=text(body.name,60);g.description=text(body.description || '',500,false);return {};}
+  if(body.action==='chat_group_update'){g.name=text(body.name,60);g.description=text(body.description || '',500,false);return { rt:{ kind:'chat_group_update', key, group:true, members:g.members, groupName:g.name } };}
   const target=body.memberKey;person(state,target);
   if(body.action==='chat_group_invite'){
     if(g.members.length+g.invited.length>=12)fail(409,'Este grupo aceita até 12 pessoas nesta prévia.');
     if(g.members.some(k=>blocked(state,k,target)))fail(403,'Não é possível convidar esta pessoa.');
     if(relationOf(state,mine,target)!=='accepted')fail(403,'Convide só pessoas com quem você já conversa.');
-    if(!g.members.includes(target) && !g.invited.includes(target))g.invited.push(target);return {};
+    if(!g.members.includes(target) && !g.invited.includes(target))g.invited.push(target);
+    return { rt:{ kind:'chat_group_invite', key, group:true, members:[...g.members, target], targetKey:target } };
   }
   if(body.action==='chat_group_admin'){
     if(!g.members.includes(target))fail(404,'Participante não encontrado.');
-    if(!g.admins.includes(target))g.admins.push(target);return {};
+    if(!g.admins.includes(target))g.admins.push(target);
+    return { rt:{ kind:'chat_group_admin', key, group:true, members:g.members, targetKey:target } };
   }
   if(body.action==='chat_group_remove') {
     if(target===mine)fail(400,'Use Sair do grupo.');
-    g.members=g.members.filter(k=>k!==target);g.invited=g.invited.filter(k=>k!==target);g.admins=g.admins.filter(k=>k!==target);return {};
+    const prevMembers = [...g.members];
+    g.members=g.members.filter(k=>k!==target);g.invited=g.invited.filter(k=>k!==target);g.admins=g.admins.filter(k=>k!==target);
+    return { rt:{ kind:'chat_group_remove', key, group:true, members:prevMembers, removedKey:target } };
   }
   fail(400,'Ação desconhecida.');
 }

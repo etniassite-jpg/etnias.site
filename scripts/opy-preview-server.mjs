@@ -5,10 +5,14 @@ import { readFile, stat } from 'node:fs/promises';
 import { resolve, join, extname, sep, basename } from 'node:path';
 import handler, { MAX_BODY_CHARS, purgeDueAccounts, canWatchLive, sessionActive } from '../preview/server/community.mjs';
 import middleware from '../preview/middleware.js';
-import { verifySession, sessionCookie } from '../preview/server/session.mjs';
+import { verifySession, sessionCookie, sessionAccount } from '../preview/server/session.mjs';
+import { readState } from '../preview/server/store.mjs';
+import { roleOf } from '../preview/server/admin.mjs';
+import { getRealtime } from '../preview/server/realtime/index.mjs';
 import { sendFile } from '../preview/server/files.mjs';
 import shareHandler from '../preview/server/share.mjs';
 const root = resolve('preview/dist/public');
+const docsRealtimeRoot = resolve('docs/realtime');
 const MAX_PUBLIC_BODY = 64 * 1024; // corpo máximo de quem ainda não entrou
 const UPLOADS_PER_ACCOUNT = Number(process.env.OPY_UPLOADS_PER_ACCOUNT) || 2;
 const UPLOADS_TOTAL = Number(process.env.OPY_UPLOADS_TOTAL) || 16;
@@ -86,10 +90,15 @@ function conditionalRead(req, res) {
     return end(body, ...rest);
   };
 }
-const types = { '.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.mp4':'video/mp4','.webm':'video/webm','.mp3':'audio/mpeg','.ogg':'audio/ogg','.wav':'audio/wav','.ttf':'font/ttf','.woff2':'font/woff2','.webmanifest':'application/manifest+json','.txt':'text/plain; charset=utf-8','.xml':'application/xml; charset=utf-8','.json':'application/json; charset=utf-8','.apk':'application/vnd.android.package-archive' };
+const types = { '.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.mp4':'video/mp4','.webm':'video/webm','.mp3':'audio/mpeg','.ogg':'audio/ogg','.wav':'audio/wav','.ttf':'font/ttf','.woff2':'font/woff2','.webmanifest':'application/manifest+json','.txt':'text/plain; charset=utf-8','.xml':'application/xml; charset=utf-8','.json':'application/json; charset=utf-8','.yaml':'application/yaml; charset=utf-8','.yml':'application/yaml; charset=utf-8','.md':'text/markdown; charset=utf-8','.apk':'application/vnd.android.package-archive' };
 const port = Number(process.env.PORT) || 8101;
 // Na VPS o container precisa ouvir 0.0.0.0; o proxy HTTPS do host fica na frente. Localmente segue em 127.0.0.1.
 const host = process.env.HOST || '127.0.0.1';
+function buildCsp() {
+  const extraConnect = getRealtime().cspConnectHosts().join(' ');
+  const connectSrc = extraConnect ? `'self' ${extraConnect}` : "'self'";
+  return `default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; media-src 'self' blob: data:; connect-src ${connectSrc}; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'`;
+}
 // Mesmos cabeçalhos de preview/dist/vercel.json, mais câmera e microfone só para o próprio site (chamadas e gravação de áudio).
 const security = {
   'X-Robots-Tag': 'noindex, nofollow',
@@ -97,11 +106,11 @@ const security = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-site',
-  'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=(self)',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; media-src 'self' blob: data:; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'"
+  'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=(self)'
 };
 const server = http.createServer(async (req, res) => {
  for (const [name, value] of Object.entries(security)) res.setHeader(name, value);
+ res.setHeader('Content-Security-Policy', buildCsp());
  try {
   // Atrás do Caddy o navegador usa HTTPS; sem isso os redirecionamentos voltariam para http://.
   const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
@@ -119,12 +128,33 @@ const server = http.createServer(async (req, res) => {
   if (pathname.startsWith('/legado/')) return await serveLegacy(req, res, pathname);
   compressText(req, res);
   if (pathname.startsWith('/live/') && !pathname.startsWith('/live/recordings/')) return await proxyLive(req, res, pathname);
-  if (path === '/api/community' || path === '/api/media' || path === '/api/link-image' || path === '/api/live/auth' || pathname.startsWith('/api/auth/google/') || pathname.startsWith('/live/recordings/')) {
+  // Documentação técnica de tempo real (OpenAPI/AsyncAPI/Guia Mobile): restrita à administração (nunca pública).
+  if (pathname === '/docs/realtime' || pathname.startsWith('/docs/realtime/')) {
+    const authHeader = String(req.headers.authorization || '');
+    const tok = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : sessionCookie(req);
+    const sess = await verifySession(tok, process.env.OPY_SESSION_SECRET);
+    const acc = sess ? sessionAccount((await readState()).data, sess) : null;
+    if (!acc) { res.writeHead(401, { 'Content-Type': 'application/json' }); return res.end('{"error":"Autenticação necessária."}'); }
+    if (roleOf(acc) !== 'admin') { res.writeHead(403, { 'Content-Type': 'application/json' }); return res.end('{"error":"Acesso restrito à administração."}'); }
+    const rel = pathname.slice('/docs/realtime'.length).replace(/^\/+/, '') || 'MOBILE_REALTIME_GUIDE.md';
+    const docFile = resolve(docsRealtimeRoot, rel);
+    if (!docFile.startsWith(docsRealtimeRoot + sep) || !types[extname(docFile)]) { res.writeHead(404); return res.end(); }
+    try {
+      const info = await stat(docFile);
+      if (!info.isFile()) { res.writeHead(404); return res.end(); }
+      res.setHeader('Content-Type', types[extname(docFile)]);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.end(await readFile(docFile));
+    } catch { res.writeHead(404); return res.end(); }
+  }
+  if (path === '/api/community' || path === '/api/broadcasting/auth' || path === '/api/media' || path === '/api/link-image' || path === '/api/live/auth' || pathname.startsWith('/api/auth/google/') || pathname.startsWith('/live/recordings/')) {
     if (req.method === 'GET' && path === '/api/community') conditionalRead(req, res);
     if (req.method === 'POST') {
       // Sem sessão válida (login, cadastro, verificação de @) o corpo é pequeno: só quem entrou pode mandar vídeo (até ~54 MB).
-      const signed = await verifySession(sessionCookie(req), process.env.OPY_SESSION_SECRET);
-      const limit = signed ? MAX_BODY_CHARS : MAX_PUBLIC_BODY;
+      const authHeader = String(req.headers.authorization || '');
+      const tok = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : sessionCookie(req);
+      const signed = await verifySession(tok, process.env.OPY_SESSION_SECRET);
+      const limit = path === '/api/broadcasting/auth' ? 8 * 1024 : (signed ? MAX_BODY_CHARS : MAX_PUBLIC_BODY);
       const length = Number(req.headers['content-length'] || 0);
       if (length > limit) { res.writeHead(413, { Connection: 'close' }); return res.end(); }
       // Envios grandes (foto, vídeo, arquivo) ficam inteiros na memória até gravar: no máximo 2 por conta e 16 no servidor ao mesmo tempo.
@@ -140,7 +170,13 @@ const server = http.createServer(async (req, res) => {
       }
       const parts = []; let size = 0;
       for await (const chunk of req) { size += chunk.length; if (size > limit) { res.writeHead(413, { Connection: 'close' }); res.end(); return req.destroy(); } parts.push(chunk); }
-      try { req.body = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { res.writeHead(400); return res.end(); }
+      const rawText = Buffer.concat(parts).toString('utf8');
+      const ct = String(req.headers['content-type'] || '').toLowerCase();
+      if (path === '/api/broadcasting/auth' && ct.includes('application/x-www-form-urlencoded')) {
+        req.body = Object.fromEntries(new URLSearchParams(rawText));
+      } else {
+        try { req.body = JSON.parse(rawText); } catch { res.writeHead(400); return res.end(); }
+      }
     }
     return handler(req, res);
   }

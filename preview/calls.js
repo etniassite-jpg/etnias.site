@@ -91,6 +91,11 @@ const clock = () => { const s = Math.floor((Date.now() - connectedAt) / 1000); r
 function connect(iceServers) {
   pc = new RTCPeerConnection({ iceServers });
   local.getTracks().forEach(track => pc.addTrack(track, local));
+  pc.onicecandidate = e => {
+    if (e.candidate && call?.id && window.OpyRealtime?.isConnected()) {
+      api({ action: 'call_ice', callId: call.id, candidate: e.candidate.toJSON ? e.candidate.toJSON() : { candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex } }).catch(() => {});
+    }
+  };
   pc.ontrack = e => { const stream = e.streams[0]; if (call?.kind === 'video') ui.remote.srcObject = stream; ui.audio.srcObject = stream; ui.audio.play?.().catch(() => {}); };
   pc.onconnectionstatechange = () => {
     if (!pc) return;
@@ -112,6 +117,7 @@ function teardown(message) {
   local?.getTracks().forEach(t => t.stop()); local = null;
   if (ui.root) { ui.remote.srcObject = null; ui.self.srcObject = null; ui.audio.srcObject = null; }
   const ended = call; call = null; connectedAt = 0; document.title = originalTitle;
+  if (ended?.id) window.OpyRealtime?.unsubscribeCall(ended.id);
   if (ui.root?.open) {
     if (message) { ui.root.dataset.mode = 'ended'; ui.state.textContent = message; [ui.accept, ui.decline, ui.mute, ui.camera, ui.flip, ui.end].forEach(b => { b.hidden = true; }); setTimeout(() => { if (!call && ui.root.open) ui.root.close(); }, 1800); }
     else ui.root.close();
@@ -152,6 +158,7 @@ async function start({ key, name, kind }) {
     // Encerrada enquanto a oferta era enviada: avisa o servidor e para.
     if (!call) { if (result.call?.id) api({ action: 'call_end', callId: result.call.id }).catch(() => {}); return; }
     call = result.call;
+    if (call?.id) window.OpyRealtime?.subscribeCall(call.id);
     ring('outgoing');
     schedule(1000);
   } catch (e) { teardown(e.message); throw e; }
@@ -178,7 +185,11 @@ async function poll() {
     const { call: latest } = await api(null, call?.id ? { id: call.id } : {});
     if (!call) {
       // Chamada recebida em qualquer página do aplicativo.
-      if (latest?.role === 'callee' && latest.status === 'ringing' && latest.offer) { call = latest; show('incoming'); ring('incoming'); document.title = '📞 ' + latest.peer.name; }
+      if (latest?.role === 'callee' && latest.status === 'ringing' && latest.offer) {
+        call = latest;
+        if (call.id) window.OpyRealtime?.subscribeCall(call.id);
+        show('incoming'); ring('incoming'); document.title = '📞 ' + latest.peer.name;
+      }
       return;
     }
     if (!call.id || !latest || latest.id !== call.id) return;
@@ -192,9 +203,14 @@ async function poll() {
 }
 function schedule(ms) {
   clearTimeout(poller);
-  // Em chamada: 1 a 2 s. Sem chamada: 3 s com a aba visível, 8 s em segundo plano.
+  // Com WebSocket ativo e sem chamada, desativa polling contínuo; religa automaticamente em fallback se desconectar.
+  if (!ms && !call && window.OpyRealtime?.isConnected()) {
+    poller = setTimeout(() => schedule(), 15000);
+    return;
+  }
+  // Em chamada ou fallback: 1 a 2 s em chamada; sem chamada 3 s visível / 8 s segundo plano.
   const wait = ms || (call ? (call.status === 'active' ? 2000 : 1000) : document.hidden ? 8000 : 3000);
-  poller = setTimeout(async () => { await poll(); schedule(); }, wait);
+  poller = setTimeout(async () => { if (call || !window.OpyRealtime?.isConnected()) await poll(); schedule(); }, wait);
 }
 window.addEventListener('beforeunload', e => { if (call?.status === 'active') { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('pagehide', () => {
@@ -313,13 +329,14 @@ async function enterGroup(opts) {
     const view = await gapi(opts.callId ? { action: 'gcall_join', callId: opts.callId } : { action: 'gcall_start', groupKey: opts.groupKey, kind: opts.kind });
     const room = view.calls.find(c => c.groupKey === opts.groupKey && c.joined);
     if (!room) throw Error('Não foi possível entrar na chamada.');
-    gc.id = room.id; gc.kind = room.kind; await gsync(view);
+    gc.id = room.id; gc.kind = room.kind; window.OpyRealtime?.subscribeCall(gc.id); await gsync(view);
     clearInterval(gcBeat); gcBeat = setInterval(() => { if (gc?.id) gapi({ action: 'gcall_beat', callId: gc.id }).catch(() => {}); }, 8000);
     gpoll();
   } catch (e) { gteardown(e.message); throw e; }
 }
 function gteardown(message) {
   clearInterval(gcBeat); if (!gc) return;
+  if (gc.id) window.OpyRealtime?.unsubscribeCall(gc.id);
   for (const key of [...gc.peers.keys()]) dropPeer(key);
   gc.local.getTracks().forEach(t => t.stop()); gc = null;
   if (gui.root?.open) { gui.st.textContent = message || 'Chamada encerrada'; setTimeout(() => { if (!gc && gui.root.open) gui.root.close(); }, 1500); }
@@ -342,6 +359,51 @@ function paintGroupBanner(view) {
 }
 window.addEventListener('pagehide', () => { if (gc?.id) fetch('/api/community?view=gcalls', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'gcall_leave', callId: gc.id }) }).catch(() => {}); });
 if (document.body.dataset.previewRoute === 'messages') gcPoll = setTimeout(gpoll, 800);
+
+// Sinalização em tempo real (Pusher Channels): desperta chamadas, entrega SDP/ICE e encerra instantaneamente.
+if (window.OpyRealtime) {
+  window.OpyRealtime.on('call.incoming', env => {
+    if (env?.payload?.group) gpoll();
+    else poll();
+  });
+  window.OpyRealtime.on('call.accepted', env => {
+    if (env?.payload?.group) gpoll();
+    else poll();
+  });
+  ['call.rejected', 'call.cancelled', 'call.ended', 'call.missed', 'call.failed'].forEach(ev => {
+    window.OpyRealtime.on(ev, env => {
+      if (env?.payload?.group) gpoll();
+      else poll();
+    });
+  });
+  window.OpyRealtime.on('call.signal.answer', async env => {
+    const p = env?.payload;
+    if (p?.group) { gpoll(); return; }
+    if (call && p?.call_id === call.id && call.role === 'caller' && p.answer && pc && !pc.currentRemoteDescription) {
+      busy = true;
+      try { stopRing(); show('connecting'); await pc.setRemoteDescription(p.answer); call.status = 'active'; }
+      catch {}
+      finally { busy = false; }
+    }
+  });
+  window.OpyRealtime.on('call.signal.offer', env => {
+    if (env?.payload?.group) gpoll();
+    else if (!call) poll();
+  });
+  window.OpyRealtime.on('call.signal.ice_candidate', async env => {
+    const p = env?.payload;
+    if (!p?.candidate) return;
+    if (p.group && gc && p.call_id === gc.id) {
+      const peer = gc.peers.get(p.from_key);
+      if (peer?.pc?.remoteDescription) peer.pc.addIceCandidate(p.candidate).catch(() => {});
+      return;
+    }
+    if (call && p.call_id === call.id && pc && pc.remoteDescription && p.from_key === call.peer?.key) {
+      pc.addIceCandidate(p.candidate).catch(() => {});
+    }
+  });
+  window.addEventListener('opy:rt-resync', () => { poll(); if (gc || document.body.dataset.previewRoute === 'messages') gpoll(); });
+}
 
 window.OpyCalls = { start, startGroup: opts => enterGroup(opts) };
 schedule(500);

@@ -35,10 +35,186 @@ services:
       # Live (Fase 4): sinalização WHIP/WHEP vai por proxy ao MediaMTX; gravações ficam no volume compartilhado.
       OPY_LIVE_URL: http://live:8889
       OPY_LIVE_RECORDINGS_DIR: /recordings
+      # Tempo real (WebSockets / Pusher Channels + Redis Streams). Sem as chaves Pusher, o app degrada para fallback REST.
+      OPY_REALTIME_PROVIDER: ${OPY_REALTIME_PROVIDER:-pusher}
+      PUSHER_APP_ID: ${PUSHER_APP_ID:-}
+      PUSHER_APP_KEY: ${PUSHER_APP_KEY:-}
+      PUSHER_APP_SECRET: ${PUSHER_APP_SECRET:-}
+      PUSHER_APP_CLUSTER: ${PUSHER_APP_CLUSTER:-sa1}
+      PUSHER_HOST: ${PUSHER_HOST:-}
+      PUSHER_PORT: ${PUSHER_PORT:-}
+      PUSHER_USE_TLS: ${PUSHER_USE_TLS:-true}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:-}
+      OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-5}
+      OPY_RT_CALL_SIGNAL_TTL_MS: ${OPY_RT_CALL_SIGNAL_TTL_MS:-15000}
+    networks: [default, realtime]
     volumes:
       - opy-data:/data
       # Leitura e escrita: a exclusão definitiva de conta (LGPD) apaga também as gravações de live da pessoa.
       - live-recordings:/recordings
+  redis:
+    # Fila (Redis Streams + Consumer Groups), presença e indicadores efêmeros de digitação. Rede interna sem porta pública.
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    profiles: ["realtime", "realtime-split"]
+    restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 128
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [realtime]
+    environment:
+      REDIS_PASSWORD: ${OPY_REDIS_PASSWORD:?Configure OPY_REDIS_PASSWORD em deploy/opy/.env}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\""]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - redis-data:/data
+  rt-calls-worker:
+    # Worker dedicado de chamadas (baixa latência, sem retry longo). Reutiliza a imagem casa-opy:local.
+    image: casa-opy:local
+    profiles: ["realtime", "realtime-split"]
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 15s
+    networks: [realtime]
+    command: ["node", "preview/server/realtime/worker.mjs"]
+    environment:
+      OPY_WORKER_QUEUES: calls
+      OPY_REALTIME_PROVIDER: ${OPY_REALTIME_PROVIDER:-pusher}
+      PUSHER_APP_ID: ${PUSHER_APP_ID:-}
+      PUSHER_APP_KEY: ${PUSHER_APP_KEY:-}
+      PUSHER_APP_SECRET: ${PUSHER_APP_SECRET:-}
+      PUSHER_APP_CLUSTER: ${PUSHER_APP_CLUSTER:-sa1}
+      PUSHER_HOST: ${PUSHER_HOST:-}
+      PUSHER_PORT: ${PUSHER_PORT:-}
+      PUSHER_USE_TLS: ${PUSHER_USE_TLS:-true}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:?Configure OPY_REDIS_URL em deploy/opy/.env}
+      OPY_RT_CALL_SIGNAL_TTL_MS: ${OPY_RT_CALL_SIGNAL_TTL_MS:-15000}
+  rt-general-worker:
+    # Modo econômico (2 containers): consome chat, notificações e IA em paralelo ao rt-calls-worker.
+    image: casa-opy:local
+    profiles: ["realtime"]
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    networks: [realtime]
+    command: ["node", "preview/server/realtime/worker.mjs"]
+    environment:
+      OPY_WORKER_QUEUES: chat,notifications,ai
+      OPY_REALTIME_PROVIDER: ${OPY_REALTIME_PROVIDER:-pusher}
+      PUSHER_APP_ID: ${PUSHER_APP_ID:-}
+      PUSHER_APP_KEY: ${PUSHER_APP_KEY:-}
+      PUSHER_APP_SECRET: ${PUSHER_APP_SECRET:-}
+      PUSHER_APP_CLUSTER: ${PUSHER_APP_CLUSTER:-sa1}
+      PUSHER_HOST: ${PUSHER_HOST:-}
+      PUSHER_PORT: ${PUSHER_PORT:-}
+      PUSHER_USE_TLS: ${PUSHER_USE_TLS:-true}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:?Configure OPY_REDIS_URL em deploy/opy/.env}
+      OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-5}
+  rt-chat-worker:
+    # Modo escalado (4 containers separados): fila isolada de chat.
+    image: casa-opy:local
+    profiles: ["realtime-split"]
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    networks: [realtime]
+    command: ["node", "preview/server/realtime/worker.mjs"]
+    environment:
+      OPY_WORKER_QUEUES: chat
+      OPY_REALTIME_PROVIDER: ${OPY_REALTIME_PROVIDER:-pusher}
+      PUSHER_APP_ID: ${PUSHER_APP_ID:-}
+      PUSHER_APP_KEY: ${PUSHER_APP_KEY:-}
+      PUSHER_APP_SECRET: ${PUSHER_APP_SECRET:-}
+      PUSHER_APP_CLUSTER: ${PUSHER_APP_CLUSTER:-sa1}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:?Configure OPY_REDIS_URL em deploy/opy/.env}
+      OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-5}
+  rt-notifications-worker:
+    # Modo escalado (4 containers separados): fila isolada de notificações.
+    image: casa-opy:local
+    profiles: ["realtime-split"]
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    networks: [realtime]
+    command: ["node", "preview/server/realtime/worker.mjs"]
+    environment:
+      OPY_WORKER_QUEUES: notifications
+      OPY_REALTIME_PROVIDER: ${OPY_REALTIME_PROVIDER:-pusher}
+      PUSHER_APP_ID: ${PUSHER_APP_ID:-}
+      PUSHER_APP_KEY: ${PUSHER_APP_KEY:-}
+      PUSHER_APP_SECRET: ${PUSHER_APP_SECRET:-}
+      PUSHER_APP_CLUSTER: ${PUSHER_APP_CLUSTER:-sa1}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:?Configure OPY_REDIS_URL em deploy/opy/.env}
+      OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-5}
+  rt-ai-worker:
+    # Modo escalado (4 containers separados): fila isolada da assistente IA (EtnIA / IAra).
+    image: casa-opy:local
+    profiles: ["realtime-split"]
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    networks: [realtime]
+    command: ["node", "preview/server/realtime/worker.mjs"]
+    environment:
+      OPY_WORKER_QUEUES: ai
+      OPY_REALTIME_PROVIDER: ${OPY_REALTIME_PROVIDER:-pusher}
+      PUSHER_APP_ID: ${PUSHER_APP_ID:-}
+      PUSHER_APP_KEY: ${PUSHER_APP_KEY:-}
+      PUSHER_APP_SECRET: ${PUSHER_APP_SECRET:-}
+      PUSHER_APP_CLUSTER: ${PUSHER_APP_CLUSTER:-sa1}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:?Configure OPY_REDIS_URL em deploy/opy/.env}
+      OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-3}
   live:
     # Servidor de vídeo ao vivo (WebRTC). Só a porta de mídia é pública; a sinalização entra pelo app. Config: mediamtx.yml.
     image: bluenviron/mediamtx:1.21.3@sha256:59e43552f3be43695b70c19424dc2a42fcec18075f88d91561a24ac5d70a586c
@@ -71,6 +247,10 @@ services:
       - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
       - ${OPY_TURN_CERT_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
     command: ["sh", "-c", "umask 077; { cat /etc/coturn/turnserver.conf; echo \"static-auth-secret=$$TURN_SECRET\"; echo \"external-ip=$$TURN_PUBLIC_IP\"; echo \"realm=$$TURN_REALM\"; } > /tmp/turn.conf && exec turnserver -c /tmp/turn.conf"]
+networks:
+  realtime:
+    driver: bridge
 volumes:
   opy-data:
   live-recordings:
+  redis-data:

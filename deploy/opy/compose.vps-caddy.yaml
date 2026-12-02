@@ -4,7 +4,7 @@
 services:
   opy:
     ports: !reset []
-    networks: [default, caddy]
+    networks: [default, realtime, caddy]
     environment:
       # Fotos e vídeos herdados do Etnias antigo (rsync de public_html/upload para /srv/casa-opy/legacy-media).
       OPY_LEGACY_MEDIA_DIR: /legacy-media

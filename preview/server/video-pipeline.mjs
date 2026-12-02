@@ -32,6 +32,22 @@ function parseFraction(rateStr) {
   return Number.isFinite(v) ? v : 0;
 }
 
+function parseDurationTag(raw) {
+  if (!raw || typeof raw !== 'string') return 0;
+  const m = raw.trim().match(/^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$/);
+  if (!m) return 0;
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+}
+
+function realisticFps(vStream) {
+  const avg = parseFraction(vStream?.avg_frame_rate);
+  const raw = parseFraction(vStream?.r_frame_rate);
+  if (avg >= 1 && avg <= 240) return { fps: avg, isTimebaseFps: false };
+  if (raw >= 1 && raw <= 240) return { fps: raw, isTimebaseFps: false };
+  // WebM/Matroska (MediaRecorder do Chrome/Android) e alguns MOVs reportam r_frame_rate=1000/1 (timebase em ms).
+  return { fps: 30, isTimebaseFps: raw > 240 || avg > 240 };
+}
+
 function normalizeRotation(deg) {
   const n = Number(deg);
   if (!Number.isFinite(n)) return 0;
@@ -98,10 +114,18 @@ export async function probeVideoFile(filePath, { timeoutMs = 20_000 } = {}) {
   const displayWidth = rotated ? height : width;
   const displayHeight = rotated ? width : height;
   const orientation = displayHeight > displayWidth ? 'portrait' : displayWidth > displayHeight ? 'landscape' : 'square';
-  const fps = parseFraction(vStream.avg_frame_rate) || parseFraction(vStream.r_frame_rate) || 30;
-  const duration = Number(parsed.format?.duration) || Number(vStream.duration) || 0;
+  const { fps, isTimebaseFps } = realisticFps(vStream);
+  const duration = Number(parsed.format?.duration)
+    || Number(vStream.duration)
+    || parseDurationTag(vStream.tags?.DURATION)
+    || parseDurationTag(aStream?.tags?.DURATION)
+    || parseDurationTag(parsed.format?.tags?.DURATION)
+    || 0;
   const bitrate = Number(parsed.format?.bit_rate) || Number(vStream.bit_rate) || 0;
   const codec = String(vStream.codec_name || '').toLowerCase();
+  const pixFmt = String(vStream.pix_fmt || '');
+  const colorTransfer = String(vStream.color_transfer || '').toLowerCase();
+  const isHdr = /10le|10be|12le|12be|p10|p12/i.test(pixFmt) || colorTransfer === 'smpte2084' || colorTransfer === 'arib-std-b67';
 
   return {
     size: info.size,
@@ -118,7 +142,9 @@ export async function probeVideoFile(filePath, { timeoutMs = 20_000 } = {}) {
     shortSide: Math.min(displayWidth, displayHeight),
     longSide: Math.max(displayWidth, displayHeight),
     fps: Number(fps.toFixed(2)),
-    pixFmt: String(vStream.pix_fmt || ''),
+    isTimebaseFps,
+    pixFmt,
+    isHdr,
     hasAudio: !!aStream,
     audioCodec: aStream ? String(aStream.codec_name || '').toLowerCase() : '',
     audioBitrate: aStream ? Number(aStream.bit_rate) || 0 : 0
@@ -126,7 +152,8 @@ export async function probeVideoFile(filePath, { timeoutMs = 20_000 } = {}) {
 }
 
 export function validateVideoProbe(probe, limits = {}) {
-  const maxSeconds = Number(limits.maxSeconds) || 240; // 4 min padrão
+  const configuredSec = Number(limits.maxSeconds) || 240; // 4 min padrão
+  const maxSeconds = limits.context === 'momentos' ? Math.min(configuredSec, 240) : configuredSec;
   const maxBytes = (Number(limits.maxSizeMb) || 2048) * 1024 * 1024; // 2 GB padrão
   const maxInputFps = Number(limits.maxInputFps) || 120;
 
@@ -140,7 +167,7 @@ export function validateVideoProbe(probe, limits = {}) {
     const mins = Math.round(maxSeconds / 60);
     throw Object.assign(new Error(`O vídeo passa da duração máxima permitida (${mins} minutos).`), { status: 400 });
   }
-  if (probe.fps > maxInputFps + 5) {
+  if (!probe.isTimebaseFps && probe.fps > Math.max(maxInputFps, 120) + 5) {
     throw Object.assign(new Error(`Taxa de quadros (${Math.round(probe.fps)} FPS) acima do limite suportado (${maxInputFps} FPS).`), { status: 400 });
   }
   return true;
@@ -200,10 +227,11 @@ export async function transcodeVideoFile(inputPath, outputPath, {
 
   // Filtro seguro que respeita a rotação automática da câmera (em pé vs virada),
   // reduz acima do teto (ex.: 4K/8K -> 1080p), nunca amplia vídeos menores,
+  // converte 10-bit HDR / formatos exóticos para yuv420p universal,
   // garante pixels quadrados (setsar=1) e dimensões pares (exigência do H.264 yuv420p).
   const vf = profile.downscale
-    ? `scale='if(gte(iw,ih),-2,min(${profile.targetShort},iw))':'if(gte(iw,ih),min(${profile.targetShort},ih),-2)':flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1`
-    : 'scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1';
+    ? `scale='if(gte(iw,ih),-2,min(${profile.targetShort},iw))':'if(gte(iw,ih),min(${profile.targetShort},ih),-2)':flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p`
+    : 'scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p';
 
   const args = [
     '-nostdin',
@@ -221,11 +249,15 @@ export async function transcodeVideoFile(inputPath, outputPath, {
     '-maxrate', profile.maxrate,
     '-bufsize', profile.bufsize,
     '-pix_fmt', 'yuv420p',
+    '-max_muxing_queue_size', '1024',
     '-threads', String(Math.max(1, Math.min(4, threads)))
   ];
 
   if (profile.capFps) {
     args.push('-r', String(profile.capFps), '-fps_mode', 'cfr');
+  } else if (meta.isTimebaseFps) {
+    // Evita que WebM do MediaRecorder (timebase 1000/1) duplique quadros para 1000 FPS no MP4.
+    args.push('-r', '30', '-fps_mode', 'cfr');
   }
 
   if (meta.hasAudio) {
@@ -274,6 +306,11 @@ export async function transcodeVideoFile(inputPath, outputPath, {
   });
 
   const outProbe = await probeVideoFile(outputPath);
+  const maxAllowedSec = Number(config.maxSeconds) || 0;
+  if (maxAllowedSec > 0 && outProbe.duration > maxAllowedSec + 1) {
+    const mins = Math.round(maxAllowedSec / 60);
+    throw Object.assign(new Error(`O vídeo passa da duração máxima permitida (${mins} minutos).`), { status: 400 });
+  }
   const savedBytes = Math.max(0, meta.size - outProbe.size);
   const reductionPct = meta.size > 0 ? Number(((savedBytes / meta.size) * 100).toFixed(1)) : 0;
 

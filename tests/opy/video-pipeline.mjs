@@ -13,6 +13,7 @@ import {
   transcodeVideoFile
 } from '../../preview/server/video-pipeline.mjs';
 import { processVideoJob, readVideoJob, readVideoMetrics } from '../../preview/server/video-worker.mjs';
+import { detectRealMediaKind } from '../../preview/server/uploads.mjs';
 import { momentosConfigOf, momentosAdminAction } from '../../preview/server/momentos-admin.mjs';
 import { startServer } from './helpers-server.mjs';
 
@@ -307,6 +308,96 @@ test('E2E upload fragmentado com retomada, cancelamento, bloqueio de corrompido,
     assert.equal(del2.status, 200);
   } finally {
     await srv.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Momentos: WebM de câmera (MediaRecorder), QuickTime MOV externo, HDR 10-bit, fingerprint com ponto e limite obrigatório de 4 min', async t => {
+  if (!ffmpegAvailable()) return t.skip('FFmpeg indisponível');
+  const dir = await mkdtemp(join(tmpdir(), 'opy-momentos-fix-'));
+  try {
+    // 1) Magic bytes de QuickTime .mov sem ftyp inicial (átomos wide/moov/mdat de apps externos) + rejeição de HTML/script
+    const wideMov = Buffer.alloc(32);
+    wideMov.write('wide', 4, 'ascii');
+    assert.deepEqual(detectRealMediaKind(wideMov), { kind: 'video', mime: 'video/quicktime' });
+    const moovMov = Buffer.alloc(32);
+    moovMov.write('moov', 4, 'ascii');
+    assert.deepEqual(detectRealMediaKind(moovMov), { kind: 'video', mime: 'video/quicktime' });
+    assert.equal(detectRealMediaKind(Buffer.from('<html><script>alert(1)</script></html>')), null);
+
+    // 2) Limite obrigatório de 4 min (240 s) para Momentos mesmo quando limite global for maior (ex.: 1800 s)
+    assert.equal(validateVideoProbe({ codec: 'h264', size: 1024, duration: 240, fps: 30 }, { context: 'momentos', maxSeconds: 1800 }), true);
+    assert.throws(
+      () => validateVideoProbe({ codec: 'h264', size: 1024, duration: 245, fps: 30 }, { context: 'momentos', maxSeconds: 1800 }),
+      e => e.status === 400
+    );
+
+    // 3) Simulação de gravação WebM (MediaRecorder Chrome/Android) com VP8/Opus e conversão para MP4 H.264/AAC
+    const webmPath = join(dir, 'camera-rec.webm');
+    const rWebm = spawnSync('ffmpeg', [
+      '-nostdin', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=720x1280:rate=30:duration=2',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+      '-c:v', 'libvpx', '-b:v', '1M', '-c:a', 'libopus', '-b:a', '96k',
+      '-f', 'webm', webmPath
+    ], { encoding: 'utf8' });
+    if (rWebm.status === 0) {
+      const pWebm = await probeVideoFile(webmPath);
+      assert.ok(pWebm.fps >= 1 && pWebm.fps <= 120, `WebM FPS realista (${pWebm.fps}) sem rejeição por timebase 1000/1`);
+      assert.equal(validateVideoProbe(pWebm, { context: 'momentos', maxSeconds: 240 }), true);
+      const outWebm = join(dir, 'camera-rec-out.mp4');
+      const resWebm = await transcodeVideoFile(webmPath, outWebm, { probe: pWebm, config: { maxResolution: '1080p', maxOutputFps: 60, maxSeconds: 240 } });
+      assert.equal(resWebm.output.codec, 'h264');
+      assert.equal(resWebm.output.audioCodec, 'aac');
+      assert.equal(resWebm.output.orientation, 'portrait');
+      assert.equal(resWebm.output.displayWidth, 720);
+      assert.equal(resWebm.output.displayHeight, 1280);
+      assert.ok(resWebm.output.fps <= 60.5);
+    }
+
+    // 4) HDR 10-bit (Samsung Galaxy S24 Ultra / iPhone HDR) -> 1080p 8-bit yuv420p universal
+    const hdrPath = join(dir, 's24-hdr10.mp4');
+    const rHdr = spawnSync('ffmpeg', [
+      '-nostdin', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=3840x2160:rate=30:duration=1',
+      '-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le',
+      '-x265-params', 'crf=22:log-level=error',
+      '-an', hdrPath
+    ], { encoding: 'utf8' });
+    if (rHdr.status === 0) {
+      const outHdr = join(dir, 's24-hdr10-out.mp4');
+      const resHdr = await transcodeVideoFile(hdrPath, outHdr, { config: { maxResolution: '1080p', maxOutputFps: 60, maxSeconds: 240 } });
+      assert.equal(resHdr.output.codec, 'h264');
+      assert.equal(resHdr.output.pixFmt, 'yuv420p');
+      assert.equal(resHdr.output.displayWidth, 1920);
+      assert.equal(resHdr.output.displayHeight, 1080);
+    }
+
+    // 5) Retomada de upload com fingerprint contendo ponto (ex.: VID_20261202.mp4_1024_0)
+    const srv = await startServer({ env: { OPY_VIDEO_INLINE_WORKER: '1' } });
+    try {
+      const reg = await srv.api({ action: 'register', name: 'Momentos Test', username: 'momentostest', googleKey: 'mom@example.com', password: 'Password123!', acceptTerms: true });
+      const cookie = reg.cookie;
+      const dottedFp = 'VID_20261202.mp4_2048_1700000000';
+      const r1 = await (await fetch(srv.base + '/api/uploads/init', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: srv.base, cookie },
+        body: JSON.stringify({ name: 'VID_20261202.mp4', type: '', size: 2048, kind: 'video', context: 'momentos', fingerprint: dottedFp })
+      })).json();
+      assert.equal(r1.resumed, false);
+      assert.equal(r1.maxDurationSec, 240);
+      const r2 = await (await fetch(srv.base + '/api/uploads/init', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: srv.base, cookie },
+        body: JSON.stringify({ name: 'VID_20261202.mp4', type: '', size: 2048, kind: 'video', context: 'momentos', fingerprint: dottedFp })
+      })).json();
+      assert.equal(r2.resumed, true, 'retomada deve funcionar com fingerprint contendo ponto e MIME vazio');
+      assert.equal(r2.uploadId, r1.uploadId);
+      await fetch(`${srv.base}/api/uploads/${r1.uploadId}`, { method: 'DELETE', headers: { origin: srv.base, cookie } });
+    } finally {
+      await srv.stop();
+    }
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

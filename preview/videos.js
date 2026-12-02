@@ -98,6 +98,9 @@ function tabBar(dlg) {
     const b = make('button', label, 'vp-tab'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(tab === id));
     b.onclick = () => { if (tab !== id) openTabs(id); }; bar.append(b);
   }
+  const create = make('button', '+ Momento', 'vp-tab vp-tab-create'); create.type = 'button'; create.setAttribute('aria-label', 'Gravar ou enviar um momento');
+  create.onclick = () => { dlg.close(); if (window.OpyCreator) window.OpyCreator.open('momento'); else if (window.OpyComposer) window.OpyComposer.open('video'); };
+  bar.append(create);
   const live = make('button', 'LIVE', 'vp-tab vp-tab-live'); live.type = 'button'; live.setAttribute('aria-label', 'Ver lives');
   live.onclick = () => { dlg.close(); if (window.OpyFeedView) window.OpyFeedView('live'); else document.querySelector('[data-feed-view="live"]')?.click(); };
   bar.append(live);

@@ -13,7 +13,7 @@ export const DEFAULT_CHUNK_BYTES = 5 * 1024 * 1024; // 5 MB por parte (ideal par
 const MAX_CHUNK_BYTES = 16 * 1024 * 1024;
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
-const VIDEO_EXTS = new Set(['mp4', 'mov', 'm4v', 'webm', 'mkv', '3gp']);
+const VIDEO_EXTS = new Set(['mp4', 'mov', 'm4v', 'webm', 'mkv', '3gp', '3g2', 'avi', 'ts', 'mts', 'm2ts', 'ogv', 'mpeg', 'mpg', 'flv', 'hevc']);
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp']);
 
 const inlineQueue = [];
@@ -80,13 +80,30 @@ export function detectRealMediaKind(head) {
   if (hex.startsWith('ffd8ff')) return { kind: 'image', mime: 'image/jpeg' };
   if (head.subarray(0, 3).toString('ascii') === 'GIF') return { kind: 'image', mime: 'image/gif' };
   if (head.subarray(0, 4).toString('ascii') === 'RIFF' && head.subarray(8, 12).toString('ascii') === 'WEBP') return { kind: 'image', mime: 'image/webp' };
-  // Vídeos: MP4/MOV/M4V/3GP (ISO BMFF ftyp) ou WebM/MKV (EBML)
-  if (head.subarray(4, 8).toString('ascii') === 'ftyp') {
+  // Vídeos: MP4/MOV/M4V/3GP (ISO BMFF ftyp ou átomos QuickTime wide/moov/mdat/free/skip/pnot)
+  const atom4 = head.subarray(4, 8).toString('ascii');
+  if (atom4 === 'ftyp') {
     const brand = head.subarray(8, 12).toString('ascii');
     const mime = brand === 'qt  ' ? 'video/quicktime' : 'video/mp4';
     return { kind: 'video', mime };
   }
+  if (['wide', 'moov', 'mdat', 'free', 'skip', 'pnot'].includes(atom4)) {
+    return { kind: 'video', mime: 'video/quicktime' };
+  }
+  // WebM / Matroska (EBML)
   if (hex.startsWith('1a45dfa3')) return { kind: 'video', mime: 'video/webm' };
+  // AVI (RIFF....AVI )
+  if (head.subarray(0, 4).toString('ascii') === 'RIFF' && head.subarray(8, 12).toString('ascii') === 'AVI ') {
+    return { kind: 'video', mime: 'video/x-msvideo' };
+  }
+  // Ogg / Theora, FLV, MPEG-PS, ASF/WMV, MPEG-TS
+  if (head.subarray(0, 4).toString('ascii') === 'OggS') return { kind: 'video', mime: 'video/ogg' };
+  if (head.subarray(0, 3).toString('ascii') === 'FLV') return { kind: 'video', mime: 'video/x-flv' };
+  if (hex.startsWith('000001ba') || hex.startsWith('000001b3')) return { kind: 'video', mime: 'video/mpeg' };
+  if (hex.startsWith('3026b2758e66cf11')) return { kind: 'video', mime: 'video/x-ms-wmv' };
+  if (head.length >= 196 && ((head[0] === 0x47 && head[188] === 0x47) || (head[4] === 0x47 && head[196] === 0x47))) {
+    return { kind: 'video', mime: 'video/mp2t' };
+  }
   return null;
 }
 
@@ -216,10 +233,16 @@ export async function handleUploadRequest(req, res, {
       const declaredType = String(body.type || '').toLowerCase();
       const size = Number(body.size);
       const kind = body.kind === 'image' || declaredType.startsWith('image/') || IMAGE_EXTS.has(ext) ? 'image' : 'video';
+      const context = typeof body.context === 'string' && /^[a-z0-9_-]{1,24}$/i.test(body.context) ? body.context.toLowerCase() : 'momentos';
+      const effectiveMaxSeconds = context === 'momentos' ? Math.min(cfg.maxSeconds, 240) : cfg.maxSeconds;
 
       if (!Number.isInteger(size) || size < 64) fail(400, 'Arquivo vazio ou inválido.');
-      if (kind === 'video' && !VIDEO_EXTS.has(ext) && !declaredType.startsWith('video/')) {
-        fail(400, 'Formato de vídeo não suportado. Use MP4, MOV, WebM ou MKV.');
+      if (kind === 'video') {
+        const genericType = !declaredType || declaredType === 'application/octet-stream';
+        const allowedVideoHint = VIDEO_EXTS.has(ext) || declaredType.startsWith('video/') || (body.kind === 'video' && genericType && !ext);
+        if (!allowedVideoHint) {
+          fail(400, 'Formato de vídeo não suportado. Use MP4, MOV, WebM, MKV ou vídeo gravado pelo celular.');
+        }
       }
       if (kind === 'image' && !IMAGE_EXTS.has(ext) && !declaredType.startsWith('image/')) {
         fail(400, 'Formato de imagem não suportado. Use PNG, JPG, WebP ou GIF.');
@@ -233,7 +256,7 @@ export async function handleUploadRequest(req, res, {
         fail(413, `O arquivo excede o limite máximo de ${limitLabel}.`);
       }
 
-      const fingerprint = typeof body.fingerprint === 'string' && /^[a-zA-Z0-9:_-]{8,128}$/.test(body.fingerprint) ? body.fingerprint : '';
+      const fingerprint = typeof body.fingerprint === 'string' && /^[a-zA-Z0-9.:_-]{8,128}$/.test(body.fingerprint) ? body.fingerprint : '';
       const active = await listActiveUserUploads(dataDir, account.id);
 
       // Retomada automática: se já existe um envio incompleto com o mesmo fingerprint e tamanho, reutiliza!
@@ -247,7 +270,7 @@ export async function handleUploadRequest(req, res, {
             totalChunks: resumable.totalChunks,
             uploadedChunks: resumable.uploadedChunks || [],
             maxBytes: maxAllowed,
-            maxDurationSec: cfg.maxSeconds
+            maxDurationSec: effectiveMaxSeconds
           }));
         }
       }
@@ -268,6 +291,7 @@ export async function handleUploadRequest(req, res, {
         uploadId,
         userId: account.id,
         kind,
+        context,
         name,
         declaredType,
         size,
@@ -290,7 +314,7 @@ export async function handleUploadRequest(req, res, {
         totalChunks,
         uploadedChunks: [],
         maxBytes: maxAllowed,
-        maxDurationSec: cfg.maxSeconds
+        maxDurationSec: effectiveMaxSeconds
       }));
     }
 
@@ -437,7 +461,7 @@ export async function handleUploadRequest(req, res, {
       }
 
       // Validação real por magic bytes (nunca confia só na extensão).
-      const head = await readHead(partPath, 64);
+      const head = await readHead(partPath, 256);
       const real = detectRealMediaKind(head);
       if (!real || real.kind !== meta.kind) {
         await rm(join(videoPaths(dataDir).uploadsDir, uploadId), { recursive: true, force: true }).catch(() => {});
@@ -473,11 +497,13 @@ export async function handleUploadRequest(req, res, {
       }
 
       // Vídeos: inspeção completa por ffprobe antes de entrar na fila do worker separado.
+      const effectiveMaxSeconds = (meta.context || 'momentos') === 'momentos' ? Math.min(cfg.maxSeconds, 240) : cfg.maxSeconds;
       let probe;
       try {
         probe = await probeVideoFile(partPath);
         validateVideoProbe(probe, {
-          maxSeconds: cfg.maxSeconds,
+          context: meta.context || 'momentos',
+          maxSeconds: effectiveMaxSeconds,
           maxSizeMb: cfg.maxSizeMb,
           maxInputFps: cfg.maxInputFps
         });
@@ -496,6 +522,7 @@ export async function handleUploadRequest(req, res, {
         uploadId,
         userId: account.id,
         kind: 'video',
+        context: meta.context || 'momentos',
         name: meta.name,
         originalBytes: meta.size,
         inputPath: stagedPath,
@@ -503,7 +530,8 @@ export async function handleUploadRequest(req, res, {
         probe,
         config: {
           maxResolution: cfg.maxResolution,
-          maxOutputFps: cfg.maxOutputFps
+          maxOutputFps: cfg.maxOutputFps,
+          maxSeconds: effectiveMaxSeconds
         },
         status: 'queued',
         progress: 0,

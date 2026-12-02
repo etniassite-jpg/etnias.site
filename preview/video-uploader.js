@@ -8,7 +8,7 @@ const DEFAULT_CHUNK_SIZE = 5 * 1024 * 1024;
 const MAX_CHUNK_RETRIES = 6;
 
 function makeFingerprint(file) {
-  const safeName = String(file.name || 'video').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 48);
+  const safeName = String(file.name || 'video').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
   return `${safeName}_${file.size}_${file.lastModified || 0}`.slice(0, 120);
 }
 
@@ -95,6 +95,7 @@ async function jsonFetch(url, { method = 'GET', body = null, signal = null } = {
 
 async function uploadFile(file, {
   kind = 'video',
+  context = 'momentos',
   chunkSize = DEFAULT_CHUNK_SIZE,
   waitForReady = true,
   signal = null,
@@ -112,6 +113,7 @@ async function uploadFile(file, {
       type: file.type || '',
       size: file.size,
       kind,
+      context,
       chunkSize,
       fingerprint
     }

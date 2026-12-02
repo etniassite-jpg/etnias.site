@@ -1,21 +1,40 @@
-// Tela "Criar" em tela cheia, no padrão do Instagram: câmera com os modos Publicação · Story · Live embaixo,
-// botão de captura no centro (toque = foto; segurar = vídeo), galeria à esquerda, virar câmera à direita e "Aa" para
-// story só de texto. Envia pelas ações que já existem (publish, story_create). A live usa o motor de preview/live.js:
-// esta tela só traz para dentro dela o palco, os controles e o painel de quem transmite (mesmos elementos, mesmos ids).
+// Tela "Criar" em tela cheia: câmera com os modos Momento · Publicação · Story · Live.
+// No modo Momento: gravação com 1 toque para iniciar e 1 toque para parar (com opção de segurar),
+// alternância entre câmera frontal e traseira, câmera nativa do aparelho, cronômetro até 4 minutos,
+// pré-visualização preservando orientação vertical (9:16) e horizontal (16:9), e envio fragmentado
+// com retomada automática + compressão no motor central (window.OpyUploader + video-worker).
 (function () {
 'use strict';
 const S = window.OpyShared, L = () => window.OpyLive;
 const dlg = document.getElementById('opy-creator');
 if (!S || !dlg) return;
 const { $, all, make, change, toast, showError, startCamera, stopCamera } = S;
-const MAX_REC_MS = 15000, HOLD_MS = 280;
+const HOLD_MS = 280;
 const el = id => document.getElementById(id);
 const video = el('creator-preview'), review = el('creator-review'), msg = el('creator-camera-msg');
 const shutter = el('creator-shutter'), sendBtn = el('creator-send'), caption = el('creator-caption'), title = el('creator-title');
 const textArea = el('creator-text'), status = el('creator-status');
-let mode = 'story', step = 'camera', file = null, gallery = [], recorder = null, recTimer = 0, holdTimer = 0, pressAt = 0;
+const recHud = el('creator-rec-hud'), recClockEl = el('creator-rec-clock'), recCancelBtn = el('creator-rec-cancel');
+const recStyleBtn = el('creator-rec-style'), nativeCamBtn = el('creator-native-cam'), nativeFileInp = el('creator-native-file');
+const reviewMeta = el('creator-review-meta');
+const uploadBox = el('creator-upload'), uploadBar = el('creator-upload-bar'), uploadLabel = el('creator-upload-label'), uploadCancelBtn = el('creator-upload-cancel');
+
+let mode = 'story', step = 'camera', file = null, fileInfo = null, previewObjectUrl = '';
+let gallery = [], recorder = null, recTimer = 0, recTick = 0, recStartAt = 0, recCancelled = false;
+let holdTimer = 0, pressAt = 0, recStyle = 'tap', uploadAbort = null;
 const moved = [];
-const say = t => { status.textContent = t; };
+
+const say = t => { if (status) status.textContent = t; };
+const maxMomentosSec = () => Math.min(S.maxVideoSecNow ? S.maxVideoSecNow() : 240, 240);
+const maxVideoMb = () => (S.maxVideoMbNow ? S.maxVideoMbNow() : 2048);
+const maxRecSecForMode = () => (mode === 'story' ? Math.min(maxMomentosSec(), 60) : maxMomentosSec());
+const isVideo = f => (S.isVideoFile ? S.isVideoFile(f) : !!(f && (/^video\//i.test(f.type) || /\.(mp4|mov|m4v|webm|mkv|3gp|avi)$/i.test(f.name || ''))));
+const isImage = f => !!(f && (/^image\/(png|jpeg|jpg|gif|webp|heic|heif)$/i.test(f.type) || /\.(png|jpe?g|gif|webp|heic|heif)$/i.test(f.name || '')));
+const fmtClock = sec => {
+  const s = Math.max(0, Math.floor(sec));
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+};
+
 // Emojis na legenda e no story de texto (o mesmo seletor das publicações e do chat).
 for (const input of [caption, textArea]) {
   if (!window.OpyEmoji?.toggle) break;
@@ -24,6 +43,42 @@ for (const input of [caption, textArea]) {
 }
 const setStep = s => { step = s; dlg.dataset.step = s; };
 const isLive = () => !!S.liveSession;
+const isRecording = () => !!(recorder && recorder.state === 'recording');
+
+function revokePreview() {
+  if (previewObjectUrl) {
+    try { URL.revokeObjectURL(previewObjectUrl); } catch {}
+    previewObjectUrl = '';
+  }
+}
+
+function paintRecStyle() {
+  if (!recStyleBtn) return;
+  const tap = recStyle === 'tap';
+  recStyleBtn.textContent = tap ? '1 toque: iniciar/parar' : 'Segurar para gravar';
+  recStyleBtn.setAttribute('aria-pressed', String(!tap));
+  if (mode === 'momento') {
+    shutter.setAttribute('aria-label', isRecording()
+      ? 'Parar gravação do momento'
+      : (tap ? 'Toque para iniciar a gravação do momento' : 'Segure para gravar o momento'));
+  }
+}
+
+function paintFlipLabel() {
+  const flipBtn = el('creator-flip');
+  if (!flipBtn) return;
+  const front = S.cameraFacing === 'user';
+  flipBtn.setAttribute('aria-label', front ? 'Alternar para câmera traseira' : 'Alternar para câmera frontal');
+  flipBtn.title = front ? 'Usar câmera traseira' : 'Usar câmera frontal';
+}
+
+function setUploadUi(visible, { percent = 0, label = '', busy = false } = {}) {
+  if (!uploadBox) return;
+  uploadBox.hidden = !visible;
+  uploadBox.classList.toggle('is-busy', !!busy);
+  if (uploadBar) uploadBar.style.width = Math.max(0, Math.min(100, percent)) + '%';
+  if (uploadLabel) uploadLabel.textContent = label || '';
+}
 
 // ---------- câmera ----------
 async function openCamera() {
@@ -31,41 +86,133 @@ async function openCamera() {
   if (mode === 'live') return openLiveCamera();
   try { await startCamera(video, true); }
   catch (e) {
-    try { await startCamera(video, false); } catch (err) { msg.textContent = err.message + ' Você ainda pode escolher da galeria ou criar com texto.'; msg.hidden = false; }
+    try { await startCamera(video, false); } catch (err) {
+      msg.textContent = err.message + ' Você ainda pode escolher da galeria ou usar a câmera nativa.';
+      msg.hidden = false;
+    }
   }
   video.classList.toggle('is-mirror', S.cameraFacing === 'user');
+  paintFlipLabel();
 }
 function closeCamera() { if (!isLive()) stopCamera(); }
 
 // ---------- modos ----------
 function setMode(next) {
   if (isLive() && next !== 'live') return;
+  if (isRecording()) cancelRecording();
   if (mode === 'live' && next !== 'live') restoreLive();
   mode = next; dlg.dataset.mode = next;
   all('[data-cr-mode]', dlg).forEach(b => b.setAttribute('aria-current', String(b.dataset.crMode === next)));
-  el('creator-top-title').textContent = next === 'post' ? 'Nova publicação' : next === 'story' ? 'Seu story' : '';
-  shutter.setAttribute('aria-label', next === 'live' ? 'Começar a live' : 'Tirar foto (segure para gravar vídeo)');
-  sendBtn.textContent = next === 'post' ? 'Publicar ›' : 'Seu story ›';
-  caption.placeholder = next === 'post' ? 'Escreva uma legenda…' : 'Adicionar legenda…';
+  const titles = { momento: 'Novo Momento (até 4 min)', post: 'Nova publicação', story: 'Seu story', live: '' };
+  el('creator-top-title').textContent = titles[next] ?? '';
+  shutter.setAttribute('aria-label', next === 'live'
+    ? 'Começar a live'
+    : next === 'momento'
+      ? (recStyle === 'tap' ? 'Toque para iniciar a gravação do momento' : 'Segure para gravar o momento')
+      : 'Tirar foto (segure para gravar vídeo)');
+  sendBtn.textContent = next === 'momento' ? 'Publicar Momento ›' : next === 'post' ? 'Publicar ›' : 'Seu story ›';
+  caption.placeholder = next === 'momento' ? 'Escreva uma legenda e #hashtags para o momento…' : next === 'post' ? 'Escreva uma legenda…' : 'Adicionar legenda…';
+  const fileInp = el('creator-file');
+  if (fileInp) {
+    fileInp.accept = next === 'momento'
+      ? 'video/*,.mp4,.mov,.m4v,.webm,.mkv,.3gp,.avi'
+      : 'image/png,image/jpeg,image/gif,image/webp,video/*,.mp4,.mov,.m4v,.webm,.mkv,.3gp,.avi';
+    fileInp.multiple = next === 'post';
+  }
+  paintRecStyle();
   discard(); openCamera();
 }
+
 // ---------- captura ----------
 function discard() {
-  file = null; frame = null; gallery = []; review.classList.remove('is-multi'); review.replaceChildren(); caption.value = ''; textArea.value = '';
+  revokePreview();
+  file = null; fileInfo = null; frame = null; gallery = [];
+  review.classList.remove('is-multi');
+  delete review.dataset.orient;
+  review.replaceChildren();
+  if (reviewMeta) { reviewMeta.textContent = ''; reviewMeta.hidden = true; }
+  caption.value = ''; textArea.value = '';
+  setUploadUi(false);
   setStep(dlg.dataset.textMode === '1' ? 'text' : 'camera');
 }
-function showReview(f) {
-  file = f; review.replaceChildren();
-  const isVideo = f.type.startsWith('video/');
-  const m = make(isVideo ? 'video' : 'img');
-  m.src = URL.createObjectURL(f);
-  if (isVideo) { m.loop = true; m.playsInline = true; m.autoplay = true; m.play().catch(() => { m.muted = true; m.play().catch(() => {}); }); }
-  else m.alt = 'Prévia';
-  review.append(m); setStep('review'); closeCamera();
+
+async function showReview(f) {
+  const vid = isVideo(f);
+  if (vid) {
+    const limMb = maxVideoMb();
+    const limSec = mode === 'story' ? Math.min(maxMomentosSec(), 60) : maxMomentosSec();
+    if (f.size > limMb * 1024 * 1024) {
+      const limTxt = limMb >= 1024 ? (limMb / 1024).toFixed(limMb % 1024 ? 1 : 0) + ' GB' : limMb + ' MB';
+      showError(`Este vídeo excede o limite de ${limTxt}.`);
+      return;
+    }
+    const info = S.inspectVideo ? await S.inspectVideo(f) : { duration: 0, width: 0, height: 0, orientation: '', poster: '' };
+    if (info.duration && info.duration > limSec + 1) {
+      const mins = Math.round(limSec / 60);
+      showError(`Este vídeo tem ${S.clipClock ? S.clipClock(info.duration) : Math.round(info.duration) + ' s'}. O limite é de ${mins >= 1 ? mins + ' minutos' : limSec + ' segundos'}.`);
+      return;
+    }
+    fileInfo = info;
+  } else {
+    fileInfo = null;
+  }
+
+  revokePreview();
+  file = f;
+  review.replaceChildren();
+  delete review.dataset.orient;
+  previewObjectUrl = URL.createObjectURL(f);
+
+  const m = make(vid ? 'video' : 'img');
+  m.src = previewObjectUrl;
+  if (vid) {
+    m.loop = true;
+    m.controls = true;
+    m.playsInline = true;
+    m.setAttribute('playsinline', '');
+    m.autoplay = true;
+    if (fileInfo?.orientation) review.dataset.orient = fileInfo.orientation;
+    m.addEventListener('loadedmetadata', () => {
+      if (m.videoWidth && m.videoHeight) {
+        const orient = m.videoHeight > m.videoWidth ? 'portrait' : 'landscape';
+        review.dataset.orient = orient;
+        if (fileInfo && !fileInfo.width) {
+          fileInfo.width = m.videoWidth;
+          fileInfo.height = m.videoHeight;
+          fileInfo.orientation = orient;
+        }
+        paintReviewMeta(f, fileInfo);
+      }
+    }, { once: true });
+    m.play().catch(() => { m.muted = true; m.play().catch(() => {}); });
+  } else {
+    m.alt = 'Prévia';
+  }
+  review.append(m);
+  setStep('review');
+  closeCamera();
   frame = null;
-  if (mode === 'story' && !isVideo) m.addEventListener('load', () => enableFraming(m), { once: true });
-  say(isVideo ? 'Vídeo pronto para enviar.' : 'Foto pronta para enviar.');
+  if (mode === 'story' && !vid) m.addEventListener('load', () => enableFraming(m), { once: true });
+  paintReviewMeta(f, fileInfo);
+  say(vid ? 'Vídeo pronto para revisão e publicação.' : 'Foto pronta para enviar.');
 }
+
+function paintReviewMeta(f, info) {
+  if (!reviewMeta) return;
+  if (!f || !isVideo(f)) { reviewMeta.hidden = true; reviewMeta.textContent = ''; return; }
+  const parts = [];
+  if (info?.orientation === 'portrait') parts.push('Vertical 9:16');
+  else if (info?.orientation === 'landscape') parts.push('Horizontal 16:9');
+  if (info?.width && info?.height) {
+    const shortSide = Math.min(info.width, info.height);
+    parts.push(`${info.width}×${info.height}${shortSide > 1080 ? ' → 1080p' : ''}`);
+  }
+  if (info?.duration) parts.push(fmtClock(info.duration));
+  if (window.OpyUploader) parts.push(window.OpyUploader.fmtSize(f.size));
+  reviewMeta.textContent = parts.join(' · ') || 'Vídeo pronto · otimização automática';
+  reviewMeta.hidden = false;
+}
+
 // Enquadrar a foto do story antes de publicar: arrastar move, pinça ou roda do mouse aproxima. Ao enviar, recorta o que está no quadro.
 let frame = null;
 function enableFraming(img) {
@@ -77,7 +224,6 @@ function enableFraming(img) {
     frame.x = Math.min(mx, Math.max(-mx, frame.x)); frame.y = Math.min(my, Math.max(-my, frame.y));
     img.style.transform = `translate(-50%,-50%) translate(${frame.x}px,${frame.y}px) scale(${frame.s})`;
   };
-  // A foto ganha o tamanho de "cobrir o quadro" de verdade (não recortada pela caixa), para mover sem mostrar bordas.
   { const W = review.clientWidth, H = review.clientHeight, k0 = Math.max(W / img.naturalWidth, H / img.naturalHeight);
     Object.assign(img.style, { inset: 'auto', left: '50%', top: '50%', width: img.naturalWidth * k0 + 'px', height: img.naturalHeight * k0 + 'px', maxWidth: 'none', objectFit: 'fill' }); clamp(); }
   const state = () => { const p = [...pts.values()]; return p.length > 1 ? { d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), cx: (p[0].x + p[1].x) / 2, cy: (p[0].y + p[1].y) / 2 } : { d: 0, cx: p[0].x, cy: p[0].y }; };
@@ -103,47 +249,162 @@ async function framedFile() {
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86));
   return blob ? new File([blob], 'story.jpg', { type: 'image/jpeg' }) : file;
 }
+
 async function takePhoto() {
   if (!S.cameraStream) { el('creator-file').click(); return; }
-  try { showReview(await S.snapPhoto(video)); } catch (e) { showError(e.message); }
+  try { await showReview(await S.snapPhoto(video)); } catch (e) { showError(e.message); }
 }
+
+function stopRecTimers() {
+  clearTimeout(recTimer); recTimer = 0;
+  clearInterval(recTick); recTick = 0;
+  if (recHud) recHud.hidden = true;
+}
+
 function startRecording() {
-  const mime = S.recorderMime();
-  if (!mime || !S.cameraStream) { takePhoto(); return; }
+  if (isRecording()) return;
+  if (!S.cameraStream) {
+    if (mode === 'momento' && nativeFileInp) { nativeFileInp.click(); return; }
+    takePhoto();
+    return;
+  }
+  let recObj;
+  try {
+    recObj = S.createVideoRecorder
+      ? S.createVideoRecorder(S.cameraStream, { videoBitsPerSecond: 4_500_000, audioBitsPerSecond: 128_000 })
+      : { recorder: new MediaRecorder(S.cameraStream, { mimeType: S.recorderMime() || undefined }), mime: S.recorderMime() };
+  } catch (err) {
+    showError(err.message || 'Não foi possível gravar pelo navegador. Use a câmera nativa ou a galeria.');
+    return;
+  }
   const parts = [];
-  // Bitrate contido: 15 s cabem no limite de envio de 2 MB.
-  recorder = new MediaRecorder(S.cameraStream, { mimeType: mime, videoBitsPerSecond: 900000, audioBitsPerSecond: 64000 });
-  recorder.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
-  recorder.onstop = () => {
-    clearTimeout(recTimer); dlg.classList.remove('is-recording');
-    const type = mime.startsWith('video/mp4') ? 'video/mp4' : 'video/webm';
-    const f = new File(parts, 'video.' + (type === 'video/mp4' ? 'mp4' : 'webm'), { type });
-    recorder = null; if (f.size) showReview(f);
+  const mime = recObj.mime || recObj.recorder.mimeType || 'video/webm';
+  recCancelled = false;
+  recorder = recObj.recorder;
+  recorder.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+  recorder.onerror = () => {
+    stopRecTimers();
+    dlg.classList.remove('is-recording');
+    recorder = null;
+    paintRecStyle();
+    showError('Falha durante a gravação. Tente novamente ou use a câmera nativa.');
   };
-  recorder.start(250); dlg.classList.add('is-recording'); say('Gravando. Solte para parar.');
-  recTimer = setTimeout(stopRecording, MAX_REC_MS);
+  recorder.onstop = () => {
+    stopRecTimers();
+    dlg.classList.remove('is-recording');
+    const wasCancelled = recCancelled;
+    recCancelled = false;
+    const finalMime = (recorder?.mimeType || mime || '').toLowerCase();
+    const isMp4 = finalMime.startsWith('video/mp4');
+    const type = isMp4 ? 'video/mp4' : 'video/webm';
+    recorder = null;
+    paintRecStyle();
+    if (wasCancelled) { say('Gravação cancelada.'); return; }
+    const f = new File(parts, `momento-${Date.now()}.${isMp4 ? 'mp4' : 'webm'}`, { type });
+    if (f.size > 64) showReview(f);
+    else showError('Gravação muito curta. Tente gravar novamente.');
+  };
+  try {
+    recorder.start(500);
+  } catch (err) {
+    recorder = null;
+    showError(err.message || 'Não foi possível iniciar a gravação.');
+    return;
+  }
+  const limitSec = maxRecSecForMode();
+  recStartAt = Date.now();
+  dlg.classList.add('is-recording');
+  if (recHud) recHud.hidden = false;
+  const paintClock = () => {
+    const elapsed = (Date.now() - recStartAt) / 1000;
+    if (recClockEl) recClockEl.textContent = `${fmtClock(elapsed)} / ${fmtClock(limitSec)}`;
+  };
+  paintClock();
+  recTick = setInterval(paintClock, 250);
+  paintRecStyle();
+  say(mode === 'momento' && recStyle === 'tap' ? 'Gravando. Toque novamente para finalizar.' : 'Gravando.');
+  recTimer = setTimeout(() => { if (isRecording()) stopRecording(); }, limitSec * 1000);
 }
-function stopRecording() { if (recorder && recorder.state === 'recording') recorder.stop(); }
+
+function stopRecording() {
+  if (recorder && recorder.state === 'recording') {
+    try { recorder.stop(); } catch {}
+  }
+}
+
+function cancelRecording() {
+  recCancelled = true;
+  stopRecTimers();
+  if (recorder && recorder.state === 'recording') {
+    try { recorder.stop(); } catch {}
+  } else {
+    dlg.classList.remove('is-recording');
+    recorder = null;
+    paintRecStyle();
+  }
+}
+
 shutter.addEventListener('pointerdown', e => {
   if (mode === 'live' || step !== 'camera') return;
-  e.preventDefault(); pressAt = performance.now();
+  e.preventDefault();
+  if (mode === 'momento' && recStyle === 'tap') {
+    // 1 toque: inicia ou finaliza a gravação imediatamente
+    if (isRecording()) stopRecording();
+    else startRecording();
+    return;
+  }
+  pressAt = performance.now();
+  if (mode === 'momento' && recStyle === 'hold') {
+    startRecording();
+    return;
+  }
   holdTimer = setTimeout(() => { holdTimer = 0; startRecording(); }, HOLD_MS);
 });
+
 const shutterUp = () => {
-  if (mode === 'live' || step !== 'camera' || !pressAt) return;
+  if (mode === 'live' || step !== 'camera') return;
+  if (mode === 'momento' && recStyle === 'tap') return;
+  if (!pressAt) return;
   pressAt = 0;
-  if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; takePhoto(); } else stopRecording();
+  if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; takePhoto(); }
+  else stopRecording();
 };
 shutter.addEventListener('pointerup', shutterUp);
-shutter.addEventListener('pointercancel', () => { clearTimeout(holdTimer); holdTimer = 0; pressAt = 0; stopRecording(); });
+shutter.addEventListener('pointercancel', () => {
+  clearTimeout(holdTimer); holdTimer = 0; pressAt = 0;
+  if (!(mode === 'momento' && recStyle === 'tap')) stopRecording();
+});
 shutter.addEventListener('click', e => {
   // Teclado (Enter/Espaço) chega como clique sem ponteiro; o toque já foi tratado acima.
-  if (e.detail === 0 && mode !== 'live' && step === 'camera') takePhoto();
+  if (e.detail === 0 && step === 'camera') {
+    if (mode === 'momento') { if (isRecording()) stopRecording(); else startRecording(); }
+    else if (mode !== 'live') takePhoto();
+  }
   if (mode === 'live' && !isLive()) startLive();
 });
-// Várias fotos na publicação viram carrossel (até 10), como no Instagram; story segue com uma mídia.
+
+recCancelBtn?.addEventListener('click', () => cancelRecording());
+recStyleBtn?.addEventListener('click', () => {
+  if (isRecording()) return;
+  recStyle = recStyle === 'tap' ? 'hold' : 'tap';
+  paintRecStyle();
+});
+nativeCamBtn?.addEventListener('click', () => {
+  if (isRecording()) return;
+  nativeFileInp?.click();
+});
+nativeFileInp?.addEventListener('change', e => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  dlg.dataset.textMode = '';
+  showReview(f);
+});
+
+// Várias fotos na publicação viram carrossel (até 10), como no Instagram; story e momento seguem com uma mídia.
 function showGallery(files) {
-  file = null; gallery = files; review.replaceChildren(); review.classList.add('is-multi');
+  revokePreview();
+  file = null; fileInfo = null; gallery = files; review.replaceChildren(); review.classList.add('is-multi');
   const counter = make('span', '1/' + files.length, 'cr-review-counter');
   const track = make('div', undefined, 'cr-review-track');
   for (const f of files) { const img = make('img'); img.src = URL.createObjectURL(f); img.alt = 'Prévia'; track.append(img); }
@@ -151,41 +412,131 @@ function showGallery(files) {
   review.append(track, counter); setStep('review'); closeCamera();
   say(files.length + ' fotos em carrossel. Deslize para conferir.');
 }
+
 el('creator-file').addEventListener('change', e => {
   const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
-  if (files.some(f => !/^(image\/(png|jpeg|gif|webp)|video\/(mp4|webm|quicktime))$/.test(f.type))) { showError('Escolha uma foto ou um vídeo.'); return; }
+  const badExt = f => /\.(pdf|txt|docx?|xlsx?|pptx?|zip|rar|exe|msi|apk|html?|js|css|json|svg)$/i.test(f.name || '');
+  const validMedia = f => !badExt(f) && (isImage(f) || isVideo(f) || (mode === 'momento' && (!f.type || f.type === 'application/octet-stream')));
+  if (files.some(f => !validMedia(f))) {
+    showError(mode === 'momento' ? 'Escolha um vídeo MP4, MOV, WebM, MKV ou gravado no celular.' : 'Escolha uma foto ou um vídeo.');
+    return;
+  }
+  if (mode === 'momento' && isImage(files[0])) {
+    showError('No modo Momento, selecione um vídeo (ou mude para Publicação/Story para fotos).');
+    return;
+  }
   dlg.dataset.textMode = '';
   if (files.length === 1) return showReview(files[0]);
-  if (mode !== 'post') { showError('O story leva uma foto ou um vídeo por vez.'); return; }
+  if (mode !== 'post') { showError('Este modo aceita um arquivo por vez.'); return; }
   if (files.length > 10) { showError('Escolha até 10 fotos por publicação.'); return; }
-  if (files.some(f => !f.type.startsWith('image/'))) { showError('No carrossel, todas precisam ser fotos.'); return; }
+  if (files.some(f => !isImage(f))) { showError('No carrossel, todas precisam ser fotos.'); return; }
   showGallery(files);
 });
+
 el('creator-flip').addEventListener('click', async () => {
+  if (isRecording()) {
+    toast('Finalize ou cancele a gravação para trocar de câmera.');
+    return;
+  }
   S.cameraFacing = S.cameraFacing === 'environment' ? 'user' : 'environment';
   if (mode === 'live') { if (isLive()) return L().flipCamera(); return openLiveCamera(); }
-  openCamera();
+  await openCamera();
+  toast(S.cameraFacing === 'user' ? 'Câmera frontal ativada.' : 'Câmera traseira ativada.');
 });
+
 el('creator-text-mode').addEventListener('click', () => { closeCamera(); dlg.dataset.textMode = '1'; file = null; review.replaceChildren(); textArea.value = ''; sendBtn.disabled = true; setStep('text'); textArea.focus(); });
 el('creator-write-post').addEventListener('click', () => { closeCreator(); window.OpyComposer?.open('text'); });
-el('creator-retake').addEventListener('click', () => { dlg.dataset.textMode = ''; sendBtn.disabled = false; discard(); openCamera(); });
+el('creator-retake').addEventListener('click', () => {
+  if (uploadAbort) { try { uploadAbort.abort(); } catch {} uploadAbort = null; }
+  dlg.dataset.textMode = ''; sendBtn.disabled = false; discard(); openCamera();
+});
 textArea.addEventListener('input', () => { sendBtn.disabled = !textArea.value.trim(); });
+
+uploadCancelBtn?.addEventListener('click', () => {
+  if (uploadAbort) {
+    try { uploadAbort.abort(); } catch {}
+  }
+});
+
 sendBtn.addEventListener('click', async () => {
   if (sendBtn.disabled) return;
-  sendBtn.disabled = true; const label = sendBtn.textContent; sendBtn.textContent = 'Enviando…';
+  sendBtn.disabled = true;
+  const label = sendBtn.textContent;
+  sendBtn.textContent = 'Enviando…';
   try {
-    const media = file ? await S.readSlot(mode === 'story' ? await framedFile() : file) : null;
+    const text = step === 'text' ? textArea.value.trim() : caption.value.trim();
+    const isVidFile = file && isVideo(file);
+    let uploadedMediaId = '';
+    let media = null;
+    let poster = null;
+
+    if (isVidFile && window.OpyUploader) {
+      uploadAbort = new AbortController();
+      setUploadUi(true, { percent: 0, label: 'Preparando envio do vídeo…', busy: true });
+      try {
+        const upRes = await window.OpyUploader.uploadFile(file, {
+          kind: 'video',
+          context: mode === 'story' ? 'story' : 'momentos',
+          chunkSize: S.state?.mediaLimits?.chunkSizeBytes,
+          waitForReady: true,
+          signal: uploadAbort.signal,
+          onProgress: p => {
+            setUploadUi(true, {
+              percent: p.percent || 0,
+              label: p.label || `Enviando… ${p.percent || 0}%`,
+              busy: p.phase === 'init' || p.phase === 'validating' || p.phase === 'reconnecting'
+            });
+          }
+        });
+        uploadedMediaId = upRes.mediaId;
+      } finally {
+        uploadAbort = null;
+      }
+      if (fileInfo?.poster) poster = { name: 'capa.jpg', data: fileInfo.poster };
+    } else if (file) {
+      media = await S.readSlot(mode === 'story' ? await framedFile() : file);
+    }
+
     const photos = [];
     for (const f of gallery) { const p = await S.readSlot(f, 900 * 1024); photos.push({ name: p.name, data: p.data }); }
-    const text = step === 'text' ? textArea.value.trim() : caption.value.trim();
-    if (!media && !photos.length && !text) throw Error('Tire uma foto, escolha da galeria ou escreva algo.');
-    if (mode === 'post') await change({ action: 'publish', text, audience: 'public', communityId: '', media: media && { name: media.name, data: media.data }, ...(photos.length ? { photos } : {}), file: null, location: '' });
-    else await change({ action: 'story_create', text, media });
-    closeCreator(); toast(mode === 'post' ? 'Publicado.' : 'Story publicado por 24 horas.');
-  } catch (e) { showError(e.message); }
-  finally { sendBtn.disabled = false; sendBtn.textContent = label; }
+    if (!uploadedMediaId && !media && !photos.length && !text) throw Error('Grave um vídeo, escolha da galeria ou escreva algo.');
+
+    setUploadUi(!!uploadedMediaId, { percent: 100, label: 'Publicando no Etnias…', busy: true });
+    if (mode === 'momento' || mode === 'post') {
+      await change({
+        action: 'publish',
+        text,
+        audience: 'public',
+        communityId: '',
+        ...(poster ? { poster } : {}),
+        ...(uploadedMediaId ? { uploadedMediaId } : { media: media && { name: media.name, data: media.data } }),
+        ...(photos.length ? { photos } : {}),
+        file: null,
+        location: ''
+      });
+    } else {
+      await change({
+        action: 'story_create',
+        text,
+        ...(uploadedMediaId ? { uploadedMediaId } : { media })
+      });
+    }
+    setUploadUi(false);
+    closeCreator();
+    toast(mode === 'momento' ? 'Momento publicado.' : mode === 'post' ? 'Publicado.' : 'Story publicado por 24 horas.');
+  } catch (e) {
+    setUploadUi(false);
+    if (e?.name === 'AbortError') toast('Envio cancelado.');
+    else showError(e.message || 'Não foi possível concluir o envio.');
+  } finally {
+    sendBtn.disabled = false;
+    sendBtn.textContent = label;
+  }
 });
-all('[data-cr-mode]', dlg).forEach(b => b.addEventListener('click', () => { if (b.dataset.crMode !== mode) { dlg.dataset.textMode = ''; setMode(b.dataset.crMode); } }));
+
+all('[data-cr-mode]', dlg).forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.crMode !== mode) { dlg.dataset.textMode = ''; setMode(b.dataset.crMode); }
+}));
 
 // ---------- live ----------
 function liveParts() {
@@ -204,7 +555,6 @@ function restoreLive() {
   for (const [node, marker] of moved.splice(0)) marker.replaceWith(node);
   if (!isLive()) { stopCamera(); L()?.liveUi('idle'); }
 }
-// Tocar em "Ao vivo" logo ao abrir a página: espera os dados chegarem antes de concluir se a live está ativa.
 async function stateReady(ms = 8000) { const end = Date.now() + ms; while (!S.state && Date.now() < end) await new Promise(r => setTimeout(r, 100)); return S.state; }
 async function openLiveCamera() {
   await stateReady();
@@ -233,13 +583,25 @@ function paintAudience() {
 // ---------- abrir e fechar ----------
 function closeCreator(force) {
   if (isLive() && !force) { if (!confirm('Encerrar a live?')) return; L().endLive(); return; }
-  stopRecording(); clearTimeout(recTimer);
+  if (uploadAbort) { try { uploadAbort.abort(); } catch {} uploadAbort = null; }
+  cancelRecording();
   if (moved.length) restoreLive();
-  closeCamera(); if (dlg.open) dlg.close();
+  closeCamera();
+  revokePreview();
+  setUploadUi(false);
+  if (dlg.open) dlg.close();
 }
 el('creator-close').addEventListener('click', () => closeCreator());
 dlg.addEventListener('cancel', e => { e.preventDefault(); closeCreator(); });
-dlg.addEventListener('close', () => { document.documentElement.classList.remove('sv-lock'); file = null; gallery = []; review.classList.remove('is-multi'); review.replaceChildren(); title.value = ''; });
+dlg.addEventListener('close', () => {
+  document.documentElement.classList.remove('sv-lock');
+  revokePreview();
+  file = null; fileInfo = null; gallery = [];
+  review.classList.remove('is-multi');
+  delete review.dataset.orient;
+  review.replaceChildren();
+  title.value = '';
+});
 function open(next = 'story') {
   if (isLive()) next = 'live';
   document.documentElement.classList.add('sv-lock');

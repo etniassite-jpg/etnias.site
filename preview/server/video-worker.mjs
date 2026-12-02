@@ -205,7 +205,8 @@ export async function processVideoJob(dataDir, mediaId) {
   } catch (err) {
     await unlink(tmpOutPath).catch(() => {});
     const message = String(err?.message || 'Falha no processamento do vídeo.').slice(0, 260);
-    if (job.attempts < MAX_RETRIES) {
+    const nonRetryable = err?.status === 400 || err?.status === 413;
+    if (!nonRetryable && job.attempts < MAX_RETRIES) {
       job.status = 'retry';
       job.nextAttemptAt = Date.now() + 3000 * job.attempts;
       job.error = message;

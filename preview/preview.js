@@ -1462,7 +1462,7 @@ function renderSettings(){
  const vids=card('MOMENTOS','Salvo na sua conta, vale em qualquer aparelho.');
  vids.append(
   radioGroup('set-autoplay','Reprodução automática no feed',[['off','Não ativar · tocar só quando eu clicar (recomendado)'],['on','Ativar · tocar automaticamente, sem som']],state.me.videoAutoplay==='on'?'on':'off',v=>{change({action:'video_prefs',autoplay:v}).then(()=>toast('Preferência do MOMENTOS salva.')).catch(e=>showError(e.message));}),
-  radioGroup('set-vquality','Qualidade preferida dos momentos',[['saver','Economia de dados (360p)'],['auto','Automático (recomendado)'],['hd','Alta qualidade (720p)']],state.me.videoQuality||'auto',v=>{change({action:'video_prefs',quality:v}).then(()=>toast('Qualidade do MOMENTOS salva.')).catch(e=>showError(e.message));})
+  radioGroup('set-vquality','Qualidade preferida dos momentos',[['saver','Economia de dados (360p)'],['auto','Automático (recomendado)'],['hd','Alta qualidade (1080p)']],state.me.videoQuality||'auto',v=>{change({action:'video_prefs',quality:v}).then(()=>toast('Qualidade do MOMENTOS salva.')).catch(e=>showError(e.message));})
  );
  const saver=card('Economia de dados','Preferência deste aparelho. Ajuda quando a internet é lenta ou o pacote de dados é pequeno.');
  saver.append(radioGroup('set-saver','Modo economia de dados',[['off','Normal'],['on','Economia de dados','Vídeos só carregam quando você toca, sem reprodução automática, e o Etnias consulta novidades com menos frequência.']],document.documentElement.dataset.saver==='on'?'on':'off',v=>{try{localStorage.setItem('opy-saver',v);}catch{}applyA11y();toast(v==='on'?'Economia de dados ligada.':'Economia de dados desligada.');}));
@@ -2973,22 +2973,130 @@ let cameraStream=null,storyMedia=null,storyRecorder=null,photoAttachments=[];
 let liveSession=null,liveMode='idle',liveViewer=null;
 // Estúdio, convidado e visualizador da live vivem em preview/live.js (carregado depois deste arquivo).
 function stopCamera(){if(liveSession)return;if(liveMode==='preview')liveUi('idle');if(storyRecorder){storyRecorder.onstop=null;if(storyRecorder.state==='recording')storyRecorder.stop();storyRecorder=null;$('#story-record')&&($('#story-record').textContent='Gravar');}cameraStream?.getTracks().forEach(track=>track.stop());cameraStream=null;all('video[data-live]').forEach(video=>{video.srcObject=null;});}
-async function startCamera(video,withAudio){if(liveSession&&video!==$('#live-preview'))throw Error('Encerre a live antes de usar a câmera em outro lugar.');stopCamera();if(!navigator.mediaDevices?.getUserMedia)throw Error('Este navegador não abre a câmera. Use a galeria.');const angle=Number(screen.orientation?.angle||0);const isLandscape=angle===90||angle===270||(window.innerWidth>window.innerHeight&&window.innerWidth<1024);const picture={facingMode:cameraFacing,width:{ideal:isLandscape?1920:1080},height:{ideal:isLandscape?1080:1920}};const fallbackPic={facingMode:cameraFacing};try{cameraStream=await navigator.mediaDevices.getUserMedia(withAudio?{video:picture,audio:true}:{video:picture});}catch(error){if(error.name==='NotAllowedError'||error.name==='NotFoundError')throw Error('Não foi possível abrir a câmera. Permita o acesso ou use a galeria.');try{cameraStream=await navigator.mediaDevices.getUserMedia(withAudio?{video:fallbackPic,audio:true}:{video:fallbackPic});}catch{cameraStream=await navigator.mediaDevices.getUserMedia({video:fallbackPic});}}video.srcObject=cameraStream;video.muted=true;try{await video.play();}catch(error){if(video.srcObject!==cameraStream)return;throw error;}}
+async function startCamera(video,withAudio){
+ if(liveSession&&video!==$('#live-preview'))throw Error('Encerre a live antes de usar a câmera em outro lugar.');
+ stopCamera();
+ if(!navigator.mediaDevices?.getUserMedia)throw Error('Este navegador não abre a câmera. Use a galeria ou a câmera nativa.');
+ const orientType=String(screen.orientation?.type||'');
+ const angle=Number(screen.orientation?.angle||0);
+ const isLandscape=orientType.startsWith('landscape')||angle===90||angle===270||(window.innerWidth>window.innerHeight&&window.innerWidth<1024);
+ const idealW=isLandscape?1920:1080,idealH=isLandscape?1080:1920;
+ const audioOpt=withAudio?{echoCancellation:true,noiseSuppression:true,autoGainControl:true}:false;
+ const attempts=[
+  {video:{facingMode:{exact:cameraFacing},width:{ideal:idealW},height:{ideal:idealH},frameRate:{ideal:30,max:60}},audio:audioOpt},
+  {video:{facingMode:{ideal:cameraFacing},width:{ideal:idealW},height:{ideal:idealH},frameRate:{ideal:30,max:60}},audio:audioOpt}
+ ];
+ // Em aparelhos com várias lentes (ex.: Galaxy S24 Ultra) onde facingMode não alterna, tenta pelo deviceId da câmera.
+ try{
+  const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId);
+  if(devices.length>1){
+   const wantFront=cameraFacing==='user';
+   const match=devices.find(d=>wantFront?/front|user|selfie|facetime/i.test(d.label):/back|rear|environment|traseir/i.test(d.label));
+   if(match)attempts.push({video:{deviceId:{exact:match.deviceId},width:{ideal:idealW},height:{ideal:idealH}},audio:audioOpt});
+  }
+ }catch{}
+ attempts.push({video:{facingMode:cameraFacing},audio:audioOpt});
+ if(withAudio)attempts.push({video:{facingMode:cameraFacing},audio:false});
+ attempts.push({video:true,audio:audioOpt});
+ if(withAudio)attempts.push({video:true,audio:false});
+ let lastErr=null;
+ for(const constraints of attempts){
+  try{
+   cameraStream=await navigator.mediaDevices.getUserMedia(constraints);
+   break;
+  }catch(err){
+   lastErr=err;
+   if(err.name==='NotAllowedError'||err.name==='PermissionDeniedError')throw Error('Permissão de câmera/microfone negada. Libere o acesso nas configurações do navegador ou use a galeria.');
+  }
+ }
+ if(!cameraStream)throw Error(lastErr?.name==='NotFoundError'?'Nenhuma câmera encontrada neste aparelho. Use a galeria.':'Não foi possível abrir a câmera. Permita o acesso ou use a galeria.');
+ const vTrack=cameraStream.getVideoTracks()[0];
+ const actualFacing=vTrack?.getSettings?.().facingMode;
+ if(actualFacing==='user'||actualFacing==='environment')cameraFacing=actualFacing;
+ video.setAttribute('playsinline','');video.playsInline=true;video.muted=true;video.srcObject=cameraStream;
+ try{await video.play();}catch(error){if(video.srcObject!==cameraStream)return;throw error;}
+}
 function snapPhoto(video){const canvas=document.createElement('canvas');const width=video.videoWidth||720,height=video.videoHeight||1280,scale=Math.min(1,1280/Math.max(width,height));canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(new File([blob],'foto.jpg',{type:'image/jpeg'})):reject(Error('Não foi possível guardar a foto.')),'image/jpeg',0.82));}
-function recorderMime(){const types=['video/webm;codecs=vp8,opus','video/webm','video/mp4'];return types.find(type=>window.MediaRecorder&&MediaRecorder.isTypeSupported(type))||'';}
+function recorderMime(){
+ if(!window.MediaRecorder)return '';
+ const types=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm;codecs=h264,opus','video/webm'];
+ return types.find(type=>{try{return MediaRecorder.isTypeSupported(type);}catch{return false;}})||'';
+}
+function createVideoRecorder(stream,opts={}){
+ if(!window.MediaRecorder)throw Error('Este navegador não suporta gravação de vídeo pela câmera. Use a câmera nativa ou a galeria.');
+ const mime=recorderMime();
+ const candidates=[];
+ if(mime&&opts.videoBitsPerSecond)candidates.push({mimeType:mime,videoBitsPerSecond:opts.videoBitsPerSecond,audioBitsPerSecond:opts.audioBitsPerSecond||128000});
+ if(mime)candidates.push({mimeType:mime});
+ candidates.push({});
+ let lastErr=null;
+ for(const cfg of candidates){
+  try{return {recorder:new MediaRecorder(stream,cfg),mime:cfg.mimeType||mime||''};}catch(e){lastErr=e;}
+ }
+ throw lastErr||Error('Não foi possível iniciar a gravação neste aparelho.');
+}
+function isVideoFile(file){
+ if(!file)return false;
+ if(/^video\//i.test(file.type||''))return true;
+ return /\.(mp4|mov|m4v|webm|mkv|3gp|3g2|avi|ts|mts|m2ts|ogv|mpeg|mpg|flv|hevc)$/i.test(file.name||'');
+}
 function setStoryModePill(mode){all('[data-story-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.storyMode===mode)));}
 function showStoryStep(step){$('#story-camera').hidden=step!=='camera';$('#story-draft').hidden=step==='camera';$('#story-form').hidden=false;}
-function clearStoryMedia(){storyMedia=null;if($('#story-media'))$('#story-media').value='';$('#story-draft-media')?.replaceChildren();paintSlot('story-media-slot',null);$('#story-status').textContent='';}
+function clearStoryMedia(){if(storyMedia?.previewUrl)try{URL.revokeObjectURL(storyMedia.previewUrl);}catch{}storyMedia=null;if($('#story-media'))$('#story-media').value='';$('#story-draft-media')?.replaceChildren();paintSlot('story-media-slot',null);$('#story-status').textContent='';}
 function openStorySheet(){stopCamera();clearStoryMedia();$('#story-text').value='';setStoryModePill('write');showStoryStep('draft');$('#story-text').focus();}
-async function stageStory(file){storyMedia=await readSlot(file);stopCamera();const box=$('#story-draft-media');box.replaceChildren();if(file){const preview=document.createElement(file.type.startsWith('video/')?'video':'img');preview.src=URL.createObjectURL(file);if(preview.tagName==='VIDEO'){preview.controls=true;preview.playsInline=true;preview.muted=true;preview.play().catch(()=>{});}else preview.alt='Prévia do story';box.append(preview);}paintSlot('story-media-slot',storyMedia,'Remover arquivo',clearStoryMedia);showStoryStep('draft');$('#story-text').focus();}
+async function stageStory(file){
+ const isVid=isVideoFile(file);
+ storyMedia=(isVid&&window.OpyUploader)?{name:file.name||'story.mp4',file,bytes:file.size,chunked:true,previewUrl:URL.createObjectURL(file)}:(await readSlot(file));
+ stopCamera();
+ const box=$('#story-draft-media');box.replaceChildren();
+ if(file){
+  const preview=document.createElement(isVid?'video':'img');
+  preview.src=storyMedia.previewUrl||URL.createObjectURL(file);
+  if(preview.tagName==='VIDEO'){preview.controls=true;preview.playsInline=true;preview.muted=true;preview.play().catch(()=>{});}
+  else preview.alt='Prévia do story';
+  box.append(preview);
+ }
+ paintSlot('story-media-slot',storyMedia,'Remover arquivo',clearStoryMedia);
+ showStoryStep('draft');$('#story-text').focus();
+}
 $('#story-modes')?.addEventListener('click',async event=>{const mode=event.target.closest('[data-story-mode]')?.dataset.storyMode;if(!mode)return;$('#story-status').textContent='';setStoryModePill(mode);if(mode==='write'){stopCamera();showStoryStep('draft');$('#story-text').focus();return;}if(mode==='gallery'){$('#story-media').click();return;}cameraMode=mode;showStoryStep('camera');$('#story-shutter').hidden=mode!=='photo';$('#story-record').hidden=mode!=='film';$('#story-record').textContent='Gravar';try{await startCamera($('#story-preview'),mode==='film');}catch(error){$('#story-status').textContent=error.message;setStoryModePill('write');showStoryStep('draft');}});
 $('#story-flip')?.addEventListener('click',async()=>{cameraFacing=cameraFacing==='environment'?'user':'environment';try{await startCamera($('#story-preview'),cameraMode==='film');}catch(error){$('#story-status').textContent=error.message;}});
 $('#story-shutter')?.addEventListener('click',async()=>{try{await stageStory(await snapPhoto($('#story-preview')));}catch(error){$('#story-status').textContent=error.message;}});
-$('#story-record')?.addEventListener('click',()=>{if(storyRecorder&&storyRecorder.state==='recording'){storyRecorder.stop();return;}const mime=recorderMime();if(!mime||!cameraStream){$('#story-status').textContent='Este navegador não filma pela câmera. Use a galeria.';return;}const parts=[];storyRecorder=new MediaRecorder(cameraStream,{mimeType:mime});storyRecorder.ondataavailable=event=>{if(event.data.size)parts.push(event.data);};storyRecorder.onstop=async()=>{const type=mime.startsWith('video/mp4')?'video/mp4':'video/webm';storyRecorder=null;$('#story-record').textContent='Gravar';try{await stageStory(new File([new Blob(parts,{type})],type==='video/mp4'?'filme.mp4':'filme.webm',{type}));}catch(error){$('#story-status').textContent=error.message;showStoryStep('draft');}};storyRecorder.start(250);$('#story-record').textContent='Parar';const watch=setInterval(()=>{if(parts.reduce((total,part)=>total+part.size,0)>1700000&&storyRecorder?.state==='recording')storyRecorder.stop();},300);storyRecorder.addEventListener('stop',()=>clearInterval(watch),{once:true});});
-$('#story-media')?.addEventListener('change',async()=>{const file=$('#story-media').files[0];if(!file)return;try{if(!/^(image\/(png|jpeg|gif|webp)|video\/(mp4|webm))$/.test(file.type)&&!/\.(png|jpe?g|gif|webp|mp4|webm)$/i.test(file.name))throw Error('Escolha uma foto ou um vídeo.');await stageStory(file);}catch(error){$('#story-status').textContent=error.message;}});
+$('#story-record')?.addEventListener('click',()=>{
+ if(storyRecorder&&storyRecorder.state==='recording'){storyRecorder.stop();return;}
+ if(!cameraStream){$('#story-status').textContent='Abra a câmera antes de gravar ou use a galeria.';return;}
+ let recObj;
+ try{recObj=createVideoRecorder(cameraStream,{videoBitsPerSecond:3_500_000,audioBitsPerSecond:128_000});}
+ catch(err){$('#story-status').textContent=err.message;return;}
+ const parts=[];storyRecorder=recObj.recorder;const mime=recObj.mime;
+ storyRecorder.ondataavailable=event=>{if(event.data.size)parts.push(event.data);};
+ storyRecorder.onstop=async()=>{
+  const type=mime.startsWith('video/mp4')?'video/mp4':'video/webm';
+  storyRecorder=null;$('#story-record').textContent='Gravar';
+  try{await stageStory(new File([new Blob(parts,{type})],type==='video/mp4'?'filme.mp4':'filme.webm',{type}));}
+  catch(error){$('#story-status').textContent=error.message;showStoryStep('draft');}
+ };
+ storyRecorder.start(250);$('#story-record').textContent='Parar';
+ const maxMs=Math.min(maxVideoSecNow(),60)*1000;
+ const stopT=setTimeout(()=>{if(storyRecorder?.state==='recording')storyRecorder.stop();},maxMs);
+ storyRecorder.addEventListener('stop',()=>clearTimeout(stopT),{once:true});
+});
+$('#story-media')?.addEventListener('change',async()=>{const file=$('#story-media').files[0];if(!file)return;try{if(!/^image\/(png|jpeg|gif|webp)$/i.test(file.type)&&!/\.(png|jpe?g|gif|webp)$/i.test(file.name)&&!isVideoFile(file))throw Error('Escolha uma foto ou um vídeo.');await stageStory(file);}catch(error){$('#story-status').textContent=error.message;}});
 $('#story-camera-back')?.addEventListener('click',()=>{stopCamera();setStoryModePill('write');showStoryStep('draft');});
 $('#story-cancel')?.addEventListener('click',()=>{stopCamera();clearStoryMedia();$('#story-form').hidden=true;});
-$('#story-form')?.addEventListener('submit',async event=>{event.preventDefault();const submit=$('[type=submit]',event.target);submit.disabled=true;try{await change({action:'story_create',text:$('#story-text').value,media:storyMedia});stopCamera();clearStoryMedia();$('#story-text').value='';$('#story-form').hidden=true;$('.story-create')?.focus();}catch(error){$('#story-status').textContent=error.message;}finally{submit.disabled=false;}});
+$('#story-form')?.addEventListener('submit',async event=>{
+ event.preventDefault();const submit=$('[type=submit]',event.target);submit.disabled=true;
+ try{
+  let uploadedMediaId='';
+  if(storyMedia?.chunked&&storyMedia.file&&window.OpyUploader){
+   const upRes=await window.OpyUploader.uploadFile(storyMedia.file,{kind:'video',context:'story',chunkSize:state?.mediaLimits?.chunkSizeBytes,waitForReady:true,onProgress:p=>{if($('#story-status'))$('#story-status').textContent=p.label||('Enviando… '+(p.percent||0)+'%');}});
+   uploadedMediaId=upRes.mediaId;
+  }
+  await change({action:'story_create',text:$('#story-text').value,...(uploadedMediaId?{uploadedMediaId}:{media:storyMedia})});
+  stopCamera();clearStoryMedia();$('#story-text').value='';$('#story-form').hidden=true;$('.story-create')?.focus();
+ }catch(error){$('#story-status').textContent=error.message;}
+ finally{submit.disabled=false;}
+});
 const commWs=$('#communities-workspace');
 if(commWs&&!window.OpyCommunities){
  $('#communities-search',commWs)?.addEventListener('input',e=>{communitySearch=e.target.value;renderCommunities();});
@@ -3369,7 +3477,7 @@ if(publisher){
  $('#compose-story-open')?.addEventListener('click',()=>{closeComposerDialog();if(window.OpyCreator){window.OpyCreator.open('story');return;}openStorySheet();$('#story-form')?.scrollIntoView({behavior:'smooth',block:'nearest'});});
  if($('#publisher-photo'))$('#publisher-photo').onchange=async()=>{const input=$('#publisher-photo');const files=[...input.files];input.value='';if(!files.length)return;busy=true;try{if(photoAttachments.length+files.length>MAX_PHOTOS)throw Error('Escolha até '+MAX_PHOTOS+' fotos por publicação.');for(const f of files){const next=await readSlot(f,photoAttachments.length+files.length>1?900*1024:1.5*1024*1024);if(!/^data:image\/(png|jpeg|jpg|gif|webp);/.test(next.data))throw Error('A imagem precisa ser PNG, JPG, GIF ou WebP.');if(photoAttachments.reduce((t,p)=>t+p.bytes,0)+next.bytes>MAX_PHOTOS_BYTES)throw Error('As fotos passaram de 13 MB juntas. Tire alguma ou escolha fotos menores.');photoAttachments.push(next);}}catch(e){showError(e.message);}finally{busy=false;paintPhotos();}};
  let customVideoPoster='', activeVideoAbort=null;
- const takeVideo=async input=>{busy=true;try{const file=input.files[0];if(!file)return;const vs=$('#video-status');vs.classList.remove('is-error');const limMb=maxVideoMbNow(),limSec=maxVideoSecNow();if(file.size>limMb*1024*1024)throw Error('Este vídeo tem '+(file.size/1048576).toFixed(0)+' MB. O limite é de '+(limMb>=1024?(limMb/1024).toFixed(limMb%1024?1:0)+' GB':limMb+' MB')+'.');if(!/^video\//i.test(file.type)&&!/\.(mp4|mov|m4v|webm|mkv|3gp)$/i.test(file.name||''))throw Error('Formato não suportado. Use MP4, MOV, WebM ou MKV (H.264, H.265/HEVC ou AV1).');const info=await inspectVideo(file);if(info.duration&&info.duration>limSec+1)throw Error('Este vídeo tem '+clipClock(info.duration)+'. O limite é de '+Math.round(limSec/60)+' minutos.');const next=window.OpyUploader?{name:file.name,file,bytes:file.size,chunked:true,poster:customVideoPoster||info.poster,previewUrl:URL.createObjectURL(file)}:(await readSlot(file));if(!next)return;if(!next.chunked&&!/^data:video\/(mp4|webm);/.test(next.data))throw Error('O arquivo precisa ser MP4, MOV ou WebM.');if(!next.chunked)next.poster=customVideoPoster||info.poster;const replaced=!!videoAttachment;if(videoAttachment?.previewUrl)try{URL.revokeObjectURL(videoAttachment.previewUrl);}catch{}videoAttachment=next;paintSlot('video-slot',next,'Remover vídeo',()=>{if(activeVideoAbort){try{activeVideoAbort.abort();}catch{}activeVideoAbort=null;}if(videoAttachment?.previewUrl)try{URL.revokeObjectURL(videoAttachment.previewUrl);}catch{}videoAttachment=null;customVideoPoster='';$('#publisher-video').value='';$('#publisher-video-camera').value='';if($('#publisher-video-cover'))$('#publisher-video-cover').value='';if($('#video-cover-status')){$('#video-cover-status').textContent='';$('#video-cover-status').hidden=true;}$('#video-status').textContent='';$('#video-status').hidden=true;syncComposerUi();});const videoStatus=$('#video-status');videoStatus.hidden=false;const szTxt=window.OpyUploader?window.OpyUploader.fmtSize(file.size):(file.size/1048576).toFixed(1)+' MB';const orientTxt=info.orientation==='portrait'?` · Em pé (${info.width}×${info.height})`:info.orientation==='landscape'?` · Horizontal (${info.width}×${info.height})`:'';videoStatus.textContent=(replaced?'Vídeo anterior trocado. ':'Vídeo pronto: ')+szTxt+(info.duration?' · '+clipClock(info.duration):'')+orientTxt+' (otimização automática mantendo orientação).';if(postBgColor)publisher._applyBg?.('');syncComposerUi();}catch(e){showError(e.message);const vs=$('#video-status');if(vs){vs.hidden=false;vs.classList.add('is-error');vs.textContent=e.message;}}finally{input.value='';busy=false;}};
+ const takeVideo=async input=>{busy=true;try{const file=input.files[0];if(!file)return;const vs=$('#video-status');vs.classList.remove('is-error');const limMb=maxVideoMbNow(),limSec=Math.min(maxVideoSecNow(),240);if(file.size>limMb*1024*1024)throw Error('Este vídeo tem '+(file.size/1048576).toFixed(0)+' MB. O limite é de '+(limMb>=1024?(limMb/1024).toFixed(limMb%1024?1:0)+' GB':limMb+' MB')+'.');const badExt=/\.(pdf|txt|docx?|xlsx?|pptx?|zip|rar|exe|msi|apk|html?|js|css|json|svg|png|jpe?g|gif|webp|mp3|wav|ogg)$/i.test(file.name||'');if(badExt||(!isVideoFile(file)&&file.type&&file.type!=='application/octet-stream'))throw Error('Formato não suportado. Use MP4, MOV, WebM, MKV ou vídeos gravados no celular.');const info=await inspectVideo(file);if(info.duration&&info.duration>limSec+1)throw Error('Este vídeo tem '+clipClock(info.duration)+'. O limite do Momentos é de '+Math.round(limSec/60)+' minutos.');const next=window.OpyUploader?{name:file.name||'momento.mp4',file,bytes:file.size,chunked:true,orientation:info.orientation,poster:customVideoPoster||info.poster,previewUrl:URL.createObjectURL(file)}:(await readSlot(file));if(!next)return;if(!next.chunked&&!/^data:video\/(mp4|webm);/.test(next.data))throw Error('O arquivo precisa ser MP4, MOV ou WebM.');if(!next.chunked)next.poster=customVideoPoster||info.poster;const replaced=!!videoAttachment;if(videoAttachment?.previewUrl)try{URL.revokeObjectURL(videoAttachment.previewUrl);}catch{}videoAttachment=next;paintSlot('video-slot',next,'Remover vídeo',()=>{if(activeVideoAbort){try{activeVideoAbort.abort();}catch{}activeVideoAbort=null;}if(videoAttachment?.previewUrl)try{URL.revokeObjectURL(videoAttachment.previewUrl);}catch{}videoAttachment=null;customVideoPoster='';$('#publisher-video').value='';$('#publisher-video-camera').value='';if($('#publisher-video-cover'))$('#publisher-video-cover').value='';if($('#video-cover-status')){$('#video-cover-status').textContent='';$('#video-cover-status').hidden=true;}$('#video-status').textContent='';$('#video-status').hidden=true;syncComposerUi();});const slotVid=$('#video-slot video');if(slotVid&&info.orientation)slotVid.dataset.orient=info.orientation;const videoStatus=$('#video-status');videoStatus.hidden=false;const szTxt=window.OpyUploader?window.OpyUploader.fmtSize(file.size):(file.size/1048576).toFixed(1)+' MB';const orientTxt=info.orientation==='portrait'?` · Vertical 9:16 (${info.width}×${info.height})`:info.orientation==='landscape'?` · Horizontal 16:9 (${info.width}×${info.height})`:'';videoStatus.textContent=(replaced?'Vídeo anterior trocado. ':'Vídeo pronto: ')+szTxt+(info.duration?' · '+clipClock(info.duration):'')+orientTxt+' · otimização automática para até 1080p.';if(postBgColor)publisher._applyBg?.('');syncComposerUi();}catch(e){showError(e.message);const vs=$('#video-status');if(vs){vs.hidden=false;vs.classList.add('is-error');vs.textContent=e.message;}}finally{input.value='';busy=false;}};
  $('#publisher-video').onchange=()=>takeVideo($('#publisher-video'));
  $('#publisher-video-camera').onchange=()=>takeVideo($('#publisher-video-camera'));
  $('#choose-video-cover')?.addEventListener('click',()=>$('#publisher-video-cover')?.click());
@@ -3402,8 +3510,10 @@ document.addEventListener('opy:attach-emoji',async e=>{
  $('#choose-photo')?.addEventListener('click',()=>$('#publisher-photo')?.click());
  $('#choose-photo-camera')?.addEventListener('click',()=>$('#compose-camera-open')?.click());
  $('#choose-video').onclick=()=>$('#publisher-video').click();
- $('#record-video').onclick=()=>$('#publisher-video-camera').click();
- $('#compose-camera-open').onclick=async()=>{$('#compose-camera-status').textContent='';$('#compose-camera').hidden=false;try{await startCamera($('#compose-preview'),false);}catch(error){$('#compose-camera-status').textContent=error.message;stopCamera();}};
+ $('#record-video').onclick=()=>{if(window.OpyCreator){closeComposerDialog();window.OpyCreator.open('momento');return;}$('#publisher-video-camera').click();};
+ $('#record-video-native')?.addEventListener('click',()=>$('#publisher-video-camera').click());
+ $('#compose-camera-open').onclick=async()=>{$('#compose-camera-status').textContent='';$('#compose-camera').hidden=false;try{await startCamera($('#compose-preview'),false);$('#compose-preview')?.classList.toggle('is-mirror',cameraFacing==='user');}catch(error){$('#compose-camera-status').textContent=error.message;stopCamera();}};
+ $('#compose-camera-flip')?.addEventListener('click',async()=>{cameraFacing=cameraFacing==='environment'?'user':'environment';$('#compose-camera-status').textContent='';try{await startCamera($('#compose-preview'),false);$('#compose-preview')?.classList.toggle('is-mirror',cameraFacing==='user');}catch(error){$('#compose-camera-status').textContent=error.message;}});
  $('#compose-camera-close').onclick=()=>{stopCamera();$('#compose-camera').hidden=true;};
  $('#compose-shutter').onclick=async()=>{try{const file=await snapPhoto($('#compose-preview'));if(photoAttachments.length>=MAX_PHOTOS)throw Error('Escolha até '+MAX_PHOTOS+' fotos por publicação.');photoAttachments.push(await readSlot(file,photoAttachments.length?900*1024:undefined));stopCamera();$('#compose-camera').hidden=true;selectFormat('text');paintPhotos();}catch(error){$('#compose-camera-status').textContent=error.message;}};
  $('#choose-file').onclick=()=>$('#publisher-document').click();
@@ -3438,6 +3548,7 @@ document.addEventListener('opy:attach-emoji',async e=>{
     try{
      const upRes=await window.OpyUploader.uploadFile(videoAttachment.file,{
       kind:'video',
+      context:'momentos',
       chunkSize:state?.mediaLimits?.chunkSizeBytes,
       waitForReady:true,
       signal:activeVideoAbort.signal,
@@ -3754,7 +3865,7 @@ labelBottomBar();
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',swapRecursosIcon,{once:true});
  else swapRecursosIcon();
 })();
-window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError,emptyState,youtubeCard,linkified,openLightbox,avatarNode,openProfile,plural,startCamera,stopCamera,render:()=>render(),refresh:()=>refresh(),isSeen:id=>seenStories.has(id),markSeen:id=>markStorySeen(id),snapPhoto,shrinkPhoto,recorderMime,readSlot,verifiedBadge,
+window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError,emptyState,youtubeCard,linkified,openLightbox,avatarNode,openProfile,plural,startCamera,stopCamera,render:()=>render(),refresh:()=>refresh(),isSeen:id=>seenStories.has(id),markSeen:id=>markStorySeen(id),snapPhoto,shrinkPhoto,recorderMime,createVideoRecorder,isVideoFile,inspectVideo,clipClock,maxVideoMbNow,maxVideoSecNow,readSlot,verifiedBadge,
  get state(){return state;},get cameraStream(){return cameraStream;},get cameraFacing(){return cameraFacing;},set cameraFacing(v){cameraFacing=v;},
  get liveSession(){return liveSession;},set liveSession(v){liveSession=v;},get liveMode(){return liveMode;},set liveMode(v){liveMode=v;},get liveViewer(){return liveViewer;},set liveViewer(v){liveViewer=v;}};
 })();

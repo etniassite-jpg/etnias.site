@@ -1352,7 +1352,9 @@ html.sv-lock,html.sv-lock body{overflow:hidden;overscroll-behavior:none}
 #opy-creator:not([open]){display:none}
 .cr-stage{position:absolute;left:0;right:0;top:env(safe-area-inset-top);bottom:calc(64px + env(safe-area-inset-bottom));overflow:hidden;border-radius:0 0 22px 22px;background:#1b1b1b}
 .cr-stage video,.cr-review img,.cr-review video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#creator-preview.is-mirror{transform:scaleX(-1)}
+#creator-preview{transform:scaleX(var(--cr-mx,1)) scale(var(--cr-z,1));transform-origin:center center;transition:transform .12s ease-out;touch-action:none}
+#creator-preview.is-mirror{transform:scaleX(var(--cr-mx,-1)) scale(var(--cr-z,1))}
+#creator-preview.is-wide{object-fit:contain;background:#000}
 .cr-review{position:absolute;inset:0;display:none;background:#000}
 .cr-review:not(:empty){display:block}
 .cr-live-slot{position:absolute;inset:0;display:none}
@@ -1398,6 +1400,13 @@ html.sv-lock,html.sv-lock body{overflow:hidden;overscroll-behavior:none}
 .cr-rec-dot{width:9px;height:9px;border-radius:50%;background:#e01e1e;animation:cr-blink 1s infinite}
 @keyframes cr-blink{50%{opacity:.25}}
 .cr-rec-cancel{border:0;border-radius:999px;padding:4px 10px;background:rgba(255,255,255,.18);color:#fff;font:600 12px/1 inherit;cursor:pointer}
+.cr-zoom-bar{position:absolute;left:50%;bottom:calc(64px + 166px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;display:none;align-items:center;gap:4px;padding:4px 6px;border-radius:999px;background:rgba(0,0,0,.62);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.22);max-width:94%}
+#opy-creator[data-step=camera]:not([data-mode=live]) .cr-zoom-bar{display:inline-flex}
+#opy-creator.is-recording .cr-zoom-bar{bottom:calc(64px + 124px + env(safe-area-inset-bottom))}
+.cr-zoom-btn{min-width:34px;min-height:32px;padding:0 9px;border:0;border-radius:999px;background:transparent;color:#fff;font:700 13px/1 inherit;cursor:pointer;white-space:nowrap}
+.cr-zoom-btn:disabled{opacity:.38;cursor:default}
+.cr-zoom-btn.is-preset[aria-pressed=true]{background:rgba(255,255,255,.92);color:#111}
+.cr-zoom-val{padding:0 6px;color:rgba(255,255,255,.85);font:600 11.5px/1 inherit;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cr-momento-bar{position:absolute;left:12px;right:12px;bottom:calc(64px + 122px + env(safe-area-inset-bottom));z-index:5;display:none;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
 #opy-creator[data-mode=momento][data-step=camera] .cr-momento-bar{display:flex}
 #opy-creator.is-recording .cr-momento-bar{display:none}

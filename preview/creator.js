@@ -16,12 +16,15 @@ const shutter = el('creator-shutter'), sendBtn = el('creator-send'), caption = e
 const textArea = el('creator-text'), status = el('creator-status');
 const recHud = el('creator-rec-hud'), recClockEl = el('creator-rec-clock'), recCancelBtn = el('creator-rec-cancel');
 const recStyleBtn = el('creator-rec-style'), nativeCamBtn = el('creator-native-cam'), nativeFileInp = el('creator-native-file');
+const zoomBar = el('creator-zoom-bar'), zoomOutBtn = el('creator-zoom-out'), zoomInBtn = el('creator-zoom-in');
+const zoomWideBtn = el('creator-zoom-wide'), zoom1xBtn = el('creator-zoom-1x'), zoom2xBtn = el('creator-zoom-2x'), zoomValEl = el('creator-zoom-val');
 const reviewMeta = el('creator-review-meta');
 const uploadBox = el('creator-upload'), uploadBar = el('creator-upload-bar'), uploadLabel = el('creator-upload-label'), uploadCancelBtn = el('creator-upload-cancel');
 
 let mode = 'story', step = 'camera', file = null, fileInfo = null, previewObjectUrl = '';
 let gallery = [], recorder = null, recTimer = 0, recTick = 0, recStartAt = 0, recCancelled = false;
 let holdTimer = 0, pressAt = 0, recStyle = 'tap', uploadAbort = null;
+let zoomState = { supported: false, min: 1, max: 3, step: 0.2, value: 1, wideFit: true };
 const moved = [];
 
 const say = t => { if (status) status.textContent = t; };
@@ -80,6 +83,125 @@ function setUploadUi(visible, { percent = 0, label = '', busy = false } = {}) {
   if (uploadLabel) uploadLabel.textContent = label || '';
 }
 
+// ---------- zoom da câmera ----------
+function paintZoomUi() {
+  const mx = S.cameraFacing === 'user' ? -1 : 1;
+  const visualScale = zoomState.supported ? 1 : Math.max(1, zoomState.value);
+  video.style.setProperty('--cr-mx', String(mx));
+  video.style.setProperty('--cr-z', String(visualScale));
+  video.classList.toggle('is-mirror', S.cameraFacing === 'user');
+  video.classList.toggle('is-wide', !!zoomState.wideFit);
+
+  if (!zoomBar) return;
+  const hasUltraWide = zoomState.supported && zoomState.min < 0.95;
+  if (zoomWideBtn) {
+    zoomWideBtn.textContent = hasUltraWide ? `${Number(zoomState.min.toFixed(1))}×` : 'Afastar';
+    const wideActive = hasUltraWide ? zoomState.value <= zoomState.min + 0.08 : (zoomState.wideFit && zoomState.value <= zoomState.min + 0.08);
+    zoomWideBtn.setAttribute('aria-pressed', String(wideActive));
+  }
+  if (zoom1xBtn) {
+    const oneActive = !zoomWideBtn || zoomWideBtn.getAttribute('aria-pressed') !== 'true';
+    zoom1xBtn.setAttribute('aria-pressed', String(oneActive && Math.abs(zoomState.value - 1) < 0.2));
+  }
+  if (zoom2xBtn) {
+    zoom2xBtn.hidden = zoomState.max < 1.8;
+    zoom2xBtn.setAttribute('aria-pressed', String(zoomState.value >= 1.8));
+  }
+  if (zoomValEl) {
+    zoomValEl.textContent = zoomState.wideFit && !hasUltraWide && zoomState.value <= 1.05
+      ? 'Amplo'
+      : `${zoomState.value.toFixed(1)}×`;
+  }
+  if (zoomOutBtn) zoomOutBtn.disabled = zoomState.value <= zoomState.min + 0.02 && zoomState.wideFit;
+  if (zoomInBtn) zoomInBtn.disabled = zoomState.value >= zoomState.max - 0.02;
+}
+
+async function applyZoom(nextVal, { wideFit } = {}) {
+  const clamped = Math.max(zoomState.min, Math.min(zoomState.max, Number(nextVal) || zoomState.min));
+  if (zoomState.supported && S.setCameraZoom) {
+    const res = await S.setCameraZoom(clamped);
+    zoomState.value = res.value;
+  } else {
+    zoomState.value = clamped;
+  }
+  if (typeof wideFit === 'boolean') zoomState.wideFit = wideFit;
+  else if (zoomState.value > 1.08) zoomState.wideFit = false;
+  paintZoomUi();
+}
+
+function syncCameraZoom() {
+  const info = S.getCameraZoomInfo ? S.getCameraZoomInfo() : { supported: false, min: 1, max: 3, step: 0.2, value: 1 };
+  zoomState = {
+    supported: !!info.supported,
+    min: info.supported ? info.min : 1,
+    max: info.max || 3,
+    step: info.step || 0.2,
+    value: info.supported ? info.value : 1,
+    // Inicia sempre com enquadramento aberto ("contain") para evitar que a câmera pareça exageradamente aproximada.
+    wideFit: true
+  };
+  paintZoomUi();
+}
+
+zoomOutBtn?.addEventListener('click', () => {
+  const delta = Math.max(zoomState.step, zoomState.value > 2 ? 0.5 : 0.25);
+  if (zoomState.value <= zoomState.min + 0.05) {
+    zoomState.wideFit = true;
+    paintZoomUi();
+    return;
+  }
+  const next = Math.max(zoomState.min, zoomState.value - delta);
+  applyZoom(next, { wideFit: next <= 1.05 });
+});
+zoomInBtn?.addEventListener('click', () => {
+  const delta = Math.max(zoomState.step, zoomState.value >= 2 ? 0.5 : 0.25);
+  if (zoomState.wideFit && zoomState.value <= 1.02 && !(zoomState.supported && zoomState.min < 0.95)) {
+    // Primeiro toque em "+" sai do modo amplo (contain) para preenchimento 1× antes de dar zoom extra.
+    applyZoom(Math.min(zoomState.max, Math.max(1, zoomState.value)), { wideFit: false });
+    return;
+  }
+  applyZoom(Math.min(zoomState.max, zoomState.value + delta), { wideFit: false });
+});
+zoomWideBtn?.addEventListener('click', () => {
+  applyZoom(zoomState.min, { wideFit: true });
+});
+zoom1xBtn?.addEventListener('click', () => {
+  applyZoom(Math.max(zoomState.min, Math.min(1, zoomState.max)), { wideFit: false });
+});
+zoom2xBtn?.addEventListener('click', () => {
+  applyZoom(Math.min(zoomState.max, 2), { wideFit: false });
+});
+
+// Gesto de pinça com dois dedos direto na prévia da câmera para dar/retirar zoom suavemente.
+(() => {
+  const pts = new Map();
+  let startDist = 0, startZoom = 1, pinching = false;
+  const dist = () => {
+    const p = [...pts.values()];
+    return p.length >= 2 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0;
+  };
+  video.addEventListener('pointerdown', e => {
+    if (step !== 'camera') return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      pinching = true;
+      startDist = Math.max(10, dist());
+      startZoom = zoomState.value;
+    }
+  });
+  video.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!pinching || pts.size < 2) return;
+    const ratio = dist() / startDist;
+    const target = startZoom * ratio;
+    applyZoom(target, { wideFit: target <= zoomState.min + 0.05 });
+  });
+  const endPtr = e => { pts.delete(e.pointerId); if (pts.size < 2) pinching = false; };
+  video.addEventListener('pointerup', endPtr);
+  video.addEventListener('pointercancel', endPtr);
+})();
+
 // ---------- câmera ----------
 async function openCamera() {
   msg.hidden = true;
@@ -91,7 +213,7 @@ async function openCamera() {
       msg.hidden = false;
     }
   }
-  video.classList.toggle('is-mirror', S.cameraFacing === 'user');
+  syncCameraZoom();
   paintFlipLabel();
 }
 function closeCamera() { if (!isLive()) stopCamera(); }

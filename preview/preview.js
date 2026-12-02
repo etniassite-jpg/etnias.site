@@ -2977,14 +2977,12 @@ async function startCamera(video,withAudio){
  if(liveSession&&video!==$('#live-preview'))throw Error('Encerre a live antes de usar a câmera em outro lugar.');
  stopCamera();
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Este navegador não abre a câmera. Use a galeria ou a câmera nativa.');
- const orientType=String(screen.orientation?.type||'');
- const angle=Number(screen.orientation?.angle||0);
- const isLandscape=orientType.startsWith('landscape')||angle===90||angle===270||(window.innerWidth>window.innerHeight&&window.innerWidth<1024);
- const idealW=isLandscape?1920:1080,idealH=isLandscape?1080:1920;
+ // Sensores de celular são nativamente horizontais (width > height) e o SO rotaciona automaticamente em pé.
+ // Pedir 1080×1920 invertido força recorte/zoom digital em Android/Samsung; manter 1920×1080 preserva o campo aberto natural.
  const audioOpt=withAudio?{echoCancellation:true,noiseSuppression:true,autoGainControl:true}:false;
  const attempts=[
-  {video:{facingMode:{exact:cameraFacing},width:{ideal:idealW},height:{ideal:idealH},frameRate:{ideal:30,max:60}},audio:audioOpt},
-  {video:{facingMode:{ideal:cameraFacing},width:{ideal:idealW},height:{ideal:idealH},frameRate:{ideal:30,max:60}},audio:audioOpt}
+  {video:{facingMode:{exact:cameraFacing},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:60}},audio:audioOpt},
+  {video:{facingMode:{ideal:cameraFacing},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:60}},audio:audioOpt}
  ];
  // Em aparelhos com várias lentes (ex.: Galaxy S24 Ultra) onde facingMode não alterna, tenta pelo deviceId da câmera.
  try{
@@ -2992,7 +2990,7 @@ async function startCamera(video,withAudio){
   if(devices.length>1){
    const wantFront=cameraFacing==='user';
    const match=devices.find(d=>wantFront?/front|user|selfie|facetime/i.test(d.label):/back|rear|environment|traseir/i.test(d.label));
-   if(match)attempts.push({video:{deviceId:{exact:match.deviceId},width:{ideal:idealW},height:{ideal:idealH}},audio:audioOpt});
+   if(match)attempts.push({video:{deviceId:{exact:match.deviceId},width:{ideal:1920},height:{ideal:1080}},audio:audioOpt});
   }
  }catch{}
  attempts.push({video:{facingMode:cameraFacing},audio:audioOpt});
@@ -3013,8 +3011,44 @@ async function startCamera(video,withAudio){
  const vTrack=cameraStream.getVideoTracks()[0];
  const actualFacing=vTrack?.getSettings?.().facingMode;
  if(actualFacing==='user'||actualFacing==='environment')cameraFacing=actualFacing;
+ // Garante abertura mínima/natural da lente (sem zoom inicial excessivo) quando o aparelho suporta zoom de hardware.
+ try{
+  const caps=vTrack?.getCapabilities?.();
+  if(caps?.zoom){
+   const initialZoom=cameraFacing==='user'?caps.zoom.min:Math.max(caps.zoom.min,Math.min(1,caps.zoom.max));
+   await vTrack.applyConstraints({advanced:[{zoom:initialZoom}]});
+  }
+ }catch{}
  video.setAttribute('playsinline','');video.playsInline=true;video.muted=true;video.srcObject=cameraStream;
  try{await video.play();}catch(error){if(video.srcObject!==cameraStream)return;throw error;}
+}
+function getCameraZoomInfo(){
+ const vTrack=cameraStream?.getVideoTracks?.()[0];
+ const caps=vTrack?.getCapabilities?.();
+ const sets=vTrack?.getSettings?.();
+ if(caps?.zoom&&Number.isFinite(caps.zoom.min)&&Number.isFinite(caps.zoom.max)&&caps.zoom.max>caps.zoom.min){
+  return {
+   supported:true,
+   min:Number(caps.zoom.min),
+   max:Number(Math.min(caps.zoom.max,8)),
+   step:Number(caps.zoom.step)||0.1,
+   value:Number.isFinite(sets?.zoom)?Number(sets.zoom):Number(caps.zoom.min)
+  };
+ }
+ return {supported:false,min:0.8,max:3,step:0.2,value:1};
+}
+async function setCameraZoom(target){
+ const vTrack=cameraStream?.getVideoTracks?.()[0];
+ const info=getCameraZoomInfo();
+ const clamped=Math.max(info.min,Math.min(info.max,Number(target)||info.min));
+ if(info.supported&&vTrack?.applyConstraints){
+  try{
+   await vTrack.applyConstraints({advanced:[{zoom:clamped}]});
+   const cur=vTrack.getSettings?.().zoom;
+   return {supported:true,value:Number.isFinite(cur)?Number(cur):clamped,min:info.min,max:info.max};
+  }catch{}
+ }
+ return {supported:false,value:clamped,min:info.min,max:info.max};
 }
 function snapPhoto(video){const canvas=document.createElement('canvas');const width=video.videoWidth||720,height=video.videoHeight||1280,scale=Math.min(1,1280/Math.max(width,height));canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(new File([blob],'foto.jpg',{type:'image/jpeg'})):reject(Error('Não foi possível guardar a foto.')),'image/jpeg',0.82));}
 function recorderMime(){
@@ -3865,7 +3899,7 @@ labelBottomBar();
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',swapRecursosIcon,{once:true});
  else swapRecursosIcon();
 })();
-window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError,emptyState,youtubeCard,linkified,openLightbox,avatarNode,openProfile,plural,startCamera,stopCamera,render:()=>render(),refresh:()=>refresh(),isSeen:id=>seenStories.has(id),markSeen:id=>markStorySeen(id),snapPhoto,shrinkPhoto,recorderMime,createVideoRecorder,isVideoFile,inspectVideo,clipClock,maxVideoMbNow,maxVideoSecNow,readSlot,verifiedBadge,
+window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError,emptyState,youtubeCard,linkified,openLightbox,avatarNode,openProfile,plural,startCamera,stopCamera,getCameraZoomInfo,setCameraZoom,render:()=>render(),refresh:()=>refresh(),isSeen:id=>seenStories.has(id),markSeen:id=>markStorySeen(id),snapPhoto,shrinkPhoto,recorderMime,createVideoRecorder,isVideoFile,inspectVideo,clipClock,maxVideoMbNow,maxVideoSecNow,readSlot,verifiedBadge,
  get state(){return state;},get cameraStream(){return cameraStream;},get cameraFacing(){return cameraFacing;},set cameraFacing(v){cameraFacing=v;},
  get liveSession(){return liveSession;},set liveSession(v){liveSession=v;},get liveMode(){return liveMode;},set liveMode(v){liveMode=v;},get liveViewer(){return liveViewer;},set liveViewer(v){liveViewer=v;}};
 })();

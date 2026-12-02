@@ -19,7 +19,7 @@ export function momentosConfigOf(state = {}) {
     return Number.isFinite(num) ? Math.min(max, Math.max(min, Math.round(num))) : fallback;
   };
   return {
-    maxSeconds: clamp(c.maxSeconds, 15, 3600, 1800),
+    maxSeconds: clamp(c.maxSeconds, 15, 1800, 240),
     maxSizeMb: clamp(c.maxSizeMb, 10, 4096, 2048),
     maxResolution: ['360p', '480p', '720p', '1080p'].includes(c.maxResolution) ? c.maxResolution : '1080p',
     maxInputFps: clamp(c.maxInputFps, 30, 120, 120),
@@ -187,7 +187,7 @@ export function momentosAdminAction(state, actor, body, env = process.env, now =
     const storageAlertPct = Number(body.storageAlertPct ?? prev.storageAlertPct);
     const maxResolution = String(body.maxResolution ?? prev.maxResolution);
 
-    if (!Number.isFinite(maxSeconds) || maxSeconds < 15 || maxSeconds > 3600) fail(400, 'Duração máxima deve ficar entre 15 s e 3600 s (60 min).');
+    if (!Number.isFinite(maxSeconds) || maxSeconds < 15 || maxSeconds > 1800) fail(400, 'Duração máxima deve ficar entre 15 s e 1800 s (30 min).');
     if (!Number.isFinite(maxSizeMb) || maxSizeMb < 10 || maxSizeMb > 4096) fail(400, 'Tamanho máximo de vídeo deve ficar entre 10 MB e 4096 MB (4 GB).');
     if (!['360p', '480p', '720p', '1080p'].includes(maxResolution)) fail(400, 'Escolha resolução máxima 360p, 480p, 720p ou 1080p.');
     if (!Number.isFinite(maxInputFps) || maxInputFps < 30 || maxInputFps > 120) fail(400, 'FPS máximo aceito deve ficar entre 30 e 120.');

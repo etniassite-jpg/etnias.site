@@ -126,7 +126,7 @@ export async function probeVideoFile(filePath, { timeoutMs = 20_000 } = {}) {
 }
 
 export function validateVideoProbe(probe, limits = {}) {
-  const maxSeconds = Number(limits.maxSeconds) || 1800; // 30 min padrão
+  const maxSeconds = Number(limits.maxSeconds) || 240; // 4 min padrão
   const maxBytes = (Number(limits.maxSizeMb) || 2048) * 1024 * 1024; // 2 GB padrão
   const maxInputFps = Number(limits.maxInputFps) || 120;
 

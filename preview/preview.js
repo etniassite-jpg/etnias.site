@@ -3089,7 +3089,7 @@ async function shrinkPhoto(file,limit=1.5*1024*1024){
  }finally{if(tmpUrl)URL.revokeObjectURL(tmpUrl);if(img&&typeof img.close==='function')try{img.close();}catch{}}
 }
 const MAX_VIDEO_MB=2048;
-const MAX_VIDEO_SECONDS=1800;
+const MAX_VIDEO_SECONDS=240;
 const maxVideoMbNow=()=>Number(state?.mediaLimits?.maxVideoMb)||MAX_VIDEO_MB;
 const maxVideoSecNow=()=>Number(state?.mediaLimits?.maxVideoSeconds)||MAX_VIDEO_SECONDS;
 const maxImageMbNow=()=>Number(state?.mediaLimits?.maxImageMb)||30;

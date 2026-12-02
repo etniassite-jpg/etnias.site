@@ -164,7 +164,7 @@ window.OpyAdminMomentosView = function ({ data, el, btn, pill, table, fmtDate, p
     if (m.role !== 'admin') i.disabled = true;
     l.append(i); return [l, i];
   };
-  const [lSec, iSec] = numField('maxSeconds', 'Duração máxima (segundos, padrão 1800 = 30 min)', cfg.maxSeconds ?? 1800, 15, 3600);
+  const [lSec, iSec] = numField('maxSeconds', 'Duração máxima (segundos, padrão 240 = 4 min)', cfg.maxSeconds ?? 240, 15, 1800);
   const [lMb, iMb] = numField('maxSizeMb', 'Tamanho máximo do vídeo original (MB, padrão 2048 = 2 GB)', cfg.maxSizeMb ?? 2048, 10, 4096);
   const lRes = el('label', 'Resolução máxima de saída (4K/8K+ reduzido automaticamente)');
   const sRes = el('select'); sRes.name = 'maxResolution';

@@ -65,10 +65,10 @@ test('regras de qualidade adaptativa: 8K/4K -> 1080p, 1080p/720p/480p/360p sem u
   assert.equal(p360.targetShort, 360);
   assert.equal(p360.downscale, false);
 
-  // Limites configuráveis no painel admin (2 GB / 30 min / 1080p / 30 MB imagem / 2 simultâneos)
+  // Limites configuráveis no painel admin (2 GB / 4 min / 1080p / 30 MB imagem / 2 simultâneos)
   const defCfg = momentosConfigOf({});
   assert.equal(defCfg.maxSizeMb, 2048);
-  assert.equal(defCfg.maxSeconds, 1800);
+  assert.equal(defCfg.maxSeconds, 240);
   assert.equal(defCfg.maxResolution, '1080p');
   assert.equal(defCfg.maxImageSizeMb, 30);
   assert.equal(defCfg.maxUploadsPerUser, 2);
@@ -154,8 +154,9 @@ test('FFmpeg real: 4K HEVC/H.265 (Samsung/iPhone) -> 1080p H.264/AAC com reduç�
       assert.equal(r.output.displayHeight, h);
     }
 
-    // 5) Validação recusa vídeo > 30 min ou > 2 GB
-    assert.throws(() => validateVideoProbe({ codec: 'h264', size: 1000, duration: 1900, fps: 30 }), e => e.status === 400);
+    // 5) Validação aceita vídeo de até 4 min (240 s) e recusa > 4 min ou > 2 GB
+    assert.equal(validateVideoProbe({ codec: 'h264', size: 500 * 1048576, duration: 240, fps: 60 }), true);
+    assert.throws(() => validateVideoProbe({ codec: 'h264', size: 1000, duration: 250, fps: 30 }), e => e.status === 400);
     assert.throws(() => validateVideoProbe({ codec: 'h264', size: 2200 * 1048576, duration: 60, fps: 30 }), e => e.status === 413);
   } finally {
     await rm(dir, { recursive: true, force: true });

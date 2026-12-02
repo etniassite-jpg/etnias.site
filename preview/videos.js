@@ -205,7 +205,8 @@ function slide(p, dlg) {
     b.append(ic, n); b.onclick = fn; side.append(b); return [b, n];
   };
   const [like, likeN] = act(icSvg('<path d="M12 20.5s-6.8-4.4-6.8-8.8A3.8 3.8 0 0 1 12 8.6a3.8 3.8 0 0 1 6.8 3.1c0 4.4-6.8 8.8-6.8 8.8z"/>'), 'Curtir', async () => {
-    const next = p.reaction ? '' : 'like'; const prev = { reaction: p.reaction, reactions: { ...p.reactions } };
+    const defId = window.OpyDefaultReaction ? window.OpyDefaultReaction() : 'like';
+    const next = p.reaction ? '' : defId; const prev = { reaction: p.reaction, reactions: { ...p.reactions } };
     p.reactions = { ...p.reactions }; if (p.reaction) p.reactions[p.reaction] = Math.max(0, (p.reactions[p.reaction] || 1) - 1); if (next) p.reactions[next] = (p.reactions[next] || 0) + 1; p.reaction = next; paint();
     try { await change({ action: 'react', postId: p.id, reaction: next }); } catch (e) { Object.assign(p, prev); paint(); showError(e.message); }
   });

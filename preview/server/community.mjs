@@ -94,7 +94,7 @@ import { isPagePublic } from './opy-pages-admin.mjs';
 import { orgPublicView } from './organization.mjs';
 import { soundUploadActions, soundsPrepareUpload, soundsRuntimeView, soundMedia } from './sounds.mjs';
 import { effectiveLevel, activeTeamEntry, hasPerm } from './rbac.mjs';
-import { markStaffUsername, EMOJI_CATEGORIES, extrasActions, extrasUploadActions, extrasAction, extrasPrepareUpload, extrasMedia, reactionConfig, reactionIds, reactionSet, reactionAllowed, usernameCheck, usernameCheckAllowed, usernameInfo, reverseGeocode, stickerCatalog, stickerById } from './extras.mjs';
+import { markStaffUsername, EMOJI_CATEGORIES, extrasActions, extrasUploadActions, extrasAction, extrasPrepareUpload, extrasMedia, reactionConfig, reactionIds, reactionSet, reactionAllowed, defaultReactionId, usernameCheck, usernameCheckAllowed, usernameInfo, reverseGeocode, stickerCatalog, stickerById } from './extras.mjs';
 import { verifyCode, useBackup, createTwoFactorChallenge, verifyTwoFactorChallenge } from './totp.mjs';
 import { accountActions, accountAction, accountView, profileAccess, isBlockedPair, isInactive, stampSession, reactivateOnLogin, canComment, canSeeStory, canReplyStory, followNeedsApproval, wantsNotice, wantsPush, recordSecurityEvent } from './account.mjs';
 import { communityActions, communityUploadActions, ensureCommunities, canViewCommunityContent, canPostInCommunity, projectCommunities, communityAction, communitiesPrepareUpload, communityMedia, communityStatsView, hasModPerm, isMemberSuspended, MOD_PERMISSION_GROUPS, MOD_PRESETS, syncCommunityChat } from './communities.mjs';
@@ -1571,12 +1571,16 @@ export default async function handler(req, res) {
           break;
         }
         case 'react': {
-          if (typeof body.reaction !== 'string' || !reactionAllowed(state, body.reaction, post.reactions[me.id])) fail(400, 'Reação inválida.');
+          let nextReaction = body.reaction;
+          if (nextReaction === 'like' && !reactionAllowed(state, 'like', post.reactions[me.id])) {
+            nextReaction = defaultReactionId(state);
+          }
+          if (typeof nextReaction !== 'string' || !reactionAllowed(state, nextReaction, post.reactions[me.id])) fail(400, 'Reação inválida.');
           const prevReaction = post.reactions[me.id] || '';
-          post.reactions[me.id] = body.reaction;
-          if (body.reaction && post.authorId && post.authorId !== me.id) {
+          post.reactions[me.id] = nextReaction;
+          if (nextReaction && post.authorId && post.authorId !== me.id) {
             post.reactedAt = Date.now();
-            if (body.reaction !== prevReaction) {
+            if (nextReaction !== prevReaction) {
               const snippet = (post.text || (post.media ? 'sua publicação com mídia' : 'sua publicação')).replace(/\s+/g, ' ').trim().slice(0, 120);
               pushNotice = { to: [post.authorId], payload: { title: `${me.name} reagiu à sua publicação`, body: snippet, href: `/#post-${post.id}`, tag: `react-${post.id}` } };
             }

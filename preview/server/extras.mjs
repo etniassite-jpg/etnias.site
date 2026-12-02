@@ -73,6 +73,11 @@ export function reactionSet(state) {
     .map(r => ({ id: r.id, label: r.label, builtin: !!r.builtin, category: EMOJI_CATEGORIES.includes(r.category) ? r.category : 'Etnias', ...(r.mediaId ? { mediaId: r.mediaId } : {}), ...(r.assetUrl ? { assetUrl: r.assetUrl } : {}) }));
 }
 export const reactionAllowed = (state, id, current) => id === '' || (reactionConfig(state).some(r => r.id === id && (r.active || id === current)));
+export function defaultReactionId(state) {
+  const active = [...reactionConfig(state)].filter(r => r.active).sort((a, b) => a.order - b.order);
+  const fold = v => String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return active.find(r => fold(r.label) === 'maraca')?.id || active.find(r => r.id === 'like')?.id || active[0]?.id || 'like';
+}
 
 /* ---------- mídia de ícones e figurinhas ---------- */
 export function extrasMedia(state, id) {

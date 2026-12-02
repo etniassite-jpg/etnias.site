@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sanitizeSvg } from '../../preview/server/svg-safe.mjs';
-import { extrasAction, reactionSet, reactionAllowed, usernameCheck, usernameInfo, stickerCatalog, stickerById, reverseGeocode } from '../../preview/server/extras.mjs';
+import { extrasAction, reactionSet, reactionAllowed, defaultReactionId, usernameCheck, usernameInfo, stickerCatalog, stickerById, reverseGeocode } from '../../preview/server/extras.mjs';
 
 process.env.OPY_ADMIN_USERNAMES = 'chefe';
 const mk = (username, extra = {}) => ({ id: crypto.randomUUID(), username, name: username, ...extra });
@@ -72,6 +72,12 @@ test('reações: padrão com 37 (Maracá + 36 Etnias), só admin edita, apagar m
   assert.equal(state.posts[0].reactions[ana.id], 'like');
   rejects(() => extrasAction(state, admin, { action: 'reaction_delete', id: 'like' }), 400);
   assert.equal(reactionAllowed(state, 'inexistente', ''), false);
+  // Se o builtin "like" for desativado e houver um "Maracá" customizado ativo, defaultReactionId resolve para ele.
+  extrasAction(state, admin, { action: 'reaction_save', label: 'Maracá', active: true }, { id: 'media-maraca' });
+  const customMaraca = reactionSet(state).find(r => r.mediaId === 'media-maraca');
+  extrasAction(state, admin, { action: 'reaction_save', id: 'like', label: 'Lele', active: false });
+  assert.equal(reactionAllowed(state, 'like', ''), false);
+  assert.equal(defaultReactionId(state), customMaraca.id);
 });
 
 test('figurinhas: só admin cria pacote/figurinha; catálogo inclui Emogismo e pacotes ativos', () => {

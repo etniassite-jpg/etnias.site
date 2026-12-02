@@ -24,6 +24,14 @@ function syncReactionSet(){
  const row=r=>{reactionUrls[r.id]=r.mediaId?'/api/media?id='+r.mediaId:(r.assetUrl||(r.id==='like'?'/assets/opy/icons/maraca-like-color.png':''));reactionCats[r.id]=r.category||'Etnias';const b=reactions0.find(x=>x[0]===r.id);return [r.id,b?b[1]:'⭐',r.label];};
  reactions=all.map(row);trayReactions=set.map(row);
 }
+function defaultMaracaId(){
+ const byMaraca=trayReactions.find(([,,label])=>normEmojiText(label)==='maraca');
+ if(byMaraca)return byMaraca[0];
+ const byLike=trayReactions.find(([id])=>id==='like');
+ if(byLike)return byLike[0];
+ return trayReactions[0]?.[0]||'like';
+}
+window.OpyDefaultReaction=defaultMaracaId;
 let state, filter='all', view='news', videoAttachment=null, fileAttachment=null, busy=false;
 // Feed, perfil, comunidade e busca vêm paginados do servidor; o cliente guarda só o que está na tela.
 const feed={key:'',posts:[],hasMore:false,loading:false};
@@ -635,13 +643,13 @@ function mountAudio(media, parent){const audio=document.createElement('audio');a
 function appendFile(media, parent){const file=document.createElement('a');file.className='post-file';file.href=media.url;file.setAttribute('download',media.name);file.innerHTML=svg('file');const label=make('span');label.append(make('strong',media.name),make('small','Baixar'));file.append(label);parent.append(file);}
 // Mídia em destaque, como nos apps que as pessoas já usam: imagem de borda a borda, carrossel para álbuns,
 // duplo toque curte, um toque amplia, vídeo toca sem som quando aparece na tela.
-function heartBurst(box){const h=make('span',undefined,'post-heart-burst');h.innerHTML=svg('like');box.append(h);h.addEventListener('animationend',()=>h.remove(),{once:true});setTimeout(()=>h.remove(),1200);}
+function heartBurst(box){const h=make('span',undefined,'post-heart-burst');h.innerHTML=svg(defaultMaracaId());box.append(h);h.addEventListener('animationend',()=>h.remove(),{once:true});setTimeout(()=>h.remove(),1200);}
 function bindMediaTaps(box,item,onTap){
  let timer=0,last=0;
  box.addEventListener('click',e=>{
   if(e.target.closest('.post-media-counter,.post-media-arrow'))return;
   const now=Date.now();
-  if(now-last<320){clearTimeout(timer);last=0;heartBurst(box);if(item.id&&item.reaction!=='like')optimistic(item,reactPatch(item,'like'),{action:'react',postId:item.id,reaction:'like'}).catch(err=>showError(err.message));return;}
+  if(now-last<320){clearTimeout(timer);last=0;heartBurst(box);const maraca=defaultMaracaId();if(item.id&&item.reaction!==maraca)optimistic(item,reactPatch(item,maraca),{action:'react',postId:item.id,reaction:maraca}).catch(err=>showError(err.message));return;}
   last=now;timer=setTimeout(()=>{last=0;onTap();},320);
  });
 }
@@ -948,7 +956,7 @@ function renderPost(post, communityContext=null){
  const fmtAct=n=>n>0?new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(n).toLowerCase():'';
  const like=postAction(chosen?chosen[0]:'like-outline',total>0?fmtAct(total):'Curtir',()=>{
   if(like.dataset.held==='1'){like.dataset.held='';return;}
-  return triggerReact(post.reaction?'':'like');
+  return triggerReact(post.reaction?'':defaultMaracaId());
  },total>0);
  like.classList.add('post-react-main');if(chosen)like.classList.add('is-'+chosen[0]);else like.classList.add('is-like');
  like.setAttribute('aria-pressed',String(!!post.reaction));like.setAttribute('aria-haspopup','true');like.setAttribute('aria-label',chosen?chosen[2]:'Curtir');

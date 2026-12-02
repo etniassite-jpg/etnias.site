@@ -3710,7 +3710,7 @@ html:not([data-theme="dark"]) #chat-workspace .chat-head-action:hover{border-col
   #chat-workspace .chat-head{gap:4px;padding:8px 6px}
   #chat-workspace .chat-head-identity{gap:8px;padding:2px}
   #chat-workspace .chat-head-copy strong{font-size:15px}
-  #chat-workspace .chat-head-name-row{gap:4px}
+  #chat-workspace .chat-head-name-row{flex-wrap:wrap;gap:2px 5px}
   #chat-workspace .chat-head .chat-kind-badge{font-size:9.5px;padding:0 5px}
   #chat-workspace .chat-head-actions{gap:4px}
   #chat-workspace .chat-head-action{width:34px;min-width:34px;height:34px;padding:0;border-radius:50%}
@@ -3730,8 +3730,8 @@ html:not([data-theme="dark"]) #chat-workspace .chat-head-action:hover{border-col
 html:not([data-theme="dark"]) .chat-tool-btn:hover{background:rgba(242,231,178,.5);border-color:#D9CBB9;color:#00843D}
 html:not([data-theme="dark"]) .chat-tool-btn[aria-expanded="true"],html:not([data-theme="dark"]) .chat-tool-btn[aria-pressed="true"]{background:rgba(0,132,61,.12);border-color:#00843D;color:#006e33}
 @media(max-width:420px){
-  .chat-main-toolbar{gap:2px;padding:3px 2px}
-  .chat-tool-btn{font-size:9.5px;letter-spacing:-.02em;padding:4px 0;min-height:42px}
+  .chat-main-toolbar{gap:1px;padding:3px 2px}
+  .chat-tool-btn{font-size:9px;letter-spacing:-.03em;padding:4px 0;min-height:42px}
   .chat-tool-btn .opy-icon{width:17px;height:17px}
 }
 

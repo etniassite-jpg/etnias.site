@@ -32,11 +32,20 @@ function parseFraction(rateStr) {
   return Number.isFinite(v) ? v : 0;
 }
 
+function normalizeRotation(deg) {
+  const n = Number(deg);
+  if (!Number.isFinite(n)) return 0;
+  return ((Math.round(n) % 360) + 360) % 360;
+}
+
 function rotationOfStream(stream) {
-  const tagRot = Number(stream?.tags?.rotate || 0);
-  if (Number.isFinite(tagRot) && tagRot !== 0) return Math.abs(tagRot) % 360;
+  const tagRot = normalizeRotation(stream?.tags?.rotate || 0);
+  if (tagRot !== 0) return tagRot;
   for (const sd of stream?.side_data_list || []) {
-    if (Number.isFinite(Number(sd?.rotation))) return Math.abs(Number(sd.rotation)) % 360;
+    if (sd?.rotation !== undefined && sd?.rotation !== null) {
+      const r = normalizeRotation(sd.rotation);
+      if (r !== 0) return r;
+    }
   }
   return 0;
 }
@@ -88,6 +97,7 @@ export async function probeVideoFile(filePath, { timeoutMs = 20_000 } = {}) {
   const rotated = rotation === 90 || rotation === 270;
   const displayWidth = rotated ? height : width;
   const displayHeight = rotated ? width : height;
+  const orientation = displayHeight > displayWidth ? 'portrait' : displayWidth > displayHeight ? 'landscape' : 'square';
   const fps = parseFraction(vStream.avg_frame_rate) || parseFraction(vStream.r_frame_rate) || 30;
   const duration = Number(parsed.format?.duration) || Number(vStream.duration) || 0;
   const bitrate = Number(parsed.format?.bit_rate) || Number(vStream.bit_rate) || 0;
@@ -104,6 +114,7 @@ export async function probeVideoFile(filePath, { timeoutMs = 20_000 } = {}) {
     rotation,
     displayWidth,
     displayHeight,
+    orientation,
     shortSide: Math.min(displayWidth, displayHeight),
     longSide: Math.max(displayWidth, displayHeight),
     fps: Number(fps.toFixed(2)),
@@ -187,11 +198,12 @@ export async function transcodeVideoFile(inputPath, outputPath, {
   const meta = probe || await probeVideoFile(inputPath);
   const profile = chooseTargetProfile(meta, config);
 
-  // Filtro seguro que reduz acima do teto (ex.: 4K/8K -> 1080p) em horizontal ou vertical,
-  // nunca amplia vídeos menores e garante dimensões pares (exigência do H.264 yuv420p).
+  // Filtro seguro que respeita a rotação automática da câmera (em pé vs virada),
+  // reduz acima do teto (ex.: 4K/8K -> 1080p), nunca amplia vídeos menores,
+  // garante pixels quadrados (setsar=1) e dimensões pares (exigência do H.264 yuv420p).
   const vf = profile.downscale
-    ? `scale='if(gte(iw,ih),-2,min(${profile.targetShort},iw))':'if(gte(iw,ih),min(${profile.targetShort},ih),-2)':flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2`
-    : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+    ? `scale='if(gte(iw,ih),-2,min(${profile.targetShort},iw))':'if(gte(iw,ih),min(${profile.targetShort},ih),-2)':flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1`
+    : 'scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1';
 
   const args = [
     '-nostdin',
@@ -200,6 +212,7 @@ export async function transcodeVideoFile(inputPath, outputPath, {
     '-map', '0:v:0',
     '-map', '0:a:0?',
     '-vf', vf,
+    '-metadata:s:v:0', 'rotate=0',
     '-c:v', 'libx264',
     '-preset', profile.preset,
     '-profile:v', 'high',

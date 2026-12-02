@@ -109,7 +109,7 @@ function project(state, me, m) {
   return { id: m.id, fromKey: m.fromKey, fromName: m.fromName, fromVerified: !!senderAcc?.verified, own: m.fromKey === keyOf(me), text: m.deleted ? '' : m.text,
     mentions: m.deleted ? {} : chatMentionKeys(state, m.mentions),
     createdAt: m.createdAt, editedAt: m.editedAt || null, deleted: !!m.deleted,
-    media: !m.deleted && m.media ? { url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name, ...(m.media.kind === 'video' && m.media.id && transcoding(m.media.id) ? { processing: true } : {}) } : null,
+    media: !m.deleted && m.media ? { url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name, ...(m.media.width ? { width: m.media.width } : {}), ...(m.media.height ? { height: m.media.height } : {}), ...(m.media.orientation ? { orientation: m.media.orientation } : {}), ...(m.media.kind === 'video' && m.media.id && transcoding(m.media.id) ? { processing: true } : {}) } : null,
     sticker: !m.deleted && m.sticker ? { id: m.sticker.id, name: m.sticker.name, url: m.sticker.assetUrl || (m.sticker.id ? stickerById(state, m.sticker.id)?.assetUrl : '') || (m.sticker.mediaId ? `/api/media?id=${m.sticker.mediaId}` : '') } : null,
     reply: m.replyTo ? { text: reply && !reply.deleted ? reply.text.slice(0,160) : 'Mensagem apagada', name: reply?.fromName || '' } : null,
     reactions: m.deleted ? {} : Object.fromEntries(reactions.map(r => [r, Object.values(m.reactions || {}).filter(v => v === r).length]).filter(([,n])=>n)),
@@ -224,7 +224,7 @@ export function chatAction(state, me, body, upload) {
     if(state.chatTyping?.[bucket]) delete state.chatTyping[bucket][mine];
     setEphemeralTyping(bucket, mine, false);
     const tagged = chatMentionsIn(state, copy, me.id);
-    const createdMsg = {id:randomUUID(),clientId:body.clientId || randomUUID(),digest,fromKey:mine,fromName:me.name,toKey:body.toKey,toName:t.name,text:copy,...(tagged.length ? {mentions:tagged} : {}),createdAt:Date.now(),replyTo:body.replyTo || null,...(upload ? {media:{id:upload.id,name:upload.name,kind:upload.kind}} : {}),...(sticker ? {sticker:{id:sticker.id,mediaId:sticker.mediaId,assetUrl:sticker.assetUrl,name:sticker.name}} : {})};
+    const createdMsg = {id:randomUUID(),clientId:body.clientId || randomUUID(),digest,fromKey:mine,fromName:me.name,toKey:body.toKey,toName:t.name,text:copy,...(tagged.length ? {mentions:tagged} : {}),createdAt:Date.now(),replyTo:body.replyTo || null,...(upload ? {media:{id:upload.id,name:upload.name,kind:upload.kind,...(upload.width?{width:upload.width}:{}),...(upload.height?{height:upload.height}:{}),...(upload.orientation?{orientation:upload.orientation}:{})}} : {}),...(sticker ? {sticker:{id:sticker.id,mediaId:sticker.mediaId,assetUrl:sticker.assetUrl,name:sticker.name}} : {})};
     state.dms.push(createdMsg);
     // Aviso no aparelho de quem recebe; para quem recebe, a conversa 1:1 tem a chave de quem enviou.
     const threadKey=t.group ? body.toKey : mine;

@@ -213,8 +213,10 @@ function media(item,parent) {
   return;
  }
  const wrap=node('div',undefined,'chat-video-wrap');
+ if(item.orientation)wrap.dataset.orient=item.orientation;
  if(item.processing)wrap.append(node('small','Otimizando vídeo para reprodução rápida…','chat-video-note'));
  const el=node('video',undefined,'chat-video');el.src=item.url;el.controls=true;el.preload='metadata';el.setAttribute('playsinline','');el.setAttribute('aria-label',item.name||'Vídeo');
+ el.addEventListener('loadedmetadata',()=>{if(el.videoWidth&&el.videoHeight){const o=el.videoHeight>el.videoWidth?'portrait':'landscape';wrap.dataset.orient=o;el.dataset.orient=o;}});
  const errRow=node('div',undefined,'chat-media-retry');errRow.hidden=true;
  const reloadBtn=node('button','Recarregar vídeo','preview-secondary');reloadBtn.type='button';
  reloadBtn.onclick=()=>{errRow.hidden=true;el.src=item.url+(item.url.includes('?')?'&':'?')+'t='+Date.now();el.load();};

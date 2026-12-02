@@ -149,6 +149,9 @@ export async function claimUploadedMedia(dataDir, userId, mediaId, allowedKinds 
     kind: job.kind,
     name: job.name || 'video.mp4',
     bytes: Number(job.result?.processedBytes || job.originalBytes || 0),
+    width: Number(job.result?.width || job.probe?.displayWidth || 0),
+    height: Number(job.result?.height || job.probe?.displayHeight || 0),
+    orientation: job.result?.orientation || job.probe?.orientation || '',
     status: job.status,
     processing: job.status !== 'ready'
   };

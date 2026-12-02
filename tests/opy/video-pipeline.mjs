@@ -113,6 +113,25 @@ test('FFmpeg real: 4K HEVC/H.265 (Samsung/iPhone) -> 1080p H.264/AAC com reduç�
     assert.equal(resPort.output.displayHeight, 1920);
     assert.ok(resPort.output.fps <= 60.5, `FPS saída (${resPort.output.fps}) <= 60`);
 
+    // 2b) Simulação exata de câmera em pé do Galaxy S24 Ultra / iPhone: sensor 3840x2160 + Display Matrix -90°
+    const inRotatedRaw = makeTestVideo(join(dir, 'phone-sensor-4k.mp4'), {
+      width: 3840, height: 2160, fps: 30, duration: 1, codec: 'libx264',
+      extra: ['-preset', 'ultrafast', '-crf', '20'], audio: false
+    });
+    const inRotated = join(dir, 'phone-portrait-rot90.mp4');
+    const rotRes = spawnSync('ffmpeg', ['-nostdin', '-y', '-display_rotation', '90', '-i', inRotatedRaw, '-c', 'copy', inRotated], { stdio: 'ignore' });
+    assert.equal(rotRes.status, 0, 'cria vídeo com Display Matrix de câmera em pé');
+    const probeRot = await probeVideoFile(inRotated);
+    assert.equal(probeRot.orientation, 'portrait', 'ffprobe reconhece câmera em pé via Display Matrix');
+    assert.equal(probeRot.displayWidth, 2160);
+    assert.equal(probeRot.displayHeight, 3840);
+    const outRotated = join(dir, 'phone-portrait-out.mp4');
+    const resRot = await transcodeVideoFile(inRotated, outRotated, { config: { maxResolution: '1080p', maxOutputFps: 60 } });
+    assert.equal(resRot.output.orientation, 'portrait');
+    assert.equal(resRot.output.displayWidth, 1080);
+    assert.equal(resRot.output.displayHeight, 1920);
+    assert.equal(resRot.output.rotation, 0, 'rotação aplicada fisicamente sem risco de dupla rotação no navegador');
+
     // 3) 8K (7680x4320) -> 1920x1080 (1080p)
     const in8k = makeTestVideo(join(dir, 's24-8k.mp4'), {
       width: 7680, height: 4320, fps: 24, duration: 1, codec: 'libx264',

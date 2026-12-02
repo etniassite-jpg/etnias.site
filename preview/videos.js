@@ -117,16 +117,17 @@ function open(list, start, opts = {}) {
   const sound = make('button', '', 'vp-sound'); sound.type = 'button';
   const paintSound = () => { sound.textContent = muted ? '🔇' : '🔊'; sound.setAttribute('aria-label', muted ? 'Ativar som' : 'Desativar som'); track.querySelectorAll('video').forEach(v => { v.muted = muted; }); };
   sound.onclick = () => { muted = !muted; paintSound(); };
-  const qMap = { saver: '360p Economia', auto: 'Qualidade Auto', hd: '720p HD' };
+  const qMap = { saver: '360p Economia', auto: 'Qualidade Auto', hd: '1080p HD' };
   const qBadge = make('span', qMap[S.state?.me?.videoQuality || 'auto'] || 'Qualidade Auto', 'vp-quality-badge');
   dlg.replaceChildren(track, qBadge, close, sound);
   if (opts.tabs) dlg.append(tabBar(dlg));
   if (!list.length) track.append(make('p', tab === 'following' ? 'Quem você segue ainda não publicou momentos. Veja os da aba Para você.' : 'Ainda não há momentos para assistir.', 'vp-empty-tab'));
-  list.forEach(p => track.append(slide(p, dlg)));
+  list.forEach(p => track.append(slide(p, dlg, track)));
   if (!dlg.open) { dlg.showModal(); document.documentElement.classList.add('sv-lock'); }
   paintSound();
   // Carrega só o momento da tela; do próximo, só os metadados. Os demais ficam sem arquivo, para não gastar dados.
   const slides = [...track.querySelectorAll('.vp-slide')]; let current = -1;
+  const syncTrackOrient = sl => { if (sl?.dataset?.orient) track.dataset.orient = sl.dataset.orient; };
   const load = (i, preload) => { const v = slides[i]?.querySelector('video'); if (!v) return; if (!v.getAttribute('src')) v.src = v.dataset.src; v.preload = preload; };
   const unload = i => { const v = slides[i]?.querySelector('video'); if (v && v.getAttribute('src')) { v.pause(); v.removeAttribute('src'); v.load(); } };
   const activate = i => {
@@ -134,14 +135,18 @@ function open(list, start, opts = {}) {
     slides.forEach((_, j) => { if (j !== i && j !== i + 1) unload(j); });
     load(i, 'auto'); load(i + 1, 'metadata');
     slides.forEach((sl, j) => { const v = sl.querySelector('video'); if (j !== i) v.pause(); });
+    syncTrackOrient(slides[i]);
     const v = slides[i].querySelector('video'); v.muted = muted;
     v.play().catch(() => { muted = true; paintSound(); v.play().catch(() => {}); });
   };
+  const onDeviceRotate = () => { if (current >= 0) syncTrackOrient(slides[current]); };
+  window.addEventListener('orientationchange', onDeviceRotate);
+  window.addEventListener('resize', onDeviceRotate);
   const io = new IntersectionObserver(entries => {
     for (const e of entries) if (e.isIntersecting && e.intersectionRatio > 0.6) activate(slides.indexOf(e.target));
   }, { root: track, threshold: [0, 0.6, 1] });
   track.querySelectorAll('.vp-slide').forEach(s => io.observe(s));
-  dlg.addEventListener('close', () => io.disconnect(), { once: true });
+  dlg.addEventListener('close', () => { io.disconnect(); window.removeEventListener('orientationchange', onDeviceRotate); window.removeEventListener('resize', onDeviceRotate); }, { once: true });
   track.children[start]?.scrollIntoView({ block: 'start' });
   close.focus({ preventScroll: true });
 }
@@ -159,10 +164,17 @@ function captionFrag(text) {
   return frag;
 }
 
-function slide(p, dlg) {
+function slide(p, dlg, track) {
   const s = make('section', undefined, 'vp-slide'); s.setAttribute('aria-label', 'Momento de ' + p.author);
-  const v = document.createElement('video'); v.dataset.src = clip(p).url; if (clip(p).poster) v.poster = clip(p).poster; v.loop = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'none'; v.muted = muted;
-  v.addEventListener('loadedmetadata', () => { s.dataset.orient = v.videoHeight / v.videoWidth >= 1.6 ? 'portrait' : 'landscape'; });
+  const c = clip(p);
+  if (c.orientation) s.dataset.orient = c.orientation;
+  const v = document.createElement('video'); v.dataset.src = c.url; if (c.poster) v.poster = c.poster; v.loop = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'none'; v.muted = muted;
+  v.addEventListener('loadedmetadata', () => {
+    if (!v.videoWidth || !v.videoHeight) return;
+    const orient = v.videoHeight > v.videoWidth ? 'portrait' : 'landscape';
+    s.dataset.orient = orient;
+    if (track && s.getBoundingClientRect().top > -40 && s.getBoundingClientRect().top < 40) track.dataset.orient = orient;
+  });
   v.addEventListener('click', () => { v.paused ? v.play().catch(() => {}) : v.pause(); });
 
   // Topo esquerdo: pílula translúcida com avatar, nome e @usuario.

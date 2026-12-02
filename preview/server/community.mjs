@@ -268,7 +268,7 @@ function friendStatusOf(state, myKey, targetKey) {
 }
 const PAGE_SIZE = 30;
 const plain = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const mapMedia = m => m ? { url: m.url || `/api/media?id=${m.id}`, kind: m.kind, name: m.name || '', ...(m.parts ? { parts: m.parts } : {}), ...(m.posterId ? { poster: `/api/media?id=${m.posterId}` } : {}), ...(m.kind === 'video' && m.id && transcoding(m.id) ? { processing: true } : {}) } : null;
+const mapMedia = m => m ? { url: m.url || `/api/media?id=${m.id}`, kind: m.kind, name: m.name || '', ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}), ...(m.orientation ? { orientation: m.orientation } : {}), ...(m.parts ? { parts: m.parts } : {}), ...(m.posterId ? { poster: `/api/media?id=${m.posterId}` } : {}), ...(m.kind === 'video' && m.id && transcoding(m.id) ? { processing: true } : {}) } : null;
 const personAvatar = acc => acc?.avatarUrl || profileUrl(acc?.avatarId);
 // Povos já declarados na rede, para sugerir na edição do perfil (sem lista fechada: a pessoa escreve como se nomeia).
 function povosOf(state) { const count = new Map(); for (const a of state.accounts || []) if (a.belonging === 'indigena' && a.povo) count.set(a.povo, (count.get(a.povo) || 0) + 1); return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 80).map(([name]) => name); }
@@ -1326,7 +1326,7 @@ export default async function handler(req, res) {
       if (photoUploads.some(p => p?.kind !== 'image')) fail(400, 'No carrossel, todas precisam ser fotos PNG, JPG, GIF ou WebP.');
       if (body.uploadedMediaId) {
         const claimed = await claimUploadedMedia(localDataDir(), signedIn.id, body.uploadedMediaId, ['video', 'image']);
-        upload = { id: claimed.id, kind: claimed.kind, name: claimed.name, bytes: { length: claimed.bytes }, preUploaded: true };
+        upload = { id: claimed.id, kind: claimed.kind, name: claimed.name, bytes: { length: claimed.bytes }, width: claimed.width, height: claimed.height, orientation: claimed.orientation, preUploaded: true };
       } else {
         upload = photoUploads[0] || mediaInput(body.media);
       }
@@ -1368,7 +1368,7 @@ export default async function handler(req, res) {
     if (body.action === 'dm') {
       if (body.uploadedMediaId) {
         const claimed = await claimUploadedMedia(localDataDir(), signedIn.id, body.uploadedMediaId, ['video', 'image']);
-        upload = { id: claimed.id, kind: claimed.kind, name: claimed.name, bytes: claimed.bytes, preUploaded: true };
+        upload = { id: claimed.id, kind: claimed.kind, name: claimed.name, bytes: claimed.bytes, width: claimed.width, height: claimed.height, orientation: claimed.orientation, preUploaded: true };
       } else {
         upload = mediaInput(body.media);
         if (upload) await saveMedia(upload.id, upload.bytes, upload.type);
@@ -1599,7 +1599,7 @@ export default async function handler(req, res) {
             if (mp4Seconds(upload.bytes) > mCfg.maxSeconds + 1) fail(400, `O vídeo passa de ${Math.round(mCfg.maxSeconds / 60)} minutos.`);
             if (upload.bytes.length > mCfg.maxSizeMb * 1024 * 1024) fail(400, `O vídeo passa do limite de ${mCfg.maxSizeMb} MB.`);
           }
-          state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', ...(targetCommunity ? { communityVisibility: commVisibility, ...(commPending ? { communityApproval: 'pending' } : {}) } : {}), feeling: body.feeling || '', ...(body._bgColor ? { bgColor: body._bgColor } : {}), location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(upload.kind === 'video' ? { bytes: upload.bytes.length } : {}), ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(upload?.kind === 'video' && body._parsedSubtitles?.length ? { subtitles: body._parsedSubtitles } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(audioUpload ? { audio: { id: audioUpload.id, kind: 'audio', name: audioUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
+          state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', ...(targetCommunity ? { communityVisibility: commVisibility, ...(commPending ? { communityApproval: 'pending' } : {}) } : {}), feeling: body.feeling || '', ...(body._bgColor ? { bgColor: body._bgColor } : {}), location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(upload.width ? { width: upload.width } : {}), ...(upload.height ? { height: upload.height } : {}), ...(upload.orientation ? { orientation: upload.orientation } : {}), ...(upload.kind === 'video' ? { bytes: upload.bytes.length } : {}), ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(upload?.kind === 'video' && body._parsedSubtitles?.length ? { subtitles: body._parsedSubtitles } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(audioUpload ? { audio: { id: audioUpload.id, kind: 'audio', name: audioUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
           { const created = state.posts[0]; const ids = mentionsIn(state, created.text, me.id).filter(id => visible(created, { id }, state));
             if (ids.length) { created.mentions = ids; mentionNotice = { to: ids, payload: { title: `${me.name} mencionou você`, body: created.text.slice(0, 120), href: `/#post-${created.id}`, tag: `mention-${created.id}` } }; } }
           break;

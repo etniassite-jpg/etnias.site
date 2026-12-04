@@ -1947,7 +1947,21 @@ export default async function handler(req, res) {
     if (jobResult && jobActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...jobResult }));
     if (coletaResult && coletaActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...coletaResult }));
     if (blogResult && blogActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...blogResult }));
-    if (conexaoResult && conexaoActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...conexaoResult }));
+    const CONEXAO_FAST_ACTIONS = new Set([
+      'conexao_like',
+      'conexao_pass',
+      'conexao_favorite',
+      'conexao_reset_passes',
+      'conexao_geo_set',
+      'conexao_geo_clear',
+      'conexao_manual_location_set'
+    ]);
+    if (conexaoResult && conexaoActions.includes(body.action)) {
+      if (CONEXAO_FAST_ACTIONS.has(body.action)) {
+        return res.end(JSON.stringify({ ok: true, ...conexaoResult }));
+      }
+      return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...conexaoResult }));
+    }
     if (marketStoreResult && marketStoreActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...marketStoreResult }));
     if (planActions.includes(body.action) || boostActions.includes(body.action)) { const acc = data.accounts.find(a => a.id === activeMe.id); return res.end(JSON.stringify({ ...snapshot(data, activeMe), plans: { ...plansView(data, acc), finance: financeView(data, activeMe) } })); }
     if (accountActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ...(accountResult?.totp ? { totp: accountResult.totp } : {}), account: accountView(data, data.accounts.find(a => a.id === activeMe.id), activeSessionId) }));

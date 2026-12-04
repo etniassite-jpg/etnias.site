@@ -79,18 +79,70 @@ function iconSvg(pathD,label){
  return svg;
 }
 
+const preloadedUrls=new Set();
+const advancingIds=new Set();
+
+function photoSrcOf(photo){
+ return photo?.thumbUrl||photo?.url||'';
+}
+
+function preloadPhotoUrl(url,highPriority=false){
+ if(!url||preloadedUrls.has(url))return;
+ preloadedUrls.add(url);
+ if(preloadedUrls.size>120){
+  const first=preloadedUrls.values().next().value;
+  if(first)preloadedUrls.delete(first);
+ }
+ try{
+  const im=new Image();
+  im.decoding='async';
+  if('fetchPriority' in im)im.fetchPriority=highPriority?'high':'low';
+  im.src=url;
+  if(typeof im.decode==='function')im.decode().catch(()=>{});
+ }catch{}
+}
+
+function preloadUpcoming(profiles,idx=0){
+ if(!Array.isArray(profiles)||!profiles.length)return;
+ const cur=profiles[idx];
+ if(cur){
+  for(const ph of (cur.photos||[]))preloadPhotoUrl(photoSrcOf(ph),true);
+  if(!cur.photos?.length&&cur.avatar)preloadPhotoUrl(cur.avatar,true);
+ }
+ for(let step=1;step<=5;step++){
+  const nxt=profiles[idx+step];
+  if(!nxt)break;
+  const first=nxt.photos?.[0];
+  preloadPhotoUrl(first?photoSrcOf(first):nxt.avatar,step<=2);
+ }
+}
+
 function getPhotoIndex(person){
  const total=(person.photos||[]).length;
  if(!total)return 0;
  const cur=state.photoIdxMap.get(person.id)||0;
  return cur>=0&&cur<total?cur:0;
 }
-function stepPhoto(person,delta){
- const total=(person.photos||[]).length;
+function stepPhoto(person,delta,cardEl){
+ const photos=person.photos||[];
+ const total=photos.length;
  if(total<=1)return;
  const next=(getPhotoIndex(person)+delta+total)%total;
  state.photoIdxMap.set(person.id,next);
- renderConexao();
+ // Pré-carrega imediatamente a foto seguinte da galeria da mesma pessoa.
+ preloadPhotoUrl(photoSrcOf(photos[(next+1)%total]),true);
+ // Troca in-place em 0 ms (evita destruir e reconstruir a página inteira).
+ if(cardEl){
+  const img=cardEl.querySelector('.cx-card-photo img');
+  const nextSrc=photoSrcOf(photos[next]);
+  if(img&&nextSrc){
+   img.src=nextSrc;
+   const bars=cardEl.querySelectorAll('.cx-photo-bar');
+   bars.forEach((b,k)=>b.classList.toggle('is-active',k===next));
+   return;
+  }
+ }
+ renderDeckOrPage();
 }
 
 function recordVisitOnce(key){
@@ -149,25 +201,68 @@ async function fetchDiscovery(resetDeck=false){
  }
 }
 
-async function doLike(person,explicit){
+function isDeckMode(){
+ return state.viewTab==='discover'&&(isMobileViewport()||state.desktopMode==='cards');
+}
+
+function animateAndAdvance(person,dir,cardEl,immediate,onBackground){
+ if(advancingIds.has(person.id))return;
+ advancingIds.add(person.id);
+ const finish=()=>{
+  advancingIds.delete(person.id);
+  advanceDeck(person.id);
+  onBackground();
+ };
+ if(immediate||!cardEl){
+  finish();
+  return;
+ }
+ cardEl.classList.add(dir==='like'?'is-exit-like':'is-exit-pass');
+ setTimeout(finish,115);
+}
+
+async function doLike(person,explicit,{cardEl=null,immediate=false,btnEl=null}={}){
  const want=explicit!==undefined?explicit:!person.liked;
+ const prev=!!person.liked;
  person.liked=want;
- renderConexao();
+
+ if(want&&isDeckMode()){
+  animateAndAdvance(person,'like',cardEl,immediate,()=>{
+   api({action:'conexao_like',targetKey:person.key,like:true}).catch(e=>{
+    person.liked=prev;
+    showError(e.message);
+   });
+  });
+  return;
+ }
+
+ if(btnEl){
+  btnEl.classList.toggle('is-on',want);
+  btnEl.setAttribute('aria-pressed',String(want));
+  if(btnEl.classList.contains('cx-mini-btn'))btnEl.textContent=want?'♥ Curtido':'♥ Curtir';
+  else if(btnEl.classList.contains('cx-act-like'))btnEl.textContent=want?'Curtido ♥':'Curtir';
+ }else renderDeckOrPage();
+
  try{
   const r=await api({action:'conexao_like',targetKey:person.key,like:want});
   person.liked=!!r.liked;
   toast(person.liked?'Você curtiu '+person.name+' no Conexão.':'Curtida removida de '+person.name+'.');
-  if(state.viewTab==='discover'&&person.liked&&(isMobileViewport()||state.desktopMode==='cards')){
-   advanceDeck(person.id);
-  }else renderConexao();
  }catch(e){
-  person.liked=!want;
+  person.liked=prev;
   showError(e.message);
-  renderConexao();
+  renderDeckOrPage();
  }
 }
 
-async function doPass(person){
+async function doPass(person,{cardEl=null,immediate=false}={}){
+ if(isDeckMode()){
+  animateAndAdvance(person,'pass',cardEl,immediate,()=>{
+   api({action:'conexao_pass',targetKey:person.key}).catch(e=>{
+    showError(e.message);
+   });
+  });
+  return;
+ }
  try{
   await api({action:'conexao_pass',targetKey:person.key});
   advanceDeck(person.id);
@@ -179,24 +274,41 @@ async function doPass(person){
 function advanceDeck(personId){
  if(!state.data)return;
  state.data.profiles=(state.data.profiles||[]).filter(p=>p.id!==personId);
+ state.data.totalAvailable=Math.max(0,(state.data.totalAvailable||1)-1);
  state.data.passedCount=(state.data.passedCount||0)+1;
  if(state.deckIdx>=state.data.profiles.length)state.deckIdx=0;
- renderConexao();
+ preloadUpcoming(state.data.profiles,state.deckIdx);
+ renderDeckOrPage();
 }
 
-async function doFavorite(person){
+async function doFavorite(person,{btnEl=null}={}){
  const want=!person.favorited;
  person.favorited=want;
- renderConexao();
+ if(state.data){
+  const favs=Array.isArray(state.data.favorites)?state.data.favorites:[];
+  state.data.favorites=want
+   ?(favs.some(f=>f.id===person.id)?favs:[...favs,{id:person.id,key:person.key,name:person.name,avatar:person.avatar,city:person.city}])
+   :favs.filter(f=>f.id!==person.id);
+  const favTab=$('#conexao-app .cx-tab-row button:nth-child(2)');
+  if(favTab)favTab.textContent=`Favoritos (${state.data.favorites.length})`;
+ }
+ if(btnEl){
+  btnEl.classList.toggle('is-on',want);
+  btnEl.setAttribute('aria-pressed',String(want));
+  btnEl.setAttribute('aria-label',want?'Remover dos favoritos':'Favoritar');
+  if(btnEl.classList.contains('cx-fav-btn'))btnEl.textContent=want?'★':'☆';
+  else if(btnEl.classList.contains('cx-act-fav'))btnEl.textContent=want?'Favoritado ★':'Favoritar';
+ }else if(state.viewTab==='favorites'){
+  renderConexao();
+ }
  try{
   const r=await api({action:'conexao_favorite',targetKey:person.key,favorited:want});
   person.favorited=!!r.favorited;
-  if(state.data){
-   await fetchDiscovery(false);
-  }else{
-   await S.refresh();
-  }
   toast(person.favorited?person.name+' entrou nos seus favoritos privados.':'Removido dos favoritos.');
+  if(state.viewTab==='favorites'&&!want){
+   state.data.profiles=(state.data.profiles||[]).filter(p=>p.id!==person.id);
+   renderConexao();
+  }
  }catch(e){
   person.favorited=!want;
   showError(e.message);
@@ -480,7 +592,7 @@ function buildProfileModal(person){
   stage.replaceChildren();
   const cur=photos[idx];
   if(cur?.url){
-   const im=make('img');im.src=cur.url;im.alt='Fotografia '+(idx+1)+' de '+person.name;
+   const im=make('img');im.src=photoSrcOf(cur);im.decoding='async';im.alt='Fotografia '+(idx+1)+' de '+person.name;
    im.onclick=()=>openLightbox?.(cur.url,'Fotografia de '+person.name);
    stage.append(im);
   }else{
@@ -493,7 +605,7 @@ function buildProfileModal(person){
   thumbs.replaceChildren(...photos.map((p,k)=>{
    const b=button('',()=>{idx=k;paintPhoto();},thumbs);
    b.className='cx-gal-thumb'+(k===idx?' is-active':'');
-   const ti=make('img');ti.src=p.url;ti.alt='';b.append(ti);
+   const ti=make('img');ti.src=photoSrcOf(p);ti.decoding='async';ti.alt='';b.append(ti);
    return b;
   }));
  };
@@ -554,9 +666,9 @@ function buildProfileModal(person){
  }
 
  const acts=make('div',undefined,'cx-modal-acts');
- const likeBtn=button(person.liked?'Curtido ♥':'Curtir',async()=>{await doLike(person);likeBtn.textContent=person.liked?'Curtido ♥':'Curtir';likeBtn.setAttribute('aria-pressed',String(!!person.liked));},acts);
+ const likeBtn=button(person.liked?'Curtido ♥':'Curtir',async()=>{await doLike(person,undefined,{btnEl:likeBtn});likeBtn.textContent=person.liked?'Curtido ♥':'Curtir';likeBtn.setAttribute('aria-pressed',String(!!person.liked));},acts);
  likeBtn.className='cx-act-btn cx-act-like';likeBtn.setAttribute('aria-pressed',String(!!person.liked));
- const favBtn=button(person.favorited?'Favoritado ★':'Favoritar',async()=>{await doFavorite(person);favBtn.textContent=person.favorited?'Favoritado ★':'Favoritar';favBtn.setAttribute('aria-pressed',String(!!person.favorited));},acts);
+ const favBtn=button(person.favorited?'Favoritado ★':'Favoritar',async()=>{await doFavorite(person,{btnEl:favBtn});favBtn.textContent=person.favorited?'Favoritado ★':'Favoritar';favBtn.setAttribute('aria-pressed',String(!!person.favorited));},acts);
  favBtn.className='cx-act-btn cx-act-fav';favBtn.setAttribute('aria-pressed',String(!!person.favorited));
  const flwBtn=button(person.following?'Seguindo':'Seguir',async()=>{await doFollowPerson(person);flwBtn.textContent=person.following?'Seguindo':'Seguir';flwBtn.setAttribute('aria-pressed',String(!!person.following));},acts);
  flwBtn.className='cx-act-btn cx-act-follow';flwBtn.setAttribute('aria-pressed',String(!!person.following));
@@ -577,8 +689,29 @@ function buildProfileModal(person){
  dlg.showModal();
 }
 
-function buildSwipeCard(person){
+function buildSwipeCard(person,nextPerson=null){
  const wrap=make('div',undefined,'cx-deck-wrap');
+ const stack=make('div',undefined,'cx-card-stack');
+
+ // Cartão seguinte já pré-montado atrás (elimina piscar branco/atraso na transição).
+ if(nextPerson){
+  const under=make('div',undefined,'cx-swipe-under');
+  under.setAttribute('aria-hidden','true');
+  const uMedia=make('div',undefined,'cx-card-photo');
+  const uPhotos=nextPerson.photos?.length?nextPerson.photos:(nextPerson.avatar?[{id:'av',url:nextPerson.avatar}]:[]);
+  const uSrc=photoSrcOf(uPhotos[0]);
+  if(uSrc){
+   const uim=make('img');uim.src=uSrc;uim.alt='';uim.decoding='async';uim.draggable=false;
+   uMedia.append(uim);
+  }else{
+   const uph=make('div',undefined,'cx-photo-fallback');uph.append(avatarNode(nextPerson.name,'',132));uMedia.append(uph);
+  }
+  const uInfo=make('div',undefined,'cx-swipe-info');
+  uInfo.append(make('h2',nextPerson.name));
+  under.append(uMedia,uInfo);
+  stack.append(under);
+ }
+
  const card=make('article',undefined,'cx-swipe-card');
  card.setAttribute('aria-label','Cartão de '+person.name);
 
@@ -589,8 +722,10 @@ function buildSwipeCard(person){
  const media=make('div',undefined,'cx-card-photo');
  const photos=person.photos?.length?person.photos:(person.avatar?[{id:'av',url:person.avatar}]:[]);
  const pIdx=getPhotoIndex(person);
- if(photos[pIdx]?.url){
-  const im=make('img');im.src=photos[pIdx].url;im.alt='Foto de '+person.name;im.draggable=false;
+ const curSrc=photoSrcOf(photos[pIdx]);
+ if(curSrc){
+  const im=make('img');im.src=curSrc;im.alt='Foto de '+person.name;im.draggable=false;im.decoding='async';
+  if('fetchPriority' in im)im.fetchPriority='high';
   media.append(im);
  }else{
   const ph=make('div',undefined,'cx-photo-fallback');ph.append(avatarNode(person.name,'',132));media.append(ph);
@@ -599,8 +734,8 @@ function buildSwipeCard(person){
   const bars=make('div',undefined,'cx-photo-bars');
   photos.forEach((_,k)=>bars.append(make('span',undefined,'cx-photo-bar'+(k===pIdx?' is-active':''))));
   media.append(bars);
-  const tapPrev=make('button',undefined,'cx-photo-tap is-prev');tapPrev.type='button';tapPrev.setAttribute('aria-label','Foto anterior');tapPrev.onclick=e=>{e.stopPropagation();stepPhoto(person,-1);};
-  const tapNext=make('button',undefined,'cx-photo-tap is-next');tapNext.type='button';tapNext.setAttribute('aria-label','Próxima foto');tapNext.onclick=e=>{e.stopPropagation();stepPhoto(person,1);};
+  const tapPrev=make('button',undefined,'cx-photo-tap is-prev');tapPrev.type='button';tapPrev.setAttribute('aria-label','Foto anterior');tapPrev.onclick=e=>{e.stopPropagation();stepPhoto(person,-1,card);};
+  const tapNext=make('button',undefined,'cx-photo-tap is-next');tapNext.type='button';tapNext.setAttribute('aria-label','Próxima foto');tapNext.onclick=e=>{e.stopPropagation();stepPhoto(person,1,card);};
   media.append(tapPrev,tapNext);
  }
  const topBadges=make('div',undefined,'cx-card-badges');
@@ -648,10 +783,10 @@ function buildSwipeCard(person){
   card.classList.remove('is-dragging');
   if(dx>=80){
    card.style.transform='translateX(120%) rotate(14deg)';card.style.opacity='0';
-   setTimeout(()=>doLike(person,true),140);
+   setTimeout(()=>doLike(person,true,{cardEl:card,immediate:true}),110);
   }else if(dx<=-80){
    card.style.transform='translateX(-120%) rotate(-14deg)';card.style.opacity='0';
-   setTimeout(()=>doPass(person),140);
+   setTimeout(()=>doPass(person,{cardEl:card,immediate:true}),110);
   }else{
    card.style.transform='';stampLike.style.opacity='0';stampPass.style.opacity='0';
    if(Math.abs(dx)<6&&e.type==='pointerup'&&!e.target.closest('button'))buildProfileModal(person);
@@ -661,16 +796,16 @@ function buildSwipeCard(person){
  card.addEventListener('pointercancel',()=>{dragging=false;card.classList.remove('is-dragging');card.style.transform='';stampLike.style.opacity='0';stampPass.style.opacity='0';});
 
  const dock=make('div',undefined,'cx-swipe-dock');
- const passBtn=button('',()=>doPass(person),dock);
+ const passBtn=button('',()=>doPass(person,{cardEl:card}),dock);
  passBtn.className='cx-circle cx-circle-pass';passBtn.setAttribute('aria-label','Passar perfil');passBtn.title='Passar';
  passBtn.append(iconSvg('M18 6L6 18M6 6l12 12'));
 
- const favBtn=button('',()=>doFavorite(person),dock);
+ const favBtn=button('',()=>doFavorite(person,{btnEl:favBtn}),dock);
  favBtn.className='cx-circle cx-circle-fav'+(person.favorited?' is-on':'');
  favBtn.setAttribute('aria-label',person.favorited?'Remover dos favoritos':'Favoritar');favBtn.setAttribute('aria-pressed',String(!!person.favorited));favBtn.title='Favorito';
  favBtn.append(iconSvg('M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14 2 9.27l6.91-1.01z'));
 
- const likeBtn=button('',()=>doLike(person),dock);
+ const likeBtn=button('',()=>doLike(person,true,{cardEl:card}),dock);
  likeBtn.className='cx-circle cx-circle-like'+(person.liked?' is-on':'');
  likeBtn.setAttribute('aria-label',person.liked?'Remover curtida':'Curtir perfil');likeBtn.setAttribute('aria-pressed',String(!!person.liked));likeBtn.title='Curtir';
  likeBtn.append(iconSvg('M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z'));
@@ -681,7 +816,8 @@ function buildSwipeCard(person){
  const profBtn=button('Ver perfil completo',()=>buildProfileModal(person),subDock);
  profBtn.className='preview-secondary cx-sub-btn';
 
- wrap.append(card,dock,subDock);
+ stack.append(card);
+ wrap.append(stack,dock,subDock);
  return wrap;
 }
 
@@ -691,8 +827,9 @@ function buildGridCard(person){
 
  const top=make('div',undefined,'cx-grid-photo');
  const photos=person.photos?.length?person.photos:(person.avatar?[{id:'av',url:person.avatar}]:[]);
- if(photos[0]?.url){
-  const im=make('img');im.src=photos[0].url;im.alt='Foto de '+person.name;im.loading='lazy';
+ const gridSrc=photoSrcOf(photos[0]);
+ if(gridSrc){
+  const im=make('img');im.src=gridSrc;im.alt='Foto de '+person.name;im.loading='lazy';im.decoding='async';
   top.append(im);
  }else{
   const ph=make('div',undefined,'cx-photo-fallback');ph.append(avatarNode(person.name,'',88));top.append(ph);
@@ -732,11 +869,11 @@ function buildGridCard(person){
  if(mutualParts.length)body.append(make('p',mutualParts.join(' · '),'cx-grid-mutual'));
 
  const foot=make('div',undefined,'cx-grid-foot');
- const likeBtn=button(person.liked?'♥ Curtido':'♥ Curtir',()=>doLike(person),foot);
+ const likeBtn=button(person.liked?'♥ Curtido':'♥ Curtir',()=>doLike(person,undefined,{btnEl:likeBtn}),foot);
  likeBtn.className='cx-mini-btn'+(person.liked?' is-on':'');likeBtn.setAttribute('aria-pressed',String(!!person.liked));
  const flwBtn=button(person.following?'Seguindo':'Seguir',()=>doFollowPerson(person),foot);
  flwBtn.className='cx-mini-btn'+(person.following?' is-on':'');flwBtn.setAttribute('aria-pressed',String(!!person.following));
- const favBtn=button(person.favorited?'★':'☆',()=>doFavorite(person),foot);
+ const favBtn=button(person.favorited?'★':'☆',()=>doFavorite(person,{btnEl:favBtn}),foot);
  favBtn.className='cx-mini-btn cx-fav-btn'+(person.favorited?' is-on':'');favBtn.setAttribute('aria-label',person.favorited?'Remover favorito':'Favoritar');favBtn.setAttribute('aria-pressed',String(!!person.favorited));
  const msgBtn=button('Conversar',()=>openChatRequestDialog(person),foot);
  msgBtn.className='opy-primary cx-chat-mini';
@@ -1073,16 +1210,10 @@ function renderConexao(){
     :'Não há novos perfis neste recorte de distância e filtros.';
   main.append(emptyState('Nenhum perfil neste recorte',emptyMsg,emptyActions));
  }else if(mobile||(state.viewTab==='discover'&&state.desktopMode==='cards')){
-  const idx=Math.max(0,Math.min(state.deckIdx,people.length-1));
-  const current=people[idx];
-  main.append(buildSwipeCard(current));
-  if(!mobile&&people.length>1){
-   const kHint=make('p',`Cartão ${idx+1} de ${people.length} · Use as setas ← passar / → curtir ou arraste com o mouse`,'cx-key-hint');
-   const navRow=make('div',undefined,'cx-deck-nav');
-   const prevBtn=button('← Anterior',()=>{state.deckIdx=(idx-1+people.length)%people.length;renderConexao();},navRow);prevBtn.className='preview-secondary';
-   const nextBtn=button('Próximo →',()=>{state.deckIdx=(idx+1)%people.length;renderConexao();},navRow);nextBtn.className='preview-secondary';
-   main.append(kHint,navRow);
-  }
+  const slot=make('div',undefined,'cx-deck-slot');
+  slot.id='cx-deck-slot';
+  paintDeckSlot(slot,people,mobile);
+  main.append(slot);
  }else{
   const grid=make('div',undefined,'cx-grid');
   for(const p of people)grid.append(buildGridCard(p));
@@ -1092,6 +1223,37 @@ function renderConexao(){
  layout.append(main);
  page.append(layout);
  root.replaceChildren(page);
+ preloadUpcoming(people,state.deckIdx);
+}
+
+function paintDeckSlot(slot,people,mobile){
+ if(!people.length){renderConexao();return;}
+ const idx=Math.max(0,Math.min(state.deckIdx,people.length-1));
+ const current=people[idx];
+ const nextPerson=people.length>1?people[(idx+1)%people.length]:null;
+ const nodes=[buildSwipeCard(current,nextPerson)];
+ if(!mobile&&people.length>1){
+  const kHint=make('p',`Cartão ${idx+1} de ${people.length} · Use as setas ← passar / → curtir ou arraste com o mouse`,'cx-key-hint');
+  const navRow=make('div',undefined,'cx-deck-nav');
+  const prevBtn=button('← Anterior',()=>{state.deckIdx=(idx-1+people.length)%people.length;renderDeckOrPage();},navRow);prevBtn.className='preview-secondary';
+  const nextBtn=button('Próximo →',()=>{state.deckIdx=(idx+1)%people.length;renderDeckOrPage();},navRow);nextBtn.className='preview-secondary';
+  nodes.push(kHint,navRow);
+ }
+ slot.replaceChildren(...nodes);
+ preloadUpcoming(people,idx);
+}
+
+function renderDeckOrPage(){
+ const slot=$('#cx-deck-slot');
+ const d=state.data;
+ if(slot&&d&&isDeckMode()){
+  const people=d.profiles||[];
+  const cntEl=$('#conexao-app .cx-title-box .area-note');
+  if(cntEl)cntEl.textContent=`${d.totalAvailable||people.length} ${(d.totalAvailable||people.length)===1?'perfil disponível':'perfis disponíveis'} neste recorte`;
+  paintDeckSlot(slot,people,isMobileViewport());
+  return;
+ }
+ renderConexao();
 }
 
 // Navegação por teclado para o modo alternativo Cartões no computador (§14.1 C).
@@ -1101,9 +1263,10 @@ document.addEventListener('keydown',e=>{
  if(document.querySelector('dialog[open]')||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||''))return;
  const current=(state.data.profiles||[])[state.deckIdx];
  if(!current)return;
- if(e.key==='ArrowLeft'){e.preventDefault();doPass(current);}
- else if(e.key==='ArrowRight'){e.preventDefault();doLike(current,true);}
- else if(e.key.toLowerCase()==='f'){e.preventDefault();doFavorite(current);}
+ const cardEl=document.querySelector('#cx-deck-slot .cx-swipe-card');
+ if(e.key==='ArrowLeft'){e.preventDefault();doPass(current,{cardEl});}
+ else if(e.key==='ArrowRight'){e.preventDefault();doLike(current,true,{cardEl});}
+ else if(e.key.toLowerCase()==='f'){e.preventDefault();doFavorite(current,{btnEl:cardEl?.querySelector('.cx-fav-btn')||null});}
 });
 
 async function toggleParticipateFromProfile(nextVal){

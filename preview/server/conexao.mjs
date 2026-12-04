@@ -322,6 +322,7 @@ const countryNameOf = code => {
 };
 
 const mediaUrl = id => id ? `/api/media?id=${id}` : '';
+const mediaThumbUrl = (id, w = 480) => id ? `/api/media?id=${id}&w=${w}` : '';
 const clampRadius = v => {
   const n = Math.round(Number(v) || 50);
   return Math.min(200, Math.max(20, n));
@@ -332,15 +333,15 @@ export function profilePhotosOf(account) {
   const out = [];
   const primaryId = UUID_RE.test(String(account.avatarId || '')) ? String(account.avatarId) : '';
   if (primaryId) {
-    out.push({ id: primaryId, url: mediaUrl(primaryId), primary: true });
+    out.push({ id: primaryId, url: mediaUrl(primaryId), thumbUrl: mediaThumbUrl(primaryId, 480), primary: true });
   } else if (account.avatarUrl) {
-    out.push({ id: 'external', url: account.avatarUrl, primary: true });
+    out.push({ id: 'external', url: account.avatarUrl, thumbUrl: account.avatarUrl, primary: true });
   }
   const extra = Array.isArray(account.profilePhotos) ? account.profilePhotos : [];
   for (const pid of extra) {
     if (out.length >= 3) break;
     if (!UUID_RE.test(String(pid || '')) || pid === primaryId) continue;
-    out.push({ id: pid, url: mediaUrl(pid), primary: false });
+    out.push({ id: pid, url: mediaUrl(pid), thumbUrl: mediaThumbUrl(pid, 480), primary: false });
   }
   return out;
 }
@@ -502,7 +503,7 @@ export function conexaoFavoritesFor(state, account) {
         key: `id:${a.id}`,
         name: a.name,
         username: a.username || '',
-        avatar: photos[0]?.url || '',
+        avatar: photos[0]?.thumbUrl || photos[0]?.url || '',
         city: city.label
       };
     });
@@ -946,7 +947,7 @@ export function conexaoDiscoveryView(state, me, params = new URLSearchParams(), 
       verified: !!acc.verified,
       locked: access === 'limited',
       photos,
-      avatar: photos[0]?.url || '',
+      avatar: photos[0]?.thumbUrl || photos[0]?.url || '',
       bio: acc.bio || '',
       affiliation: access === 'limited' ? '' : (acc.affiliation || ''),
       city: cityInfo.label,

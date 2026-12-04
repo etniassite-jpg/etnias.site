@@ -3854,7 +3854,7 @@ body.opy-enabled small,body.opy-enabled .pf-meta{font-size:var(--opy-fs-meta)}
 /* 2. Regra de ouro: letras SEMPRE organizadas dentro do botão (sem estourar nem cortar) */
 body.opy-enabled :is(
   .opy-primary,
-  .preview-secondary,
+  .preview-secondary:not(.story-pill):not(.preview-follow),
   .opy-secondary-btn,
   .pg-chip,
   .area-chip,
@@ -3888,7 +3888,6 @@ body.opy-enabled :is(
   .pf-file,
   .pf-logout,
   .pf-cover-btn,
-  .preview-author .preview-follow,
   .ev-agenda-wrap .opy-primary,
   .ev-agenda-wrap .preview-secondary,
   .ev-agenda-wrap .pg-chip,
@@ -3928,7 +3927,7 @@ body.opy-enabled :is(
   vertical-align:middle;
   transition:background .14s ease,border-color .14s ease,color .14s ease,transform .1s ease;
 }
-body.opy-enabled :is(.opy-primary,.preview-secondary,.opy-secondary-btn,.pg-chip,.area-chip,.chat-quick-pill,.pf-pill,.cx-act-btn,.cx-mini-btn):focus-visible{
+body.opy-enabled :is(.opy-primary,.preview-secondary:not(.story-pill):not(.preview-follow),.opy-secondary-btn,.pg-chip,.area-chip,.chat-quick-pill,.pf-pill,.cx-act-btn,.cx-mini-btn):focus-visible{
   outline:2px solid var(--opy-btn-primary-bg);
   outline-offset:2px;
 }
@@ -3936,7 +3935,7 @@ body.opy-enabled :is(.opy-primary,.preview-secondary,.opy-secondary-btn,.pg-chip
 /* 3. Tamanho padrão (MD — 36px) para botões gerais, formulários, abas, filtros e modais */
 body.opy-enabled :is(
   .opy-primary,
-  .preview-secondary,
+  .preview-secondary:not(.story-pill):not(.preview-follow),
   .opy-secondary-btn,
   .pg-chip,
   .area-chip,
@@ -3983,11 +3982,10 @@ body.opy-enabled :is(
   border-radius:var(--opy-btn-radius)!important;
 }
 
-/* 4. Tamanho compacto (SM — 28px) no padrão exato do Perfil (Editar perfil | Conexão: Ativo | Conexão | Seguir) */
+/* 4. Tamanho compacto (SM — 28px) no padrão exato do Perfil (Editar perfil | Conexão: Ativo | Conexão) */
 body.opy-enabled :is(
   .pf-actions .pf-pill,
   .pf-cover-btn,
-  .preview-author .preview-follow,
   .opy-availability-btn,
   .chat-member-dm-btn,
   .chat-rec-cancel,
@@ -4043,7 +4041,6 @@ body.opy-enabled :is(
   .compose-head-submit.is-ready,
   .chat-quick-pill:not(.is-group),
   .chat-rec-stop,
-  .preview-author .preview-follow:not([aria-pressed="true"]),
   .opy-notifs-list button.opy-primary,
   .opy-req-actions button.opy-primary,
   .welcome-app-btn.is-android
@@ -4059,7 +4056,6 @@ body.opy-enabled :is(
   .compose-head-submit.is-ready,
   .chat-quick-pill:not(.is-group),
   .chat-rec-stop,
-  .preview-author .preview-follow:not([aria-pressed="true"]),
   .opy-notifs-list button.opy-primary,
   .opy-req-actions button.opy-primary,
   .welcome-app-btn.is-android
@@ -4095,7 +4091,7 @@ body.opy-enabled :is(
 
 /* Secundário Contorno limpo (Conexão, Cancelar, chips e abas inativas) */
 body.opy-enabled :is(
-  .preview-secondary,
+  .preview-secondary:not(.story-pill):not(.preview-follow),
   .opy-secondary-btn,
   .pf-actions .pf-pill-line,
   .pg-chip,
@@ -4111,7 +4107,6 @@ body.opy-enabled :is(
   .chat-rec-cancel,
   .cx-act-btn,
   .cx-mini-btn,
-  .preview-author .preview-follow[aria-pressed="true"],
   .opy-notifs-list button.preview-secondary,
   .opy-req-actions button.preview-secondary
 ){
@@ -4121,7 +4116,7 @@ body.opy-enabled :is(
   box-shadow:none;
 }
 body.opy-enabled :is(
-  .preview-secondary,
+  .preview-secondary:not(.story-pill):not(.preview-follow),
   .opy-secondary-btn,
   .pf-actions .pf-pill-line,
   .pg-chip,
@@ -4137,7 +4132,6 @@ body.opy-enabled :is(
   .chat-rec-cancel,
   .cx-act-btn,
   .cx-mini-btn,
-  .preview-author .preview-follow[aria-pressed="true"],
   .opy-notifs-list button.preview-secondary,
   .opy-req-actions button.preview-secondary
 ):hover{
@@ -4157,13 +4151,21 @@ body.opy-enabled :is(
   .cx-mini-btn.is-on,
   .compose-pill-btn.is-active,
   .compose-pill-btn[aria-expanded="true"],
-  .preview-secondary[aria-pressed="true"]:not(.preview-follow),
+  .preview-secondary[aria-pressed="true"]:not(.preview-follow):not(.story-pill),
   .opy-secondary-btn[aria-pressed="true"],
   .welcome-tabs button[aria-selected="true"]
 ){
   background:var(--opy-btn-primary-bg)!important;
   border-color:var(--opy-btn-primary-bg)!important;
   color:var(--opy-btn-primary-fg)!important;
+}
+
+/* Preserva 100% o estilo limpo original dos Stories (sem borda retangular) nos modos claro e escuro */
+body.opy-enabled .story-list .story-pill{
+  border:0;
+  background:transparent;
+  box-shadow:none;
+  padding:4px 2px;
 }
 
 /* Exceção limpa: links de texto tipo "Mostrar senha" no /entrar/ mantêm aparência de link leve */

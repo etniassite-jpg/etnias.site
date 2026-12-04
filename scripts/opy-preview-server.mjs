@@ -89,6 +89,13 @@ function compressText(req, res) {
     return end(body, ...rest);
   };
 }
+// Normaliza ETag com prefixo W/ e sufixo -gzip/-zstd/-br adicionado pelo Caddy no encode da borda.
+function etagMatches(inm, tag) {
+  if (!inm || !tag) return false;
+  const norm = s => s.trim().replace(/^W\//i, '').replace(/-(?:gzip|zstd|br)"$/, '"');
+  const want = norm(tag);
+  return String(inm).split(',').some(part => norm(part) === want);
+}
 // Leituras da API com cache em memória por (usuário, rota, stateVersion) + ETag 304 instantâneo.
 function conditionalRead(req, res, cacheMeta = null) {
   const end = res.end.bind(res);
@@ -101,7 +108,7 @@ function conditionalRead(req, res, cacheMeta = null) {
         apiCache.set(cacheMeta.key, { body: buf, etag: tag, contentType: String(res.getHeader('content-type') || 'application/json; charset=utf-8'), cacheControl: String(res.getHeader('cache-control') || 'private, no-store') }, { bytes: buf.length, ttlMs: cacheMeta.ttlMs, version: cacheMeta.version });
         res.setHeader('X-Opy-Cache', 'MISS');
       }
-      if (req.headers['if-none-match'] === tag) { res.statusCode = 304; res.removeHeader('Content-Type'); return end(); }
+      if (etagMatches(req.headers['if-none-match'], tag)) { res.statusCode = 304; res.removeHeader('Content-Type'); return end(); }
     }
     return end(body, ...rest);
   };
@@ -191,7 +198,7 @@ const server = http.createServer(async (req, res) => {
           if (hit) {
             res.setHeader('Cache-Control', hit.cacheControl);
             res.setHeader('ETag', hit.etag);
-            if (req.headers['if-none-match'] === hit.etag) {
+            if (etagMatches(req.headers['if-none-match'], hit.etag)) {
               res.setHeader('X-Opy-Cache', 'HIT-304');
               res.statusCode = 304;
               return res.end();
@@ -258,7 +265,7 @@ const server = http.createServer(async (req, res) => {
     const entrarInfo = await stat(entrarFile);
     const entrarEtag = `W/"${entrarInfo.size}-${Math.trunc(entrarInfo.mtimeMs)}"`;
     res.setHeader('ETag', entrarEtag);
-    if (req.headers['if-none-match'] === entrarEtag) { res.statusCode = 304; return res.end(); }
+    if (etagMatches(req.headers['if-none-match'], entrarEtag)) { res.statusCode = 304; return res.end(); }
     const k = `${entrarFile}|${entrarInfo.size}|${Math.trunc(entrarInfo.mtimeMs)}`;
     let buf = staticCache.get(k);
     if (!buf) { buf = await readFile(entrarFile); staticCache.set(k, buf, { bytes: buf.length }); }
@@ -281,7 +288,7 @@ const server = http.createServer(async (req, res) => {
     const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
     res.setHeader('ETag', etag);
     const hasRange = Boolean(req.headers.range && /^bytes=\d*-\d*$/.test(req.headers.range));
-    if (!hasRange && req.headers['if-none-match'] === etag) {
+    if (!hasRange && etagMatches(req.headers['if-none-match'], etag)) {
       res.setHeader('Cache-Control', cache);
       res.statusCode = 304;
       return res.end();

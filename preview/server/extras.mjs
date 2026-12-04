@@ -291,8 +291,9 @@ export async function reverseGeocode(accountId, latRaw, lonRaw) {
   const a = json?.address || {};
   const city = a.city || a.town || a.village || a.municipality || a.county || '';
   const uf = String(a['ISO3166-2-lvl4'] || '').replace(/^[A-Z]{2}-/, '').slice(0, 3) || '';
+  const state = String(a.state || '').slice(0, 60);
   if (!city) fail(404, 'Não encontramos uma cidade para este ponto.');
-  const value = { city: String(city).slice(0, 80), uf, country: String(a.country_code || '').toUpperCase().slice(0, 2) };
+  const value = { city: String(city).slice(0, 80), uf, state, country: String(a.country_code || '').toUpperCase().slice(0, 2) };
   geoCache.set(cacheKey, { at: Date.now(), value });
   if (geoCache.size > 2000) geoCache.delete(geoCache.keys().next().value);
   return value;

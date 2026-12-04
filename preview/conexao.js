@@ -4,6 +4,15 @@ const S=window.OpyShared;
 if(!S)return;
 const{$,all,make,button,api,apiGet,change,toast,showError,emptyState,openLightbox,avatarNode,openProfile,plural,shrinkPhoto}=S;
 
+const GEO_CONFIG={
+ minUpdateIntervalMs:60000,
+ minMoveMeters:1500,
+ gpsTimeoutMs:15000,
+ retryTimeoutMs:12000,
+ retryMaxAgeMs:120000
+};
+const GEO_RT_SESSION_KEY='opy_cx_rt_geo_v1';
+
 const state={
  data:null,
  loading:false,
@@ -11,13 +20,26 @@ const state={
   radiusKm:50,
   interest:'',
   goal:'',
+  country:'',
+  uf:'',
   city:'',
+  proximityOnly:false,
   eventId:'',
   availableOnly:false,
   favoritesOnly:false,
   whoLikedMe:false,
   includePassed:false,
   sort:'affinity'
+ },
+ geo:{
+  watchId:null,
+  liveActive:false,
+  busy:false,
+  lastSentAt:0,
+  lastSentLat:null,
+  lastSentLon:null,
+  errorMsg:'',
+  manualOpen:false
  },
  viewTab:'discover', // 'discover' | 'favorites' | 'likes'
  desktopMode:'grid', // 'grid' | 'cards'
@@ -26,6 +48,13 @@ const state={
  visitedKeys:new Set(),
  mobileFiltersOpen:false
 };
+
+function localHaversineMeters(lat1,lon1,lat2,lon2){
+ const R=6371000,toRad=x=>x*Math.PI/180;
+ const dLat=toRad(lat2-lat1),dLon=toRad(lon2-lon1);
+ const h=Math.sin(dLat/2)**2+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+ return R*2*Math.atan2(Math.sqrt(h),Math.sqrt(Math.max(0,1-h)));
+}
 
 const monthYear=ts=>ts?new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric'}).format(new Date(ts)):'';
 const shortDate=ts=>ts?new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'short'}).format(new Date(ts)):'';
@@ -82,7 +111,10 @@ async function fetchDiscovery(resetDeck=false){
    radiusKm:state.filters.radiusKm,
    interest:state.filters.interest,
    goal:state.filters.goal,
+   country:state.filters.country,
+   uf:state.filters.uf,
    city:state.filters.city,
+   proximityOnly:state.filters.proximityOnly?'1':'',
    eventId:state.filters.eventId,
    availableOnly:state.filters.availableOnly?'1':'',
    favoritesOnly:state.viewTab==='favorites'?'1':'',
@@ -94,7 +126,15 @@ async function fetchDiscovery(resetDeck=false){
   state.data=res;
   if(!state.filtersInitialized&&res?.myPrefs?.defaultRadiusKm){
    state.filtersInitialized=true;
-   state.filters.radiusKm=res.myPrefs.defaultRadiusKm;
+   const prefRad=Number(res.myPrefs.defaultRadiusKm);
+   if(prefRad&&prefRad!==state.filters.radiusKm){
+    state.filters.radiusKm=prefRad;
+    state.loading=false;
+    return fetchDiscovery(resetDeck);
+   }
+  }
+  if(!state.geo.manualOpen&&res?.myGeoStatus&&!res.myGeoStatus.hasCoords){
+   state.geo.manualOpen=false;
   }
   if(resetDeck)state.deckIdx=0;
   else if(state.deckIdx>=(res.profiles||[]).length)state.deckIdx=0;
@@ -212,23 +252,177 @@ function openChatRequestDialog(person){
  setTimeout(()=>ta.focus(),40);
 }
 
-async function detectGeolocation(){
- if(!navigator.geolocation){showError('Seu navegador não oferece suporte a geolocalização.');return;}
- toast('Consultando sua localização aproximada…');
- navigator.geolocation.getCurrentPosition(async pos=>{
-  try{
-   const lat=pos.coords.latitude,lon=pos.coords.longitude;
-   const geo=await apiGet({view:'geo',lat:String(lat),lon:String(lon)});
-   const city=(geo?.city||'').split(',')[0].trim();
-   const uf=String(geo?.uf||'').trim().toUpperCase().slice(0,3);
-   await change({action:'conexao_geo_set',lat,lon,city,uf});
-   toast('Localização atualizada'+(city?' ('+city+(uf?', '+uf:'')+')':'')+'. Coordenadas exatas não são exibidas.');
-   await fetchDiscovery(true);
-  }catch(e){showError(e.message);}
- },err=>{
-  showError(err?.code===1?'Permissão de geolocalização negada no navegador. Você pode informar sua cidade manualmente.':'Não foi possível obter a localização atual.');
- },{enableHighAccuracy:false,timeout:9000});
+function stopRealtimeWatch(clearFlag=false){
+ if(state.geo.watchId!==null&&navigator.geolocation){
+  try{navigator.geolocation.clearWatch(state.geo.watchId);}catch{}
+  state.geo.watchId=null;
+ }
+ state.geo.liveActive=false;
+ if(clearFlag){
+  try{sessionStorage.removeItem(GEO_RT_SESSION_KEY);}catch{}
+ }
 }
+
+function geoErrorText(err){
+ if(!window.isSecureContext)return 'A geolocalização exige conexão segura (HTTPS). Use a localização manual abaixo.';
+ if(!navigator.geolocation)return 'Este navegador ou dispositivo não oferece suporte a GPS. Use a localização manual abaixo.';
+ const code=err?.code;
+ if(code===1)return 'Permissão de localização negada no navegador. Você pode liberar nas configurações do site ou informar país, estado e cidade manualmente.';
+ if(code===2)return 'Sinal de GPS indisponível neste momento. Informe sua localização manual (país, estado e cidade) para continuar buscando.';
+ if(code===3)return 'Tempo esgotado ao aguardar o sinal do GPS. Tente novamente ou use a localização manual abaixo.';
+ return 'Não foi possível obter sua localização agora. Você pode informar país, estado e cidade manualmente.';
+}
+
+async function sendCoordsToServer(lat,lon,{force=false,silent=false}={}){
+ const now=Date.now();
+ if(!force&&state.geo.lastSentLat!==null&&state.geo.lastSentLon!==null){
+  const moved=localHaversineMeters(state.geo.lastSentLat,state.geo.lastSentLon,lat,lon);
+  const elapsed=now-state.geo.lastSentAt;
+  if(moved<GEO_CONFIG.minMoveMeters||elapsed<GEO_CONFIG.minUpdateIntervalMs){
+   return {skipped:true};
+  }
+ }
+ // 1) Envia imediatamente as coordenadas autorizadas (nunca bloqueia por falha do geocodificador externo).
+ const saved=await api({action:'conexao_geo_set',lat,lon,authorized:true,force});
+ state.geo.lastSentAt=now;
+ state.geo.lastSentLat=lat;
+ state.geo.lastSentLon=lon;
+ state.geo.errorMsg='';
+
+ // 2) Geocodificação reversa gratuita (OpenStreetMap/Nominatim) em melhor esforço — se falhar, mantém coordenadas e fallback local.
+ let resolvedLabel=saved?.myGeoStatus?.label||'';
+ try{
+  const geo=await apiGet({view:'geo',lat:String(lat),lon:String(lon)});
+  const city=(geo?.city||'').split(',')[0].trim();
+  const uf=String(geo?.uf||'').trim().toUpperCase().slice(0,3);
+  const country=String(geo?.country||'BR').trim().toUpperCase().slice(0,2);
+  if(city&&(!resolvedLabel||resolvedLabel.toLowerCase().indexOf(city.toLowerCase())===-1)){
+   const updated=await api({action:'conexao_geo_set',lat,lon,city,uf,country,authorized:true,force:true});
+   resolvedLabel=updated?.myGeoStatus?.label||[city,uf].filter(Boolean).join(', ');
+  }
+ }catch{/* Nominatim indisponível ou área rural: coordenadas GPS já salvas com sucesso */}
+
+ if(!silent){
+  toast('Localização atualizada'+(resolvedLabel?' ('+resolvedLabel+')':'')+'. Coordenadas exatas não são exibidas.');
+ }
+ if($('#conexao-app'))await fetchDiscovery(force);
+ return {skipped:false,label:resolvedLabel};
+}
+
+function startRealtimeWatch(){
+ if(!$('#conexao-app')||document.hidden||!navigator.geolocation||!window.isSecureContext)return;
+ if(state.geo.watchId!==null)return;
+ state.geo.liveActive=true;
+ try{sessionStorage.setItem(GEO_RT_SESSION_KEY,'1');}catch{}
+ state.geo.watchId=navigator.geolocation.watchPosition(
+  pos=>{
+   if(!$('#conexao-app')||document.hidden){stopRealtimeWatch(false);return;}
+   sendCoordsToServer(pos.coords.latitude,pos.coords.longitude,{force:false,silent:true}).catch(()=>{});
+  },
+  err=>{
+   if(err?.code===1){
+    stopRealtimeWatch(true);
+    state.geo.errorMsg=geoErrorText(err);
+    state.geo.manualOpen=true;
+    renderConexao();
+   }
+  },
+  {enableHighAccuracy:false,maximumAge:60000,timeout:GEO_CONFIG.gpsTimeoutMs}
+ );
+}
+
+function requestPositionOnce(options){
+ return new Promise((resolve,reject)=>{
+  navigator.geolocation.getCurrentPosition(resolve,reject,options);
+ });
+}
+
+async function detectGeolocation({enableLive=true}={}){
+ if(!window.isSecureContext||!navigator.geolocation){
+  state.geo.errorMsg=geoErrorText(null);
+  state.geo.manualOpen=true;
+  showError(state.geo.errorMsg);
+  renderConexao();
+  return;
+ }
+ state.geo.busy=true;
+ state.geo.errorMsg='';
+ renderConexao();
+ toast('Solicitando autorização e consultando sua localização aproximada…');
+ try{
+  let pos;
+  try{
+   pos=await requestPositionOnce({enableHighAccuracy:true,maximumAge:30000,timeout:GEO_CONFIG.gpsTimeoutMs});
+  }catch(firstErr){
+   // Fallback suave para Android/iOS sem sinal fino de GPS (usa Wi-Fi/rede celular e cache recente).
+   if(firstErr?.code===1)throw firstErr;
+   pos=await requestPositionOnce({enableHighAccuracy:false,maximumAge:GEO_CONFIG.retryMaxAgeMs,timeout:GEO_CONFIG.retryTimeoutMs});
+  }
+  await sendCoordsToServer(pos.coords.latitude,pos.coords.longitude,{force:true,silent:false});
+  if(enableLive)startRealtimeWatch();
+ }catch(err){
+  stopRealtimeWatch(err?.code===1);
+  state.geo.errorMsg=geoErrorText(err);
+  state.geo.manualOpen=true;
+  showError(state.geo.errorMsg);
+ }finally{
+  state.geo.busy=false;
+  renderConexao();
+ }
+}
+
+async function disableGeolocation({clearManual=false}={}){
+ stopRealtimeWatch(true);
+ state.geo.lastSentAt=0;
+ state.geo.lastSentLat=null;
+ state.geo.lastSentLon=null;
+ state.geo.errorMsg='';
+ try{
+  await api({action:'conexao_geo_clear',disable:true,clearManual});
+  toast(clearManual?'Localização desativada e apagada da sua conta.':'Localização em tempo real desativada e coordenadas apagadas.');
+  if($('#conexao-app'))await fetchDiscovery(true);
+ }catch(e){showError(e.message);}
+}
+
+async function saveManualLocation(country,uf,city){
+ const c=String(city||'').trim();
+ if(!c){showError('Informe o nome da sua cidade.');return;}
+ try{
+  await api({action:'conexao_manual_location_set',country:country||'BR',uf:uf||'',city:c});
+  state.geo.errorMsg='';
+  toast(`Localização manual salva (${[c,uf].filter(Boolean).join(', ')}).`);
+  if($('#conexao-app'))await fetchDiscovery(true);
+ }catch(e){showError(e.message);}
+}
+
+async function maybeResumeRealtimeWatch(){
+ if(!$('#conexao-app')||document.hidden||!navigator.geolocation||!window.isSecureContext)return;
+ let wanted=false;
+ try{wanted=sessionStorage.getItem(GEO_RT_SESSION_KEY)==='1';}catch{}
+ if(!wanted)return;
+ if(state.data?.myPrefs?.privacy?.allowGeolocation===false){stopRealtimeWatch(true);return;}
+ if(navigator.permissions?.query){
+  try{
+   const st=await navigator.permissions.query({name:'geolocation'});
+   if(st.state==='granted'){startRealtimeWatch();renderConexao();}
+   else if(st.state==='denied'){stopRealtimeWatch(true);}
+   return;
+  }catch{/* iOS/Safari pode não suportar permissions.query('geolocation') */}
+ }
+ // Se já há GPS ativo no servidor nessa sessão, retoma com watchPosition.
+ if(state.data?.myGeoStatus?.hasGps){startRealtimeWatch();renderConexao();}
+}
+
+// Interrompe watchPosition imediatamente ao ocultar aba ou sair da página (zero rastreamento oculto em segundo plano).
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){
+  if(state.geo.watchId!==null)stopRealtimeWatch(false);
+ }else if($('#conexao-app')){
+  maybeResumeRealtimeWatch();
+ }
+});
+window.addEventListener('pagehide',()=>stopRealtimeWatch(false));
+window.addEventListener('beforeunload',()=>stopRealtimeWatch(false));
 
 function buildStoriesStrip(){
  const mainState=S.state;
@@ -315,7 +509,8 @@ function buildProfileModal(person){
  const subParts=[];
  if(person.username)subParts.push('@'+person.username);
  if(person.city)subParts.push(person.city);
- if(person.distanceKm!==null&&person.distanceKm!==undefined)subParts.push(`~${person.distanceKm} km`);
+ if(person.distanceLabel)subParts.push(person.distanceLabel);
+ else if(person.distanceKm!==null&&person.distanceKm!==undefined)subParts.push(person.distanceKm<2?'Menos de 2 km':`~${person.distanceKm} km`);
  if(person.affiliation)subParts.push(person.affiliation);
  if(subParts.length)body.append(make('p',subParts.join(' · '),'cx-modal-meta'));
 
@@ -410,7 +605,8 @@ function buildSwipeCard(person){
  }
  const topBadges=make('div',undefined,'cx-card-badges');
  topBadges.append(make('span',`${person.affinityScore||0}% afinidade`,'cx-aff-pill'));
- if(person.distanceKm!==null&&person.distanceKm!==undefined)topBadges.append(make('span',`~${person.distanceKm} km`,'cx-dist-pill'));
+ if(person.distanceLabel)topBadges.append(make('span',person.distanceLabel,'cx-dist-pill'));
+ else if(person.distanceKm!==null&&person.distanceKm!==undefined)topBadges.append(make('span',person.distanceKm<2?'Menos de 2 km':`~${person.distanceKm} km`,'cx-dist-pill'));
  if(person.traveling)topBadges.append(make('span','Modo viagem','cx-badge-travel'));
  if(person.likedMe)topBadges.append(make('span','Curtiu você','cx-badge-match'));
  media.append(topBadges);
@@ -503,7 +699,8 @@ function buildGridCard(person){
  }
  const badges=make('div',undefined,'cx-card-badges');
  badges.append(make('span',`${person.affinityScore||0}%`,'cx-aff-pill'));
- if(person.distanceKm!==null&&person.distanceKm!==undefined)badges.append(make('span',`~${person.distanceKm} km`,'cx-dist-pill'));
+ if(person.distanceLabel)badges.append(make('span',person.distanceLabel,'cx-dist-pill'));
+ else if(person.distanceKm!==null&&person.distanceKm!==undefined)badges.append(make('span',person.distanceKm<2?'Menos de 2 km':`~${person.distanceKm} km`,'cx-dist-pill'));
  if(person.traveling)badges.append(make('span','Viagem','cx-badge-travel'));
  top.append(badges);
  if(photos.length>1)top.append(make('span',`${photos.length} fotos`,'cx-photo-count'));
@@ -561,32 +758,161 @@ function buildFilterSidebar(d){
  }
  aside.append(head);
 
- const locCard=make('section',undefined,'cx-filter-box');
- locCard.append(make('h3','Localização e raio'));
- const myCityText=d?.myPrefs?.travelMode?.active
-  ?`Modo viagem: ${d.myPrefs.travelMode.city}${d.myPrefs.travelMode.uf?', '+d.myPrefs.travelMode.uf:''}`
-  :(d?.myLocation||'Cidade principal não informada');
- locCard.append(make('p',myCityText,'area-note'));
+ const locCard=make('section',undefined,'cx-filter-box cx-geo-box');
+ locCard.append(make('h3','Localização e proximidade'));
+ const gs=d?.myGeoStatus||{};
+ const geoCatalog=d?.geoCatalog||{countries:[{code:'BR',name:'Brasil'}],brStates:[],citiesByUf:{}};
+ const radiusOptions=Array.isArray(d?.radiusOptions)&&d.radiusOptions.length?d.radiusOptions:[20,50,100,150,200];
+
+ // Indicador de estado da localização (Tempo real / GPS / Manual / Desativada)
+ const statusBadge=make('p',undefined,'cx-geo-status');
+ const statusDot=make('span','','cx-geo-dot');
+ let statusLabel='Localização desativada';
+ if(d?.myPrefs?.travelMode?.active){
+  statusDot.classList.add('is-travel');
+  statusLabel=`Modo viagem: ${d.myPrefs.travelMode.city}${d.myPrefs.travelMode.uf?', '+d.myPrefs.travelMode.uf:''}`;
+ }else if(state.geo.liveActive){
+  statusDot.classList.add('is-live');
+  statusLabel='Tempo real ativo'+(gs.label?' · '+gs.label:' (GPS aproximado)');
+ }else if(gs.hasGps){
+  statusDot.classList.add('is-gps');
+  statusLabel='GPS aproximado ativo'+(gs.label?' · '+gs.label:'');
+ }else if(gs.source==='manual'&&gs.label){
+  statusDot.classList.add('is-manual');
+  statusLabel='Localização manual · '+gs.label;
+ }else if(d?.myLocation){
+  statusDot.classList.add('is-manual');
+  statusLabel=d.myLocation;
+ }
+ statusBadge.append(statusDot,make('span',statusLabel));
+ locCard.append(statusBadge);
+
+ if(state.geo.errorMsg){
+  locCard.append(make('p',state.geo.errorMsg,'cx-geo-alert'));
+ }
+
+ // Botões de controle explícito da geolocalização gratuita (HTML5 Geolocation API + watchPosition)
+ const geoActs=make('div',undefined,'cx-geo-acts');
+ const geoBtnLabel=state.geo.busy
+  ?'Consultando GPS…'
+  :(state.geo.liveActive?'Atualizar localização agora':'Ativar localização em tempo real');
+ const geoBtn=button(geoBtnLabel,()=>detectGeolocation({enableLive:true}),geoActs);
+ geoBtn.className='opy-primary cx-full-btn';
+ geoBtn.disabled=!!state.geo.busy;
+ if(state.geo.liveActive||gs.hasGps){
+  const offBtn=button('Desativar localização',()=>disableGeolocation({clearManual:false}),geoActs);
+  offBtn.className='preview-secondary cx-full-btn';
+ }
+ locCard.append(geoActs);
+
+ // Chips rápidos de distância (20, 50, 100, 150, 200 km) + controle deslizante sincronizado
+ const radHeader=make('div',undefined,'cx-rad-head');
+ const radSpan=make('span',`Raio de busca: ${state.filters.radiusKm} km`);
+ radHeader.append(radSpan);
+ locCard.append(radHeader);
+
+ const presetRow=make('div',undefined,'cx-radius-presets');
+ presetRow.setAttribute('role','group');
+ presetRow.setAttribute('aria-label','Opções rápidas de distância em quilômetros');
+ for(const km of radiusOptions){
+  const pb=button(`${km} km`,()=>{
+   state.filters.radiusKm=km;
+   if(gs.hasCoords&&state.filters.sort==='affinity')state.filters.sort='distance';
+   fetchDiscovery(true);
+  },presetRow);
+  pb.className='pg-chip cx-rad-chip';
+  pb.setAttribute('aria-pressed',String(Number(state.filters.radiusKm)===km));
+ }
+ locCard.append(presetRow);
 
  const radLabel=make('label',undefined,'cx-range-label');
- const radSpan=make('span',`Raio de alcance: ${state.filters.radiusKm} km`);
  const radInp=make('input');
  radInp.type='range';radInp.min='20';radInp.max='200';radInp.step='10';
  radInp.value=String(state.filters.radiusKm);
- radInp.oninput=()=>{state.filters.radiusKm=Number(radInp.value);radSpan.textContent=`Raio de alcance: ${state.filters.radiusKm} km`;};
+ radInp.setAttribute('aria-label','Ajustar raio de alcance entre 20 e 200 km');
+ radInp.oninput=()=>{state.filters.radiusKm=Number(radInp.value);radSpan.textContent=`Raio de busca: ${state.filters.radiusKm} km`;};
  radInp.onchange=()=>fetchDiscovery(true);
- radLabel.append(radSpan,radInp);
+ radLabel.append(radInp);
  locCard.append(radLabel);
 
+ const proxWrap=make('label',undefined,'cx-check-row');
+ const proxChk=make('input');proxChk.type='checkbox';proxChk.checked=!!state.filters.proximityOnly;
+ proxChk.onchange=()=>{
+  state.filters.proximityOnly=proxChk.checked;
+  if(proxChk.checked)state.filters.sort='distance';
+  fetchDiscovery(true);
+ };
+ proxWrap.append(proxChk,make('span','Mostrar somente pessoas próximas neste raio'));
+ locCard.append(proxWrap);
+
+ // Alternativa quando o GPS não está disponível: Localização manual (País / Estado / Cidade)
+ const manualDetails=make('details',undefined,'cx-manual-box');
+ manualDetails.open=!!(state.geo.manualOpen||(!gs.hasGps&&!state.geo.liveActive));
+ manualDetails.ontoggle=()=>{state.geo.manualOpen=manualDetails.open;};
+ manualDetails.append(make('summary','Definir minha localização manual (sem GPS)'));
+ const mForm=make('form',undefined,'cx-manual-form');
+ const mCountrySel=make('select');mCountrySel.setAttribute('aria-label','País da localização manual');
+ for(const c of geoCatalog.countries)mCountrySel.append(new Option(c.name,c.code));
+ mCountrySel.value=gs.country||'BR';
+
+ const mStateWrap=make('div',undefined,'cx-manual-state-wrap');
+ const mUfSel=make('select');mUfSel.setAttribute('aria-label','Estado (UF)');
+ mUfSel.append(new Option('Selecione o estado (UF)',''));
+ for(const st of geoCatalog.brStates)mUfSel.append(new Option(`${st.name} (${st.uf})`,st.uf));
+ mUfSel.value=gs.uf||'';
+
+ const mStateTxt=make('input');mStateTxt.type='text';mStateTxt.maxLength=40;mStateTxt.placeholder='Estado / Região';mStateTxt.value=gs.uf||'';mStateTxt.setAttribute('aria-label','Estado ou região');
+
+ const mCityListId='cx-cities-datalist';
+ let mDataList=document.getElementById(mCityListId);
+ if(!mDataList){mDataList=make('datalist');mDataList.id=mCityListId;document.body.append(mDataList);}
+ const fillCitiesDatalist=uf=>{
+  mDataList.replaceChildren();
+  const list=uf&&geoCatalog.citiesByUf?.[uf]?geoCatalog.citiesByUf[uf]:Object.values(geoCatalog.citiesByUf||{}).flat();
+  for(const cname of list){const o=document.createElement('option');o.value=cname;mDataList.append(o);}
+ };
+ const syncManualStateInput=()=>{
+  const isBr=mCountrySel.value==='BR';
+  mStateWrap.replaceChildren(isBr?mUfSel:mStateTxt);
+  fillCitiesDatalist(isBr?mUfSel.value:'');
+ };
+ mCountrySel.onchange=syncManualStateInput;
+ mUfSel.onchange=()=>fillCitiesDatalist(mUfSel.value);
+ syncManualStateInput();
+
+ const mCityInp=make('input');mCityInp.type='text';mCityInp.maxLength=80;mCityInp.placeholder='Cidade ou município (ex.: Manaus)';
+ mCityInp.value=gs.city||'';mCityInp.setAttribute('list',mCityListId);mCityInp.setAttribute('aria-label','Cidade manual');
+
+ const mSaveBtn=make('button','Salvar localização manual','preview-secondary cx-full-btn');mSaveBtn.type='submit';
+ mForm.onsubmit=async e=>{
+  e.preventDefault();
+  mSaveBtn.disabled=true;
+  try{
+   const ufVal=mCountrySel.value==='BR'?mUfSel.value:mStateTxt.value.trim();
+   await saveManualLocation(mCountrySel.value,ufVal,mCityInp.value);
+  }finally{mSaveBtn.disabled=false;}
+ };
+ mForm.append(mCountrySel,mStateWrap,mCityInp,mSaveBtn);
+ manualDetails.append(mForm);
+ locCard.append(manualDetails);
+
+ // Filtros de busca geográfica (Estado e Cidade) para pesquisar pessoas em qualquer localidade
+ const geoFilterRow=make('div',undefined,'cx-geo-search-row');
+ const fUfSel=make('select');fUfSel.setAttribute('aria-label','Filtrar perfis por estado');
+ fUfSel.append(new Option('Todos os estados',''));
+ for(const st of geoCatalog.brStates)fUfSel.append(new Option(`${st.uf} — ${st.name}`,st.uf));
+ fUfSel.value=state.filters.uf;
+ fUfSel.onchange=()=>{state.filters.uf=fUfSel.value;fetchDiscovery(true);};
+
  const cityInp=make('input');
- cityInp.type='search';cityInp.placeholder='Filtrar por cidade (ex.: Manaus)';cityInp.value=state.filters.city;
+ cityInp.type='search';cityInp.placeholder='Pesquisar por cidade (ex.: Manaus)';cityInp.value=state.filters.city;
  cityInp.setAttribute('aria-label','Filtrar por cidade');
  cityInp.onchange=()=>{state.filters.city=cityInp.value.trim();fetchDiscovery(true);};
- locCard.append(cityInp);
+ geoFilterRow.append(fUfSel,cityInp);
+ locCard.append(geoFilterRow);
 
- const geoBtn=button('Usar minha localização aproximada',detectGeolocation,locCard);
- geoBtn.className='preview-secondary cx-full-btn';
- const travelLink=make('a','Configurar modo viagem e perfil','cx-inline-link');
+ locCard.append(make('p',`Privacidade (LGPD): coordenadas exatas nunca são exibidas. Dados de GPS expiram em até ${gs.retentionDays||30} dias.`,'cx-geo-privacy-note'));
+ const travelLink=make('a','Configurar modo viagem e privacidade','cx-inline-link');
  travelLink.href='/configuracoes/#conexao-prefs';
  locCard.append(travelLink);
  aside.append(locCard);
@@ -622,8 +948,8 @@ function buildFilterSidebar(d){
  prefCard.append(intSel,goalSel,evSel,availWrap);
 
  const clearBtn=button('Limpar filtros',()=>{
-  state.filters.interest='';state.filters.goal='';state.filters.city='';state.filters.eventId='';
-  state.filters.availableOnly=false;state.filters.radiusKm=d?.myPrefs?.defaultRadiusKm||50;
+  state.filters.interest='';state.filters.goal='';state.filters.country='';state.filters.uf='';state.filters.city='';state.filters.eventId='';
+  state.filters.availableOnly=false;state.filters.proximityOnly=false;state.filters.radiusKm=d?.myPrefs?.defaultRadiusKm||50;
   fetchDiscovery(true);
  },prefCard);
  clearBtn.className='preview-secondary cx-full-btn';
@@ -737,8 +1063,8 @@ function renderConexao(){
   if(state.viewTab==='discover'&&(d.passedCount||0)>0){
    emptyActions.push(['Rever perfis passados',async()=>{await api({action:'conexao_reset_passes'});fetchDiscovery(true);}]);
   }
-  if(state.filters.interest||state.filters.goal||state.filters.city||state.filters.eventId||state.filters.availableOnly){
-   emptyActions.push(['Limpar filtros',()=>{state.filters.interest='';state.filters.goal='';state.filters.city='';state.filters.eventId='';state.filters.availableOnly=false;fetchDiscovery(true);}]);
+  if(state.filters.interest||state.filters.goal||state.filters.country||state.filters.uf||state.filters.city||state.filters.eventId||state.filters.availableOnly||state.filters.proximityOnly){
+   emptyActions.push(['Limpar filtros',()=>{state.filters.interest='';state.filters.goal='';state.filters.country='';state.filters.uf='';state.filters.city='';state.filters.eventId='';state.filters.availableOnly=false;state.filters.proximityOnly=false;fetchDiscovery(true);}]);
   }
   const emptyMsg=state.viewTab==='favorites'
    ?'Você ainda não adicionou ninguém aos favoritos privados.'
@@ -1113,6 +1439,14 @@ function renderSettingsBlocks(page,d,helpers){
   pvCard.append(row);
  }
 
+ const clearGeoRow=make('div',undefined,'set-actions');
+ const clearGeoBtn=button('Desativar e apagar coordenadas de GPS agora',async()=>{
+  clearGeoBtn.disabled=true;
+  try{await disableGeolocation({clearManual:false});}finally{clearGeoBtn.disabled=false;}
+ },clearGeoRow);
+ clearGeoBtn.className='preview-secondary cx-danger-btn';
+ pvCard.append(make('p','Retenção LGPD: coordenadas aproximadas são mantidas por até 30 dias enquanto você usa o Conexão e podem ser apagadas imediatamente abaixo.','set-desc'),clearGeoRow);
+
  // 3. Lista Privada de Favoritos (§8)
  const favs=d.favorites||[];
  const favCard=card('Favoritos do Conexão','Sua lista privada de perfis salvos. Ninguém é notificado quando você adiciona ou remove.','conexao-favoritos');
@@ -1138,13 +1472,18 @@ function renderSettingsBlocks(page,d,helpers){
 
 function mount(){
  if($('#conexao-app')&&!state.loading&&!state.data){
-  fetchDiscovery(true);
+  fetchDiscovery(true).then(()=>maybeResumeRealtimeWatch());
  }
 }
 window.matchMedia('(max-width: 900px)').addEventListener?.('change',()=>{if($('#conexao-app')&&state.data)renderConexao();});
 
 window.OpyConexao={
  mount,
+ geoConfig:GEO_CONFIG,
+ detectGeolocation,
+ disableGeolocation,
+ saveManualLocation,
+ stopRealtimeWatch,
  renderProfilePhotosManager,
  renderProfileActions,
  renderProfileSide,

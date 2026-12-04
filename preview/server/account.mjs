@@ -167,6 +167,7 @@ export function accountView(state, account, currentSessionId, now = Date.now()) 
     deletionGraceDays: DELETION_GRACE_DAYS,
     city: account.location?.city || '',
     uf: account.location?.uf || '',
+    country: account.location?.country || '',
     profilePhotos: profilePhotosOf(account),
     conexao: conexaoPrefsOf(account, now),
     favorites: conexaoFavoritesFor(state, account),
@@ -424,7 +425,7 @@ export function accountAction(state, account, body, currentSessionId, now = Date
     // Consentimentos revogáveis a qualquer momento: dados sensíveis (povo e pertencimento) e cidade no perfil.
     case 'consent_update': {
       if (body.sensitive === false) { delete account.belonging; delete account.povo; recordConsent(account, 'sensitive', false); }
-      if (body.location === false) { delete account.location; recordConsent(account, 'location', false); }
+      if (body.location === false) { delete account.location; delete account.conexaoGeo; recordConsent(account, 'location', false); }
       if (body.sensitive !== false && body.location !== false) fail(400, 'Só é possível retirar um consentimento por aqui.');
       return {};
     }

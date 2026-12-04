@@ -4253,3 +4253,27 @@ body.opy-enabled .preview-composer .compose-tools button[aria-selected="true"]{b
   body.opy-enabled .feed-chips [data-feed-view]{padding:6px 4px;font-size:11.5px}
   body.opy-enabled .preview-post-actions .post-action{font-size:11.5px;padding:6px 2px;gap:4px}
 }
+
+/* ===== PARTE 2.6: LOCALIZACAO EM TEMPO REAL & FALLBACK MANUAL NO CONEXAO (CLARO + ESCURO) ===== */
+.cx-geo-box{display:grid;gap:8px}
+.cx-geo-status{display:flex;align-items:center;gap:7px;margin:0;padding:7px 10px;border-radius:8px;background:var(--color-surface-subtle);border:1px solid var(--color-border-subtle);font-size:12.5px;font-weight:600;color:var(--color-text-primary);line-height:1.3}
+.cx-geo-dot{width:9px;height:9px;border-radius:50%;flex:0 0 9px;background:var(--color-text-secondary)}
+.cx-geo-dot.is-live{background:#009F50;box-shadow:0 0 0 3px rgba(0,159,80,.22)}
+.cx-geo-dot.is-gps{background:#00843D}
+.cx-geo-dot.is-manual{background:#B98753}
+.cx-geo-dot.is-travel{background:#176b87}
+.cx-geo-alert{margin:0;padding:8px 10px;border-radius:8px;background:var(--color-terracotta-tint);border:1px solid var(--color-border-strong);color:var(--color-terracotta-text,#963b1f);font-size:12px;line-height:1.4}
+.cx-geo-acts{display:grid;gap:6px}
+.cx-rad-head{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:700;color:var(--color-text-primary)}
+.cx-radius-presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+body.opy-enabled .cx-radius-presets .cx-rad-chip{min-height:30px!important;padding:4px 2px!important;font-size:11.5px!important;white-space:nowrap}
+.cx-manual-box{border:1px solid var(--color-border-subtle);border-radius:8px;padding:8px 10px;background:var(--color-surface-subtle)}
+.cx-manual-box summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--color-text-primary);list-style:none}
+.cx-manual-box summary::-webkit-details-marker{display:none}
+.cx-manual-box summary::before{content:"▸ ";display:inline-block;margin-right:4px;color:var(--opy-btn-accent-bg,#B98753)}
+.cx-manual-box[open] summary::before{content:"▾ "}
+.cx-manual-form{display:grid;gap:6px;margin-top:8px}
+.cx-manual-form select,.cx-manual-form input,.cx-geo-search-row select,.cx-geo-search-row input{width:100%;min-height:36px;padding:6px 10px;border:1px solid var(--color-border-strong);border-radius:6px;background:var(--color-surface);color:var(--color-text-primary);font-size:13px;box-sizing:border-box}
+.cx-geo-search-row{display:grid;gap:6px}
+.cx-geo-privacy-note{margin:0;font-size:11.5px;line-height:1.4;color:var(--color-text-secondary)}
+:root[data-theme="dark"] .cx-geo-alert{background:rgba(200,86,48,.16);color:#f3a082;border-color:rgba(200,86,48,.4)}

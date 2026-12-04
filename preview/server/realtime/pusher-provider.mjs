@@ -14,6 +14,10 @@ export class PusherBroadcaster extends RealtimeBroadcaster {
     this.host = String(config.host || '').trim();
     this.port = config.port ? Number(config.port) : undefined;
     this.useTLS = config.useTLS !== false;
+    // Separação opcional entre host interno (ex: http://soketi:6001) e host WSS público atrás do Caddy (ex: wss://etnias.site:443).
+    this.publicHost = String(config.publicHost || '').trim();
+    this.publicPort = config.publicPort ? Number(config.publicPort) : undefined;
+    this.publicTLS = config.publicTLS !== undefined ? config.publicTLS : (this.publicHost ? true : this.useTLS);
     this.timeoutMs = Math.max(500, Number(config.timeoutMs) || 4000);
     this.fetchImpl = config.fetchImpl || globalThis.fetch;
   }
@@ -27,6 +31,9 @@ export class PusherBroadcaster extends RealtimeBroadcaster {
       host: env.PUSHER_HOST || '',
       port: env.PUSHER_PORT || '',
       useTLS: env.PUSHER_USE_TLS !== 'false' && env.PUSHER_USE_TLS !== '0',
+      publicHost: env.PUSHER_PUBLIC_HOST || '',
+      publicPort: env.PUSHER_PUBLIC_PORT || '',
+      publicTLS: env.PUSHER_PUBLIC_TLS !== undefined ? (env.PUSHER_PUBLIC_TLS !== 'false' && env.PUSHER_PUBLIC_TLS !== '0') : undefined,
       timeoutMs: env.PUSHER_TIMEOUT_MS
     });
   }
@@ -46,14 +53,17 @@ export class PusherBroadcaster extends RealtimeBroadcaster {
     if (!this.isConfigured()) {
       return { enabled: false, provider: 'pusher', authEndpoint: '/api/broadcasting/auth' };
     }
+    const wsHost = this.publicHost || this.host;
+    const wsPort = this.publicHost ? (this.publicPort || (this.publicTLS ? 443 : 80)) : this.port;
+    const forceTLS = this.publicHost ? this.publicTLS : this.useTLS;
     return {
       enabled: true,
       provider: 'pusher',
       key: this.key,
       cluster: this.cluster,
-      forceTLS: this.useTLS,
+      forceTLS,
       authEndpoint: '/api/broadcasting/auth',
-      ...(this.host ? { wsHost: this.host, ...(this.port ? { wsPort: this.port, wssPort: this.port } : {}) } : {})
+      ...(wsHost ? { wsHost, ...(wsPort ? { wsPort, wssPort: wsPort } : {}) } : {})
     };
   }
 

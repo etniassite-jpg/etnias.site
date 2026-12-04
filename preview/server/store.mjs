@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { get, put, del } from '@vercel/blob';
 import publicPosts from '../public-posts.json' with { type: 'json' };
 
@@ -15,8 +17,14 @@ export function initialState() {
   return { version: 2, posts: structuredClone(publicPosts), messages: [], interests: {}, limits: {}, saberes: {}, musicLikes: {}, submissions: [], accounts: [], etnia: {} };
 }
 if (process.env.OPY_LOCAL_DATA_DIR && process.env.VERCEL) throw new Error('Armazenamento local não pode ser ativado na Vercel.');
+const useSqlite = !!process.env.OPY_LOCAL_DATA_DIR && (
+  process.env.OPY_STORAGE_ENGINE === 'sqlite' ||
+  (process.env.OPY_STORAGE_ENGINE !== 'json' && existsSync(join(process.env.OPY_LOCAL_DATA_DIR, 'community.sqlite')))
+);
 const local = process.env.OPY_LOCAL_DATA_DIR
-  ? (await import('./local-store.mjs')).createLocalStore(process.env.OPY_LOCAL_DATA_DIR, initialState)
+  ? (useSqlite
+      ? (await import('./sqlite-store.mjs')).createSqliteStore(process.env.OPY_LOCAL_DATA_DIR, initialState)
+      : (await import('./local-store.mjs')).createLocalStore(process.env.OPY_LOCAL_DATA_DIR, initialState))
   : null;
 export async function readState() {
   if (local) return local.readState();

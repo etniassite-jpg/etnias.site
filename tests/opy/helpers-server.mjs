@@ -1,9 +1,10 @@
 // Sobe o servidor real (scripts/opy-preview-server.mjs) com dados locais temporários, para testes ponta a ponta.
 import { spawn } from 'node:child_process';
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
+import { createSqliteStore } from '../../preview/server/sqlite-store.mjs';
 export async function freePort() { return new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); }); }
 export async function startServer({ env = {}, seed } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'opy-test-'));
@@ -26,7 +27,16 @@ export async function startServer({ env = {}, seed } = {}) {
   const get = async (path, { cookie = '' } = {}) => { const r = await fetch(base + path, { headers: { ...(cookie ? { cookie } : {}) } }); const text = await r.text(); let data; try { data = JSON.parse(text); } catch { data = text; } return { status: r.status, data }; };
   return {
     base, dir, api, get, logs: () => logs,
-    file: async () => readFile(join(dir, 'community.json'), 'utf8').catch(() => ''),
+    file: async () => {
+      if (await stat(join(dir, 'community.sqlite')).catch(() => null)) {
+        const s = createSqliteStore(dir, () => ({}));
+        try {
+          const { data } = await s.readState();
+          return JSON.stringify(data);
+        } finally { s.close(); }
+      }
+      return readFile(join(dir, 'community.json'), 'utf8').catch(() => '');
+    },
     stop: async () => { child.kill('SIGKILL'); await rm(dir, { recursive: true, force: true }); }
   };
 }

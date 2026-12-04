@@ -44,10 +44,15 @@ services:
       PUSHER_HOST: ${PUSHER_HOST:-}
       PUSHER_PORT: ${PUSHER_PORT:-}
       PUSHER_USE_TLS: ${PUSHER_USE_TLS:-true}
+      PUSHER_PUBLIC_HOST: ${PUSHER_PUBLIC_HOST:-}
+      PUSHER_PUBLIC_PORT: ${PUSHER_PUBLIC_PORT:-}
+      PUSHER_PUBLIC_TLS: ${PUSHER_PUBLIC_TLS:-true}
       OPY_REDIS_URL: ${OPY_REDIS_URL:-}
+      OPY_RT_INLINE_WORKER: ${OPY_RT_INLINE_WORKER:-}
       OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-5}
       OPY_RT_CALL_SIGNAL_TTL_MS: ${OPY_RT_CALL_SIGNAL_TTL_MS:-15000}
-      # Onda 1 desempenho: delega compressão zstd/gzip ao Caddy e coalesce gravações em community.json.
+      # Onda 1 + Onda 3 desempenho: proxy Caddy zstd/gzip e persistência incremental SQLite WAL (`sqlite` ou `json`).
+      OPY_STORAGE_ENGINE: ${OPY_STORAGE_ENGINE:-sqlite}
       OPY_BEHIND_PROXY: ${OPY_BEHIND_PROXY:-1}
       OPY_STORE_FLUSH_MS: ${OPY_STORE_FLUSH_MS:-1500}
     networks: [default, realtime]
@@ -94,15 +99,36 @@ services:
     security_opt: ["no-new-privileges:true"]
     networks: [realtime]
     environment:
-      REDIS_PASSWORD: ${OPY_REDIS_PASSWORD:?Configure OPY_REDIS_PASSWORD em deploy/opy/.env}
-    command: ["sh", "-c", "exec redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\""]
+      REDIS_PASSWORD: ${OPY_REDIS_PASSWORD:-}
+    command: ["sh", "-c", "if [ -n \"$$REDIS_PASSWORD\" ]; then exec redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\"; else exec redis-server --save '' --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru; fi"]
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "if [ -n \"$$REDIS_PASSWORD\" ]; then redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG; else redis-cli ping | grep -q PONG; fi"]
       interval: 15s
       timeout: 5s
       retries: 5
     volumes:
       - redis-data:/data
+  soketi:
+    # Servidor WebSocket compatível com protocolo Pusher (self-hosted, baixa memória). Exposto atrás do Caddy em /app/*.
+    image: quay.io/soketi/soketi:1.6-16-alpine
+    profiles: ["realtime", "realtime-split"]
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.75
+    pids_limit: 256
+    security_opt: ["no-new-privileges:true"]
+    networks: [default, realtime]
+    environment:
+      SOKETI_DEBUG: "0"
+      SOKETI_PORT: "6001"
+      SOKETI_DEFAULT_APP_ID: ${PUSHER_APP_ID:-etnias}
+      SOKETI_DEFAULT_APP_KEY: ${PUSHER_APP_KEY:-}
+      SOKETI_DEFAULT_APP_SECRET: ${PUSHER_APP_SECRET:-}
+      SOKETI_DEFAULT_APP_ENABLE_CLIENT_MESSAGES: "false"
+      SOKETI_DEFAULT_APP_ENABLE_USER_AUTHENTICATION: "false"
+      SOKETI_DEFAULT_APP_MAX_CONNECTIONS: "5000"
+      SOKETI_DEFAULT_APP_MAX_BACKEND_EVENTS_PER_SEC: "500"
+      SOKETI_DEFAULT_APP_MAX_READ_REQ_PER_SEC: "500"
   rt-calls-worker:
     # Worker dedicado de chamadas (baixa latência, sem retry longo). Reutiliza a imagem casa-opy:local.
     image: casa-opy:local
@@ -131,7 +157,7 @@ services:
       PUSHER_HOST: ${PUSHER_HOST:-}
       PUSHER_PORT: ${PUSHER_PORT:-}
       PUSHER_USE_TLS: ${PUSHER_USE_TLS:-true}
-      OPY_REDIS_URL: ${OPY_REDIS_URL:?Configure OPY_REDIS_URL em deploy/opy/.env}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:-}
       OPY_RT_CALL_SIGNAL_TTL_MS: ${OPY_RT_CALL_SIGNAL_TTL_MS:-15000}
   rt-general-worker:
     # Modo econômico (2 containers): consome chat, notificações e IA em paralelo ao rt-calls-worker.
@@ -161,7 +187,7 @@ services:
       PUSHER_HOST: ${PUSHER_HOST:-}
       PUSHER_PORT: ${PUSHER_PORT:-}
       PUSHER_USE_TLS: ${PUSHER_USE_TLS:-true}
-      OPY_REDIS_URL: ${OPY_REDIS_URL:?Configure OPY_REDIS_URL em deploy/opy/.env}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:-}
       OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-5}
   rt-chat-worker:
     # Modo escalado (4 containers separados): fila isolada de chat.
@@ -188,7 +214,7 @@ services:
       PUSHER_APP_KEY: ${PUSHER_APP_KEY:-}
       PUSHER_APP_SECRET: ${PUSHER_APP_SECRET:-}
       PUSHER_APP_CLUSTER: ${PUSHER_APP_CLUSTER:-sa1}
-      OPY_REDIS_URL: ${OPY_REDIS_URL:?Configure OPY_REDIS_URL em deploy/opy/.env}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:-}
       OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-5}
   rt-notifications-worker:
     # Modo escalado (4 containers separados): fila isolada de notificações.
@@ -215,7 +241,7 @@ services:
       PUSHER_APP_KEY: ${PUSHER_APP_KEY:-}
       PUSHER_APP_SECRET: ${PUSHER_APP_SECRET:-}
       PUSHER_APP_CLUSTER: ${PUSHER_APP_CLUSTER:-sa1}
-      OPY_REDIS_URL: ${OPY_REDIS_URL:?Configure OPY_REDIS_URL em deploy/opy/.env}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:-}
       OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-5}
   rt-ai-worker:
     # Modo escalado (4 containers separados): fila isolada da assistente IA (EtnIA / IAra).
@@ -242,7 +268,7 @@ services:
       PUSHER_APP_KEY: ${PUSHER_APP_KEY:-}
       PUSHER_APP_SECRET: ${PUSHER_APP_SECRET:-}
       PUSHER_APP_CLUSTER: ${PUSHER_APP_CLUSTER:-sa1}
-      OPY_REDIS_URL: ${OPY_REDIS_URL:?Configure OPY_REDIS_URL em deploy/opy/.env}
+      OPY_REDIS_URL: ${OPY_REDIS_URL:-}
       OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-3}
   live:
     # Servidor de vídeo ao vivo (WebRTC). Só a porta de mídia é pública; a sinalização entra pelo app. Config: mediamtx.yml.

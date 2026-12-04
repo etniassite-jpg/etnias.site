@@ -83,8 +83,11 @@ export class RealtimeService {
     if (cfg.wsHost) {
       const wsProto = cfg.forceTLS === false ? 'ws' : 'wss';
       const httpProto = cfg.forceTLS === false ? 'http' : 'https';
+      const stdPort = (wsProto === 'wss' && cfg.wsPort === 443) || (wsProto === 'ws' && cfg.wsPort === 80);
       const port = cfg.wsPort ? `:${cfg.wsPort}` : '';
-      return [`${wsProto}://${cfg.wsHost}${port}`, `${httpProto}://${cfg.wsHost}${port}`];
+      return stdPort
+        ? [`${wsProto}://${cfg.wsHost}`, `${wsProto}://${cfg.wsHost}${port}`, `${httpProto}://${cfg.wsHost}`]
+        : [`${wsProto}://${cfg.wsHost}${port}`, `${httpProto}://${cfg.wsHost}${port}`];
     }
     const cluster = cfg.cluster || 'sa1';
     return [`wss://ws-${cluster}.pusher.com`, `https://sockjs-${cluster}.pusher.com`];

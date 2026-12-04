@@ -3775,3 +3775,479 @@ html:not([data-theme="dark"]) .chat-tool-btn[aria-expanded="true"],html:not([dat
   #chat-workspace .chat-messenger,#chat-workspace .chat-messenger:has(.chat-context:not([hidden])){height:calc(100dvh - 190px - env(safe-area-inset-bottom));min-height:420px}
   #chat-workspace .chat-sidebar{padding:12px 10px 4px}
 }
+
+/* ===== PADRONIZACAO GLOBAL DE BOTOES, TAMANHOS E TIPOGRAFIA (WEB + CELULAR — TEMA ESCURO PRESERVADO) ===== */
+:root{
+  --opy-btn-primary-bg:#00843D;
+  --opy-btn-primary-hover:#009F50;
+  --opy-btn-primary-fg:#ffffff;
+  --opy-btn-accent-bg:#B98753;
+  --opy-btn-accent-hover:#A27343;
+  --opy-btn-accent-fg:#ffffff;
+  --opy-btn-outline-bg:#fffdf9;
+  --opy-btn-outline-hover:rgba(242,231,178,.55);
+  --opy-btn-outline-border:#B98753;
+  --opy-btn-outline-fg:#30251B;
+  --opy-btn-danger-bg:#fffdf9;
+  --opy-btn-danger-hover:#D92319;
+  --opy-btn-danger-border:#E83932;
+  --opy-btn-danger-fg:#D92319;
+  --opy-btn-radius:6px;
+  --opy-btn-h-sm:28px;
+  --opy-btn-h-md:36px;
+  --opy-btn-h-lg:42px;
+  --opy-btn-px-sm:10px;
+  --opy-btn-px-md:14px;
+  --opy-btn-px-lg:18px;
+  --opy-btn-fs-sm:12px;
+  --opy-btn-fs-md:13.5px;
+  --opy-btn-fs-lg:14.5px;
+  --opy-fs-h1:clamp(22px,2.4vw,28px);
+  --opy-fs-h2:clamp(17px,1.8vw,20px);
+  --opy-fs-h3:15.5px;
+  --opy-fs-body:14.5px;
+  --opy-fs-meta:12.5px;
+}
+:root[data-theme="dark"]{
+  --opy-btn-primary-bg:#0c9b4d;
+  --opy-btn-primary-hover:#13b35c;
+  --opy-btn-primary-fg:#ffffff;
+  --opy-btn-accent-bg:#b88252;
+  --opy-btn-accent-hover:#c99261;
+  --opy-btn-accent-fg:#ffffff;
+  --opy-btn-outline-bg:#2a2119;
+  --opy-btn-outline-hover:#382c21;
+  --opy-btn-outline-border:#b88252;
+  --opy-btn-outline-fg:#f5efe8;
+  --opy-btn-danger-bg:#2a1c19;
+  --opy-btn-danger-hover:#d92319;
+  --opy-btn-danger-border:#e05a4f;
+  --opy-btn-danger-fg:#ff9c94;
+}
+@media(max-width:700px){
+  :root{
+    --opy-btn-radius:6px;
+    --opy-btn-h-sm:28px;
+    --opy-btn-h-md:36px;
+    --opy-btn-h-lg:42px;
+    --opy-btn-px-sm:9px;
+    --opy-btn-px-md:12px;
+    --opy-btn-px-lg:16px;
+    --opy-btn-fs-sm:11.5px;
+    --opy-btn-fs-md:13px;
+    --opy-btn-fs-lg:14px;
+    --opy-fs-h1:21px;
+    --opy-fs-h2:17px;
+    --opy-fs-h3:15px;
+    --opy-fs-body:14.5px;
+    --opy-fs-meta:12px;
+  }
+}
+
+/* 1. Hierarquia tipográfica coesa em toda a rede (Web e Celular) */
+body.opy-enabled{font-family:Krub,system-ui,-apple-system,sans-serif;font-size:var(--opy-fs-body);line-height:1.55;-webkit-font-smoothing:antialiased}
+body.opy-enabled :is(.preview-page h1,.ev-home-head h1,.jb-home h1,.cm-head h1,.pg-head h1,.bl-head h1,.coleta-head h1,.etnia-chat h1,.iara-workspace h1,#chat-workspace .chat-title-row h1){font-family:'Funnel Display',Krub,system-ui,sans-serif;font-size:var(--opy-fs-h1);font-weight:800;line-height:1.18;letter-spacing:-.02em}
+body.opy-enabled :is(.preview-page h2,.pf-card h2,.set-card h2,.preview-aside h2,.compose-modal-head h2,.chat-dialog-head h2,.install-ios-head h2){font-family:Krub,system-ui,sans-serif;font-size:var(--opy-fs-h2);font-weight:700;line-height:1.25;letter-spacing:-.01em}
+body.opy-enabled :is(.preview-page h3,.pf-card h3,.iara-ticket h3,.landing-cards h3){font-size:var(--opy-fs-h3);font-weight:700;line-height:1.3}
+body.opy-enabled small,body.opy-enabled .pf-meta{font-size:var(--opy-fs-meta)}
+
+/* 2. Regra de ouro: letras SEMPRE organizadas dentro do botão (sem estourar nem cortar) */
+body.opy-enabled :is(
+  .opy-primary,
+  .preview-secondary,
+  .opy-secondary-btn,
+  .pg-chip,
+  .area-chip,
+  .area-back,
+  .area-new,
+  .feed-more,
+  .feed-float button,
+  .feed-toolbar button,
+  .compose-pill-btn,
+  .compose-head-submit,
+  .compose-story-shortcut,
+  .chat-quick-pill,
+  #chat-workspace .chat-tabs button,
+  .chat-member-dm-btn,
+  .chat-cam-actions button,
+  .chat-rec-cancel,
+  .chat-rec-stop,
+  .cx-act-btn,
+  .cx-mini-btn,
+  .cx-sub-btn,
+  .cx-full-btn,
+  .cx-danger-btn,
+  .set-actions button,
+  .story-modes button,
+  .etnia-suggestions button,
+  .welcome-tabs button,
+  .welcome-app-btn,
+  .pf-actions .pf-pill,
+  .pf-card .opy-primary,
+  .pf-card .preview-secondary,
+  .pf-file,
+  .pf-logout,
+  .pf-cover-btn,
+  .preview-author .preview-follow,
+  .ev-agenda-wrap .opy-primary,
+  .ev-agenda-wrap .preview-secondary,
+  .ev-agenda-wrap .pg-chip,
+  .jb-portal .opy-primary,
+  .jb-portal .preview-secondary,
+  .jb-portal .pg-chip,
+  .jb-home .opy-primary,
+  .jb-home .preview-secondary,
+  .jb-home .pg-chip,
+  .jb-detail .opy-primary,
+  .jb-detail .preview-secondary,
+  .jb-dialog .opy-primary,
+  .jb-dialog .preview-secondary,
+  .opy-notifs-list button.opy-primary,
+  .opy-notifs-list button.preview-secondary,
+  .opy-req-actions button.opy-primary,
+  .opy-req-actions button.preview-secondary
+){
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  height:auto;
+  max-width:100%;
+  min-width:0;
+  border-radius:var(--opy-btn-radius);
+  font-family:Krub,system-ui,sans-serif;
+  font-weight:600;
+  line-height:1.2;
+  letter-spacing:.005em;
+  text-align:center;
+  text-decoration:none;
+  white-space:normal;
+  overflow-wrap:break-word;
+  word-break:normal;
+  box-sizing:border-box;
+  vertical-align:middle;
+  transition:background .14s ease,border-color .14s ease,color .14s ease,transform .1s ease;
+}
+body.opy-enabled :is(.opy-primary,.preview-secondary,.opy-secondary-btn,.pg-chip,.area-chip,.chat-quick-pill,.pf-pill,.cx-act-btn,.cx-mini-btn):focus-visible{
+  outline:2px solid var(--opy-btn-primary-bg);
+  outline-offset:2px;
+}
+
+/* 3. Tamanho padrão (MD — 36px) para botões gerais, formulários, abas, filtros e modais */
+body.opy-enabled :is(
+  .opy-primary,
+  .preview-secondary,
+  .opy-secondary-btn,
+  .pg-chip,
+  .area-chip,
+  .area-back,
+  .area-new,
+  .feed-more,
+  .feed-float button,
+  .feed-toolbar button,
+  .compose-pill-btn,
+  .compose-head-submit,
+  .compose-story-shortcut,
+  .chat-quick-pill,
+  #chat-workspace .chat-tabs button,
+  .chat-cam-actions button,
+  .cx-act-btn,
+  .cx-mini-btn,
+  .cx-sub-btn,
+  .cx-full-btn,
+  .cx-danger-btn,
+  .set-actions button,
+  .story-modes button,
+  .etnia-suggestions button,
+  .welcome-tabs button,
+  .pf-card .opy-primary,
+  .pf-card .preview-secondary,
+  .pf-file,
+  .pf-logout,
+  .pf-edit-actions .opy-primary,
+  .post-edit-form .opy-primary,
+  #opy-compose .preview-publish-row .opy-primary,
+  #etnia-form .opy-primary,
+  #iara-form button,
+  .iara-ticket-actions button,
+  .opy-thread-form .opy-primary,
+  .opy-notifs-list button.opy-primary,
+  .opy-notifs-list button.preview-secondary,
+  .opy-req-actions button.opy-primary,
+  .opy-req-actions button.preview-secondary
+){
+  min-height:var(--opy-btn-h-md)!important;
+  height:auto!important;
+  padding:6px var(--opy-btn-px-md);
+  font-size:var(--opy-btn-fs-md);
+  border-radius:var(--opy-btn-radius)!important;
+}
+
+/* 4. Tamanho compacto (SM — 28px) no padrão exato do Perfil (Editar perfil | Conexão: Ativo | Conexão | Seguir) */
+body.opy-enabled :is(
+  .pf-actions .pf-pill,
+  .pf-cover-btn,
+  .preview-author .preview-follow,
+  .opy-availability-btn,
+  .chat-member-dm-btn,
+  .chat-rec-cancel,
+  .chat-rec-stop,
+  .ev-agenda-wrap .opy-primary,
+  .ev-agenda-wrap .preview-secondary,
+  .ev-agenda-wrap .pg-subtabs .pg-chip,
+  .ev-agenda-wrap .opy-empty-actions a,
+  .ev-agenda-wrap .opy-empty-actions button,
+  .jb-portal .opy-primary,
+  .jb-portal .preview-secondary,
+  .jb-portal .pg-chip,
+  .jb-home .opy-primary,
+  .jb-home .preview-secondary,
+  .jb-home .pg-chip,
+  .jb-detail .opy-primary,
+  .jb-detail .preview-secondary,
+  .jb-detail .area-back,
+  .jb-dialog .opy-primary,
+  .jb-dialog .preview-secondary
+){
+  min-height:var(--opy-btn-h-sm)!important;
+  height:auto!important;
+  padding:4px var(--opy-btn-px-sm);
+  font-size:var(--opy-btn-fs-sm);
+  border-radius:var(--opy-btn-radius)!important;
+}
+body.opy-enabled .pf-actions .pf-info{
+  flex:0 0 var(--opy-btn-h-sm);
+  width:var(--opy-btn-h-sm)!important;
+  height:var(--opy-btn-h-sm)!important;
+  min-width:var(--opy-btn-h-sm)!important;
+  min-height:var(--opy-btn-h-sm)!important;
+  border-radius:50%!important;
+  font-size:13px;
+  line-height:1;
+}
+
+/* 5. Tamanho destaque (LG — 42px) para acesso e instalação do app */
+body.opy-enabled :is(.welcome .opy-primary,.welcome-app-btn,.welcome-google-btn,.install-bar .opy-primary,.install-bar .install-apk){
+  min-height:var(--opy-btn-h-lg)!important;
+  height:auto!important;
+  padding:9px var(--opy-btn-px-lg);
+  font-size:var(--opy-btn-fs-lg);
+  border-radius:var(--opy-btn-radius)!important;
+}
+
+/* 6. Paleta unificada (Primário Verde, Ação Ocre-Marrom, Secundário Contorno, Perigo) — Claro & Escuro */
+body.opy-enabled :is(
+  .opy-primary,
+  .pf-pill-green,
+  .pf-actions .pf-info,
+  .compose-head-submit.is-ready,
+  .chat-quick-pill:not(.is-group),
+  .chat-rec-stop,
+  .preview-author .preview-follow:not([aria-pressed="true"]),
+  .opy-notifs-list button.opy-primary,
+  .opy-req-actions button.opy-primary,
+  .welcome-app-btn.is-android
+){
+  background:var(--opy-btn-primary-bg);
+  color:var(--opy-btn-primary-fg);
+  border:1px solid var(--opy-btn-primary-bg);
+}
+body.opy-enabled :is(
+  .opy-primary,
+  .pf-pill-green,
+  .pf-actions .pf-info,
+  .compose-head-submit.is-ready,
+  .chat-quick-pill:not(.is-group),
+  .chat-rec-stop,
+  .preview-author .preview-follow:not([aria-pressed="true"]),
+  .opy-notifs-list button.opy-primary,
+  .opy-req-actions button.opy-primary,
+  .welcome-app-btn.is-android
+):hover{
+  background:var(--opy-btn-primary-hover);
+  border-color:var(--opy-btn-primary-hover);
+  color:var(--opy-btn-primary-fg);
+  filter:none;
+}
+
+/* Destaque Ocre-Marrom (Editar perfil, Grupo, iOS, ações de edição secundária) */
+body.opy-enabled :is(
+  .pf-pill-brown,
+  .chat-quick-pill.is-group,
+  .welcome-app-btn.is-ios,
+  .install-bar .install-apk.preview-secondary
+){
+  background:var(--opy-btn-accent-bg);
+  color:var(--opy-btn-accent-fg);
+  border:1px solid var(--opy-btn-accent-bg);
+}
+body.opy-enabled :is(
+  .pf-pill-brown,
+  .chat-quick-pill.is-group,
+  .welcome-app-btn.is-ios,
+  .install-bar .install-apk.preview-secondary
+):hover{
+  background:var(--opy-btn-accent-hover);
+  border-color:var(--opy-btn-accent-hover);
+  color:var(--opy-btn-accent-fg);
+  filter:none;
+}
+
+/* Secundário Contorno limpo (Conexão, Cancelar, chips e abas inativas) */
+body.opy-enabled :is(
+  .preview-secondary,
+  .opy-secondary-btn,
+  .pf-actions .pf-pill-line,
+  .pg-chip,
+  .area-chip,
+  .area-back,
+  .feed-more,
+  .feed-float button,
+  .feed-toolbar button,
+  .compose-pill-btn,
+  .compose-story-shortcut,
+  #chat-workspace .chat-tabs button,
+  .chat-member-dm-btn,
+  .chat-rec-cancel,
+  .cx-act-btn,
+  .cx-mini-btn,
+  .preview-author .preview-follow[aria-pressed="true"],
+  .opy-notifs-list button.preview-secondary,
+  .opy-req-actions button.preview-secondary
+){
+  background:var(--opy-btn-outline-bg);
+  color:var(--opy-btn-outline-fg);
+  border:1.25px solid var(--opy-btn-outline-border);
+  box-shadow:none;
+}
+body.opy-enabled :is(
+  .preview-secondary,
+  .opy-secondary-btn,
+  .pf-actions .pf-pill-line,
+  .pg-chip,
+  .area-chip,
+  .area-back,
+  .feed-more,
+  .feed-float button,
+  .feed-toolbar button,
+  .compose-pill-btn,
+  .compose-story-shortcut,
+  #chat-workspace .chat-tabs button,
+  .chat-member-dm-btn,
+  .chat-rec-cancel,
+  .cx-act-btn,
+  .cx-mini-btn,
+  .preview-author .preview-follow[aria-pressed="true"],
+  .opy-notifs-list button.preview-secondary,
+  .opy-req-actions button.preview-secondary
+):hover{
+  background:var(--opy-btn-outline-hover);
+  border-color:var(--opy-btn-outline-border);
+  color:var(--opy-btn-outline-fg);
+}
+
+/* Estado selecionado / ativo de abas, chips e filtros */
+body.opy-enabled :is(
+  .pg-chip[aria-pressed="true"],
+  .area-chip[aria-current="true"],
+  .feed-float button[aria-pressed="true"],
+  .feed-toolbar button[aria-pressed="true"],
+  #chat-workspace .chat-tabs button[aria-pressed="true"],
+  .cx-act-btn[aria-pressed="true"],
+  .cx-mini-btn.is-on,
+  .compose-pill-btn.is-active,
+  .compose-pill-btn[aria-expanded="true"],
+  .preview-secondary[aria-pressed="true"]:not(.preview-follow),
+  .opy-secondary-btn[aria-pressed="true"],
+  .welcome-tabs button[aria-selected="true"]
+){
+  background:var(--opy-btn-primary-bg)!important;
+  border-color:var(--opy-btn-primary-bg)!important;
+  color:var(--opy-btn-primary-fg)!important;
+}
+
+/* Exceção limpa: links de texto tipo "Mostrar senha" no /entrar/ mantêm aparência de link leve */
+body.opy-enabled.opy-welcome .welcome .preview-secondary[data-toggle-password]{
+  min-height:32px!important;
+  padding:4px 2px;
+  background:transparent;
+  border:0;
+  color:var(--opy-btn-primary-bg);
+  text-decoration:underline;
+}
+
+/* Botões destrutivos / sair / bloquear */
+body.opy-enabled :is(.pf-logout,.pf-card .pf-block,.cx-danger-btn,.pf-danger){
+  min-height:var(--opy-btn-h-md)!important;
+  height:auto!important;
+  padding:6px var(--opy-btn-px-md);
+  border-radius:var(--opy-btn-radius)!important;
+  font-size:var(--opy-btn-fs-md);
+  font-weight:600;
+  line-height:1.2;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:break-word;
+  background:var(--opy-btn-danger-bg);
+  color:var(--opy-btn-danger-fg)!important;
+  border:1.25px solid var(--opy-btn-danger-border);
+}
+body.opy-enabled :is(.pf-logout,.pf-card .pf-block,.cx-danger-btn,.pf-danger):hover{
+  background:var(--opy-btn-danger-hover);
+  border-color:var(--opy-btn-danger-hover);
+  color:#fff!important;
+}
+
+/* Alinhamento horizontal perfeito em fileiras de botões (remove margin-top legado de .opy-primary) */
+body.opy-enabled :is(.set-actions,.ev-head-acts,.ev-cta-row,.compose-panel-actions,.compose-video-choices,.pg-event-actions,.pg-product-actions,.iara-ticket-actions,.chat-context-actions,.chat-cam-actions,.mk-detail-actions,.pf-edit-actions,.profile-edit-actions,.area-actions){
+  align-items:center;
+}
+body.opy-enabled :is(.set-actions,.ev-head-acts,.ev-cta-row,.compose-panel-actions,.compose-video-choices,.pg-event-actions,.pg-product-actions,.iara-ticket-actions,.chat-context-actions,.chat-cam-actions,.mk-detail-actions,.pf-edit-actions,.profile-edit-actions,.area-actions,.set-sessions,.set-people) :is(.opy-primary,.preview-secondary,.pf-danger){
+  margin-top:0!important;
+}
+
+/* Configurações: barra de navegação rápida compacta (1 linha no desktop) e folga de rolagem sem sobrepor botões */
+body.opy-enabled .set-nav{gap:4px;padding:5px;border-radius:10px}
+body.opy-enabled .set-nav a{min-height:32px;padding:5px 10px;border-radius:var(--opy-btn-radius);font-size:12.5px;font-weight:600;line-height:1.2}
+body.opy-enabled .set-card{scroll-margin-top:calc(var(--opy-head,80px) + 124px)}
+
+/* 7. Organização de barras específicas: Feed, Chat, Ações de Post e Compositor */
+body.opy-enabled .feed-chips{border-radius:10px;padding:6px}
+body.opy-enabled .feed-chips [data-feed-view]{min-height:36px;height:auto;padding:6px 8px;border-radius:var(--opy-btn-radius);font-size:12.5px;font-weight:600;line-height:1.15;gap:5px}
+body.opy-enabled .feed-chips [data-feed-view][aria-pressed="true"]{background:var(--opy-btn-primary-bg);border-color:var(--opy-btn-primary-bg);color:#fff}
+body.opy-enabled .feed-chips .feed-refresh{border-radius:var(--opy-btn-radius)}
+
+/* Ações do post: texto nítido, alinhado e sem transbordar */
+body.opy-enabled .preview-post-actions .post-action{min-height:36px;padding:6px 6px;border-radius:var(--opy-btn-radius);font-size:12.5px;font-weight:600;line-height:1.15;gap:5px}
+body.opy-enabled .preview-post-actions .post-action span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Chat: cabeçalho, abas, botões rápidos e ações da conversa no mesmo padrão 6px */
+body.opy-enabled #chat-workspace .chat-title-actions{gap:6px;flex-wrap:wrap}
+body.opy-enabled #chat-workspace .chat-tabs{gap:6px;flex-wrap:nowrap}
+body.opy-enabled #chat-workspace .chat-tabs button{flex:1 1 0;min-width:0;padding:6px 8px}
+@media(min-width:561px){
+  body.opy-enabled #chat-workspace .chat-head-action{border-radius:var(--opy-btn-radius);min-height:34px;height:auto;padding:5px 10px;font-size:12.5px;font-weight:600}
+}
+body.opy-enabled .chat-main-toolbar{border-radius:10px}
+body.opy-enabled .chat-tool-btn{border-radius:var(--opy-btn-radius);font-size:11px;font-weight:600;line-height:1.15}
+@media(max-width:420px){
+  body.opy-enabled .chat-tool-btn{font-size:10px;letter-spacing:-.02em;padding:5px 1px}
+}
+
+/* Compositor: ferramentas organizadas e texto sempre dentro dos botões */
+body.opy-enabled .preview-composer .compose-tools button{min-height:34px;height:auto;padding:6px 10px;border-radius:var(--opy-btn-radius);font-size:12.5px;font-weight:600;line-height:1.2}
+body.opy-enabled .preview-composer .compose-tools button[aria-selected="true"]{background:var(--opy-btn-primary-bg);border-color:var(--opy-btn-primary-bg);color:#fff}
+
+/* 8. Responsividade extra para celulares estreitos (<= 480px): zero overflow horizontal e botões sempre contidos */
+@media(max-width:480px){
+  body.opy-enabled :is(.pf-actions,.profile-actions,.compose-panel-actions,.compose-video-choices,.ev-head-acts,.ev-cta-row,.pg-subtabs,.pg-event-actions,.set-actions,.iara-ticket-actions,.chat-context-actions,.chat-cam-actions,.cx-tab-row,.mk-tabs){
+    gap:6px;
+  }
+  body.opy-enabled #chat-workspace .chat-tabs button{font-size:12px;padding:6px 6px}
+  body.opy-enabled .feed-chips [data-feed-view]{padding:6px 4px;font-size:11.5px}
+  body.opy-enabled .preview-post-actions .post-action{font-size:11.5px;padding:6px 2px;gap:4px}
+}

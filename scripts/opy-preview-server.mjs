@@ -1,12 +1,13 @@
 import http from 'node:http';
-import { gzipSync } from 'node:zlib';
+import { gzip } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, join, extname, sep, basename } from 'node:path';
 import handler, { MAX_BODY_CHARS, purgeDueAccounts, canWatchLive, sessionActive } from '../preview/server/community.mjs';
 import middleware from '../preview/middleware.js';
 import { verifySession, sessionCookie, sessionAccount } from '../preview/server/session.mjs';
-import { readState, localDataDir } from '../preview/server/store.mjs';
+import { readState, localDataDir, getStateVersion, flushState } from '../preview/server/store.mjs';
+import { createLruCache, cachePolicyForCommunityGet } from '../preview/server/cache.mjs';
 import { roleOf } from '../preview/server/admin.mjs';
 import { getRealtime } from '../preview/server/realtime/index.mjs';
 import { handleUploadRequest } from '../preview/server/uploads.mjs';
@@ -14,6 +15,10 @@ import { sendFile } from '../preview/server/files.mjs';
 import shareHandler from '../preview/server/share.mjs';
 const root = resolve('preview/dist/public');
 const docsRealtimeRoot = resolve('docs/realtime');
+const behindProxy = process.env.OPY_BEHIND_PROXY === '1';
+const apiCache = createLruCache({ maxEntries: 300, maxBytes: 32 * 1024 * 1024 });
+const staticCache = createLruCache({ maxEntries: 200, maxBytes: 48 * 1024 * 1024 });
+const STATIC_CACHE_MAX_FILE_BYTES = 512 * 1024;
 const MAX_PUBLIC_BODY = 64 * 1024; // corpo máximo de quem ainda não entrou
 const UPLOADS_PER_ACCOUNT = Number(process.env.OPY_UPLOADS_PER_ACCOUNT) || 2;
 const UPLOADS_TOTAL = Number(process.env.OPY_UPLOADS_TOTAL) || 16;
@@ -64,28 +69,38 @@ async function serveLegacy(req, res, pathname) {
   if (!file) return notFound();
   sendFile(req, res, file, info, legacyTypes[extname(file).toLowerCase()]);
 }
-// Respostas de texto (JSON da API, JS, CSS, HTML) saem comprimidas quando o navegador aceita: o snapshot do feed cai de ~250 KB
-// para ~40 KB, o que em rede lenta é a diferença entre a tela aparecer em 6 s ou em 2 s. Arquivos de mídia seguem como estão.
+// Respostas de texto (JSON da API, JS, CSS, HTML): quando rodando atrás do Caddy (OPY_BEHIND_PROXY=1),
+// delegamos a compressão multi-thread (zstd + gzip) ao proxy para não ocupar o event loop do Node.
+// Fora do proxy (dev/testes), usamos zlib.gzip assíncrono no threadpool do libuv (sem gzipSync bloqueante).
 function compressText(req, res) {
+  if (behindProxy) return;
   if (!/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return;
   const end = res.end.bind(res);
   res.end = (body, ...rest) => {
     const type = String(res.getHeader('content-type') || '');
     if (body && (typeof body === 'string' || Buffer.isBuffer(body)) && Buffer.byteLength(body) > 1024 && !res.getHeader('content-encoding') && /json|javascript|css|html|text|svg|manifest|font\/ttf/.test(type)) {
       res.setHeader('Content-Encoding', 'gzip'); res.setHeader('Vary', 'Accept-Encoding'); res.removeHeader('Content-Length');
-      return end(gzipSync(body), ...rest);
+      gzip(body, (err, zipped) => {
+        if (err || res.writableEnded) return end(body, ...rest);
+        end(zipped, ...rest);
+      });
+      return res;
     }
     return end(body, ...rest);
   };
 }
-// Leituras da API: a atualização automática (4–20 s) reenviava a carga inteira mesmo sem mudança (~10 MB/h no celular).
-// Com ETag, o cliente manda If-None-Match e recebe 304 vazio quando nada mudou. A resposta segue private, no-store.
-function conditionalRead(req, res) {
+// Leituras da API com cache em memória por (usuário, rota, stateVersion) + ETag 304 instantâneo.
+function conditionalRead(req, res, cacheMeta = null) {
   const end = res.end.bind(res);
   res.end = (body, ...rest) => {
     if (res.statusCode === 200 && body && (typeof body === 'string' || Buffer.isBuffer(body))) {
-      const tag = '"' + createHash('sha1').update(body).digest('base64url') + '"';
+      const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
+      const tag = '"' + createHash('sha1').update(buf).digest('base64url') + '"';
       res.setHeader('ETag', tag);
+      if (cacheMeta && !res.getHeader('set-cookie')) {
+        apiCache.set(cacheMeta.key, { body: buf, etag: tag, contentType: String(res.getHeader('content-type') || 'application/json; charset=utf-8'), cacheControl: String(res.getHeader('cache-control') || 'private, no-store') }, { bytes: buf.length, ttlMs: cacheMeta.ttlMs, version: cacheMeta.version });
+        res.setHeader('X-Opy-Cache', 'MISS');
+      }
       if (req.headers['if-none-match'] === tag) { res.statusCode = 304; res.removeHeader('Content-Type'); return end(); }
     }
     return end(body, ...rest);
@@ -160,7 +175,36 @@ const server = http.createServer(async (req, res) => {
     } catch { res.writeHead(404); return res.end(); }
   }
   if (path === '/api/community' || path === '/api/broadcasting/auth' || path === '/api/media' || path === '/api/link-image' || path === '/api/live/auth' || pathname.startsWith('/api/auth/google/') || pathname.startsWith('/live/recordings/')) {
-    if (req.method === 'GET' && path === '/api/community') conditionalRead(req, res);
+    if (req.method === 'GET' && path === '/api/community') {
+      const policy = cachePolicyForCommunityGet(url.searchParams);
+      let cacheMeta = null;
+      if (policy.cacheable) {
+        const authHeader = String(req.headers.authorization || '');
+        const tok = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : sessionCookie(req);
+        const sess = tok ? await verifySession(tok, process.env.OPY_SESSION_SECRET) : null;
+        const active = sess ? await sessionActive(sess) : false;
+        const scope = policy.shared && !active ? 'pub' : (active ? `${sess.accountId}:${sess.id}` : '');
+        if (scope) {
+          const version = getStateVersion();
+          const cacheKey = `${scope}|${pathname}${url.search}`;
+          const hit = apiCache.get(cacheKey, { version });
+          if (hit) {
+            res.setHeader('Cache-Control', hit.cacheControl);
+            res.setHeader('ETag', hit.etag);
+            if (req.headers['if-none-match'] === hit.etag) {
+              res.setHeader('X-Opy-Cache', 'HIT-304');
+              res.statusCode = 304;
+              return res.end();
+            }
+            res.setHeader('X-Opy-Cache', 'HIT');
+            res.setHeader('Content-Type', hit.contentType);
+            return res.end(hit.body);
+          }
+          cacheMeta = { key: cacheKey, ttlMs: policy.ttlMs, version };
+        }
+      }
+      conditionalRead(req, res, cacheMeta);
+    }
     if (req.method === 'POST') {
       // Sem sessão válida (login, cadastro, verificação de @) o corpo é pequeno: só quem entrou pode mandar vídeo (até ~54 MB).
       const authHeader = String(req.headers.authorization || '');
@@ -195,11 +239,30 @@ const server = http.createServer(async (req, res) => {
   // Link de compartilhamento: público de propósito (WhatsApp precisa ler as tags sem entrar). O servidor só expõe publicações públicas.
   if (/^\/p\/[^/]+\/?$/.test(pathname) || path === '/api/share-image' || path === '/api/share') return await shareHandler(req, res);
   const gate = await middleware(new Request(url, { headers: req.headers }));
+  // Quem já está autenticado e acessa /entrar/ é redirecionado direto no servidor (evita GET /api/community 401 para visitantes).
+  if (path === '/entrar' && (req.method === 'GET' || req.method === 'HEAD') && !url.searchParams.has('stay')) {
+    const tok = sessionCookie(req);
+    const sess = tok ? await verifySession(tok, process.env.OPY_SESSION_SECRET) : null;
+    if (sess && await sessionActive(sess)) {
+      const next = String(url.searchParams.get('next') || '/');
+      const safe = next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') && !next.includes('://') ? next : '/';
+      res.writeHead(302, { Location: safe, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+  }
   // Busca: só a apresentação pública ("/" para quem não entrou, /entrar/, robots e sitemap) é indexável; o resto da rede segue noindex e atrás do login.
   const indexable = path === '/' || path === '/entrar' || path === '/robots.txt' || path === '/sitemap.xml' || pathname.startsWith('/assets/');
   if (gate && path === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
     res.removeHeader('X-Robots-Tag'); res.setHeader('Content-Type', types['.html']); res.setHeader('Cache-Control', 'no-cache');
-    return res.end(await readFile(join(root, 'entrar', 'index.html')));
+    const entrarFile = join(root, 'entrar', 'index.html');
+    const entrarInfo = await stat(entrarFile);
+    const entrarEtag = `W/"${entrarInfo.size}-${Math.trunc(entrarInfo.mtimeMs)}"`;
+    res.setHeader('ETag', entrarEtag);
+    if (req.headers['if-none-match'] === entrarEtag) { res.statusCode = 304; return res.end(); }
+    const k = `${entrarFile}|${entrarInfo.size}|${Math.trunc(entrarInfo.mtimeMs)}`;
+    let buf = staticCache.get(k);
+    if (!buf) { buf = await readFile(entrarFile); staticCache.set(k, buf, { bytes: buf.length }); }
+    return res.end(req.method === 'HEAD' ? undefined : buf);
   }
   if (gate) { res.writeHead(gate.status, Object.fromEntries(gate.headers)); return res.end(); }
   if (indexable) res.removeHeader('X-Robots-Tag');
@@ -214,25 +277,33 @@ const server = http.createServer(async (req, res) => {
     const info = await stat(file);
     if (!info.isFile()) { res.writeHead(404); return res.end(); }
     const mime = types[extname(file)];
-    res.setHeader('Content-Type', mime);
     if (extname(file) === '.apk') res.setHeader('Content-Disposition', 'attachment; filename="etnias.apk"');
-    res.setHeader('Cache-Control', cache);
-    res.setHeader('Accept-Ranges', 'bytes');
-    const range = req.headers.range;
-    if (range && /^bytes=\d*-\d*$/.test(range)) {
-      const [s, e] = range.slice(6).split('-');
-      const start = s ? Number(s) : Math.max(0, info.size - Number(e || 0));
-      const end = e && s ? Math.min(info.size - 1, Number(e)) : info.size - 1;
-      if (start <= end && start < info.size) {
-        const data = await readFile(file);
-        res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${info.size}`, 'Content-Length': end - start + 1 });
-        return res.end(req.method === 'HEAD' ? undefined : data.subarray(start, end + 1));
-      }
-      res.writeHead(416, { 'Content-Range': `bytes */${info.size}` });
+    const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+    res.setHeader('ETag', etag);
+    const hasRange = Boolean(req.headers.range && /^bytes=\d*-\d*$/.test(req.headers.range));
+    if (!hasRange && req.headers['if-none-match'] === etag) {
+      res.setHeader('Cache-Control', cache);
+      res.statusCode = 304;
       return res.end();
     }
-    res.setHeader('Content-Length', info.size);
-    res.end(req.method === 'HEAD' ? undefined : await readFile(file));
+    // Streaming direto do disco para Range ou arquivos > 512 KB (vídeos de abertura, APK, fotos grandes) sem carregar tudo em RAM.
+    if (hasRange || info.size > STATIC_CACHE_MAX_FILE_BYTES) {
+      return sendFile(req, res, file, info, mime, cache);
+    }
+    const cacheKey = `${file}|${info.size}|${Math.trunc(info.mtimeMs)}`;
+    let data = staticCache.get(cacheKey);
+    if (!data) {
+      data = await readFile(file);
+      staticCache.set(cacheKey, data, { bytes: data.length });
+      res.setHeader('X-Opy-Cache', 'STATIC-MISS');
+    } else {
+      res.setHeader('X-Opy-Cache', 'STATIC-HIT');
+    }
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', cache);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Length', data.length);
+    res.end(req.method === 'HEAD' ? undefined : data);
   } catch { res.writeHead(404); res.end(); }
  } catch (error) { console.error(`ERRO 400 ${req.method} ${String(req.url).split('?')[0]}: ${error.message}`); if (!res.headersSent) res.writeHead(400); res.end('Requisição inválida.'); }
 });
@@ -245,3 +316,14 @@ server.listen(port, host, () => console.log(`Etnias ouvindo em http://${host}:${
 // LGPD: contas com pedido de exclusão vencido (30 dias) são apagadas de verdade, de hora em hora.
 const purge = () => purgeDueAccounts().catch(error => console.error(`ERRO 503 limpeza LGPD: ${error.message}`));
 setTimeout(purge, Number(process.env.OPY_PURGE_FIRST_MS) || 120_000).unref(); setInterval(purge, 3600_000).unref();
+// Encerramento limpo: garante gravação em disco de qualquer escrita coalescida antes de parar o contêiner.
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try { await flushState(); } catch (err) { console.error(`ERRO flush ao receber ${signal}:`, err.message); }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

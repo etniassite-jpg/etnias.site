@@ -8,11 +8,21 @@ export function createLocalStore(directory, initialState) {
   // Estado em memória: um único processo serve tudo, então ler o arquivo a cada requisição só custaria
   // o parse de vários MB. O arquivo é a persistência; uma falha no update invalida o cache para reler do disco.
   let cache = null;
+  let stateVersion = 1;
+  let dirty = false;
+  let flushTimer = null;
+  let flushing = Promise.resolve();
+
+  const flushDelayMs = () => Math.max(0, Number(process.env.OPY_STORE_FLUSH_MS || 0));
+
   async function readState() {
-    if (cache) return { data: cache, etag: null };
+    if (cache) return { data: cache, etag: null, version: stateVersion };
     try { cache = JSON.parse(await readFile(statePath, 'utf8')); }
     catch (error) { if (error.code === 'ENOENT') cache = initialState(); else throw error; }
-    return { data: cache, etag: null };
+    // Indicador de digitação é volátil (fica em memória em chat.mjs) e não precisa inflar community.json.
+    if (cache && typeof cache === 'object' && 'chatTyping' in cache) delete cache.chatTyping;
+    stateVersion++;
+    return { data: cache, etag: null, version: stateVersion };
   }
   async function atomicWrite(path, value) {
     await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -21,18 +31,69 @@ export function createLocalStore(directory, initialState) {
     try { const fh = await open(temporary, 'w', 0o600); try { await fh.writeFile(value); await fh.sync(); } finally { await fh.close(); } await rename(temporary, path); }
     finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
   }
-  function transact(update) {
+  async function persistSnapshot() {
+    if (!dirty || !cache) return;
+    if ('chatTyping' in cache) delete cache.chatTyping;
+    dirty = false;
+    const payload = JSON.stringify(cache);
+    try {
+      await atomicWrite(statePath, payload);
+    } catch (error) {
+      dirty = true;
+      cache = null;
+      stateVersion++;
+      throw error;
+    }
+  }
+  function flush() {
+    if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+    const run = flushing.then(() => persistSnapshot());
+    flushing = run.catch(() => {});
+    return run;
+  }
+  function scheduleFlush() {
+    const delay = flushDelayMs();
+    if (delay <= 0) return flush();
+    if (!flushTimer) {
+      flushTimer = setTimeout(() => {
+        flushTimer = null;
+        flush().catch(err => console.error('ERRO persistência coalescida:', err.message));
+      }, delay);
+      flushTimer.unref?.();
+    }
+    return Promise.resolve();
+  }
+  function transact(update, opts = {}) {
     // shortcut: um processo local serializa as escritas; usar banco para múltiplos servidores.
     const operation = pending.then(async () => {
       const { data } = await readState();
+      const prevAccountsLen = Array.isArray(data.accounts) ? data.accounts.length : 0;
       let result;
-      try { result = update(data); await atomicWrite(statePath, JSON.stringify(data)); }
-      catch (error) { cache = null; throw error; }
+      try {
+        result = update(data);
+        stateVersion++;
+        dirty = true;
+        const accountsChanged = Array.isArray(data.accounts) && data.accounts.length !== prevAccountsLen;
+        if (opts?.immediate || accountsChanged || flushDelayMs() <= 0) {
+          await flush();
+        } else {
+          scheduleFlush();
+        }
+      }
+      catch (error) {
+        // Erros esperados de validação/permissão (4xx via fail()) não corrompem escritas anteriores pendentes.
+        if (!error?.status) {
+          if (!dirty) cache = null;
+          stateVersion++;
+        }
+        throw error;
+      }
       return { data, result };
     });
     pending = operation.catch(() => {});
     return operation;
   }
+  const getStateVersion = () => stateVersion;
   function mediaPath(id) {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Identificador de anexo inválido.');
     return join(directory, 'media-' + id + '.json');
@@ -83,5 +144,5 @@ export function createLocalStore(directory, initialState) {
     forget(id);
     for (const path of [mediaPath(id), binPath(id), typePath(id)]) await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
   }
-  return { readState, transact, saveMedia, readMedia, mediaFile, deleteMedia, directory };
+  return { readState, transact, flush, getStateVersion, saveMedia, readMedia, mediaFile, deleteMedia, directory };
 }

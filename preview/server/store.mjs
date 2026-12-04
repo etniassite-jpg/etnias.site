@@ -26,8 +26,8 @@ export async function readState() {
   // Conditional writes compare the strong storage tag, not that HTTP prefix.
   return { data: JSON.parse(await new Response(result.stream).text()), etag: result.blob.etag.replace(/^W\//, '') };
 }
-export async function transact(update) {
-  if (local) return local.transact(update);
+export async function transact(update, opts) {
+  if (local) return local.transact(update, opts);
   for (let attempt = 0; attempt < 8; attempt++) {
     const { data, etag } = await readState();
     const result = update(data);
@@ -47,4 +47,6 @@ export async function saveMedia(id, bytes, type) {
 export async function readMedia(id) { return local ? local.readMedia(id) : get(`opy-v2/media/${id}`, options); }
 export async function mediaFile(id) { return local ? local.mediaFile(id) : null; }
 export const localDataDir = () => local ? local.directory : '';
+export const getStateVersion = () => local ? local.getStateVersion() : 0;
+export const flushState = () => local ? local.flush() : Promise.resolve();
 export async function deleteMedia(id) { if (local) return local.deleteMedia(id); await del(`opy-v2/media/${id}`, credentials); }

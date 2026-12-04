@@ -159,16 +159,49 @@ function on(eventName, handler) {
   return () => { listeners.get(eventName)?.delete(handler); };
 }
 
+let pusherLoadPromise = null;
+function ensurePusherLoaded() {
+  if (typeof window.Pusher === 'function') return Promise.resolve(true);
+  if (pusherLoadPromise) return pusherLoadPromise;
+  pusherLoadPromise = new Promise(resolve => {
+    const s = document.createElement('script');
+    s.src = '/assets/vendor/pusher.min.js?v=8.4.0';
+    s.async = true;
+    s.onload = () => resolve(typeof window.Pusher === 'function');
+    s.onerror = () => resolve(false);
+    document.head.appendChild(s);
+  });
+  return pusherLoadPromise;
+}
+
+async function fetchRealtimeConfig() {
+  const CACHE_KEY = 'opy_rt_cfg_v1';
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
+    if (cached && cached.exp > Date.now() && cached.cfg) return cached.cfg;
+  } catch {}
+  const res = await fetch('/api/community?view=realtime_config', { credentials: 'same-origin', cache: 'no-store' });
+  if (!res.ok) return null;
+  const cfg = await res.json().catch(() => null);
+  if (cfg) {
+    try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ exp: Date.now() + 60_000, cfg })); } catch {}
+  }
+  return cfg;
+}
+
 async function init() {
   if (document.body?.dataset?.previewRoute === 'entrar') { state = 'disabled'; return null; }
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
     try {
-      const res = await fetch('/api/community?view=realtime_config', { credentials: 'same-origin', cache: 'no-store' });
-      if (!res.ok) { state = 'disabled'; return null; }
-      const cfg = await res.json().catch(() => null);
-      if (!cfg?.enabled || !cfg.key || typeof window.Pusher !== 'function') {
+      const cfg = await fetchRealtimeConfig();
+      if (!cfg?.enabled || !cfg.key) {
+        state = 'disabled';
+        return null;
+      }
+      const loaded = await ensurePusherLoaded();
+      if (!loaded || typeof window.Pusher !== 'function') {
         state = 'disabled';
         return null;
       }

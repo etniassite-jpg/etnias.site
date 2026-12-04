@@ -72,9 +72,31 @@ export function sessionCookie(req) {
   return (req.headers.cookie || '').split(';').map(part => part.trim()).find(part => part.startsWith('opy_visitor='))?.slice(12) || '';
 }
 
+const accountIndexCache = new WeakMap();
+function accountById(state, id) {
+  const list = state?.accounts;
+  if (!Array.isArray(list) || !list.length) return null;
+  const lastId = list[list.length - 1]?.id || '';
+  let cached = accountIndexCache.get(list);
+  if (!cached || cached.len !== list.length || cached.lastId !== lastId) {
+    const map = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (a?.id) map.set(a.id, a);
+    }
+    cached = { len: list.length, lastId, map };
+    accountIndexCache.set(list, cached);
+  }
+  const hit = cached.map.get(id);
+  if (hit && hit.id === id) return hit;
+  return list.find(a => a.id === id) || null;
+}
+
 export function sessionAccount(state, session) {
   if (!session || session.expiresAt <= Date.now()) return null;
-  return (state.accounts || []).find(account => account.id === session.accountId && account.sessions?.some(item => item.id === session.id && item.expiresAt > Date.now()));
+  const account = accountById(state, session.accountId);
+  if (!account) return null;
+  return account.sessions?.some(item => item.id === session.id && item.expiresAt > Date.now()) ? account : null;
 }
 
 export function addSession(account, session) {

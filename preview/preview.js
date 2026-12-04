@@ -3654,8 +3654,7 @@ if(etniaForm){
 }
 $('#preview-password')?.addEventListener('click',()=>openPasswordDialog(false));
 all('#preview-logout,#opy-account-logout,[data-opy-logout]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{window.OpyRealtime?.disconnectAll();await api({action:'logout'});location.replace('/entrar/');}catch(e){showError(e.message);button.disabled=false;}}));
-if(document.body.dataset.previewRoute==='entrar')bindWelcome();
-refresh().then(()=>{openHashPost();handleHashActions();const sid=new URLSearchParams(location.search).get('story');if(sid&&window.OpyStories)window.OpyStories.open(sid,{fromLink:true});});window.addEventListener('hashchange',handleHashActions);window.addEventListener('hashchange',openHashPost);bindPullToRefresh();
+if(document.body.dataset.previewRoute==='entrar'){bindWelcome();}else{refresh().then(()=>{openHashPost();handleHashActions();const sid=new URLSearchParams(location.search).get('story');if(sid&&window.OpyStories)window.OpyStories.open(sid,{fromLink:true});});window.addEventListener('hashchange',handleHashActions);window.addEventListener('hashchange',openHashPost);bindPullToRefresh();}
 // Tempo real (WebSockets/Pusher): atualiza Maracá, contadores de chat, presença e EtnIA sem polling contínuo.
 // O intervalo abaixo atua apenas como fallback degradado quando o WebSocket não está conectado.
 if(window.OpyRealtime&&document.body.dataset.previewRoute!=='entrar'){

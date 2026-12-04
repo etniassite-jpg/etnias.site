@@ -47,6 +47,9 @@ services:
       OPY_REDIS_URL: ${OPY_REDIS_URL:-}
       OPY_RT_MAX_RETRIES: ${OPY_RT_MAX_RETRIES:-5}
       OPY_RT_CALL_SIGNAL_TTL_MS: ${OPY_RT_CALL_SIGNAL_TTL_MS:-15000}
+      # Onda 1 desempenho: delega compressão zstd/gzip ao Caddy e coalesce gravações em community.json.
+      OPY_BEHIND_PROXY: ${OPY_BEHIND_PROXY:-1}
+      OPY_STORE_FLUSH_MS: ${OPY_STORE_FLUSH_MS:-1500}
     networks: [default, realtime]
     volumes:
       - opy-data:/data

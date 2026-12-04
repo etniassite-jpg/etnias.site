@@ -2452,7 +2452,7 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
   if(c.link)card.href=c.link;
   const media=make('div',undefined,'opy-cb-media');
   if(c.mediaUrl){
-   const im=document.createElement('img');im.src=c.mediaUrl;im.alt=c.title;im.loading='lazy';media.append(im);
+   const im=document.createElement('img');im.src=mediaVariantUrl(c.mediaUrl,960);im.alt=c.title;im.loading='lazy';im.decoding='async';media.append(im);
   }
   const meta=make('div',undefined,'opy-cb-meta');
   const copy=make('div',undefined,'opy-cb-copy');

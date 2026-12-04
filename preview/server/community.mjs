@@ -42,6 +42,7 @@ import { i18nActions, i18nAction, i18nView, i18nFor, languagesOf } from './i18n.
 import { pushActions, pushAction, sendPush, pushPublicKey } from './push.mjs';
 import { liveActions, liveAction, liveAuth, liveEnabled, settleLives, projectLive, attachRecordings, recordingFile, liveView, liveNow , setLiveVisibility } from './live.mjs';
 import { sendFile, sendBuffer } from './files.mjs';
+import { getDisplayImageVariant } from './image-variants.mjs';
 import { plainText } from './plain-text.mjs';
 import { mp4Seconds, MAX_VIDEO_SECONDS } from './video-meta.mjs';
 import { linkPreview, linkImage } from './link-preview.mjs';
@@ -991,7 +992,23 @@ export default async function handler(req, res) {
         }
         // Streaming direto do disco com Range 206 (zero buffering do vídeo inteiro em RAM).
         const onDisk = await mediaFile(id);
+        const reqWidth = path.searchParams.get('w');
         if (onDisk) {
+          if (reqWidth && localDataDir() && !docMedia?.privateNoStore && /^image\/(jpeg|png|webp)$/.test(onDisk.type)) {
+            const variant = await getDisplayImageVariant({
+              dataDir: localDataDir(),
+              id,
+              sourceFile: onDisk.file,
+              sourceType: onDisk.type,
+              sourceSize: onDisk.info.size,
+              requestedWidth: reqWidth,
+              acceptHeader: req.headers.accept
+            });
+            if (variant) {
+              res.setHeader('Vary', 'Accept');
+              return sendFile(req, res, variant.file, variant.info, variant.type, 'private, max-age=604800, immutable');
+            }
+          }
           if (named.kind === 'file') res.setHeader('Content-Disposition', `attachment; filename="${named.name.replace(/[^a-zA-Z0-9._-]/g, '_')}"`);
           if (onDisk.type === 'image/svg+xml') res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'none'");
           return sendFile(req, res, onDisk.file, onDisk.info, onDisk.type);

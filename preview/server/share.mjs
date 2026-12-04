@@ -1,7 +1,9 @@
 // Compartilhamento por link (WhatsApp, Telegram, etc.): /p/<id> devolve uma página mínima com as tags Open Graph da
 // publicação (título, texto e foto), no lugar do logo fixo do Etnias. Só publicações realmente públicas expõem conteúdo:
 // as demais mostram a identidade genérica do Etnias, sem vazar texto, foto nem nome.
-import { readState, readMedia } from './store.mjs';
+import { readState, readMedia, mediaFile, localDataDir } from './store.mjs';
+import { getShareJpegVariant } from './image-variants.mjs';
+import { sendFile } from './files.mjs';
 import { plainText } from './plain-text.mjs';
 import { isSuspended } from './admin.mjs';
 import { isInactive } from './account.mjs';
@@ -42,7 +44,26 @@ export default async function shareHandler(req, res) {
     if (url.pathname.replace(/\/$/, '').endsWith('/share-image')) {
       const post = publicPost(state, id);
       const imageId = post ? shareImageId(post) : '';
-      const media = imageId ? await readMedia(imageId) : null;
+      if (!imageId) { res.statusCode = 404; return res.end(); }
+      const onDisk = await mediaFile(imageId);
+      if (onDisk && IMAGE_TYPES.has(onDisk.type)) {
+        if (localDataDir()) {
+          const shareJpg = await getShareJpegVariant({
+            dataDir: localDataDir(),
+            id: imageId,
+            sourceFile: onDisk.file,
+            sourceType: onDisk.type,
+            sourceSize: onDisk.info.size
+          });
+          if (shareJpg) {
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            return sendFile(req, res, shareJpg.file, shareJpg.info, 'image/jpeg', 'public, max-age=86400');
+          }
+        }
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return sendFile(req, res, onDisk.file, onDisk.info, onDisk.type, 'public, max-age=3600');
+      }
+      const media = await readMedia(imageId);
       if (!media || media.statusCode !== 200 || !IMAGE_TYPES.has(media.blob.contentType)) { res.statusCode = 404; return res.end(); }
       res.setHeader('Content-Type', media.blob.contentType);
       res.setHeader('X-Content-Type-Options', 'nosniff');

@@ -1,6 +1,7 @@
 import { mkdir, readFile, open, rename, unlink, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { purgeImageVariants } from './image-variants.mjs';
 
 export function createLocalStore(directory, initialState) {
   let pending = Promise.resolve();
@@ -143,6 +144,7 @@ export function createLocalStore(directory, initialState) {
   async function deleteMedia(id) {
     forget(id);
     for (const path of [mediaPath(id), binPath(id), typePath(id)]) await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await purgeImageVariants(directory, id);
   }
   return { readState, transact, flush, getStateVersion, saveMedia, readMedia, mediaFile, deleteMedia, directory };
 }

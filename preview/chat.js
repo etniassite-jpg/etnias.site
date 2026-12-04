@@ -9,13 +9,14 @@ const appendVerified = (el, ok, label='Conta verificada') => {
 };
 // Foto de perfil quando existe (mesmas origens aceitas em preview.js), miniatura padrão quando não.
 const avatarOk = url => !!url && (/^\/api\/media\?id=[a-f0-9-]{36}$/.test(url) || /^\/assets\/archive\/avatar-[a-f0-9]{20}\.(jpg|jpeg|png|webp|gif)$/.test(url) || /^\/legado\/upload\/[\w./%-]+\.(jpg|jpeg|png|webp|gif)$/i.test(url));
+const chatAvatarSrc = url => /^\/api\/media\?id=[a-f0-9-]{36}$/.test(url||'') ? `${url}&w=128` : url;
 function avatarEl(name, url) {
- if (avatarOk(url)) { const img=node('img',undefined,'preview-avatar preview-avatar-image'); img.src=url; img.alt=''; img.loading='lazy'; return img; }
+ if (avatarOk(url)) { const img=node('img',undefined,'preview-avatar preview-avatar-image'); img.src=chatAvatarSrc(url); img.alt=''; img.width=48; img.height=48; img.loading='lazy'; img.decoding='async'; return img; }
  let h=0; for (const ch of String(name||'?')) h=(h*31+ch.codePointAt(0))>>>0;
- const el=node('img',undefined,'preview-avatar preview-avatar-image preview-avatar-default'); el.src=`/assets/avatars/indigena-${h%3+1}.webp`; el.alt=''; el.setAttribute('aria-hidden','true'); return el;
+ const el=node('img',undefined,'preview-avatar preview-avatar-image preview-avatar-default'); el.src=`/assets/avatars/indigena-${h%3+1}.webp`; el.alt=''; el.width=48; el.height=48; el.setAttribute('aria-hidden','true'); return el;
 }
 function groupAvatarEl(name, url) {
- if (avatarOk(url)) { const img=node('img',undefined,'preview-avatar preview-avatar-image chat-group-avatar'); img.src=url; img.alt=''; img.loading='lazy'; return img; }
+ if (avatarOk(url)) { const img=node('img',undefined,'preview-avatar preview-avatar-image chat-group-avatar'); img.src=chatAvatarSrc(url); img.alt=''; img.width=48; img.height=48; img.loading='lazy'; img.decoding='async'; return img; }
  const el=node('span',undefined,'preview-avatar chat-group-avatar');
  el.setAttribute('aria-hidden','true');
  el.innerHTML='<svg class="opy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 10 0v2"/><circle cx="17" cy="9" r="2.5"/><path d="M16 15a4 4 0 0 1 5 4v1"/></svg>';

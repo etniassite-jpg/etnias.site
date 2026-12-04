@@ -281,11 +281,25 @@ const server = http.createServer(async (req, res) => {
   // Páginas HTML, sw.js, manifest e APK oficial são revalidados para garantir atualizações limpas; o resto fica uma hora.
   const cache = (basename(file) === 'sw.js' || basename(file) === 'manifest.webmanifest' || extname(file) === '.apk') ? 'no-cache' : url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600';
   try {
-    const info = await stat(file);
+    let targetFile = file;
+    let info = await stat(targetFile);
     if (!info.isFile()) { res.writeHead(404); return res.end(); }
-    const mime = types[extname(file)];
+    let mime = types[extname(targetFile)];
+    // Negociação transparente WebP para ícones/UI em /assets/opy/ quando existe irmão .webp pré-gerado (mantém .png intacto p/ fallback e OG).
+    if (pathname.startsWith('/assets/opy/') && (mime === 'image/png' || mime === 'image/jpeg') && /\bimage\/webp\b/i.test(req.headers.accept || '')) {
+      try {
+        const webpFile = targetFile + '.webp';
+        const webpInfo = await stat(webpFile);
+        if (webpInfo.isFile() && webpInfo.size > 0 && webpInfo.size < info.size) {
+          targetFile = webpFile;
+          info = webpInfo;
+          mime = 'image/webp';
+          res.setHeader('Vary', 'Accept');
+        }
+      } catch {}
+    }
     if (extname(file) === '.apk') res.setHeader('Content-Disposition', 'attachment; filename="etnias.apk"');
-    const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+    const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}${mime === 'image/webp' && targetFile !== file ? '-w' : ''}"`;
     res.setHeader('ETag', etag);
     const hasRange = Boolean(req.headers.range && /^bytes=\d*-\d*$/.test(req.headers.range));
     if (!hasRange && etagMatches(req.headers['if-none-match'], etag)) {
@@ -295,12 +309,12 @@ const server = http.createServer(async (req, res) => {
     }
     // Streaming direto do disco para Range ou arquivos > 512 KB (vídeos de abertura, APK, fotos grandes) sem carregar tudo em RAM.
     if (hasRange || info.size > STATIC_CACHE_MAX_FILE_BYTES) {
-      return sendFile(req, res, file, info, mime, cache);
+      return sendFile(req, res, targetFile, info, mime, cache);
     }
-    const cacheKey = `${file}|${info.size}|${Math.trunc(info.mtimeMs)}`;
+    const cacheKey = `${targetFile}|${info.size}|${Math.trunc(info.mtimeMs)}`;
     let data = staticCache.get(cacheKey);
     if (!data) {
-      data = await readFile(file);
+      data = await readFile(targetFile);
       staticCache.set(cacheKey, data, { bytes: data.length });
       res.setHeader('X-Opy-Cache', 'STATIC-MISS');
     } else {

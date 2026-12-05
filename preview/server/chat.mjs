@@ -47,15 +47,35 @@ function text(value, max, required = true) {
   if (typeof value !== 'string' || value.length > max || (required && !value.trim())) fail(400, 'Confira o texto e o limite de caracteres.');
   return value.trim();
 }
+// Índice O(1) em cache fraco (WeakMap) por array state.accounts: evita recriar Map de ~8.800 contas em cada request.
+const accountIndexCache = new WeakMap();
+function getAccountIndex(accounts) {
+  const list = accounts || [];
+  const len = list.length;
+  const lastId = len > 0 ? list[len - 1]?.id : '';
+  const cached = accountIndexCache.get(list);
+  if (cached && cached.len === len && cached.lastId === lastId) return cached;
+  const accById = new Map();
+  const accByKey = new Map();
+  for (let i = 0; i < len; i++) {
+    const a = list[i];
+    accById.set(a.id, a);
+    accByKey.set(`id:${a.id}`, a);
+  }
+  const entry = { len, lastId, accById, accByKey };
+  accountIndexCache.set(list, entry);
+  return entry;
+}
+
 function person(state, key) {
-  const account = typeof key === 'string' && key.startsWith('id:') && state.accounts?.find(a => keyOf(a) === key);
+  const account = typeof key === 'string' && key.startsWith('id:') && getAccountIndex(state.accounts).accByKey.get(key);
   if (!account) fail(404, 'Esta pessoa não tem conta nesta prévia.');
   return account;
 }
 function groupOf(state, key) { return state.chatGroups?.find(g => `group:${g.id}` === key); }
 const isPublicRoom = g => !!(g?.communityId || g?.pageId || g?.conexaoRoom || g?.eventId);
 function blocked(state, a, b) { return !!(state.chatBlocks?.[a]?.includes(b) || state.chatBlocks?.[b]?.includes(a)); }
-const pairKey = (a, b) => [a, b].sort().join('|');
+const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const follows = (state, who, target) => !!state.follows?.[who.slice(3)]?.includes(target);
 // Mesma regra de foto de perfil de community.mjs (URL própria ou anexo enviado).
 const avatarOf = a => a?.avatarUrl || (a?.avatarId ? `/api/media?id=${a.avatarId}` : '');
@@ -103,17 +123,46 @@ function messageOf(state, me, id) {
   if (!m) fail(404, 'Mensagem não encontrada.');
   return m;
 }
-function project(state, me, m) {
-  const reply = m.replyTo && state.dms.find(item => item.id === m.replyTo && canRead(state, me, item));
-  const senderAcc = m.fromKey?.startsWith('id:') ? (state.accounts || []).find(a => keyOf(a) === m.fromKey) : null;
-  return { id: m.id, fromKey: m.fromKey, fromName: m.fromName, fromVerified: !!senderAcc?.verified, own: m.fromKey === keyOf(me), text: m.deleted ? '' : m.text,
-    mentions: m.deleted ? {} : chatMentionKeys(state, m.mentions),
+function project(state, me, m, idxCtx = null) {
+  const mine = keyOf(me);
+  const dms = state.dms || [];
+  let reply = null;
+  if (m.replyTo) {
+    const rMsg = idxCtx?.dmById ? idxCtx.dmById.get(m.replyTo) : dms.find(item => item.id === m.replyTo);
+    if (rMsg && canRead(state, me, rMsg)) reply = rMsg;
+  }
+  const senderAcc = m.fromKey?.startsWith('id:')
+    ? (idxCtx?.accByKey ? idxCtx.accByKey.get(m.fromKey) : (state.accounts || []).find(a => keyOf(a) === m.fromKey))
+    : null;
+  let mentionsOut = {};
+  if (!m.deleted && m.mentions?.length) {
+    if (idxCtx?.accById) {
+      for (const id of m.mentions) {
+        const a = idxCtx.accById.get(id);
+        if (a?.username) mentionsOut[a.username.toLowerCase()] = `id:${id}`;
+      }
+    } else {
+      mentionsOut = chatMentionKeys(state, m.mentions);
+    }
+  }
+  const own = m.fromKey === mine;
+  let readByPeer = false;
+  if (own && !m.toKey.startsWith('group:')) {
+    const peerReadId = state.chatPreferences?.[m.toKey]?.[mine]?.readId;
+    if (peerReadId) {
+      const myIdx = idxCtx?.dmIndexById ? idxCtx.dmIndexById.get(m.id) : dms.indexOf(m);
+      const readIdx = idxCtx?.dmIndexById ? idxCtx.dmIndexById.get(peerReadId) : dms.findIndex(x => x.id === peerReadId);
+      if (myIdx >= 0 && readIdx >= 0 && readIdx >= myIdx) readByPeer = true;
+    }
+  }
+  return { id: m.id, clientId: m.clientId || '', fromKey: m.fromKey, fromName: m.fromName, fromVerified: !!senderAcc?.verified, own, read: readByPeer, text: m.deleted ? '' : m.text,
+    mentions: mentionsOut,
     createdAt: m.createdAt, editedAt: m.editedAt || null, deleted: !!m.deleted,
     media: !m.deleted && m.media ? { url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name, ...(m.media.width ? { width: m.media.width } : {}), ...(m.media.height ? { height: m.media.height } : {}), ...(m.media.orientation ? { orientation: m.media.orientation } : {}), ...(m.media.kind === 'video' && m.media.id && transcoding(m.media.id) ? { processing: true } : {}) } : null,
     sticker: !m.deleted && m.sticker ? { id: m.sticker.id, name: m.sticker.name, url: m.sticker.assetUrl || (m.sticker.id ? stickerById(state, m.sticker.id)?.assetUrl : '') || (m.sticker.mediaId ? `/api/media?id=${m.sticker.mediaId}` : '') } : null,
     reply: m.replyTo ? { text: reply && !reply.deleted ? reply.text.slice(0,160) : 'Mensagem apagada', name: reply?.fromName || '' } : null,
     reactions: m.deleted ? {} : Object.fromEntries(reactions.map(r => [r, Object.values(m.reactions || {}).filter(v => v === r).length]).filter(([,n])=>n)),
-    reaction: m.deleted ? '' : m.reactions?.[keyOf(me)] || '', call: m.call ? { kind: m.call.kind, status: m.call.status, duration: m.call.duration } : null };
+    reaction: m.deleted ? '' : m.reactions?.[mine] || '', call: m.call ? { kind: m.call.kind, status: m.call.status, duration: m.call.duration } : null };
 }
 export function chatMedia(state, me, id) {
   const mine = keyOf(me);
@@ -123,56 +172,304 @@ export function chatMedia(state, me, id) {
   if (grp) return { id, kind: 'image', name: 'grupo.jpg' };
   return null;
 }
+
+// Pré-indexação linear O(DMs + vínculos): elimina varreduras de todas as ~8.800 contas em chatSnapshot e chatUnreadCount.
+function buildChatIndex(state, me) {
+  const mine = keyOf(me);
+  const { accById, accByKey } = getAccountIndex(state.accounts);
+  const dms = state.dms || [];
+  const groups = state.chatGroups || [];
+
+  const groupByKey = new Map();
+  const myGroups = [];
+  const invitations = [];
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i];
+    const gk = `group:${g.id}`;
+    groupByKey.set(gk, g);
+    if (g.members?.includes(mine)) myGroups.push(g);
+    if (g.invited?.includes(mine)) invitations.push(g);
+  }
+
+  const dmIndexById = new Map();
+  const dmById = new Map();
+  for (let i = 0; i < dms.length; i++) {
+    const m = dms[i];
+    dmIndexById.set(m.id, i);
+    dmById.set(m.id, m);
+  }
+
+  const groupBoundaryIdx = new Map();
+  for (const g of myGroups) {
+    const b = g.joinedAfter?.[mine];
+    if (b) groupBoundaryIdx.set(`group:${g.id}`, dmIndexById.get(b) ?? -1);
+  }
+
+  const sentOutSet = new Set();
+  const sentInSet = new Set();
+  const dmsByKey = new Map();
+  for (let i = 0; i < dms.length; i++) {
+    const m = dms[i];
+    if (!m.call && !m.deleted) {
+      if (m.fromKey === mine && !m.toKey.startsWith('group:')) sentOutSet.add(m.toKey);
+      else if (m.toKey === mine) sentInSet.add(m.fromKey);
+    }
+    if (m.hiddenFor?.includes(mine)) continue;
+    let threadKey = '';
+    if (m.toKey.startsWith('group:')) {
+      const g = groupByKey.get(m.toKey);
+      if (!g || !g.members?.includes(mine)) continue;
+      const bIdx = groupBoundaryIdx.get(m.toKey);
+      if (bIdx !== undefined) {
+        if (i <= bIdx) continue;
+      } else if (m.createdAt < (g.joinedAt?.[mine] || 0)) {
+        continue;
+      }
+      threadKey = m.toKey;
+    } else if (m.fromKey === mine) {
+      threadKey = m.toKey;
+    } else if (m.toKey === mine) {
+      threadKey = m.fromKey;
+    } else {
+      continue;
+    }
+    let arr = dmsByKey.get(threadKey);
+    if (!arr) { arr = []; dmsByKey.set(threadKey, arr); }
+    arr.push(m);
+  }
+
+  const friendSet = new Set(state.friends?.[mine] || []);
+  const myFollowSet = new Set(state.follows?.[me.id] || []);
+  const blockSet = new Set(state.chatBlocks?.[mine] || []);
+  const followerSet = new Set();
+  for (const [uid, targets] of Object.entries(state.follows || {})) {
+    if (Array.isArray(targets) && targets.includes(mine)) followerSet.add(`id:${uid}`);
+  }
+  const consentPeers = new Set();
+  for (const pk of Object.keys(state.chatConsent || {})) {
+    const sep = pk.indexOf('|');
+    if (sep < 0) continue;
+    const left = pk.slice(0, sep), right = pk.slice(sep + 1);
+    if (left === mine) consentPeers.add(right);
+    else if (right === mine) consentPeers.add(left);
+  }
+  const relationFast = otherKey => {
+    const c = state.chatConsent?.[pairKey(mine, otherKey)];
+    if (c?.status === 'accepted') return 'accepted';
+    if (c?.status === 'declined') return c.by === mine ? 'declined_in' : 'declined_out';
+    const otherFollowsMe = followerSet.has(otherKey);
+    if (friendSet.has(otherKey) || (myFollowSet.has(otherKey) && otherFollowsMe)) return 'accepted';
+    const out = sentOutSet.has(otherKey), inc = sentInSet.has(otherKey);
+    if (out && inc) return 'accepted';
+    if (inc) return myFollowSet.has(otherKey) ? 'accepted' : 'request_in';
+    if (out) return otherFollowsMe ? 'accepted' : 'request_out';
+    return otherFollowsMe ? 'accepted' : 'none';
+  };
+
+  return { mine, accById, accByKey, groupByKey, myGroups, invitations, dmIndexById, dmById, dmsByKey, sentOutSet, sentInSet, friendSet, myFollowSet, followerSet, consentPeers, blockSet, relationFast };
+}
+
+// Contagem ultrarrápida O(DMs) de mensagens não lidas, solicitações e convites (evita chamar chatSnapshot completo).
+export function chatUnreadCount(state, me) {
+  if (!me?.id) return 0;
+  const mine = keyOf(me);
+  const dms = state.dms || [];
+  const groups = state.chatGroups || [];
+  const groupByKey = new Map();
+  let invitationsCount = 0;
+  const myGroups = [];
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i];
+    const gk = `group:${g.id}`;
+    groupByKey.set(gk, g);
+    if (g.members?.includes(mine)) myGroups.push(g);
+    if (g.invited?.includes(mine)) invitationsCount += 1;
+  }
+  const dmIndexById = new Map();
+  const sentOutSet = new Set();
+  const sentInSet = new Set();
+  const byKey = new Map();
+  for (let i = 0; i < dms.length; i++) {
+    const m = dms[i];
+    dmIndexById.set(m.id, i);
+    if (!m.call && !m.deleted) {
+      if (m.fromKey === mine && !m.toKey.startsWith('group:')) sentOutSet.add(m.toKey);
+      else if (m.toKey === mine) sentInSet.add(m.fromKey);
+    }
+    if (m.hiddenFor?.includes(mine)) continue;
+    let tk = '';
+    if (m.toKey.startsWith('group:')) {
+      const g = groupByKey.get(m.toKey);
+      if (!g || !g.members?.includes(mine)) continue;
+      tk = m.toKey;
+    } else if (m.fromKey === mine) tk = m.toKey;
+    else if (m.toKey === mine) tk = m.fromKey;
+    else continue;
+    let arr = byKey.get(tk);
+    if (!arr) { arr = []; byKey.set(tk, arr); }
+    arr.push({ m, i });
+  }
+  const friendSet = new Set(state.friends?.[mine] || []);
+  const myFollowSet = new Set(state.follows?.[me.id] || []);
+  const prefs = state.chatPreferences?.[mine] || {};
+  let total = invitationsCount;
+  const keys = new Set(byKey.keys());
+  for (const g of myGroups) keys.add(`group:${g.id}`);
+  for (const k of keys) {
+    const isGroup = k.startsWith('group:');
+    if (!isGroup) {
+      const c = state.chatConsent?.[pairKey(mine, k)];
+      let rel;
+      if (c?.status === 'accepted') rel = 'accepted';
+      else if (c?.status === 'declined') rel = c.by === mine ? 'declined_in' : 'declined_out';
+      else {
+        const otherFollowsMe = !!state.follows?.[k.slice(3)]?.includes(mine);
+        if (friendSet.has(k) || (myFollowSet.has(k) && otherFollowsMe)) rel = 'accepted';
+        else {
+          const out = sentOutSet.has(k), inc = sentInSet.has(k);
+          if (out && inc) rel = 'accepted';
+          else if (inc) rel = myFollowSet.has(k) ? 'accepted' : 'request_in';
+          else if (out) rel = otherFollowsMe ? 'accepted' : 'request_out';
+          else rel = otherFollowsMe ? 'accepted' : 'none';
+        }
+      }
+      if (rel === 'declined_in') continue;
+      if (rel === 'request_in') { total += 1; continue; }
+    }
+    const g = isGroup ? groupByKey.get(k) : null;
+    const bIdx = g?.joinedAfter?.[mine] ? (dmIndexById.get(g.joinedAfter[mine]) ?? -1) : null;
+    const joinedAt = g?.joinedAt?.[mine] || 0;
+    const p = prefs[k] || {};
+    const readIdx = p.readId ? (dmIndexById.get(p.readId) ?? -1) : -1;
+    let unread = 0;
+    for (const { m, i } of (byKey.get(k) || [])) {
+      if (isGroup) {
+        if (bIdx !== null ? i <= bIdx : m.createdAt < joinedAt) continue;
+      }
+      if (m.fromKey !== mine && i > readIdx) unread += 1;
+    }
+    total += p.unread ? Math.max(1, unread) : unread;
+  }
+  return total;
+}
+
 export function chatSnapshot(state, me, params = new URLSearchParams()) {
-  const mine = keyOf(me), key = params.get('key') || '';
-  const others = (state.accounts || []).filter(a => a.id !== me.id);
-  const card = a => ({ key:keyOf(a), name:a.name, username:a.username || '', avatar:avatarOf(a), verified:!!a.verified, blocked:!!state.chatBlocks?.[mine]?.includes(keyOf(a)), relation:relationOf(state, mine, keyOf(a)) });
-  // Só contatos com conversa liberada entram em grupos e encaminhamentos; desconhecidos aparecem apenas pela busca.
-  const contacts = others.map(card).filter(p => p.relation === 'accepted');
-  // Caixa de entrada no padrão das grandes redes: amigos e quem a pessoa segue ficam à mão para começar a conversar.
-  const people = others.filter(a => friends(state, mine, keyOf(a)) || follows(state, mine, keyOf(a)) || relationOf(state, mine, keyOf(a)) === 'accepted').map(card).filter(p => !p.blocked)
-    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')).slice(0, 60);
+  const idx = buildChatIndex(state, me);
+  const { mine, accByKey, groupByKey, myGroups, invitations, dmIndexById, dmsByKey, sentOutSet, sentInSet, friendSet, myFollowSet, followerSet, consentPeers, blockSet, relationFast } = idx;
+  const key = params.get('key') || '';
+  const accounts = state.accounts || [];
+  const cardWithRel = (a, rel) => ({ key: `id:${a.id}`, name: a.name, username: a.username || '', avatar: avatarOf(a), verified: !!a.verified, blocked: blockSet.has(`id:${a.id}`), relation: rel });
   const term = text(params.get('find') || '', 60, false).toLocaleLowerCase('pt-BR').replace(/^@/, '');
-  const found = term.length >= 2 ? others.filter(a => (a.name + ' ' + (a.username || '')).toLocaleLowerCase('pt-BR').includes(term)).slice(0, 15).map(card) : [];
+
+  const candidateKeys = new Set();
+  for (const k of friendSet) candidateKeys.add(k);
+  for (const k of myFollowSet) candidateKeys.add(k);
+  for (const k of followerSet) candidateKeys.add(k);
+  for (const k of sentOutSet) candidateKeys.add(k);
+  for (const k of sentInSet) candidateKeys.add(k);
+  for (const k of consentPeers) candidateKeys.add(k);
+  candidateKeys.delete(mine);
+
+  const contacts = [];
+  const people = [];
+  for (const ak of candidateKeys) {
+    const a = accByKey.get(ak);
+    if (!a || a.id === me.id) continue;
+    const rel = relationFast(ak);
+    const isBlocked = blockSet.has(ak);
+    if (rel === 'accepted') {
+      const c = cardWithRel(a, rel);
+      contacts.push(c);
+      if (!isBlocked) people.push(c);
+    } else if (!isBlocked && (friendSet.has(ak) || myFollowSet.has(ak))) {
+      people.push(cardWithRel(a, rel));
+    }
+  }
+  const found = [];
+  if (term.length >= 2) {
+    for (let i = 0; i < accounts.length && found.length < 15; i++) {
+      const a = accounts[i];
+      if (a.id === me.id) continue;
+      if ((a.name + ' ' + (a.username || '')).toLocaleLowerCase('pt-BR').includes(term)) {
+        const ak = `id:${a.id}`;
+        found.push(cardWithRel(a, relationFast(ak)));
+      }
+    }
+  }
+  people.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const peopleTop = people.slice(0, 60);
+
   const requests = [];
-  const keys = new Set((state.dms || []).filter(m => canRead(state, me, m)).map(m => messageKey(me, m)));
-  for (const g of state.chatGroups || []) if (g.members.includes(mine)) keys.add(`group:${g.id}`);
-  const conversations = [...keys].flatMap(k => {
-    let t; try { t = thread(state, me, k); } catch { return []; }
-    const list = messagesOf(state, me, k), last = list.at(-1), p = state.chatPreferences?.[mine]?.[k] || {};
-    const relation = t.group ? 'accepted' : relationOf(state, mine, k);
-    if (relation === 'declined_in') return [];
-    const avatar = t.group ? (t.group.avatarId ? `/api/media?id=${t.group.avatarId}` : '') : avatarOf(person(state, k));
-    const verified = t.group ? false : !!person(state, k)?.verified;
-    if (relation === 'request_in') { requests.push({ key:k, name:t.name, avatar, verified, last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at:last?.createdAt || 0 }); return []; }
-    const readIndex = p.readId ? (state.dms || []).findIndex(m => m.id === p.readId) : -1;
-    const unread = list.filter(m => m.fromKey !== mine && (state.dms || []).indexOf(m) > readIndex).length;
-    return [{ key:k, name:t.name, avatar, verified, group:!!t.group, membersCount:t.group ? t.group.members.length : 0, last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at:last?.createdAt || 0,
-      unread:p.unread ? Math.max(1, unread) : unread,
-      pinned:!!p.pinned, muted:!!p.muted, archived:!!p.archived, pending: relation === 'request_out', declined: relation === 'declined_out' }];
-  }).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.at-a.at);
+  const keys = new Set(dmsByKey.keys());
+  for (const g of myGroups) keys.add(`group:${g.id}`);
+  const prefs = state.chatPreferences?.[mine] || {};
+  const conversations = [];
+  for (const k of keys) {
+    const isGroup = k.startsWith('group:');
+    let tName = '', grp = null, otherAcc = null;
+    if (isGroup) {
+      grp = groupByKey.get(k);
+      if (!grp?.members?.includes(mine)) continue;
+      tName = grp.name;
+    } else {
+      otherAcc = accByKey.get(k);
+      if (!otherAcc || k === mine) continue;
+      tName = otherAcc.name;
+    }
+    const list = dmsByKey.get(k) || [];
+    const last = list.at(-1);
+    const p = prefs[k] || {};
+    const relation = isGroup ? 'accepted' : relationFast(k);
+    if (relation === 'declined_in') continue;
+    const avatar = isGroup ? (grp.avatarId ? `/api/media?id=${grp.avatarId}` : '') : avatarOf(otherAcc);
+    const verified = isGroup ? false : !!otherAcc?.verified;
+    if (relation === 'request_in') {
+      requests.push({ key: k, name: tName, avatar, verified, last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at: last?.createdAt || 0 });
+      continue;
+    }
+    const readIndex = p.readId ? (dmIndexById.get(p.readId) ?? -1) : -1;
+    let unread = 0;
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (m.fromKey !== mine && (dmIndexById.get(m.id) ?? -1) > readIndex) unread += 1;
+    }
+    conversations.push({
+      key: k, name: tName, avatar, verified, group: isGroup, membersCount: isGroup ? grp.members.length : 0,
+      last: last ? (last.deleted ? 'Mensagem apagada' : last.text || 'Anexo') : '', at: last?.createdAt || 0,
+      unread: p.unread ? Math.max(1, unread) : unread,
+      pinned: !!p.pinned, muted: !!p.muted, archived: !!p.archived, pending: relation === 'request_out', declined: relation === 'declined_out'
+    });
+  }
+  conversations.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
+
   let list = [], selected = null, hasMore = false;
   if (key) {
     const t = thread(state, me, key);
-    const fullList = messagesOf(state, me, key);
-    const otherAcc = !t.group ? person(state, key) : null;
+    const fullList = dmsByKey.get(key) || [];
+    const otherAcc = !t.group ? accByKey.get(key) : null;
     const now = Date.now();
     const bucket = typingBucketKey(mine, key);
     const mergedTyping = { ...(state.chatTyping?.[bucket] || {}), ...(ephemeralTyping.get(bucket) || {}) };
     const typing = Object.entries(mergedTyping)
       .filter(([k, ts]) => k !== mine && now - ts < 6500 && t.members.includes(k) && !blocked(state, mine, k))
-      .map(([k]) => { try { return person(state, k).name; } catch { return ''; } })
+      .map(([k]) => accByKey.get(k)?.name || '')
       .filter(Boolean);
     const sharedMedia = fullList.filter(m => !m.deleted && m.media).slice(-12).reverse().map(m => ({ id: m.media.id, url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name, at: m.createdAt }));
-    selected = { key, name:t.name, username:otherAcc?.username || '', avatar:t.group ? (t.group.avatarId ? `/api/media?id=${t.group.avatarId}` : '') : (otherAcc ? avatarOf(otherAcc) : ''), verified:!!otherAcc?.verified, bio:otherAcc?.bio || '', affiliation:otherAcc?.affiliation || '', group:!!t.group, blocked:!isPublicRoom(t.group) && t.members.some(k=>k!==mine && blocked(state,mine,k)), admin:!!t.group?.admins.includes(mine),
-      description:t.group?.description || '', typing, sharedMedia,
-      relation: t.group ? 'accepted' : relationOf(state, mine, key), blockedByMe: !t.group && !!state.chatBlocks?.[mine]?.includes(key), members:t.group ? t.members.map(k => { const a=person(state,k);return {key:k,name:a.name,username:a.username||'',avatar:avatarOf(a),verified:!!a.verified,admin:t.group.admins.includes(k)}; }) : [] };
+    selected = {
+      key, name: t.name, username: otherAcc?.username || '', avatar: t.group ? (t.group.avatarId ? `/api/media?id=${t.group.avatarId}` : '') : (otherAcc ? avatarOf(otherAcc) : ''),
+      verified: !!otherAcc?.verified, bio: otherAcc?.bio || '', affiliation: otherAcc?.affiliation || '', group: !!t.group,
+      blocked: !isPublicRoom(t.group) && t.members.some(k => k !== mine && blocked(state, mine, k)), admin: !!t.group?.admins.includes(mine),
+      description: t.group?.description || '', typing, sharedMedia,
+      relation: t.group ? 'accepted' : relationFast(key), blockedByMe: !t.group && blockSet.has(key),
+      members: t.group ? t.members.map(k => { const a = accByKey.get(k); return a ? { key: k, name: a.name, username: a.username || '', avatar: avatarOf(a), verified: !!a.verified, admin: t.group.admins.includes(k) } : null; }).filter(Boolean) : []
+    };
     list = fullList;
-    const q = text(params.get('q') || '',100,false).toLocaleLowerCase('pt-BR');
-    if(q)list=list.filter(m=>!m.deleted && m.text.toLocaleLowerCase('pt-BR').includes(q));
-    const before=params.get('before');
-    if(before){ const i=list.findIndex(m=>m.id===before); if(i<0)fail(400,'Atualize a conversa para carregar o histórico.'); list=list.slice(0,i); }
-    hasMore=list.length>30; list=list.slice(-30).map(m=>project(state,me,m));
+    const q = text(params.get('q') || '', 100, false).toLocaleLowerCase('pt-BR');
+    if (q) list = list.filter(m => !m.deleted && m.text.toLocaleLowerCase('pt-BR').includes(q));
+    const before = params.get('before');
+    if (before) { const i = list.findIndex(m => m.id === before); if (i < 0) fail(400, 'Atualize a conversa para carregar o histórico.'); list = list.slice(0, i); }
+    hasMore = list.length > 30;
+    list = list.slice(-30).map(m => project(state, me, m, idx));
   }
   if (selected) {
     const r = selected.relation, isBlocked = selected.blocked;
@@ -184,9 +481,11 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
       : r === 'none' ? `Vocês ainda não se conectaram. Sua primeira mensagem chega como solicitação e precisa ser só texto.` : '';
   }
   requests.sort((a, b) => b.at - a.at);
-  return { me:{id:me.id,name:me.name}, contacts, people, found, requests, conversations, selected, messages:list, hasMore,
-    invitations:(state.chatGroups || []).filter(g=>g.invited.includes(mine)).map(g=>({key:`group:${g.id}`,name:g.name,avatar:g.avatarId?`/api/media?id=${g.avatarId}`:''})),
-    reports:(state.chatReports || []).filter(r=>r.authorKey===mine).map(r=>({id:r.id,createdAt:r.createdAt,status:'Registrada; revisão humana ainda não conectada'})) };
+  return {
+    me: { id: me.id, name: me.name }, contacts, people: peopleTop, found, requests, conversations, selected, messages: list, hasMore,
+    invitations: invitations.map(g => ({ key: `group:${g.id}`, name: g.name, avatar: g.avatarId ? `/api/media?id=${g.avatarId}` : '' })),
+    reports: (state.chatReports || []).filter(r => r.authorKey === mine).map(r => ({ id: r.id, createdAt: r.createdAt, status: 'Registrada; revisão humana ainda não conectada' }))
+  };
 }
 export function chatAction(state, me, body, upload) {
   const mine=keyOf(me), key=body.key || body.toKey;
@@ -212,7 +511,7 @@ export function chatAction(state, me, body, upload) {
     if(body.clientId!==undefined && !uuid.test(body.clientId))fail(400,'Identificador de envio inválido.');
     const digest=createHash('sha256').update(JSON.stringify([body.toKey,copy,body.replyTo || '',upload?.name || '',upload?.bytes || null,sticker?.id || ''])).digest('hex');
     const previous=body.clientId && state.dms.find(m=>m.fromKey===mine && m.clientId===body.clientId);
-    if(previous){if(previous.digest!==digest)fail(409,'Este envio já foi usado. Abra um novo rascunho.');return {duplicate:true};}
+    if(previous){if(previous.digest!==digest)fail(409,'Este envio já foi usado. Abra um novo rascunho.');return {duplicate:true, message:project(state, me, previous)};}
     if(!t.group){
       const relation=relationOf(state,mine,body.toKey);
       if(relation==='declined_out')fail(403,'Esta pessoa não aceitou a conversa.');

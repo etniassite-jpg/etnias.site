@@ -30,7 +30,7 @@ import { publicBrandingView, publicBrandingMediaIds } from './auth-branding.mjs'
 import { googleAuthConfig, startGoogleAuth, handleGoogleCallback } from './google-auth.mjs';
 import { recordConsent, sensitiveChange, purgeAccount, dueForPurge, TERMS_VERSION } from './lgpd.mjs';
 
-import { chatActions, chatSnapshot, chatAction, chatMedia, recordTypingEphemeral } from './chat.mjs';
+import { chatActions, chatSnapshot, chatUnreadCount, chatAction, chatMedia, recordTypingEphemeral } from './chat.mjs';
 import { callActions, callAction, callsView, settleCalls, validateCallIce } from './calls.mjs';
 import { groupCallActions, groupCallAction, groupCallsView, settleGroupCalls } from './groupcalls.mjs';
 import { touchPresence, presenceOf, presenceMap, AVAILABILITY, setPresenceRedisBridge } from './presence.mjs';
@@ -1034,9 +1034,10 @@ export default async function handler(req, res) {
     // Limite por pessoa em memória, antes de gravar mídia ou o banco (AUD-20): uma ação que falha também conta,
     // e um 429 não regrava nem invalida o estado. Ações frequentes por natureza (live, chamada) têm cota própria.
     if (session) {
-      const frequent = ['live_watch', 'live_react', 'live_signal', 'boost_seen', 'gcall_beat', 'gcall_signal', 'chat_typing', 'call_ice'].includes(body.action);
-      const rateKey = `act:${session.accountId}${frequent ? ':f' : ''}`;
-      if (tooMany(rateKey, frequent ? 240 : 30, 60_000)) fail(429, 'Você enviou muitas ações. Aguarde um minuto para continuar.');
+      const frequent = ['live_watch', 'live_react', 'live_signal', 'boost_seen', 'gcall_beat', 'gcall_signal', 'chat_typing', 'chat_read', 'call_ice'].includes(body.action);
+      const isChatMsg = ['dm', 'chat_react', 'chat_edit', 'chat_delete'].includes(body.action);
+      const rateKey = `act:${session.accountId}${frequent ? ':f' : isChatMsg ? ':c' : ''}`;
+      if (tooMany(rateKey, frequent ? 240 : isChatMsg ? 90 : 30, 60_000)) fail(429, 'Você enviou muitas ações. Aguarde um minuto para continuar.');
       note(rateKey, 60_000);
     }
     if (body.action === 'logout') {
@@ -1262,15 +1263,16 @@ export default async function handler(req, res) {
         if (convId) {
           const rt = getRealtime();
           rt.setTypingEphemeral(convId, activeMe.id, typingRes.active).catch(() => {});
-          await rt.publishEphemeral('chat', chatChannel(convId), typingRes.active ? 'typing.started' : 'typing.stopped', {
+          rt.publishEphemeral('chat', chatChannel(convId), typingRes.active ? 'typing.started' : 'typing.stopped', {
             entityId: convId,
             payload: { conversation_id: convId, key: typingRes.key, user_id: activeMe.id, user_name: activeMe.name, typing: typingRes.active },
             ttlMs: 6000
-          });
+          }).catch(() => {});
         }
       }
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      return res.end(JSON.stringify(body.chatView ? chatSnapshot(stNow, activeMe, new URLSearchParams({ key: body.viewKey || '' })) : { ok: true }));
+      if (body.chatDelta || !body.chatView) return res.end('{"ok":true}');
+      return res.end(JSON.stringify(chatSnapshot(stNow, activeMe, new URLSearchParams({ key: body.viewKey || '' }))));
     }
     if (body.action === 'call_ice') {
       const stNow = (await readState()).data;
@@ -1941,8 +1943,9 @@ export default async function handler(req, res) {
     fileUpload = null;
     audioUpload = null;
     photoUploads = [];
-    // Eventos em tempo real (pós-persistência): grava no outbox e despacha para Redis/Pusher sem bloquear falhas do provedor.
-    await emitRealtimeAfterAction({
+    // Eventos em tempo real (pós-persistência): para ações interativas de chat, dispara sem bloquear a resposta HTTP ao remetente.
+    const FAST_ASYNC_RT_ACTIONS = new Set(['dm', 'chat_read', 'chat_react', 'chat_edit', 'chat_delete']);
+    const emitRtPromise = emitRealtimeAfterAction({
       rt: getRealtime(),
       action: body.action,
       data,
@@ -1954,24 +1957,32 @@ export default async function handler(req, res) {
       pushNotice,
       mentionNotice,
       etniaRt,
-      helpers: { member, feedContext, notificationItems, chatSnapshot }
+      helpers: { member, feedContext, notificationItems, chatSnapshot, chatUnreadCount }
     }).catch(error => console.error('realtime:', error.message));
-    // Entrega em segundo plano: a resposta não espera os serviços de push.
-    // Respeita os avisos que cada pessoa desligou em Configurações.
+    if (!FAST_ASYNC_RT_ACTIONS.has(body.action)) {
+      await emitRtPromise;
+    }
+    // Entrega Web Push em segundo plano (setImmediate): nunca trava a resposta HTTP do envio de mensagens!
     const wants = (notice, cat) => notice && { ...notice, to: notice.to.filter(id => wantsPush(data.accounts.find(a => a.id === id), notice.payload.tag, cat)) };
-    for (const notice of [wants(pushNotice), wants(mentionNotice, 'mentions')]) if (notice?.to.length) {
-      for (const recipientId of [...new Set(notice.to)]) {
-        const acc = data.accounts.find(a => a.id === recipientId);
-        let unread;
-        if (acc) {
-          const rm = member(acc);
-          const rCtx = feedContext(data, rm);
-          const rChat = chatSnapshot(data, rm);
-          const chatUnread = (rChat.conversations || []).reduce((s, c) => s + (c.unread || 0), 0) + (rChat.invitations || []).length + (rChat.requests || []).length;
-          unread = notificationItems(data, rm, rCtx).filter(i => i.unread).length + chatUnread;
-        }
-        sendPush({ readState, transact }, [recipientId], { ...notice.payload, ...(Number.isFinite(unread) ? { unread } : {}) }).catch(error => console.error('push:', error.message));
-      }
+    const pushJobs = [wants(pushNotice), wants(mentionNotice, 'mentions')].filter(n => n?.to?.length);
+    if (pushJobs.length) {
+      setImmediate(() => {
+        try {
+          for (const notice of pushJobs) {
+            for (const recipientId of [...new Set(notice.to)]) {
+              const acc = data.accounts.find(a => a.id === recipientId);
+              let unread;
+              if (acc) {
+                const rm = member(acc);
+                const rCtx = feedContext(data, rm);
+                const chatUnread = chatUnreadCount(data, rm);
+                unread = notificationItems(data, rm, rCtx).filter(i => i.unread).length + chatUnread;
+              }
+              sendPush({ readState, transact }, [recipientId], { ...notice.payload, ...(Number.isFinite(unread) ? { unread } : {}) }).catch(error => console.error('push:', error.message));
+            }
+          }
+        } catch (error) { console.error('push-bg:', error.message); }
+      });
     }
     // Gravação da live encerrada entra na publicação assim que o MediaMTX fecha o arquivo (ao parar, e nas escritas seguintes).
     if (body.action === 'live_stop') await attachRecordings({ readState, transact }).catch(error => console.error('live:', error.message));
@@ -2015,6 +2026,21 @@ export default async function handler(req, res) {
     if (saberesActions.includes(body.action)) return res.end(JSON.stringify(saberesView(data, activeMe, new URLSearchParams({ id: saberResult.id }))));
     if (callActions.includes(body.action)) return res.end(JSON.stringify(callsView(data, activeMe, new URLSearchParams({ id: callResult?.callId || '' }))));
     if (groupCallActions.includes(body.action)) return res.end(JSON.stringify(groupCallsView(data, activeMe, new URLSearchParams({ since: String(Number(body.since) || 0) }))));
+    // Resposta delta enxuta (~70-320 bytes) para envio/leitura/reação/edição/exclusão instantânea no Chat.
+    if (body.chatDelta && chatResult && ['dm', 'chat_read', 'chat_react', 'chat_edit', 'chat_delete'].includes(body.action)) {
+      const deltaMsg = chatResult.rt?.message || chatResult.message || null;
+      return res.end(JSON.stringify({
+        ok: true,
+        delta: true,
+        action: body.action,
+        key: chatResult.rt?.key || body.toKey || body.key || '',
+        duplicate: !!chatResult.duplicate,
+        seq: chatResult.rt?.seq || 0,
+        ...(deltaMsg ? { message: deltaMsg } : {}),
+        ...(chatResult.rt?.messageId ? { messageId: chatResult.rt.messageId } : {}),
+        ...(body.action === 'chat_delete' ? { scope: body.scope || 'me', messageId: body.messageId || '' } : {})
+      }));
+    }
     if (body.chatView) return res.end(JSON.stringify(chatSnapshot(data, activeMe, new URLSearchParams({ key: body.viewKey || '' }))));
     if (liveResult?.silent) return res.end(JSON.stringify({ ok: true, live: { postId: liveResult.postId, guestToken: liveResult.guestToken || '' } }));
     const fresh = body.action === 'live_stop' ? (await readState()).data : data;

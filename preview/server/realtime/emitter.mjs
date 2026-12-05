@@ -18,9 +18,13 @@ function unreadNotificationsCount(data, acc, { member, feedContext, notification
   return notificationItems(data, rm, ctx).filter(i => i.unread).length;
 }
 
-function unreadChatSummary(data, acc, { member, chatSnapshot }) {
+function unreadChatSummary(data, acc, { member, chatSnapshot, chatUnreadCount }) {
   if (!acc) return { total: 0, conversations: [] };
-  const snap = chatSnapshot(data, member(acc));
+  const rm = member(acc);
+  if (typeof chatUnreadCount === 'function') {
+    return { total: chatUnreadCount(data, rm), conversations: [] };
+  }
+  const snap = chatSnapshot(data, rm);
   const convs = snap.conversations || [];
   const total = convs.reduce((s, c) => s + (c.unread || 0), 0) + (snap.invitations || []).length + (snap.requests || []).length;
   return { total, conversations: convs };

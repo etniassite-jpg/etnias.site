@@ -471,6 +471,8 @@ button.opy-primary:active,button.opy-primary.opy-pressed{background:var(--color-
 .chat-day{align-self:center;margin:14px 0 8px;padding:3px 12px;border-radius:8px;background:var(--color-surface);color:var(--color-text-secondary);font-size:12px}
 .chat-bubble{max-width:min(78%,560px);padding:9px 14px;border-radius:18px 18px 18px 6px;background:var(--color-surface);color:var(--color-text-primary);box-shadow:0 1px 1px #182c340f;overflow-wrap:anywhere}
 .chat-bubble.is-mine{border-radius:18px 18px 6px 18px;background:#b84a27;color:#fff}
+.chat-bubble.is-sending{opacity:.82}
+.chat-bubble.is-failed{background:#8b1e1e;color:#fff}
 .chat-bubble p{margin:0;line-height:1.45;white-space:pre-wrap}
 .chat-bubble p.is-deleted{font-style:italic;opacity:.85}
 .chat-author{display:block;margin-bottom:2px;font-size:12px;color:var(--color-terracotta-text,#963b1f)}
@@ -482,7 +484,12 @@ button.opy-primary:active,button.opy-primary.opy-pressed{background:var(--color-
 .chat-file-link{display:inline-block;margin-top:6px;color:inherit;font-weight:600;text-decoration:underline}
 .chat-meta{display:flex;align-items:center;gap:6px;margin:2px 4px 8px;color:var(--color-text-secondary);font-size:12px}
 .chat-meta small{font-size:12px}
-.chat-tick{color:var(--color-terracotta-text,#963b1f)}
+.chat-tick{color:var(--color-terracotta-text,#963b1f);font-weight:700;letter-spacing:-1px}
+.chat-tick.is-sending{color:var(--color-text-secondary);opacity:.75;letter-spacing:0}
+.chat-tick.is-read{color:#00843D}
+[data-theme="dark"] .chat-tick.is-read{color:#4ade80}
+.chat-retry-inline{padding:2px 8px;border:1px solid #d92319;border-radius:999px;background:transparent;color:#d92319;font-size:11px;font-weight:700;cursor:pointer}
+[data-theme="dark"] .chat-retry-inline{border-color:#f87171;color:#fca5a5}
 .chat-reactions{padding:1px 8px;border:1px solid var(--color-border-subtle);border-radius:999px;background:var(--color-surface)}
 .chat-bubble-more{min-width:32px;min-height:32px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--color-text-secondary);font-size:18px;line-height:1}
 .chat-bubble-more:hover{background:var(--color-surface-muted)}

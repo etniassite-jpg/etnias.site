@@ -1181,14 +1181,6 @@ function buildMainSection(d,mobile,people){
   tb.className='pg-chip';tb.setAttribute('aria-pressed',String(state.viewTab===tk));
  }
  controls.append(tabRow);
- const chatBtn=button('Bate-papo do Conexão',async()=>{
-  chatBtn.disabled=true;
-  try{
-   const res=await api({action:'conexao_group_chat'});
-   if(res?.chatKey)location.href='/chat/?p='+encodeURIComponent(res.chatKey);
-  }catch(e){showError(e.message);chatBtn.disabled=false;}
- },controls);
- chatBtn.className='opy-primary';
 
  if(!mobile){
   const rightCtrl=make('div',undefined,'cx-right-ctrl');

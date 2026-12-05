@@ -513,10 +513,11 @@ button.opy-primary:active,button.opy-primary.opy-pressed{background:var(--color-
 .chat-mic .opy-icon{width:20px;height:20px}
 .chat-mic.is-recording{background:#b84a27;color:#fff;animation:chat-pulse 1.2s infinite}
 @keyframes chat-pulse{50%{opacity:.6}}
-.chat-send{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 auto;padding:0;border:0;border-radius:50%;background:#b84a27;color:#fff}
-.chat-send:hover{background:var(--color-terracotta-text,#963b1f)}
+.chat-send{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 auto;padding:0;border:0;border-radius:50%;background:#c64d28;color:#fff;transition:opacity .15s ease,transform .15s ease,background-color .15s ease}
+.chat-send:hover{background:#a93d1d}
+.chat-send:active{transform:scale(.95)}
 .chat-send:disabled{cursor:not-allowed;opacity:.5}
-.chat-send .opy-icon{width:20px;height:20px}
+.chat-send .opy-icon{width:25px;height:25px}
 #chat-workspace #chat-status{margin:0;padding:0 12px;background:var(--color-surface);color:var(--color-text-secondary);font-size:12px}
 #chat-workspace #chat-status:not(:empty){padding:6px 12px}
 #chat-retry:not(:empty){padding:8px 12px;background:var(--color-surface)}
@@ -1760,7 +1761,7 @@ body:not(.opy-welcome) .install-bar .install-apk.preview-secondary{display:none}
 .chat-rec-time{font-variant-numeric:tabular-nums;font-weight:600}
 .chat-rec-label{flex:1;color:var(--color-text-secondary)}
 #chat-workspace .chat-rec-cancel{min-height:36px;padding:4px 12px;border:0;background:transparent;color:var(--color-terracotta-text,#963b1f);font-size:14px;font-weight:600}
-#chat-workspace .chat-send:not(.is-ready):not(.is-sending){background:var(--color-surface-muted);color:var(--color-text-secondary)}
+#chat-workspace .chat-send:not(.is-ready):not(.is-sending){background:#c64d28;color:#fff;opacity:.82}
 #chat-workspace .chat-send.is-sending:disabled{opacity:1}
 .chat-send.is-sending .opy-icon{display:none}
 .chat-send.is-sending::after{content:"";width:18px;height:18px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:sv-spin .8s linear infinite}

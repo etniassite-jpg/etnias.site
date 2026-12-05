@@ -51,7 +51,7 @@ import { planActions, planAction, plansView, planOf, planBadge, decidePlanReques
 import { boostActions, boostAction, sponsoredFor, financeView, settleBoosts } from './impulsos.mjs';
 import { areaView } from './areas.mjs';
 import { saberesActions, saberesAction, saberesView, saberMedia } from './saberes.mjs';
-import { marketActions, marketAction, marketMedia, MAX_MARKET_PHOTOS } from './mercado.mjs';
+import { marketActions, marketAction, marketMedia, MAX_MARKET_PHOTOS, MAX_MARKET_VARIATIONS, MAX_VARIATION_PHOTOS } from './mercado.mjs';
 import { marketStoreActions, marketUploadActions, marketHubView, marketStoreAction, marketPrepareUpload, marketDocMedia, marketMaracaItems } from './market-admin.mjs';
 import { momentosConfigOf, normalizeSubtitles } from './momentos-admin.mjs';
 import { pageActions, pageUploadActions, pageAction, pagesPrepareUpload, pagesList, pageView, pageMedia, upcomingEvents, canPostAsPage, postablePages, pageAvatar, pageRole } from './pages.mjs';
@@ -1409,11 +1409,54 @@ export default async function handler(req, res) {
       if (upload.kind !== 'image') fail(400, 'A capa precisa ser uma foto PNG, JPG, GIF ou WebP.');
       await saveMedia(upload.id, upload.bytes, upload.type);
     }
+    let marketExtras = {};
     if (body.action === 'market_save') {
-      if (body.photos != null && (!Array.isArray(body.photos) || body.photos.length > MAX_MARKET_PHOTOS)) fail(400, `Escolha até ${MAX_MARKET_PHOTOS} fotos por anúncio.`);
-      photoUploads = (body.photos || []).map(mediaInput);
-      if (photoUploads.some(p => p?.kind !== 'image')) fail(400, 'As fotos precisam ser PNG, JPG, GIF ou WebP.');
-      for (const p of photoUploads) await saveMedia(p.id, p.bytes, p.type);
+      const inlinePhotos = Array.isArray(body.photos) ? body.photos : [];
+      const prePhotoIds = Array.isArray(body.uploadedPhotoIds) ? body.uploadedPhotoIds : [];
+      if (inlinePhotos.length + prePhotoIds.length > MAX_MARKET_PHOTOS) fail(400, `Escolha até ${MAX_MARKET_PHOTOS} fotos gerais por produto.`);
+      const inlineUploads = inlinePhotos.map(mediaInput);
+      if (inlineUploads.some(p => p?.kind !== 'image')) fail(400, 'As fotos precisam ser PNG, JPG, GIF ou WebP.');
+      for (const p of inlineUploads) await saveMedia(p.id, p.bytes, p.type);
+      const claimedPhotos = [];
+      for (const uid of prePhotoIds) {
+        const claimed = await claimUploadedMedia(localDataDir(), signedIn.id, uid, ['image']);
+        claimedPhotos.push({ id: claimed.id, kind: 'image', name: claimed.name || 'foto.jpg' });
+      }
+      photoUploads = [...inlineUploads, ...claimedPhotos];
+
+      if (body.uploadedVideoId) {
+        const claimedVid = await claimUploadedMedia(localDataDir(), signedIn.id, body.uploadedVideoId, ['video']);
+        marketExtras.video = { id: claimedVid.id, kind: 'video', name: claimedVid.name || 'produto.mp4' };
+      }
+      if (body.uploadedVideoCoverId) {
+        const claimedCov = await claimUploadedMedia(localDataDir(), signedIn.id, body.uploadedVideoCoverId, ['image']);
+        marketExtras.videoCover = { id: claimedCov.id, kind: 'image', name: claimedCov.name || 'capa.jpg' };
+      } else if (body.videoCover) {
+        const cov = mediaInput(body.videoCover);
+        if (!cov || cov.kind !== 'image') fail(400, 'A capa do vídeo precisa ser uma imagem PNG, JPG ou WebP.');
+        await saveMedia(cov.id, cov.bytes, cov.type);
+        marketExtras.videoCover = { id: cov.id, kind: 'image', name: cov.name || 'capa.jpg' };
+      }
+
+      if (Array.isArray(body.variations)) {
+        if (body.variations.length > MAX_MARKET_VARIATIONS) fail(400, `Cadastre até ${MAX_MARKET_VARIATIONS} variações por produto.`);
+        const variationUploads = [];
+        for (const v of body.variations) {
+          const vInline = Array.isArray(v?.photos) ? v.photos : [];
+          const vPre = Array.isArray(v?.uploadedPhotoIds) ? v.uploadedPhotoIds : [];
+          if (vInline.length + vPre.length > MAX_VARIATION_PHOTOS) fail(400, `Cada variação aceita até ${MAX_VARIATION_PHOTOS} fotos.`);
+          const vInUps = vInline.map(mediaInput);
+          if (vInUps.some(p => p?.kind !== 'image')) fail(400, 'As fotos das variações precisam ser PNG, JPG, GIF ou WebP.');
+          for (const p of vInUps) await saveMedia(p.id, p.bytes, p.type);
+          const vClaimed = [];
+          for (const uid of vPre) {
+            const cl = await claimUploadedMedia(localDataDir(), signedIn.id, uid, ['image']);
+            vClaimed.push({ id: cl.id, kind: 'image', name: cl.name || 'variacao.jpg' });
+          }
+          variationUploads.push([...vInUps, ...vClaimed]);
+        }
+        marketExtras.variationUploads = variationUploads;
+      }
     }
     if (body.action === 'story_create') {
       body.text = text(body.text ?? '', 280, false);
@@ -1480,7 +1523,7 @@ export default async function handler(req, res) {
       if (planActions.includes(body.action)) { planAction(state, currentAccount, body); return; }
       if (boostActions.includes(body.action)) { boostResult = boostAction(state, me, currentAccount, body); return; }
       if (saberesActions.includes(body.action)) { saberResult = saberesAction(state, me, body, upload); removedIds.push(...saberResult.removedIds); return; }
-      if (marketActions.includes(body.action)) { marketResult = marketAction(state, me, body, photoUploads); removedIds.push(...marketResult.removedIds); return; }
+      if (marketActions.includes(body.action)) { marketResult = marketAction(state, me, body, photoUploads, marketExtras); removedIds.push(...marketResult.removedIds); return; }
       if (marketStoreActions.includes(body.action)) { marketStoreResult = marketStoreAction(state, currentAccount, body, upload); if (marketStoreResult?.removedIds) removedIds.push(...marketStoreResult.removedIds); return; }
       if (body.action === 'announcement_dismiss') {
         if (!(state.announcements || []).some(a => a.id === body.id)) fail(404, 'Comunicado não encontrado.');
@@ -1941,7 +1984,7 @@ export default async function handler(req, res) {
     if (accountResult?.deliver) deliverCode(accountResult.deliver).catch(() => {});
     if (accountResult?.exportData) { res.setHeader('Cache-Control', 'no-store'); return res.end(JSON.stringify({ export: accountResult.exportData })); }
     if (accountResult?.signOut) { res.setHeader('Set-Cookie', `opy_visitor=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookie()}`); return res.end(JSON.stringify({ signedOut: true })); }
-    if (boostResult?.silent || pageResult?.silent || eventResult?.silent || jobResult?.silent || blogResult?.silent || communityResult?.silent || conexaoResult?.silent) return res.end('{"ok":true}');
+    if (boostResult?.silent || pageResult?.silent || eventResult?.silent || jobResult?.silent || blogResult?.silent || communityResult?.silent || conexaoResult?.silent || marketStoreResult?.silent) return res.end('{"ok":true}');
     if (pageResult && pageActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...pageResult }));
     if (eventResult && eventActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...eventResult }));
     if (jobResult && jobActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...jobResult }));

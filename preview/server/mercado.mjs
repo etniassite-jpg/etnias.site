@@ -11,7 +11,9 @@ import { activeMarketCategories, ensureMarketConfig, isStoreCommerciallyApproved
 
 export const marketActions = ['market_save', 'market_delete', 'market_review'];
 export const MARKET_CATEGORIES = ['Artesanato', 'Arte e grafismo', 'Alimentos', 'Livros e música', 'Serviços', 'Outros'];
-export const MAX_MARKET_PHOTOS = 5;
+export const MAX_MARKET_PHOTOS = 10;
+export const MAX_MARKET_VARIATIONS = 15;
+export const MAX_VARIATION_PHOTOS = 5;
 const MAX_LISTINGS = 2000, MAX_PER_SELLER = 30;
 function fail(status, message) { throw Object.assign(new Error(message), { status }); }
 function text(value, max, label, required = true) {
@@ -35,6 +37,25 @@ const visible = (state, me, x) => {
 };
 const pageBadge = (state, x) => { const pg = pageOfListing(state, x); return pg ? { id: pg.id, name: pg.name, avatar: pageAvatar(pg), href: `/paginas/?p=${encodeURIComponent(pg.id)}` } : null; };
 const photoUrl = m => `/api/media?id=${m.id}`;
+const mapVideo = v => v?.id ? { id: v.id, name: v.name || 'video.mp4', url: `/api/media?id=${v.id}`, coverId: v.coverId || '', coverUrl: v.coverId ? `/api/media?id=${v.coverId}` : '' } : null;
+const mapVariations = list => Array.isArray(list) ? list.map(v => ({
+  id: v.id,
+  label: v.label || [v.model, v.color, v.size].filter(Boolean).join(' · ') || 'Padrão',
+  model: v.model || '',
+  color: v.color || '',
+  size: v.size || '',
+  sku: v.sku || '',
+  priceCents: Number(v.priceCents || 0),
+  stock: Number.isInteger(v.stock) ? v.stock : 0,
+  photos: (v.photos || []).map(ph => ({ id: ph.id, url: photoUrl(ph), name: ph.name || '' })),
+  images: (v.photos || []).map(photoUrl)
+})) : [];
+const effectiveStockOf = x => {
+  if (Array.isArray(x.variations) && x.variations.length) {
+    return x.variations.reduce((s, v) => s + Math.max(0, Number(v.stock) || 0), 0);
+  }
+  return Number.isInteger(x.stock) ? x.stock : 10;
+};
 function person(state, id) {
   const a = (state.accounts || []).find(x => x.id === id);
   return a ? { key: 'id:' + a.id, name: a.name, avatar: a.avatarUrl || (a.avatarId ? `/api/media?id=${a.avatarId}` : '') } : null;
@@ -50,35 +71,51 @@ function findVisible(state, me, id) {
 }
 // Cartões da lista, no formato das áreas do 1.0 (o cliente usa o mesmo renderizador).
 export function marketList(state, me) {
-  return listOf(state).filter(x => visible(state, me, x)).map(x => ({
-    id: x.id, member: true, title: x.title, excerpt: x.description.replace(/\s+/g, ' ').slice(0, 180), description: x.description, category: x.category, price: x.price,
-    priceCents: x.priceCents || 0, promoPriceCents: x.promoPriceCents || 0, promoPrice: x.promoPrice || '',
-    available: x.available !== false && (x.stock === undefined || x.stock > 0), stock: x.stock ?? 10, extraInfo: x.extraInfo || '',
-    location: x.location, images: x.photos.map(photoUrl), createdAt: x.createdAt, author: person(state, x.sellerId), page: pageBadge(state, x), rating: rating(x)
-  }));
+  return listOf(state).filter(x => visible(state, me, x)).map(x => {
+    const stock = effectiveStockOf(x);
+    return {
+      id: x.id, member: true, title: x.title, excerpt: x.description.replace(/\s+/g, ' ').slice(0, 180), description: x.description, category: x.category, price: x.price,
+      priceCents: x.priceCents || 0, promoPriceCents: x.promoPriceCents || 0, promoPrice: x.promoPrice || '',
+      available: x.available !== false && stock > 0, stock, extraInfo: x.extraInfo || '', mediaQuality: x.mediaQuality || 'original',
+      location: x.location, images: x.photos.map(photoUrl), video: mapVideo(x.video), variations: mapVariations(x.variations),
+      createdAt: x.createdAt, author: person(state, x.sellerId), page: pageBadge(state, x), rating: rating(x)
+    };
+  });
 }
 export function marketDetail(state, me, id) {
   const x = findVisible(state, me, id);
   const own = x.sellerId === me.id;
+  const stock = effectiveStockOf(x);
   const reviews = Object.entries(x.reviews || {}).filter(([who]) => profileAccess(state, me.id, who) !== 'none')
     .map(([who, r]) => ({ ...person(state, who), stars: r.stars, text: r.text, at: r.at, own: who === me.id })).filter(r => r.key).sort((a, b) => b.at - a.at);
   return {
     item: {
       id: x.id, member: true, title: x.title, description: x.description, price: x.price,
       priceCents: x.priceCents || 0, promoPriceCents: x.promoPriceCents || 0, promoPrice: x.promoPrice || '',
-      available: x.available !== false && (x.stock === undefined || x.stock > 0), stock: x.stock ?? 10, extraInfo: x.extraInfo || '',
+      available: x.available !== false && stock > 0, stock, extraInfo: x.extraInfo || '', mediaQuality: x.mediaQuality || 'original',
       category: x.category, location: x.location, pageId: x.pageId || '', page: pageBadge(state, x),
-      images: x.photos.map(photoUrl), photoIds: own ? x.photos.map(m => m.id) : [], createdAt: x.createdAt, updatedAt: x.updatedAt
+      images: x.photos.map(photoUrl), photoIds: own ? x.photos.map(m => m.id) : [],
+      video: mapVideo(x.video), variations: mapVariations(x.variations),
+      createdAt: x.createdAt, updatedAt: x.updatedAt
     },
     author: person(state, x.sellerId), own, canRemove: own || isStaff(me), rating: rating(x), reviews, myReview: x.reviews?.[me.id] || null, categoriesFixed: MARKET_CATEGORIES
   };
 }
 export function marketMedia(state, me, id) {
-  const x = listOf(state).find(l => l.photos.some(m => m.id === id));
-  return x && visible(state, me, x) ? x.photos.find(m => m.id === id) : null;
+  for (const l of listOf(state)) {
+    const p = (l.photos || []).find(m => m.id === id);
+    if (p) return visible(state, me, l) ? p : null;
+    if (l.video?.id === id) return visible(state, me, l) ? { id: l.video.id, kind: 'video', name: l.video.name || 'video.mp4' } : null;
+    if (l.video?.coverId === id) return visible(state, me, l) ? { id: l.video.coverId, kind: 'image', name: 'capa.jpg' } : null;
+    for (const v of (l.variations || [])) {
+      const vp = (v.photos || []).find(m => m.id === id);
+      if (vp) return visible(state, me, l) ? vp : null;
+    }
+  }
+  return null;
 }
-// uploads: fotos novas já validadas (imagens) e salvas por community.mjs.
-export function marketAction(state, me, body, uploads = []) {
+// uploads: fotos novas já validadas (imagens) e salvas por community.mjs; extras: { video, videoCover, variationUploads }.
+export function marketAction(state, me, body, uploads = [], extras = {}) {
   const removedIds = [];
   if (body.action === 'market_save') {
     const editing = body.id ? findVisible(state, me, body.id) : null;
@@ -91,7 +128,7 @@ export function marketAction(state, me, body, uploads = []) {
     if (body.keepPhotos != null && !Array.isArray(body.keepPhotos)) fail(400, 'Confira as fotos do anúncio.');
     const keptMap = editing ? new Map(editing.photos.map(m => [m.id, m])) : new Map();
     const kept = editing ? (body.keepPhotos || []).map(id => keptMap.get(id)).filter(Boolean) : [];
-    if (kept.length + uploads.length > MAX_MARKET_PHOTOS) fail(400, `Escolha até ${MAX_MARKET_PHOTOS} fotos por produto.`);
+    if (kept.length + uploads.length > MAX_MARKET_PHOTOS) fail(400, `Escolha até ${MAX_MARKET_PHOTOS} fotos gerais por produto (além de até ${MAX_VARIATION_PHOTOS} fotos por variação).`);
     let pageId = editing?.pageId || '';
     if (body.pageId !== undefined) {
       const pid = String(body.pageId || '').trim();
@@ -116,12 +153,70 @@ export function marketAction(state, me, body, uploads = []) {
     const promoPrice = promoPriceCents > 0 ? `R$ ${(promoPriceCents / 100).toFixed(2).replace('.', ',')}` : '';
     const available = body.available !== undefined ? !!body.available : (editing?.available ?? true);
     const extraInfo = body.extraInfo !== undefined ? text(body.extraInfo, 1000, 'informações adicionais', false) : (editing?.extraInfo ?? '');
-    const stock = body.stock !== undefined ? Math.max(0, Math.min(99999, Math.trunc(Number(body.stock) || 0))) : (editing?.stock ?? 10);
-    let combinedPhotos = [...kept, ...uploads.map(u => ({ id: u.id, kind: u.kind, name: u.name }))];
+    const mediaQuality = ['original', 'hd'].includes(body.mediaQuality) ? body.mediaQuality : (editing?.mediaQuality || 'original');
+    let stock = body.stock !== undefined ? Math.max(0, Math.min(99999, Math.trunc(Number(body.stock) || 0))) : (editing?.stock ?? 10);
+    let combinedPhotos = [...kept, ...uploads.map(u => ({ id: u.id, kind: u.kind || 'image', name: u.name || 'foto.jpg' }))];
     if (Number.isInteger(body.mainIndex) && body.mainIndex > 0 && body.mainIndex < combinedPhotos.length) {
       const [main] = combinedPhotos.splice(body.mainIndex, 1);
       combinedPhotos.unshift(main);
     }
+
+    // Variações de produto (modelos, cores, tamanhos) com até 5 fotos por variação (§5 e §6).
+    const oldVarPhotoMap = new Map();
+    for (const ov of (editing?.variations || [])) {
+      for (const ph of (ov.photos || [])) oldVarPhotoMap.set(ph.id, ph);
+    }
+    let nextVariations = editing?.variations || [];
+    if (Array.isArray(body.variations)) {
+      if (body.variations.length > MAX_MARKET_VARIATIONS) fail(400, `Cadastre até ${MAX_MARKET_VARIATIONS} variações por produto.`);
+      const varUploads = Array.isArray(extras.variationUploads) ? extras.variationUploads : [];
+      nextVariations = body.variations.map((v, idx) => {
+        const model = text(v?.model ?? '', 60, 'modelo da variação', false);
+        const color = text(v?.color ?? '', 40, 'cor da variação', false);
+        const size = text(v?.size ?? '', 30, 'tamanho da variação', false);
+        const sku = text(v?.sku ?? '', 40, 'código SKU', false);
+        const customLabel = text(v?.label ?? '', 80, 'nome da variação', false);
+        const label = customLabel || [model, color, size].filter(Boolean).join(' · ');
+        if (!label) fail(400, `Informe modelo, cor ou tamanho na variação ${idx + 1}.`);
+        const vPrice = Math.max(0, Math.round(Number(v?.priceCents || 0)));
+        const vStock = Math.max(0, Math.min(99999, Math.trunc(Number(v?.stock ?? 0))));
+        const keepVarIds = Array.isArray(v?.keepPhotos) ? v.keepPhotos : [];
+        const keptVar = keepVarIds.map(id => oldVarPhotoMap.get(id)).filter(Boolean);
+        const addedVar = (varUploads[idx] || []).map(u => ({ id: u.id, kind: u.kind || 'image', name: u.name || 'variacao.jpg' }));
+        const vPhotos = [...keptVar, ...addedVar];
+        if (vPhotos.length > MAX_VARIATION_PHOTOS) fail(400, `A variação "${label}" aceita até ${MAX_VARIATION_PHOTOS} fotos.`);
+        const vid = (typeof v?.id === 'string' && v.id.length >= 8 && v.id.length <= 64) ? v.id : randomUUID();
+        return { id: vid, label, model, color, size, sku, priceCents: vPrice, stock: vStock, photos: vPhotos };
+      });
+    }
+    if (nextVariations.length) {
+      stock = nextVariations.reduce((s, v) => s + Math.max(0, Number(v.stock) || 0), 0);
+    }
+
+    // Vídeo do produto + capa/banner (frame automático ou upload manual) (§2).
+    let nextVideo = editing?.video ? { ...editing.video } : null;
+    if (body.removeVideo) {
+      if (nextVideo?.id) removedIds.push(nextVideo.id);
+      if (nextVideo?.coverId) removedIds.push(nextVideo.coverId);
+      nextVideo = null;
+    }
+    if (extras.video?.id) {
+      if (nextVideo?.id && nextVideo.id !== extras.video.id) removedIds.push(nextVideo.id);
+      nextVideo = { id: extras.video.id, name: extras.video.name || 'produto.mp4', coverId: nextVideo?.coverId || '' };
+    }
+    if (nextVideo && body.removeVideoCover && !extras.videoCover?.id) {
+      if (nextVideo.coverId) removedIds.push(nextVideo.coverId);
+      nextVideo.coverId = '';
+    }
+    if (nextVideo && extras.videoCover?.id) {
+      if (nextVideo.coverId && nextVideo.coverId !== extras.videoCover.id) removedIds.push(nextVideo.coverId);
+      nextVideo.coverId = extras.videoCover.id;
+    }
+
+    if (!combinedPhotos.length && !nextVariations.some(v => v.photos.length) && !nextVideo?.id) {
+      fail(400, 'Adicione pelo menos 1 fotografia ou vídeo do produto.');
+    }
+
     let commissionPct = editing?.commissionPct ?? 0;
     let commissionStatus = editing?.commissionStatus ?? (commissionPct > 0 ? 'pendente' : 'nenhuma');
     if (body.commissionPct !== undefined && body.commissionPct !== '' && body.commissionPct !== null) {
@@ -135,14 +230,18 @@ export function marketAction(state, me, body, uploads = []) {
     const fields = {
       title: text(body.title, 100, 'título'), description: text(body.description, 2000, 'descrição'), price: priceLabel,
       ...(rawPriceCents !== undefined ? { priceCents: rawPriceCents } : {}),
-      promoPriceCents, promoPrice, available, extraInfo,
+      promoPriceCents, promoPrice, available, extraInfo, mediaQuality,
       stock, commissionPct, commissionStatus,
       category, location: text(body.location, 80, 'cidade/UF', false), ...(pageId ? { pageId } : { pageId: '' }),
-      photos: combinedPhotos
+      photos: combinedPhotos,
+      variations: nextVariations,
+      video: nextVideo
     };
     const now = Date.now();
     if (editing) {
+      const keptVarIdsSet = new Set(nextVariations.flatMap(v => v.photos.map(ph => ph.id)));
       removedIds.push(...editing.photos.filter(m => !kept.includes(m)).map(m => m.id));
+      for (const oldId of oldVarPhotoMap.keys()) if (!keptVarIdsSet.has(oldId)) removedIds.push(oldId);
       Object.assign(editing, fields, { updatedAt: now });
       return { id: editing.id, removedIds };
     }
@@ -155,7 +254,10 @@ export function marketAction(state, me, body, uploads = []) {
     if (x.sellerId !== me.id && !isStaff(me)) fail(403, 'Somente quem anunciou ou a equipe pode remover este anúncio.');
     if (x.sellerId !== me.id) log(state, me, 'Anúncio removido do Mercado', person(state, x.sellerId)?.name || 'Conta removida', text(body.reason, 300, 'motivo', false) || 'Moderação do Mercado', { excerpt: x.title });
     state.market = listOf(state).filter(l => l !== x);
-    removedIds.push(...x.photos.map(m => m.id));
+    removedIds.push(...(x.photos || []).map(m => m.id));
+    for (const v of (x.variations || [])) removedIds.push(...(v.photos || []).map(m => m.id));
+    if (x.video?.id) removedIds.push(x.video.id);
+    if (x.video?.coverId) removedIds.push(x.video.coverId);
     return { id: '', removedIds };
   }
   // market_review

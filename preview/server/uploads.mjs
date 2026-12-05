@@ -249,10 +249,11 @@ export async function handleUploadRequest(req, res, {
       }
 
       const maxVideoBytes = cfg.maxSizeMb * 1024 * 1024;
-      const maxImageBytes = cfg.maxImageSizeMb * 1024 * 1024;
+      const effectiveImageMb = context === 'mercado' ? Math.max(Number(cfg.maxImageSizeMb || 30), 100) : Number(cfg.maxImageSizeMb || 30);
+      const maxImageBytes = effectiveImageMb * 1024 * 1024;
       const maxAllowed = kind === 'image' ? maxImageBytes : maxVideoBytes;
       if (size > maxAllowed) {
-        const limitLabel = kind === 'image' ? `${cfg.maxImageSizeMb} MB` : (cfg.maxSizeMb >= 1024 ? `${(cfg.maxSizeMb / 1024).toFixed(cfg.maxSizeMb % 1024 ? 1 : 0)} GB` : `${cfg.maxSizeMb} MB`);
+        const limitLabel = kind === 'image' ? `${effectiveImageMb} MB` : (cfg.maxSizeMb >= 1024 ? `${(cfg.maxSizeMb / 1024).toFixed(cfg.maxSizeMb % 1024 ? 1 : 0)} GB` : `${cfg.maxSizeMb} MB`);
         fail(413, `O arquivo excede o limite máximo de ${limitLabel}.`);
       }
 

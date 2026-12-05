@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { activeTeamEntry, effectiveLevel } from './rbac.mjs';
 import { ensureOpyPagesConfig, activeCategoriesOf, pageStatusOf, isPagePublic, PAGE_STATUS_LABELS, pushPageNotice } from './opy-pages-admin.mjs';
-import { COMMERCIAL_STATUS_LABELS, DOC_TYPES, RESPONSIBLE_TYPES, isStoreCommerciallyApproved, storeStatusOf } from './market-admin.mjs';
+import { COMMERCIAL_STATUS_LABELS, DOC_TYPES, ORDER_STATUS_LABELS, RESPONSIBLE_TYPES, isStoreCommerciallyApproved, storeStatusOf } from './market-admin.mjs';
 import { readState } from './store.mjs';
 import {
   allPublicEventsLegacyShape,
@@ -193,10 +193,21 @@ export function pageView(state, me, id) {
   const storeStatus = storeStatusOf(page);
   const storeApproved = isStoreCommerciallyApproved(page);
   const products = page.shopEnabled ? (state.market || []).filter(m => m.pageId === page.id && (!m.suspended || staff) && (storeApproved || staff)).map(m => ({
-    id: m.id, title: m.title, price: m.price, stock: Number.isInteger(m.stock) ? m.stock : 10, category: m.category, location: m.location || '',
+    id: m.id, title: m.title, price: m.price, priceCents: Number(m.priceCents || 0), promoPriceCents: Number(m.promoPriceCents || 0), promoPrice: m.promoPrice || '',
+    available: m.available !== false, stock: Number.isInteger(m.stock) ? m.stock : 10, category: m.category, location: m.location || '', extraInfo: m.extraInfo || '',
+    mediaQuality: m.mediaQuality || 'original',
     commissionPct: Number(m.commissionPct || 0), commissionStatus: m.commissionStatus || 'nenhuma', suspended: m.suspended || null,
     description: m.description, excerpt: m.description.replace(/\s+/g, ' ').slice(0, 140),
-    images: (m.photos || []).map(ph => `/api/media?id=${ph.id}`), createdAt: m.createdAt
+    images: (m.photos || []).map(ph => `/api/media?id=${ph.id}`),
+    photos: (m.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
+    video: m.video?.id ? { id: m.video.id, name: m.video.name || '', url: `/api/media?id=${m.video.id}`, coverId: m.video.coverId || '', coverUrl: m.video.coverId ? `/api/media?id=${m.video.coverId}` : '' } : null,
+    variations: Array.isArray(m.variations) ? m.variations.map(v => ({
+      id: v.id, label: v.label || '', model: v.model || '', color: v.color || '', size: v.size || '', sku: v.sku || '',
+      priceCents: Number(v.priceCents || 0), stock: Number.isInteger(v.stock) ? v.stock : 0,
+      photos: (v.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
+      images: (v.photos || []).map(ph => `/api/media?id=${ph.id}`)
+    })) : [],
+    createdAt: m.createdAt
   })) : [];
   const storeInfo = page.shopEnabled ? {
     commercialStatus: storeStatus,
@@ -207,10 +218,18 @@ export function pageView(state, me, id) {
     decisionReason: page.store?.decisionReason || '',
     docTypes: DOC_TYPES,
     responsibleTypes: RESPONSIBLE_TYPES,
+    tracking: page.store?.tracking ? {
+      enabled: page.store.tracking.enabled !== false,
+      metaPixelId: page.store.tracking.metaPixelId || '',
+      ga4MeasurementId: page.store.tracking.ga4MeasurementId || '',
+      gtmId: page.store.tracking.gtmId || '',
+      tiktokPixelId: page.store.tracking.tiktokPixelId || ''
+    } : { enabled: false, metaPixelId: '', ga4MeasurementId: '', gtmId: '', tiktokPixelId: '' },
     ...(staff ? {
       responsible: page.store?.responsible || {},
       documents: (page.store?.documents || []).map(d => ({ id: d.id, docType: d.docType, label: d.label, name: d.name, status: d.status, notes: d.notes || '', uploadedAt: d.uploadedAt, url: `/api/media?id=${d.mediaId}` })),
-      history: (page.store?.history || []).slice().reverse()
+      history: (page.store?.history || []).slice().reverse(),
+      analytics: page.store?.analytics || { pageViews: 0, productViews: 0, checkouts: 0, purchases: 0, revenueCents: 0, recentEvents: [] }
     } : {})
   } : null;
 
@@ -267,6 +286,7 @@ export function pageView(state, me, id) {
     jobs: jobsForPage(state, page.id, mine, now),
     coletas: coletasForPage(state, page.id),
     products,
+    orders: (staff && page.shopEnabled) ? (state.marketOrders || []).filter(o => o.pageId === page.id).slice().reverse().map(o => ({ ...o, statusLabel: ORDER_STATUS_LABELS[o.status] || o.status })) : [],
     eventsLink: '/eventos/',
     jobsLink: '/empregos/',
     coletasLink: '/coletas/',
@@ -442,6 +462,15 @@ export function pageAction(state, account, body, upload) {
       const prev = pageStatusOf(p);
       if (!['rascunho', 'correcao_solicitada', 'rejeitada'].includes(prev)) {
         fail(409, 'Esta página já foi enviada ou aprovada.');
+      }
+      if (!cfg.settings.requireApproval || (cfg.settings.autoApproveAdmins && isPlatformAdmin(state, account))) {
+        p.status = 'aprovada';
+        p.submittedAt = now;
+        p.approvedAt = now;
+        p.approvedBy = !cfg.settings.requireApproval ? 'Automática' : account.name;
+        delete p.correctionNote;
+        recordHistory(p, account, 'Página institucional publicada automaticamente', prev, 'aprovada', clean(body.note, 300, false, 'observação'));
+        return { pageId: p.id, status: p.status };
       }
       p.status = 'aguardando_aprovacao';
       p.submittedAt = now;

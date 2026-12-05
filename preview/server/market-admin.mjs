@@ -67,6 +67,8 @@ export const marketStoreActions = [
   'market_store_apply',
   'market_store_doc_upload',
   'market_store_doc_remove',
+  'market_store_pixels_save',
+  'market_track_event',
   'market_cart_set',
   'market_cart_clear',
   'market_order_create',
@@ -277,8 +279,89 @@ function pageStoreSummary(state, page, viewer, fullAccess = false) {
       ...(fullAccess ? { url: `/api/media?id=${d.mediaId}` } : {})
     })),
     history: fullAccess ? (st.history || []).slice().reverse() : [],
+    tracking: st.tracking ? {
+      enabled: st.tracking.enabled !== false,
+      metaPixelId: st.tracking.metaPixelId || '',
+      ga4MeasurementId: st.tracking.ga4MeasurementId || '',
+      gtmId: st.tracking.gtmId || '',
+      tiktokPixelId: st.tracking.tiktokPixelId || ''
+    } : { enabled: false, metaPixelId: '', ga4MeasurementId: '', gtmId: '', tiktokPixelId: '' },
+    analytics: fullAccess ? {
+      pageViews: Number(st.analytics?.pageViews || 0),
+      productViews: Number(st.analytics?.productViews || 0),
+      checkouts: Number(st.analytics?.checkouts || 0),
+      purchases: Number(st.analytics?.purchases || 0),
+      revenueCents: Number(st.analytics?.revenueCents || 0),
+      recentEvents: Array.isArray(st.analytics?.recentEvents) ? st.analytics.recentEvents.slice(-30).reverse() : []
+    } : null,
     productsCount: (state.market || []).filter(m => m.pageId === page.id).length
   };
+}
+
+const cartItemKey = (productId, variationId = '') => `${String(productId || '')}::${String(variationId || '')}`;
+
+function formatCep(digits) {
+  return digits.length === 8 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+}
+
+function formatCpf(digits) {
+  return digits.length === 11 ? `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}` : digits;
+}
+
+function validateBuyerInfo(raw, account) {
+  const b = raw && typeof raw === 'object' ? raw : {};
+  const fullName = clean(b.fullName || account.name || '', 120, true, 'nome completo do comprador');
+  const cpfDigits = String(b.cpf || '').replace(/\D/g, '');
+  if (cpfDigits && cpfDigits.length !== 11) fail(400, 'Informe os 11 dígitos do CPF ou deixe em branco quando não for exigido.');
+  const cepDigits = String(b.cep || '').replace(/\D/g, '');
+  if (!cepDigits || cepDigits.length !== 8) fail(400, 'Informe um CEP válido com 8 dígitos.');
+  const street = clean(b.street || '', 140, true, 'endereço (rua / avenida)');
+  const number = clean(b.number || '', 24, true, 'número do endereço');
+  const complement = clean(b.complement || '', 80, false, 'complemento');
+  const neighborhood = clean(b.neighborhood || '', 80, false, 'bairro');
+  const city = clean(b.city || '', 80, true, 'cidade de entrega');
+  const uf = clean(String(b.uf || ''), 2, true, 'estado (UF)').toUpperCase();
+  if (!VALID_UFS.has(uf)) fail(400, 'Selecione uma sigla de estado (UF) válida.');
+  const phone = clean(b.phone || '', 30, true, 'telefone / WhatsApp');
+  if (phone.replace(/\D/g, '').length < 8) fail(400, 'Informe um telefone válido com DDD.');
+  const email = clean(b.email || '', 120, true, 'e-mail do comprador').toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) fail(400, 'Informe um e-mail válido.');
+  return {
+    fullName,
+    cpf: cpfDigits ? formatCpf(cpfDigits) : '',
+    cep: formatCep(cepDigits),
+    street,
+    number,
+    complement,
+    neighborhood,
+    city,
+    uf,
+    phone,
+    email
+  };
+}
+
+function recordStoreAnalytics(pg, eventName, detail = '', valueCents = 0, now = Date.now()) {
+  if (!pg || !pg.shopEnabled) return;
+  pg.store ||= { commercialStatus: 'nao_solicitada', documents: [], history: [] };
+  pg.store.analytics ||= { pageViews: 0, productViews: 0, checkouts: 0, purchases: 0, revenueCents: 0, recentEvents: [] };
+  const an = pg.store.analytics;
+  if (eventName === 'PageView') an.pageViews = (an.pageViews || 0) + 1;
+  else if (eventName === 'ProductView') an.productViews = (an.productViews || 0) + 1;
+  else if (eventName === 'Checkout') an.checkouts = (an.checkouts || 0) + 1;
+  else if (eventName === 'Purchase') {
+    an.purchases = (an.purchases || 0) + 1;
+    an.revenueCents = (an.revenueCents || 0) + Math.max(0, Number(valueCents || 0));
+  }
+  an.recentEvents ||= [];
+  an.recentEvents.push({
+    id: randomUUID(),
+    event: eventName,
+    detail: String(detail || '').slice(0, 120),
+    valueCents: Math.max(0, Number(valueCents || 0)),
+    at: now
+  });
+  if (an.recentEvents.length > 50) an.recentEvents = an.recentEvents.slice(-50);
 }
 
 function moneyLabel(cents) {
@@ -398,6 +481,38 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
       return { removedIds: [doc.mediaId], store: pageStoreSummary(state, pg, account, true) };
     }
 
+    case 'market_store_pixels_save': {
+      const pg = getManagedStorePage(body.pageId);
+      const metaPixelId = String(body.metaPixelId || '').trim();
+      const ga4MeasurementId = String(body.ga4MeasurementId || '').trim().toUpperCase();
+      const gtmId = String(body.gtmId || '').trim().toUpperCase();
+      const tiktokPixelId = String(body.tiktokPixelId || '').trim().toUpperCase();
+      if (metaPixelId && !/^\d{10,20}$/.test(metaPixelId)) fail(400, 'Meta Pixel ID inválido. Informe apenas os 10 a 20 dígitos do pixel.');
+      if (ga4MeasurementId && !/^G-[A-Z0-9]{6,16}$/.test(ga4MeasurementId)) fail(400, 'ID do Google Analytics 4 inválido (ex.: G-XXXXXXXXXX).');
+      if (gtmId && !/^GTM-[A-Z0-9]{5,12}$/.test(gtmId)) fail(400, 'ID do Google Tag Manager inválido (ex.: GTM-XXXXXXX).');
+      if (tiktokPixelId && !/^[A-Z0-9]{8,30}$/.test(tiktokPixelId)) fail(400, 'TikTok Pixel ID inválido (use letras e números sem espaços).');
+      const enabled = body.enabled !== false && !!(metaPixelId || ga4MeasurementId || gtmId || tiktokPixelId);
+      pg.store.tracking = { enabled, metaPixelId, ga4MeasurementId, gtmId, tiktokPixelId, updatedAt: now };
+      appendStoreHistory(pg.store, account, 'Pixels e rastreamento atualizados', pg.store.commercialStatus, enabled ? 'Ativo' : 'Desativado', now);
+      return { store: pageStoreSummary(state, pg, account, true) };
+    }
+
+    case 'market_track_event': {
+      const eventName = String(body.event || '');
+      if (!['PageView', 'ProductView', 'Checkout', 'Purchase'].includes(eventName)) return { silent: true };
+      const pid = String(body.pageId || '');
+      const prodId = String(body.productId || '');
+      let pg = pid ? (state.pages || []).find(p => p.id === pid && p.shopEnabled) : null;
+      let detail = clean(body.detail || '', 120, false);
+      if (!pg && prodId) {
+        const pr = (state.market || []).find(m => m.id === prodId);
+        if (pr?.pageId) pg = (state.pages || []).find(p => p.id === pr.pageId && p.shopEnabled);
+        if (!detail && pr?.title) detail = pr.title;
+      }
+      if (pg) recordStoreAnalytics(pg, eventName, detail, Number(body.valueCents || 0), now);
+      return { silent: true };
+    }
+
     case 'market_like_toggle':
     case 'market_interest_toggle': {
       const pid = String(body.productId || '');
@@ -423,25 +538,33 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
 
     case 'market_cart_set': {
       const pid = String(body.productId || '');
+      const variationId = String(body.variationId || '').trim();
       const prod = (state.market || []).find(m => m.id === pid && !m.suspended);
       if (!prod) fail(404, 'Produto indisponível.');
       if (prod.pageId) {
         const pg = (state.pages || []).find(p => p.id === prod.pageId);
         if (!pg || !isStoreCommerciallyApproved(pg)) fail(403, 'Esta loja não está autorizada comercialmente.');
       }
+      const variations = Array.isArray(prod.variations) ? prod.variations : [];
+      let chosenVar = null;
+      if (variations.length) {
+        chosenVar = variationId ? variations.find(v => v.id === variationId) : variations.find(v => (v.stock || 0) > 0) || variations[0];
+        if (!chosenVar) fail(400, 'Selecione uma variação válida do produto.');
+      }
+      const effVarId = chosenVar ? chosenVar.id : '';
       const qty = Math.max(0, Math.min(99, Math.trunc(Number(body.qty ?? 1))));
       state.marketCarts ||= {};
       state.marketCarts[myId] ||= [];
       const cart = state.marketCarts[myId];
-      const existing = cart.find(c => c.productId === pid);
+      const existing = cart.find(c => c.productId === pid && String(c.variationId || '') === effVarId);
       const refCode = clean(String(body.refCode || existing?.refCode || ''), 32, false);
       if (qty === 0) {
-        state.marketCarts[myId] = cart.filter(c => c.productId !== pid);
+        state.marketCarts[myId] = cart.filter(c => !(c.productId === pid && String(c.variationId || '') === effVarId));
       } else {
-        const stock = Number.isInteger(prod.stock) ? prod.stock : 10;
+        const stock = chosenVar ? Math.max(0, Number(chosenVar.stock || 0)) : (Number.isInteger(prod.stock) ? prod.stock : 10);
         if (qty > stock) fail(409, `Estoque disponível: ${stock} unidade(s).`);
         if (existing) { existing.qty = qty; if (refCode) existing.refCode = refCode; }
-        else cart.push({ productId: pid, qty, ...(refCode ? { refCode } : {}), addedAt: now });
+        else cart.push({ productId: pid, ...(effVarId ? { variationId: effVarId } : {}), qty, ...(refCode ? { refCode } : {}), addedAt: now });
       }
       return { cart: state.marketCarts[myId] };
     }
@@ -453,24 +576,56 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
 
     case 'market_order_create': {
       const cart = state.marketCarts?.[myId] || [];
-      if (!cart.length) fail(400, 'Seu carrinho está vazio.');
+      const isDirect = !!(body.directItem && typeof body.directItem === 'object' && body.directItem.productId);
+      const selectedKeySet = Array.isArray(body.selectedKeys) && body.selectedKeys.length
+        ? new Set(body.selectedKeys.map(k => String(k)))
+        : null;
+
+      let itemsToBuy = [];
+      if (isDirect) {
+        const dQty = Math.max(1, Math.min(99, Math.trunc(Number(body.directItem.qty ?? 1))));
+        itemsToBuy = [{
+          productId: String(body.directItem.productId),
+          variationId: String(body.directItem.variationId || '').trim(),
+          qty: dQty,
+          refCode: clean(String(body.directItem.refCode || body.refCode || ''), 32, false)
+        }];
+      } else {
+        if (!cart.length) fail(400, 'Seu carrinho está vazio.');
+        itemsToBuy = selectedKeySet
+          ? cart.filter(ci => selectedKeySet.has(cartItemKey(ci.productId, ci.variationId)) || selectedKeySet.has(ci.productId))
+          : cart.slice();
+        if (!itemsToBuy.length) fail(400, 'Selecione pelo menos um produto para finalizar a compra.');
+      }
+
+      // Cadastro completo do comprador (§8) — obrigatório para identificação, entrega e nota fiscal.
+      const buyerInfo = validateBuyerInfo(body.buyerInfo, account);
+      account.marketBuyerProfile = { ...buyerInfo, updatedAt: now };
+
       const deliveryNotes = clean(body.notes || '', 300, false, 'observação de entrega');
       const paymentMethod = ['teste_pix', 'teste_cartao', 'combinar_loja'].includes(body.paymentMethod) ? body.paymentMethod : 'teste_pix';
       const byStore = new Map();
       const affByCode = new Map((state.marketAffiliates || []).filter(a => a.status === 'ativo').map(a => [a.code.toUpperCase(), a]));
 
-      for (const item of cart) {
+      for (const item of itemsToBuy) {
         const prod = (state.market || []).find(m => m.id === item.productId && !m.suspended);
-        if (!prod) fail(409, 'Um dos produtos do carrinho não está mais disponível.');
-        if (prod.sellerId === myId) fail(400, 'Você não pode comprar o próprio produto pelo carrinho.');
+        if (!prod) fail(409, 'Um dos produtos selecionados não está mais disponível.');
+        if (prod.sellerId === myId) fail(400, 'Você não pode comprar o próprio produto.');
         if (prod.pageId) {
           const pg = (state.pages || []).find(p => p.id === prod.pageId);
           if (!pg || !isStoreCommerciallyApproved(pg)) fail(403, `A loja "${pg?.name || ''}" não está autorizada a vender no momento.`);
         }
-        const stock = Number.isInteger(prod.stock) ? prod.stock : 10;
-        if (item.qty > stock) fail(409, `Estoque insuficiente para "${prod.title}" (${stock} disponível).`);
-        const baseCents = Number(prod.priceCents) || parsePriceCents(prod.price);
-        const promoCents = Number(prod.promoPriceCents || 0);
+        const variations = Array.isArray(prod.variations) ? prod.variations : [];
+        let chosenVar = null;
+        if (variations.length) {
+          chosenVar = item.variationId ? variations.find(v => v.id === item.variationId) : variations.find(v => (v.stock || 0) > 0) || variations[0];
+          if (!chosenVar) fail(400, `Selecione uma variação válida para "${prod.title}".`);
+        }
+        const stock = chosenVar ? Math.max(0, Number(chosenVar.stock || 0)) : (Number.isInteger(prod.stock) ? prod.stock : 10);
+        if (item.qty > stock) fail(409, `Estoque insuficiente para "${prod.title}"${chosenVar ? ` (${chosenVar.label})` : ''} (${stock} disponível).`);
+        const varPrice = chosenVar && Number(chosenVar.priceCents) > 0 ? Number(chosenVar.priceCents) : 0;
+        const baseCents = varPrice || Number(prod.priceCents) || parsePriceCents(prod.price);
+        const promoCents = varPrice ? 0 : Number(prod.promoPriceCents || 0);
         const unitCents = promoCents > 0 && (!baseCents || promoCents < baseCents) ? promoCents : baseCents;
         if (!unitCents) fail(400, `O produto "${prod.title}" possui preço "a combinar" e deve ser negociado pelo chat com a loja.`);
 
@@ -487,6 +642,8 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
 
         byStore.get(storeKey).items.push({
           productId: prod.id,
+          variationId: chosenVar?.id || '',
+          variationLabel: chosenVar?.label || '',
           title: prod.title,
           qty: item.qty,
           unitCents,
@@ -500,21 +657,28 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
         });
       }
 
-      // Efetiva baixa de estoque e grava pedidos agrupados por loja.
+      // Efetiva baixa de estoque (por variação quando aplicável) e grava pedidos agrupados por loja.
       state.marketOrders ||= [];
       const createdOrders = [];
       for (const group of byStore.values()) {
         for (const line of group.items) {
           const prod = state.market.find(m => m.id === line.productId);
-          const cur = Number.isInteger(prod.stock) ? prod.stock : 10;
-          prod.stock = Math.max(0, cur - line.qty);
+          if (line.variationId && Array.isArray(prod.variations)) {
+            const v = prod.variations.find(x => x.id === line.variationId);
+            if (v) v.stock = Math.max(0, Number(v.stock || 0) - line.qty);
+            prod.stock = prod.variations.reduce((s, x) => s + Math.max(0, Number(x.stock) || 0), 0);
+          } else {
+            const cur = Number.isInteger(prod.stock) ? prod.stock : 10;
+            prod.stock = Math.max(0, cur - line.qty);
+          }
         }
         const totalCents = group.items.reduce((s, l) => s + l.lineCents, 0);
         const pg = group.pageId ? (state.pages || []).find(p => p.id === group.pageId) : null;
         const order = {
           id: randomUUID(),
           buyerId: myId,
-          buyerName: account.name,
+          buyerName: buyerInfo.fullName || account.name,
+          buyerInfo,
           pageId: group.pageId,
           storeName: pg?.name || 'Vendedor da comunidade',
           sellerId: group.sellerId,
@@ -524,15 +688,32 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
           paymentMethod,
           status: paymentMethod === 'combinar_loja' ? 'aguardando_pagamento' : 'pago',
           notes: deliveryNotes,
+          trackingCode: '',
           createdAt: now,
           updatedAt: now
         };
         state.marketOrders.push(order);
         createdOrders.push(order);
-        pushMarketNotice(state, group.sellerId, 'Novo pedido no Mercado', `${account.name} fez um pedido de ${order.totalFormatted} em ${order.storeName}.`, group.pageId ? `/paginas/?p=${encodeURIComponent(group.pageId)}#loja` : '/mercado/', now);
+        if (pg) recordStoreAnalytics(pg, 'Purchase', `Pedido #${order.id.slice(0, 8)}`, totalCents, now);
+        pushMarketNotice(
+          state,
+          group.sellerId,
+          'Nova venda no Mercado',
+          `${order.buyerName} comprou ${group.items.map(i => `${i.qty}x ${i.title}${i.variationLabel ? ` (${i.variationLabel})` : ''}`).join(', ')} (${order.totalFormatted}). Clique para ver os detalhes.`,
+          `/mercado/?tab=vendas&pedido=${encodeURIComponent(order.id)}`,
+          now
+        );
       }
-      state.marketCarts[myId] = [];
-      return { orders: createdOrders };
+      // Preserva itens não selecionados no carrinho (e mantém o carrinho intacto em compra individual direta!) (§9).
+      if (!isDirect) {
+        if (selectedKeySet) {
+          const boughtKeys = new Set(itemsToBuy.map(ci => cartItemKey(ci.productId, ci.variationId)));
+          state.marketCarts[myId] = cart.filter(ci => !boughtKeys.has(cartItemKey(ci.productId, ci.variationId)));
+        } else {
+          state.marketCarts[myId] = [];
+        }
+      }
+      return { orders: createdOrders, cart: state.marketCarts?.[myId] || [] };
     }
 
     case 'market_order_status': {
@@ -970,6 +1151,20 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
   const myLikeIds = new Set(state.marketLikes?.[me.id] || []);
 
   // Vitrine pública: apenas produtos de lojas aprovadas comercialmente (ou anúncios pessoais compatíveis) e não suspensos.
+  const mapProdVideo = v => v?.id ? { id: v.id, name: v.name || 'video.mp4', url: `/api/media?id=${v.id}`, coverId: v.coverId || '', coverUrl: v.coverId ? `/api/media?id=${v.coverId}` : '' } : null;
+  const mapProdVars = list => Array.isArray(list) ? list.map(v => ({
+    id: v.id,
+    label: v.label || [v.model, v.color, v.size].filter(Boolean).join(' · ') || 'Padrão',
+    model: v.model || '',
+    color: v.color || '',
+    size: v.size || '',
+    sku: v.sku || '',
+    priceCents: Number(v.priceCents || 0),
+    stock: Number.isInteger(v.stock) ? v.stock : 0,
+    photos: (v.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
+    images: (v.photos || []).map(ph => `/api/media?id=${ph.id}`)
+  })) : [];
+
   const catalog = (state.market || []).filter(m => {
     if (m.suspended) return false;
     if (m.pageId) {
@@ -983,8 +1178,17 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     const priceCents = Number(m.priceCents) || parsePriceCents(m.price);
     const promoPriceCents = Number(m.promoPriceCents || 0);
     const effectivePriceCents = promoPriceCents > 0 && (!priceCents || promoPriceCents < priceCents) ? promoPriceCents : priceCents;
-    const stock = Number.isInteger(m.stock) ? m.stock : 10;
+    const variations = mapProdVars(m.variations);
+    const stock = variations.length ? variations.reduce((s, v) => s + Math.max(0, v.stock), 0) : (Number.isInteger(m.stock) ? m.stock : 10);
     const available = m.available !== false && stock > 0;
+    const generalImages = (m.photos || []).map(ph => `/api/media?id=${ph.id}`);
+    const fallbackImg = generalImages[0] || variations.find(v => v.images.length)?.images[0] || '';
+    const storeTracking = pg?.store?.tracking?.enabled ? {
+      metaPixelId: pg.store.tracking.metaPixelId || '',
+      ga4MeasurementId: pg.store.tracking.ga4MeasurementId || '',
+      gtmId: pg.store.tracking.gtmId || '',
+      tiktokPixelId: pg.store.tracking.tiktokPixelId || ''
+    } : null;
     return {
       id: m.id,
       title: m.title,
@@ -999,11 +1203,16 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
       available,
       stock,
       extraInfo: m.extraInfo || '',
+      mediaQuality: m.mediaQuality || 'original',
       location: m.location || '',
-      images: (m.photos || []).map(ph => `/api/media?id=${ph.id}`),
+      images: generalImages.length ? generalImages : (fallbackImg ? [fallbackImg] : []),
+      photos: (m.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
+      video: mapProdVideo(m.video),
+      variations,
       pageId: m.pageId || '',
       storeName: pg?.name || '',
       storeHref: pg ? `/paginas/?p=${encodeURIComponent(pg.id)}` : '',
+      storeTracking,
       sellerKey: `id:${m.sellerId}`,
       sellerName: seller?.name || 'Membro',
       commissionPct: m.commissionStatus === 'aprovada' ? Number(m.commissionPct || 0) : 0,
@@ -1017,7 +1226,19 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
   const cart = cartRaw.map(ci => {
     const pr = catalog.find(x => x.id === ci.productId);
     if (!pr) return null;
-    return { ...ci, product: pr, lineCents: (pr.effectivePriceCents || pr.priceCents || 0) * ci.qty, lineFormatted: (pr.effectivePriceCents || pr.priceCents) ? moneyLabel((pr.effectivePriceCents || pr.priceCents) * ci.qty) : 'A combinar' };
+    const chosenVar = ci.variationId ? (pr.variations || []).find(v => v.id === ci.variationId) : null;
+    const unitCents = (chosenVar && chosenVar.priceCents > 0) ? chosenVar.priceCents : (pr.effectivePriceCents || pr.priceCents || 0);
+    return {
+      ...ci,
+      key: cartItemKey(ci.productId, ci.variationId),
+      variationId: chosenVar?.id || ci.variationId || '',
+      variationLabel: chosenVar?.label || '',
+      unitCents,
+      unitFormatted: unitCents ? moneyLabel(unitCents) : 'A combinar',
+      product: pr,
+      lineCents: unitCents * ci.qty,
+      lineFormatted: unitCents ? moneyLabel(unitCents * ci.qty) : 'A combinar'
+    };
   }).filter(Boolean);
 
   const orders = (state.marketOrders || []).filter(o => o.buyerId === me.id).slice().reverse().map(o => ({
@@ -1033,19 +1254,92 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     })))
     : [];
 
-  const myStores = storePages.filter(p => ['owner', 'admin'].includes(pageRole(p, viewer))).map(pg => ({
+  const managedPages = storePages.filter(p => ['owner', 'admin'].includes(pageRole(p, viewer)));
+  const managedPageIds = new Set(managedPages.map(p => p.id));
+
+  const myStores = managedPages.map(pg => ({
     ...pageStoreSummary(state, pg, viewer, true),
     orders: (state.marketOrders || []).filter(o => o.pageId === pg.id).slice().reverse().map(o => ({ ...o, statusLabel: ORDER_STATUS_LABELS[o.status] || o.status })),
     campaigns: (state.marketCampaigns || []).filter(c => c.pageId === pg.id).slice().reverse(),
-    products: (state.market || []).filter(m => m.pageId === pg.id).map(m => ({
-      id: m.id, title: m.title, description: m.description, price: m.price, priceCents: Number(m.priceCents) || parsePriceCents(m.price),
-      promoPriceCents: Number(m.promoPriceCents || 0), available: m.available !== false, extraInfo: m.extraInfo || '', location: m.location || '',
-      stock: Number.isInteger(m.stock) ? m.stock : 10, category: m.category,
-      commissionPct: Number(m.commissionPct || 0), commissionStatus: m.commissionStatus || 'nenhuma',
-      suspended: m.suspended || null, image: m.photos?.[0] ? `/api/media?id=${m.photos[0].id}` : '',
-      photos: (m.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}` }))
-    }))
+    products: (state.market || []).filter(m => m.pageId === pg.id).map(m => {
+      const variations = mapProdVars(m.variations);
+      const stock = variations.length ? variations.reduce((s, v) => s + Math.max(0, v.stock), 0) : (Number.isInteger(m.stock) ? m.stock : 10);
+      return {
+        id: m.id, title: m.title, description: m.description, price: m.price, priceCents: Number(m.priceCents) || parsePriceCents(m.price),
+        promoPriceCents: Number(m.promoPriceCents || 0), available: m.available !== false, extraInfo: m.extraInfo || '', location: m.location || '',
+        mediaQuality: m.mediaQuality || 'original',
+        stock, category: m.category,
+        commissionPct: Number(m.commissionPct || 0), commissionStatus: m.commissionStatus || 'nenhuma',
+        suspended: m.suspended || null,
+        image: m.photos?.[0] ? `/api/media?id=${m.photos[0].id}` : (variations.find(v => v.images.length)?.images[0] || ''),
+        photos: (m.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
+        video: mapProdVideo(m.video),
+        variations
+      };
+    })
   }));
+
+  // Relatório consolidado de vendas do vendedor (§4 — lojas administradas + anúncios pessoais).
+  const salesOrdersRaw = (state.marketOrders || [])
+    .filter(o => o.sellerId === me.id || (o.pageId && managedPageIds.has(o.pageId)))
+    .slice()
+    .reverse();
+  const salesOrders = salesOrdersRaw.map(o => ({
+    ...o,
+    statusLabel: ORDER_STATUS_LABELS[o.status] || o.status
+  }));
+  const activeSales = salesOrders.filter(o => o.status !== 'cancelado');
+  const paidSales = salesOrders.filter(o => ['pago', 'em_separacao', 'enviado', 'entregue'].includes(o.status));
+  const totalRevenueCents = activeSales.reduce((s, o) => s + Number(o.totalCents || 0), 0);
+  const paidRevenueCents = paidSales.reduce((s, o) => s + Number(o.totalCents || 0), 0);
+  const totalItemsSold = activeSales.reduce((s, o) => s + (o.items || []).reduce((a, i) => a + Number(i.qty || 0), 0), 0);
+  const prodAgg = new Map();
+  for (const o of activeSales) {
+    for (const it of (o.items || [])) {
+      const k = it.title || it.productId;
+      const cur = prodAgg.get(k) || { title: k, qty: 0, revenueCents: 0 };
+      cur.qty += Number(it.qty || 0);
+      cur.revenueCents += Number(it.lineCents || 0);
+      prodAgg.set(k, cur);
+    }
+  }
+  const topProducts = [...prodAgg.values()]
+    .sort((a, b) => b.revenueCents - a.revenueCents)
+    .slice(0, 8)
+    .map(p => ({ ...p, revenueFormatted: moneyLabel(p.revenueCents) }));
+
+  const sellerReport = {
+    totalRevenueCents,
+    totalRevenueFormatted: moneyLabel(totalRevenueCents),
+    paidRevenueCents,
+    paidRevenueFormatted: moneyLabel(paidRevenueCents),
+    ordersCount: salesOrders.length,
+    pendingCount: salesOrders.filter(o => o.status === 'aguardando_pagamento').length,
+    paidCount: salesOrders.filter(o => ['pago', 'em_separacao'].includes(o.status)).length,
+    shippedCount: salesOrders.filter(o => o.status === 'enviado').length,
+    deliveredCount: salesOrders.filter(o => o.status === 'entregue').length,
+    cancelledCount: salesOrders.filter(o => o.status === 'cancelado').length,
+    avgTicketFormatted: activeSales.length ? moneyLabel(Math.round(totalRevenueCents / activeSales.length)) : moneyLabel(0),
+    totalItemsSold,
+    topProducts,
+    orders: salesOrders
+  };
+
+  // Perfil de compra pré-preenchido para agilizar o checkout (§8).
+  const bp = viewer?.marketBuyerProfile || {};
+  const buyerProfile = {
+    fullName: bp.fullName || viewer?.name || '',
+    cpf: bp.cpf || '',
+    cep: bp.cep || '',
+    street: bp.street || '',
+    number: bp.number || '',
+    complement: bp.complement || '',
+    neighborhood: bp.neighborhood || '',
+    city: bp.city || viewer?.location?.city || '',
+    uf: bp.uf || viewer?.location?.uf || '',
+    phone: bp.phone || viewer?.phone || '',
+    email: bp.email || viewer?.googleKey || ''
+  };
 
   return {
     categories: activeMarketCategories(state),
@@ -1054,6 +1348,8 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     catalog,
     cart,
     orders,
+    buyerProfile,
+    sellerReport,
     followedStores: storePages.filter(p => (p.followers || []).some(f => f.id === me.id)).map(p => ({ id: p.id, name: p.name, avatar: pageAvatar(p), approved: isStoreCommerciallyApproved(p) })),
     affiliate: aff ? { ...aff, sales: affSales } : null,
     myStores

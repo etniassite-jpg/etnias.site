@@ -726,6 +726,8 @@ export function conexaoAction(state, account, body, upload = null, now = Date.no
       if (country === 'BR' && uf && !STATE_COORDS[uf]) fail(400, 'Selecione um estado brasileiro válido.');
       const city = clean(String(body.city || ''), 80, true, 'a cidade');
       account.location = { country, uf, city, source: 'manual', setAt: now };
+      // Ao definir localização manual explicitamente, remove coordenadas GPS anteriores para respeitar a escolha do usuário.
+      delete account.conexaoGeo;
       // Garante que a localização manual participe das buscas mesmo com GPS desligado.
       const cur = conexaoPrefsOf(account, now);
       account.conexao ||= { ...cur };

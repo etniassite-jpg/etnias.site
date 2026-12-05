@@ -13,9 +13,12 @@ const GEO_CONFIG={
 };
 const GEO_RT_SESSION_KEY='opy_cx_rt_geo_v1';
 
-const state={
+ const state={
  data:null,
  loading:false,
+ filtersInitialized:false,
+ fetchSeq:0,
+ cityDebounce:null,
  filters:{
   radiusKm:50,
   interest:'',
@@ -153,7 +156,8 @@ function recordVisitOnce(key){
  api({action:'profile_visit',key}).catch(()=>{});
 }
 
-async function fetchDiscovery(resetDeck=false){
+async function fetchDiscovery(resetDeck=false,{preserveFilters=false}={}){
+ const reqSeq=++state.fetchSeq;
  state.loading=true;
  const app=$('#conexao-app');
  if(app&&!state.data)app.setAttribute('aria-busy','true');
@@ -175,6 +179,7 @@ async function fetchDiscovery(resetDeck=false){
    sort:state.filters.sort
   };
   const res=await apiGet(params);
+  if(reqSeq!==state.fetchSeq)return;
   state.data=res;
   if(!state.filtersInitialized&&res?.myPrefs?.defaultRadiusKm){
    state.filtersInitialized=true;
@@ -182,22 +187,26 @@ async function fetchDiscovery(resetDeck=false){
    if(prefRad&&prefRad!==state.filters.radiusKm){
     state.filters.radiusKm=prefRad;
     state.loading=false;
-    return fetchDiscovery(resetDeck);
+    return fetchDiscovery(resetDeck,{preserveFilters});
    }
   }
+  state.filtersInitialized=true;
   if(!state.geo.manualOpen&&res?.myGeoStatus&&!res.myGeoStatus.hasCoords){
    state.geo.manualOpen=false;
   }
   if(resetDeck)state.deckIdx=0;
   else if(state.deckIdx>=(res.profiles||[]).length)state.deckIdx=0;
  }catch(e){
+  if(reqSeq!==state.fetchSeq)return;
   if(app&&!state.data){
    app.replaceChildren(emptyState('Não foi possível carregar o Conexão',e.message,[['Tentar novamente',()=>fetchDiscovery(true)]]));
   }else showError(e.message);
  }finally{
+  if(reqSeq!==state.fetchSeq)return;
   state.loading=false;
   app?.removeAttribute('aria-busy');
-  renderConexao();
+  if(preserveFilters&&$('#conexao-app .cx-main'))renderMainOnly();
+  else renderConexao();
  }
 }
 
@@ -499,6 +508,10 @@ async function disableGeolocation({clearManual=false}={}){
 async function saveManualLocation(country,uf,city){
  const c=String(city||'').trim();
  if(!c){showError('Informe o nome da sua cidade.');return;}
+ stopRealtimeWatch(true);
+ state.geo.lastSentAt=0;
+ state.geo.lastSentLat=null;
+ state.geo.lastSentLon=null;
  try{
   await api({action:'conexao_manual_location_set',country:country||'BR',uf:uf||'',city:c});
   state.geo.errorMsg='';
@@ -951,24 +964,47 @@ function buildFilterSidebar(d){
  const presetRow=make('div',undefined,'cx-radius-presets');
  presetRow.setAttribute('role','group');
  presetRow.setAttribute('aria-label','Opções rápidas de distância em quilômetros');
- for(const km of radiusOptions){
-  const pb=button(`${km} km`,()=>{
-   state.filters.radiusKm=km;
-   if(gs.hasCoords&&state.filters.sort==='affinity')state.filters.sort='distance';
-   fetchDiscovery(true);
-  },presetRow);
-  pb.className='pg-chip cx-rad-chip';
-  pb.setAttribute('aria-pressed',String(Number(state.filters.radiusKm)===km));
- }
- locCard.append(presetRow);
-
  const radLabel=make('label',undefined,'cx-range-label');
  const radInp=make('input');
  radInp.type='range';radInp.min='20';radInp.max='200';radInp.step='10';
  radInp.value=String(state.filters.radiusKm);
  radInp.setAttribute('aria-label','Ajustar raio de alcance entre 20 e 200 km');
- radInp.oninput=()=>{state.filters.radiusKm=Number(radInp.value);radSpan.textContent=`Raio de busca: ${state.filters.radiusKm} km`;};
- radInp.onchange=()=>fetchDiscovery(true);
+
+ const syncRadiusUi=kmVal=>{
+  radSpan.textContent=`Raio de busca: ${kmVal} km`;
+  radInp.value=String(kmVal);
+  presetRow.querySelectorAll('.cx-rad-chip').forEach(btn=>{
+   btn.setAttribute('aria-pressed',String(Number(btn.dataset.km)===Number(kmVal)));
+  });
+  const topSmall=$('#conexao-app .cx-loc-pill small');
+  if(topSmall&&state.data){
+   topSmall.textContent=state.data.myPrefs?.travelMode?.active
+    ?`${state.data.myPrefs.travelMode.city} (Viagem · ${kmVal} km)`
+    :`${state.data.myLocation||'Brasil'} · ${kmVal} km`;
+  }
+ };
+
+ for(const km of radiusOptions){
+  const pb=button(`${km} km`,()=>{
+   state.filters.radiusKm=km;
+   state.filtersInitialized=true;
+   if(gs.hasCoords&&state.filters.sort==='affinity')state.filters.sort='distance';
+   syncRadiusUi(km);
+   fetchDiscovery(true,{preserveFilters:true});
+  },presetRow);
+  pb.className='pg-chip cx-rad-chip';
+  pb.dataset.km=String(km);
+  pb.setAttribute('aria-pressed',String(Number(state.filters.radiusKm)===km));
+ }
+ locCard.append(presetRow);
+
+ radInp.oninput=()=>{
+  const v=Number(radInp.value);
+  state.filters.radiusKm=v;
+  state.filtersInitialized=true;
+  syncRadiusUi(v);
+ };
+ radInp.onchange=()=>fetchDiscovery(true,{preserveFilters:true});
  radLabel.append(radInp);
  locCard.append(radLabel);
 
@@ -977,7 +1013,7 @@ function buildFilterSidebar(d){
  proxChk.onchange=()=>{
   state.filters.proximityOnly=proxChk.checked;
   if(proxChk.checked)state.filters.sort='distance';
-  fetchDiscovery(true);
+  fetchDiscovery(true,{preserveFilters:true});
  };
  proxWrap.append(proxChk,make('span','Mostrar somente pessoas próximas neste raio'));
  locCard.append(proxWrap);
@@ -1039,12 +1075,26 @@ function buildFilterSidebar(d){
  fUfSel.append(new Option('Todos os estados',''));
  for(const st of geoCatalog.brStates)fUfSel.append(new Option(`${st.uf} — ${st.name}`,st.uf));
  fUfSel.value=state.filters.uf;
- fUfSel.onchange=()=>{state.filters.uf=fUfSel.value;fetchDiscovery(true);};
+ fUfSel.onchange=()=>{state.filters.uf=fUfSel.value;fetchDiscovery(true,{preserveFilters:true});};
 
  const cityInp=make('input');
  cityInp.type='search';cityInp.placeholder='Pesquisar por cidade (ex.: Manaus)';cityInp.value=state.filters.city;
  cityInp.setAttribute('aria-label','Filtrar por cidade');
- cityInp.onchange=()=>{state.filters.city=cityInp.value.trim();fetchDiscovery(true);};
+ const triggerCitySearch=immediate=>{
+  clearTimeout(state.cityDebounce);
+  const run=()=>{
+   const nextCity=cityInp.value.trim();
+   if(nextCity===state.filters.city&&!immediate)return;
+   state.filters.city=nextCity;
+   fetchDiscovery(true,{preserveFilters:true});
+  };
+  if(immediate)run();
+  else state.cityDebounce=setTimeout(run,320);
+ };
+ cityInp.oninput=()=>triggerCitySearch(false);
+ cityInp.onsearch=()=>triggerCitySearch(true);
+ cityInp.onchange=()=>triggerCitySearch(true);
+ cityInp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();triggerCitySearch(true);}};
  geoFilterRow.append(fUfSel,cityInp);
  locCard.append(geoFilterRow);
 
@@ -1061,32 +1111,34 @@ function buildFilterSidebar(d){
  intSel.append(new Option('Todos os interesses',''));
  for(const it of (d?.catalog?.interests||[]))intSel.append(new Option(it,it));
  intSel.value=state.filters.interest;
- intSel.onchange=()=>{state.filters.interest=intSel.value;fetchDiscovery(true);};
+ intSel.onchange=()=>{state.filters.interest=intSel.value;fetchDiscovery(true,{preserveFilters:true});};
 
  const goalSel=make('select');
  goalSel.setAttribute('aria-label','Filtrar por objetivo');
  goalSel.append(new Option('Todos os objetivos',''));
  for(const g of (d?.catalog?.goals||[]))goalSel.append(new Option(g,g));
  goalSel.value=state.filters.goal;
- goalSel.onchange=()=>{state.filters.goal=goalSel.value;fetchDiscovery(true);};
+ goalSel.onchange=()=>{state.filters.goal=goalSel.value;fetchDiscovery(true,{preserveFilters:true});};
 
  const evSel=make('select');
  evSel.setAttribute('aria-label','Filtrar por evento');
  evSel.append(new Option('Qualquer evento',''));
  for(const ev of (d?.events||[]))evSel.append(new Option(`${ev.title} (${ev.participantsCount})`,ev.id));
  evSel.value=state.filters.eventId;
- evSel.onchange=()=>{state.filters.eventId=evSel.value;fetchDiscovery(true);};
+ evSel.onchange=()=>{state.filters.eventId=evSel.value;fetchDiscovery(true,{preserveFilters:true});};
 
  const availWrap=make('label',undefined,'cx-check-row');
  const availChk=make('input');availChk.type='checkbox';availChk.checked=state.filters.availableOnly;
- availChk.onchange=()=>{state.filters.availableOnly=availChk.checked;fetchDiscovery(true);};
+ availChk.onchange=()=>{state.filters.availableOnly=availChk.checked;fetchDiscovery(true,{preserveFilters:true});};
  availWrap.append(availChk,make('span','Disponível para encontros e eventos'));
 
  prefCard.append(intSel,goalSel,evSel,availWrap);
 
  const clearBtn=button('Limpar filtros',()=>{
+  clearTimeout(state.cityDebounce);
   state.filters.interest='';state.filters.goal='';state.filters.country='';state.filters.uf='';state.filters.city='';state.filters.eventId='';
-  state.filters.availableOnly=false;state.filters.proximityOnly=false;state.filters.radiusKm=d?.myPrefs?.defaultRadiusKm||50;
+  state.filters.availableOnly=false;state.filters.proximityOnly=false;state.filters.sort='affinity';
+  state.filters.radiusKm=d?.myPrefs?.defaultRadiusKm||50;state.filtersInitialized=true;
   fetchDiscovery(true);
  },prefCard);
  clearBtn.className='preview-secondary cx-full-btn';
@@ -1109,6 +1161,105 @@ function buildFilterSidebar(d){
  }
 
  return aside;
+}
+
+function buildMainSection(d,mobile,people){
+ const main=make('section',undefined,'cx-main');
+ const bar=make('div',undefined,'cx-main-bar');
+ if(!mobile){
+  const titleBox=make('div',undefined,'cx-title-box');
+  titleBox.append(make('h1','Conexão'),make('p',`${d.totalAvailable||0} ${(d.totalAvailable||0)===1?'perfil disponível':'perfis disponíveis'} neste recorte`,'area-note'));
+  bar.append(titleBox);
+ }
+
+ const controls=make('div',undefined,'cx-controls');
+ const tabRow=make('div',undefined,'cx-tab-row');
+ const favCount=(d.favorites||[]).length;
+ const likeCount=d.likesReceivedCount||0;
+ for(const [tk,tLabel] of [['discover','Descobrir'],['favorites',`Favoritos (${favCount})`],['likes',`Curtidas (${likeCount})`]]){
+  const tb=button(tLabel,()=>{state.viewTab=tk;fetchDiscovery(true,{preserveFilters:true});},tabRow);
+  tb.className='pg-chip';tb.setAttribute('aria-pressed',String(state.viewTab===tk));
+ }
+ controls.append(tabRow);
+ const chatBtn=button('Bate-papo do Conexão',async()=>{
+  chatBtn.disabled=true;
+  try{
+   const res=await api({action:'conexao_group_chat'});
+   if(res?.chatKey)location.href='/chat/?p='+encodeURIComponent(res.chatKey);
+  }catch(e){showError(e.message);chatBtn.disabled=false;}
+ },controls);
+ chatBtn.className='opy-primary';
+
+ if(!mobile){
+  const rightCtrl=make('div',undefined,'cx-right-ctrl');
+  if(state.viewTab==='discover'){
+   const modeRow=make('div',undefined,'cx-mode-switch');
+   const gBtn=button('Grade',()=>{state.desktopMode='grid';renderMainOnly();},modeRow);
+   gBtn.className='pg-chip';gBtn.setAttribute('aria-pressed',String(state.desktopMode==='grid'));
+   const cBtn=button('Cartões',()=>{state.desktopMode='cards';renderMainOnly();},modeRow);
+   cBtn.className='pg-chip';cBtn.setAttribute('aria-pressed',String(state.desktopMode==='cards'));
+   rightCtrl.append(modeRow);
+  }
+  const sortSel=make('select');
+  sortSel.setAttribute('aria-label','Ordenar resultados');
+  for(const [sk,sl] of [['affinity','Maior afinidade'],['distance','Mais próximos'],['mutual','Conexões em comum'],['recent','Mais recentes']]){
+   sortSel.append(new Option(sl,sk));
+  }
+  sortSel.value=state.filters.sort;
+  sortSel.onchange=()=>{state.filters.sort=sortSel.value;fetchDiscovery(true,{preserveFilters:true});};
+  rightCtrl.append(sortSel);
+  controls.append(rightCtrl);
+ }
+ bar.append(controls);
+ main.append(bar);
+
+ if(d.myPrefs&&!d.myPrefs.participate&&state.viewTab==='discover'){
+  const notice=make('div',undefined,'cx-notice');
+  notice.append(make('p','Sua participação no Conexão está pausada. Ative em Filtros ou Configurações para ser descoberto(a) por outras pessoas.'));
+  main.append(notice);
+ }
+
+ if(!people.length){
+  const emptyActions=[];
+  if(state.viewTab==='discover'&&(d.passedCount||0)>0){
+   emptyActions.push(['Rever perfis passados',async()=>{await api({action:'conexao_reset_passes'});fetchDiscovery(true);}]);
+  }
+  if(state.filters.interest||state.filters.goal||state.filters.country||state.filters.uf||state.filters.city||state.filters.eventId||state.filters.availableOnly||state.filters.proximityOnly||Number(state.filters.radiusKm)!==Number(d?.myPrefs?.defaultRadiusKm||50)){
+   emptyActions.push(['Limpar filtros',()=>{clearTimeout(state.cityDebounce);state.filters.interest='';state.filters.goal='';state.filters.country='';state.filters.uf='';state.filters.city='';state.filters.eventId='';state.filters.availableOnly=false;state.filters.proximityOnly=false;state.filters.sort='affinity';state.filters.radiusKm=d?.myPrefs?.defaultRadiusKm||50;state.filtersInitialized=true;fetchDiscovery(true);}]);
+  }
+  const emptyMsg=state.viewTab==='favorites'
+   ?'Você ainda não adicionou ninguém aos favoritos privados.'
+   :state.viewTab==='likes'
+    ?'Quando alguém curtir seu perfil no Conexão, ela aparece aqui e no Maracá.'
+    :'Não há novos perfis neste recorte de distância e filtros.';
+  main.append(emptyState('Nenhum perfil neste recorte',emptyMsg,emptyActions));
+ }else if(mobile||(state.viewTab==='discover'&&state.desktopMode==='cards')){
+  const slot=make('div',undefined,'cx-deck-slot');
+  slot.id='cx-deck-slot';
+  paintDeckSlot(slot,people,mobile);
+  main.append(slot);
+ }else{
+  const grid=make('div',undefined,'cx-grid');
+  for(const p of people)grid.append(buildGridCard(p));
+  main.append(grid);
+ }
+ return main;
+}
+
+function renderMainOnly(){
+ const d=state.data;
+ const oldMain=$('#conexao-app .cx-main');
+ if(!d||!oldMain){renderConexao();return;}
+ const mobile=isMobileViewport();
+ const people=d.profiles||[];
+ const topSmall=$('#conexao-app .cx-loc-pill small');
+ if(topSmall){
+  topSmall.textContent=d.myPrefs?.travelMode?.active
+   ?`${d.myPrefs.travelMode.city} (Viagem · ${state.filters.radiusKm} km)`
+   :`${d.myLocation||'Brasil'} · ${state.filters.radiusKm} km`;
+ }
+ oldMain.replaceWith(buildMainSection(d,mobile,people));
+ preloadUpcoming(people,state.deckIdx);
 }
 
 function renderConexao(){
@@ -1139,88 +1290,7 @@ function renderConexao(){
 
  const layout=make('div',undefined,'cx-layout'+(mobile?' is-mobile':''));
  if(!mobile)layout.append(buildFilterSidebar(d));
-
- const main=make('section',undefined,'cx-main');
- const bar=make('div',undefined,'cx-main-bar');
- if(!mobile){
-  const titleBox=make('div',undefined,'cx-title-box');
-  titleBox.append(make('h1','Conexão'),make('p',`${d.totalAvailable||0} ${(d.totalAvailable||0)===1?'perfil disponível':'perfis disponíveis'} neste recorte`,'area-note'));
-  bar.append(titleBox);
- }
-
- const controls=make('div',undefined,'cx-controls');
- const tabRow=make('div',undefined,'cx-tab-row');
- const favCount=(d.favorites||[]).length;
- const likeCount=d.likesReceivedCount||0;
- for(const [tk,tLabel] of [['discover','Descobrir'],['favorites',`Favoritos (${favCount})`],['likes',`Curtidas (${likeCount})`]]){
-  const tb=button(tLabel,()=>{state.viewTab=tk;fetchDiscovery(true);},tabRow);
-  tb.className='pg-chip';tb.setAttribute('aria-pressed',String(state.viewTab===tk));
- }
- controls.append(tabRow);
- const chatBtn=button('Bate-papo do Conexão',async()=>{
-  chatBtn.disabled=true;
-  try{
-   const res=await api({action:'conexao_group_chat'});
-   if(res?.chatKey)location.href='/chat/?p='+encodeURIComponent(res.chatKey);
-  }catch(e){showError(e.message);chatBtn.disabled=false;}
- },controls);
- chatBtn.className='opy-primary';
-
- if(!mobile){
-  const rightCtrl=make('div',undefined,'cx-right-ctrl');
-  if(state.viewTab==='discover'){
-   const modeRow=make('div',undefined,'cx-mode-switch');
-   const gBtn=button('Grade',()=>{state.desktopMode='grid';renderConexao();},modeRow);
-   gBtn.className='pg-chip';gBtn.setAttribute('aria-pressed',String(state.desktopMode==='grid'));
-   const cBtn=button('Cartões',()=>{state.desktopMode='cards';renderConexao();},modeRow);
-   cBtn.className='pg-chip';cBtn.setAttribute('aria-pressed',String(state.desktopMode==='cards'));
-   rightCtrl.append(modeRow);
-  }
-  const sortSel=make('select');
-  sortSel.setAttribute('aria-label','Ordenar resultados');
-  for(const [sk,sl] of [['affinity','Maior afinidade'],['distance','Mais próximos'],['mutual','Conexões em comum'],['recent','Mais recentes']]){
-   sortSel.append(new Option(sl,sk));
-  }
-  sortSel.value=state.filters.sort;
-  sortSel.onchange=()=>{state.filters.sort=sortSel.value;fetchDiscovery(true);};
-  rightCtrl.append(sortSel);
-  controls.append(rightCtrl);
- }
- bar.append(controls);
- main.append(bar);
-
- if(d.myPrefs&&!d.myPrefs.participate&&state.viewTab==='discover'){
-  const notice=make('div',undefined,'cx-notice');
-  notice.append(make('p','Sua participação no Conexão está pausada. Ative em Filtros ou Configurações para ser descoberto(a) por outras pessoas.'));
-  main.append(notice);
- }
-
- if(!people.length){
-  const emptyActions=[];
-  if(state.viewTab==='discover'&&(d.passedCount||0)>0){
-   emptyActions.push(['Rever perfis passados',async()=>{await api({action:'conexao_reset_passes'});fetchDiscovery(true);}]);
-  }
-  if(state.filters.interest||state.filters.goal||state.filters.country||state.filters.uf||state.filters.city||state.filters.eventId||state.filters.availableOnly||state.filters.proximityOnly){
-   emptyActions.push(['Limpar filtros',()=>{state.filters.interest='';state.filters.goal='';state.filters.country='';state.filters.uf='';state.filters.city='';state.filters.eventId='';state.filters.availableOnly=false;state.filters.proximityOnly=false;fetchDiscovery(true);}]);
-  }
-  const emptyMsg=state.viewTab==='favorites'
-   ?'Você ainda não adicionou ninguém aos favoritos privados.'
-   :state.viewTab==='likes'
-    ?'Quando alguém curtir seu perfil no Conexão, ela aparece aqui e no Maracá.'
-    :'Não há novos perfis neste recorte de distância e filtros.';
-  main.append(emptyState('Nenhum perfil neste recorte',emptyMsg,emptyActions));
- }else if(mobile||(state.viewTab==='discover'&&state.desktopMode==='cards')){
-  const slot=make('div',undefined,'cx-deck-slot');
-  slot.id='cx-deck-slot';
-  paintDeckSlot(slot,people,mobile);
-  main.append(slot);
- }else{
-  const grid=make('div',undefined,'cx-grid');
-  for(const p of people)grid.append(buildGridCard(p));
-  main.append(grid);
- }
-
- layout.append(main);
+ layout.append(buildMainSection(d,mobile,people));
  page.append(layout);
  root.replaceChildren(page);
  preloadUpcoming(people,state.deckIdx);

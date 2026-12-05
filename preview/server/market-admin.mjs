@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { activeTeamEntry, effectiveLevel, effectivePerms, hasPerm, requirePerm } from './rbac.mjs';
 import { isPagePublic, pageStatusOf } from './opy-pages-admin.mjs';
 import { canPostAsPage, pageAvatar, pageRole } from './pages.mjs';
+import { createPayment } from './payments.mjs';
+import { localDataDir } from './store.mjs';
 
 const DAY = 864e5;
 const UUID_RE = /^[a-f0-9-]{36}$/;
@@ -658,8 +660,10 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
       }
 
       // Efetiva baixa de estoque (por variação quando aplicável) e grava pedidos agrupados por loja.
+      // Regra §17.3 e §17.7: o módulo Mercado solicita cobrança ao Etnias Pagamentos e nunca confirma pagamento sozinho.
       state.marketOrders ||= [];
       const createdOrders = [];
+      const createdPayments = [];
       for (const group of byStore.values()) {
         for (const line of group.items) {
           const prod = state.market.find(m => m.id === line.productId);
@@ -674,8 +678,29 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
         }
         const totalCents = group.items.reduce((s, l) => s + l.lineCents, 0);
         const pg = group.pageId ? (state.pages || []).find(p => p.id === group.pageId) : null;
+        const orderId = randomUUID();
+        let centralPay = null;
+        if (paymentMethod !== 'combinar_loja' && totalCents > 0) {
+          try {
+            const payRes = createPayment({
+              baseDir: localDataDir(),
+              state,
+              userId: myId,
+              beneficiaryId: group.sellerId,
+              module: 'mercado',
+              referenceId: orderId,
+              amountCents: totalCents,
+              paymentMethod: 'pix',
+              description: `Mercado · ${pg?.name || 'Loja'} · ${group.items.map(i => `${i.qty}x ${i.title}`).join(', ').slice(0, 120)}`,
+              metadata: { orderId, pageId: group.pageId, storeName: pg?.name || 'Vendedor da comunidade' },
+              now
+            });
+            centralPay = payRes.payment;
+            createdPayments.push(centralPay);
+          } catch {}
+        }
         const order = {
-          id: randomUUID(),
+          id: orderId,
           buyerId: myId,
           buyerName: buyerInfo.fullName || account.name,
           buyerInfo,
@@ -686,7 +711,11 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
           totalCents,
           totalFormatted: moneyLabel(totalCents),
           paymentMethod,
-          status: paymentMethod === 'combinar_loja' ? 'aguardando_pagamento' : 'pago',
+          paymentId: centralPay?.id || '',
+          transactionCode: centralPay?.transactionCode || '',
+          commissionCents: centralPay?.commissionAmount || 0,
+          sellerNetCents: centralPay?.netAmount || totalCents,
+          status: 'aguardando_pagamento',
           notes: deliveryNotes,
           trackingCode: '',
           createdAt: now,
@@ -698,8 +727,8 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
         pushMarketNotice(
           state,
           group.sellerId,
-          'Nova venda no Mercado',
-          `${order.buyerName} comprou ${group.items.map(i => `${i.qty}x ${i.title}${i.variationLabel ? ` (${i.variationLabel})` : ''}`).join(', ')} (${order.totalFormatted}). Clique para ver os detalhes.`,
+          'Novo pedido no Mercado (aguardando pagamento)',
+          `${order.buyerName} fez um pedido de ${group.items.map(i => `${i.qty}x ${i.title}${i.variationLabel ? ` (${i.variationLabel})` : ''}`).join(', ')} (${order.totalFormatted}). A liberação ocorre após confirmação no Etnias Pagamentos.`,
           `/mercado/?tab=vendas&pedido=${encodeURIComponent(order.id)}`,
           now
         );
@@ -713,7 +742,7 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
           state.marketCarts[myId] = [];
         }
       }
-      return { orders: createdOrders, cart: state.marketCarts?.[myId] || [] };
+      return { orders: createdOrders, payments: createdPayments, cart: state.marketCarts?.[myId] || [] };
     }
 
     case 'market_order_status': {

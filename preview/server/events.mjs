@@ -2,6 +2,8 @@
 // com aprovação obrigatória na Maloca dos Caciques, inscrições formais com QR Code + Check-in,
 // chat do evento, notificações no Maracá, Memória pós-evento e integração com Conexão e Minha Agenda.
 import { randomUUID, randomBytes } from 'node:crypto';
+import { createPayment, parseCents } from './payments.mjs';
+import { localDataDir } from './store.mjs';
 import {
   EVENT_STATUS_LABELS,
   activeEventCategoriesOf,
@@ -969,12 +971,35 @@ export function eventAction(state, account, body, upload = null, env = process.e
       let shortCode = shortCodeGen();
       while (activeRegs.some(r => r.shortCode === shortCode)) shortCode = shortCodeGen();
 
+      const priceCents = ev.isPaid ? (Number(ev.priceCents) || parseCents(ev.priceLabel)) : 0;
+      const needsPayment = !!(ev.isPaid && priceCents > 0);
+      const regId = randomUUID();
+      let centralPay = null;
+      if (needsPayment) {
+        centralPay = createPayment({
+          baseDir: localDataDir(),
+          state,
+          userId: account.id,
+          beneficiaryId: ev.ownerId || '',
+          module: 'eventos',
+          referenceId: regId,
+          amountCents: priceCents,
+          paymentMethod: 'pix',
+          description: `Evento · ${ev.title}`,
+          metadata: { eventId: ev.id, registrationId: regId },
+          now
+        }).payment;
+      }
+
       const reg = {
-        id: randomUUID(),
+        id: regId,
         userId: account.id,
         name,
         note,
-        status: 'confirmed',
+        status: needsPayment ? 'pending_payment' : 'confirmed',
+        paymentStatus: needsPayment ? 'pending' : 'free',
+        paymentId: centralPay?.id || '',
+        transactionCode: centralPay?.transactionCode || '',
         ticketCode: randomUUID(),
         shortCode,
         createdAt: now,
@@ -983,21 +1008,28 @@ export function eventAction(state, account, body, upload = null, env = process.e
       };
       ev.registrations.push(reg);
       ev.going ||= [];
-      if (!ev.going.includes(account.id)) ev.going.push(account.id);
+      if (!needsPayment && !ev.going.includes(account.id)) ev.going.push(account.id);
 
       const href = `/eventos/?e=${encodeURIComponent(ev.id)}`;
-      pushEventNotice(state, account.id, 'Inscrição confirmada', `Seu ingresso (${reg.shortCode}) para "${ev.title}" foi gerado.`, href, 'event_reg');
-      if (ev.ownerId && ev.ownerId !== account.id) {
-        pushEventNotice(state, ev.ownerId, 'Nova inscrição em evento', `${name} se inscreveu em "${ev.title}".`, href, 'event_reg');
+      if (needsPayment) {
+        pushEventNotice(state, account.id, 'Inscrição aguardando pagamento', `Finalize o Pix (${centralPay.transactionCode}) para confirmar seu ingresso em "${ev.title}".`, href, 'event_reg');
+      } else {
+        pushEventNotice(state, account.id, 'Inscrição confirmada', `Seu ingresso (${reg.shortCode}) para "${ev.title}" foi gerado.`, href, 'event_reg');
+        if (ev.ownerId && ev.ownerId !== account.id) {
+          pushEventNotice(state, ev.ownerId, 'Nova inscrição em evento', `${name} se inscreveu em "${ev.title}".`, href, 'event_reg');
+        }
       }
       return {
         registration: {
           id: reg.id,
           name: reg.name,
+          status: reg.status,
+          paymentStatus: reg.paymentStatus,
           ticketCode: reg.ticketCode,
           shortCode: reg.shortCode,
           createdAt: reg.createdAt
-        }
+        },
+        ...(centralPay ? { payment: centralPay } : {})
       };
     }
 
@@ -1034,6 +1066,7 @@ export function eventAction(state, account, body, upload = null, env = process.e
           r.status !== 'cancelled' && (r.ticketCode === codeRaw || String(r.shortCode || '').toUpperCase() === normCode)
         );
         if (!reg) fail(404, 'QR Code ou código de inscrição não encontrado neste evento.');
+        if (reg.status === 'pending_payment') fail(409, 'Esta inscrição ainda aguarda confirmação de pagamento no Etnias Pagamentos.');
         if (reg.checkedInAt) fail(409, `Este ingresso (${reg.shortCode}) já foi validado em ${new Date(reg.checkedInAt).toLocaleString('pt-BR')}.`);
         reg.checkedInAt = now;
         reg.checkedInBy = account.name || 'Organizador';

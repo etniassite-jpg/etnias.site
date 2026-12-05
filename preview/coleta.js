@@ -290,22 +290,12 @@
           anonymous: !!form.anonymous.checked,
           idempotencyKey: 'col-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
         });
-        if (res.status === 'confirmado') {
+        if (res.payment && window.OpyPayments?.openCheckout) {
           close();
-          toast(`Contribuição de ${money(res.amount)} confirmada (${res.txId})!`);
-          if (onDone) onDone();
+          window.OpyPayments.openCheckout(res.payment, { onUpdated: () => { if (onDone) onDone(); } });
         } else {
           pixBox.hidden = false;
-          pixBox.innerHTML = `<p><strong>PIX gerado (${esc(res.txId)})</strong> — status: Pendente</p><code>${esc(res.pixCode)}</code>`;
-          const confBtn = el('button', 'Simular confirmação do PIX', 'opy-primary');
-          confBtn.type = 'button';
-          confBtn.onclick = async () => {
-            await apiPost({ action: 'coleta_confirm_payment', contributionId: res.contributionId });
-            close();
-            toast('Pagamento PIX confirmado!');
-            if (onDone) onDone();
-          };
-          pixBox.append(confBtn);
+          pixBox.innerHTML = `<p><strong>Cobrança Pix gerada (${esc(res.txId)})</strong> — status: Aguardando conferência bancária na Maloca dos Caciques.</p><code>${esc(res.pixCode)}</code>`;
         }
       } catch (err) {
         errEl.textContent = err.message;

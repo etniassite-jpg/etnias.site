@@ -417,3 +417,16 @@ body[data-preview-route=admin] .preview-page>h1{display:none}
 @media(max-width:600px){
   .org-form-grid,.org-quick-grid{grid-template-columns:1fr}
 }
+/* Etnias Pagamentos 2.0 (Maloca dos Caciques) */
+.pay-adm-wrap{display:flex;flex-direction:column;gap:14px}
+.pay-adm-banner-row,.pay-card-head,.pay-filter-bar,.pay-action-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.pay-adm-banner-row{justify-content:flex-start}
+.pay-legal-note{margin:6px 0 0;font-size:12px}
+.pay-subnav{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-radius:14px;background:var(--adm-card,#fff);border:1px solid var(--adm-line,#e5ddd2)}
+.pay-subtab{font-size:12px;padding:6px 10px;border-radius:999px}
+.pay-subtab.is-active{background:var(--adm-brand,#b84a27);color:#fff;border-color:transparent}
+.pay-filter-bar{justify-content:flex-start;margin:10px 0}
+.pay-filter-bar input,.pay-filter-bar select{padding:7px 10px;border-radius:8px;border:1px solid var(--adm-line,#d7cab8);background:var(--adm-card,transparent);color:inherit;font:inherit;font-size:13px}
+.pay-filter-bar input{flex:1;min-width:200px}
+.pay-adm-body{display:flex;flex-direction:column;gap:14px}
+.pay-inline-form{margin-top:10px}

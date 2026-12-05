@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { createPayment } from './payments.mjs';
+import { localDataDir } from './store.mjs';
 import {
   ACCOUNTABILITY_STATUS_LABELS,
   COLETA_STATUS_LABELS,
@@ -279,18 +281,33 @@ export function coletaAction(state, me, body, upload = {}, now = Date.now()) {
     );
     if (recentDup) fail(409, 'Aguarde alguns segundos antes de enviar outra contribuição idêntica.');
 
-    const feePct = method === 'pix' ? Number(cfg.gatewayFeePixPct || 0.99) : Number(cfg.gatewayFeeCardPct || 3.99);
-    const feeAmount = Number(((amount * feePct) / 100).toFixed(2));
-    const netAmount = Number((amount - feeAmount).toFixed(2));
-    const installments = method === 'cartao' ? Math.min(cfg.maxInstallments || 6, Math.max(1, Number(body.installments) || 1)) : 1;
-
-    const autoConfirmed = method === 'cartao' || !!cfg.autoConfirmPix;
-    const txId = `OPY-${method.toUpperCase()}-${randomUUID().slice(0, 8).toUpperCase()}`;
-    const pixCode = method === 'pix' ? `00020126580014BR.GOV.BCB.PIX0114${cfg.account.pixKey}520400005303986540${amount.toFixed(2)}5802BR5913ETNIAS COLETA6009SAO PAULO62140510${txId.slice(-10)}6304ABCD` : '';
+    // Etnias Pagamentos 2.0 (§3.2, §17.3): Coleta solicita cobrança ao núcleo financeiro central;
+    // confirmação depende exclusivamente da conferência bancária na Maloca dos Caciques.
+    const contribId = randomUUID();
+    const beneficiaryId = String(c.ownerKey || '').replace(/^id:/, '');
+    const payRes = createPayment({
+      baseDir: localDataDir(),
+      state,
+      userId: me.id,
+      beneficiaryId,
+      module: 'coleta',
+      referenceId: contribId,
+      amountCents: Math.round(amount * 100),
+      paymentMethod: 'pix',
+      description: `Coleta · ${c.title}`,
+      metadata: { campaignId: c.id, contribId, anonymous: !!body.anonymous },
+      idempotencyKey: idemp || undefined,
+      now
+    });
+    const centralPay = payRes.payment;
+    const feeAmount = Number((centralPay.commissionAmount / 100).toFixed(2));
+    const netAmount = Number((centralPay.netAmount / 100).toFixed(2));
+    const installments = 1;
 
     const contrib = {
-      id: randomUUID(),
-      txId,
+      id: contribId,
+      txId: centralPay.transactionCode,
+      paymentId: centralPay.id,
       idempotencyKey: idemp,
       campaignId: c.id,
       campaignTitle: c.title,
@@ -298,27 +315,24 @@ export function coletaAction(state, me, body, upload = {}, now = Date.now()) {
       contributorName: me.name,
       anonymous: !!body.anonymous,
       message: clean(body.message || '', 280),
-      method,
+      method: 'pix',
       installments,
       amount: Number(amount.toFixed(2)),
       feeAmount,
       netAmount,
-      receivingAccount: cfg.account.pixKey,
+      receivingAccount: centralPay.pix?.pixKey || cfg.account.pixKey,
       environment: cfg.environment,
-      status: autoConfirmed ? 'confirmado' : 'pendente',
-      pixCode,
+      status: 'pendente',
+      pixCode: centralPay.pix?.payload || '',
       refunded: false,
       createdAt: now,
-      confirmedAt: autoConfirmed ? now : 0
+      confirmedAt: 0
     };
     state.coletaContributions.push(contrib);
 
-    if (autoConfirmed) {
-      applyConfirmedContribution(state, c, contrib, now);
-    }
-
     return {
       ok: true,
+      payment: centralPay,
       contributionId: contrib.id,
       txId: contrib.txId,
       status: contrib.status,
@@ -329,16 +343,8 @@ export function coletaAction(state, me, body, upload = {}, now = Date.now()) {
   }
 
   if (act === 'coleta_confirm_payment') {
-    const contrib = state.coletaContributions.find(x => x.id === body.contributionId);
-    if (!contrib) fail(404, 'Contribuição não encontrada.');
-    if (contrib.status === 'confirmado') return { ok: true, status: 'confirmado' };
-    if (contrib.contributorKey !== myKey && !isStaff(state, me)) fail(403, 'Sem permissão.');
-    const c = state.coletas.find(x => x.id === contrib.campaignId);
-    if (!c) fail(404, 'Campanha não encontrada.');
-    contrib.status = 'confirmado';
-    contrib.confirmedAt = now;
-    applyConfirmedContribution(state, c, contrib, now);
-    return { ok: true, status: 'confirmado', campaignStatus: c.status };
+    // Regra §17.3 / §17.7: módulos de origem não podem confirmar pagamentos por conta própria.
+    fail(403, 'A confirmação de pagamento é exclusiva do núcleo Etnias Pagamentos na Maloca dos Caciques após conferência do extrato bancário.');
   }
 
   if (act === 'coleta_request_payout') {

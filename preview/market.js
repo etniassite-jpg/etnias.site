@@ -1095,7 +1095,7 @@ function openDirectCheckoutDialog({ product, variation = null, qty = 1, buyerPro
     submit.disabled = true;
     try {
       const payload = buyerForm.getPayload();
-      await change({
+      const orderRes = await change({
         action: 'market_order_create',
         directItem: { productId: product.id, ...(variation ? { variationId: variation.id } : {}), qty: curQty, refCode: refCodeSession },
         refCode: refCodeSession,
@@ -1103,6 +1103,9 @@ function openDirectCheckoutDialog({ product, variation = null, qty = 1, buyerPro
       });
       trackMarketEvent('Purchase', { pageId: product.pageId, productId: product.id, detail: product.title, valueCents: unitCents * curQty, tracking: product.storeTracking });
       dlg.close();
+      if (orderRes?.payments?.[0] && window.OpyPayments?.openCheckout) {
+        window.OpyPayments.openCheckout(orderRes.payments[0]);
+      }
       toast('Compra individual concluída! Seu carrinho anterior foi mantido intacto.');
       await onSuccess?.();
     } catch (err) { showError(err.message); submit.disabled = false; }
@@ -1623,7 +1626,7 @@ async function renderMarketPage(root) {
           const firstItem = d.cart.find(ci => selectedCartKeys.has(ci.key));
           trackMarketEvent('Checkout', { pageId: firstItem?.product?.pageId || '', detail: `Carrinho (${selectedCount} itens)`, valueCents: selectedTotal, tracking: firstItem?.product?.storeTracking });
           const payload = buyerForm.getPayload();
-          await change({
+          const orderRes = await change({
             action: 'market_order_create',
             selectedKeys: keysToBuy,
             refCode: refCodeSession,
@@ -1631,6 +1634,9 @@ async function renderMarketPage(root) {
           });
           trackMarketEvent('Purchase', { pageId: firstItem?.product?.pageId || '', detail: `Compra (${selectedCount} itens)`, valueCents: selectedTotal, tracking: firstItem?.product?.storeTracking });
           keysToBuy.forEach(k => selectedCartKeys.delete(k));
+          if (orderRes?.payments?.[0] && window.OpyPayments?.openCheckout) {
+            window.OpyPayments.openCheckout(orderRes.payments[0]);
+          }
           toast(selectedCount < d.cart.length ? 'Pedido finalizado! Os itens desmarcados continuam salvos no carrinho.' : 'Pedido registrado com sucesso!');
           activeTab = 'pedidos';
           await reload();

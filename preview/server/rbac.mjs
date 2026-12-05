@@ -141,6 +141,23 @@ export const ADMIN_PERMISSION_GROUPS = [
       { id: 'sounds_view', label: 'Consultar biblioteca e mapa de sons' },
       { id: 'sounds_manage', label: 'Gerenciar biblioteca, eventos e configurações de sons' }
     ]
+  },
+  {
+    id: 'payments',
+    label: 'K. Etnias Pagamentos (Núcleo Financeiro)',
+    items: [
+      { id: 'payments_view', label: 'Consultar painel, transações, saldos e relatórios financeiros' },
+      { id: 'payments_review', label: 'Analisar comprovantes e colocar transações em conferência' },
+      { id: 'payments_confirm', label: 'Confirmar créditos Pix/bancários e rejeitar pagamentos' },
+      { id: 'payments_refund', label: 'Registrar devoluções e estornos com partidas dobradas' },
+      { id: 'payments_reconcile', label: 'Executar conciliação bancária e registrar tarifas/ajustes' },
+      { id: 'payments_commissions', label: 'Configurar regras comerciais e percentuais de comissão' },
+      { id: 'payments_payout_request', label: 'Solicitar repasses manuais para beneficiários' },
+      { id: 'payments_payout_approve', label: 'Aprovar ou recusar repasses (separação 4-olhos)' },
+      { id: 'payments_payout_execute', label: 'Executar repasses aprovados e anexar comprovante bancário' },
+      { id: 'payments_audit', label: 'Consultar trilha de auditoria financeira imutável' },
+      { id: 'payments_settings', label: 'Configurar chave Pix, prazos, métodos e backups financeiros' }
+    ]
   }
 ];
 
@@ -162,7 +179,8 @@ export const LEVEL_PRESETS = {
     'communities_view', 'communities_analyze_requests', 'communities_approve', 'communities_reject', 'communities_request_correction', 'communities_suspend', 'communities_categories_manage', 'communities_reports_manage', 'communities_stats_view', 'communities_settings_manage', 'communities_block', 'communities_feature',
     'market_view', 'market_stores_view', 'market_stores_analyze', 'market_stores_approve', 'market_products_view', 'market_products_moderate', 'market_categories_manage', 'market_affiliates_manage', 'market_commissions_approve', 'market_campaigns_manage', 'market_reports_view', 'market_settings_manage',
     'org_view', 'org_members_manage', 'org_structure_manage', 'org_public_manage', 'org_invites_manage', 'org_audit_view',
-    'sounds_view', 'sounds_manage'
+    'sounds_view', 'sounds_manage',
+    'payments_view', 'payments_review', 'payments_confirm', 'payments_refund', 'payments_reconcile', 'payments_commissions', 'payments_payout_request', 'payments_payout_approve', 'payments_payout_execute', 'payments_audit', 'payments_settings'
   ]),
   moderator: permsFrom([
     'pages_view',
@@ -180,7 +198,8 @@ export const LEVEL_PRESETS = {
     'stats_view',
     'blogs_view', 'blogs_request_correction',
     'communities_view', 'communities_analyze_requests', 'communities_request_correction', 'communities_stats_view',
-    'market_view', 'market_stores_view', 'market_stores_analyze', 'market_products_view'
+    'market_view', 'market_stores_view', 'market_stores_analyze', 'market_products_view',
+    'payments_view', 'payments_review', 'payments_payout_request', 'payments_audit'
   ]),
   marketing_manager: permsFrom([
     'market_view', 'market_stores_view', 'market_products_view', 'market_affiliates_manage', 'market_commissions_approve', 'market_campaigns_manage', 'market_reports_view'

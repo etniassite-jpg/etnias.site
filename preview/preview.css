@@ -490,6 +490,43 @@ button.opy-primary:active,button.opy-primary.opy-pressed{background:var(--color-
 [data-theme="dark"] .chat-tick.is-read{color:#4ade80}
 .chat-retry-inline{padding:2px 8px;border:1px solid #d92319;border-radius:999px;background:transparent;color:#d92319;font-size:11px;font-weight:700;cursor:pointer}
 [data-theme="dark"] .chat-retry-inline{border-color:#f87171;color:#fca5a5}
+/* Etnias Pagamentos 2.0 — Modal Pix & Histórico Financeiro do Usuário */
+.pay-checkout-dlg{max-width:540px;width:calc(100vw - 24px);padding:18px;border-radius:18px;border:1px solid var(--color-border-subtle);background:var(--color-surface);color:var(--color-text-primary)}
+.pay-dlg-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.pay-dlg-head h2{margin:0;font-size:18px}
+.pay-dlg-close{min-width:34px;min-height:34px;padding:0;border-radius:50%}
+.pay-summary-box{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:12px;background:var(--color-canvas);margin-bottom:12px}
+.pay-amount{font-size:24px;color:var(--color-terracotta-text,#b84a27)}
+.pay-desc{margin:0;font-size:14px}
+.pay-muted{color:var(--color-text-secondary);font-size:12px}
+.pay-badge{display:inline-flex;align-self:flex-start;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700}
+.pay-badge.is-ok{background:#dcfce7;color:#166534}
+.pay-badge.is-warn{background:#fef3c7;color:#92400e}
+.pay-badge.is-bad{background:#fee2e2;color:#991b1b}
+[data-theme="dark"] .pay-badge.is-ok{background:#14532d;color:#bbf7d0}
+[data-theme="dark"] .pay-badge.is-warn{background:#78350f;color:#fde68a}
+[data-theme="dark"] .pay-badge.is-bad{background:#7f1d1d;color:#fecaca}
+.pay-pix-box{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:12px;border:1px solid var(--color-border-subtle);border-radius:12px;margin-bottom:12px}
+.pay-qr-img{display:block;width:190px;height:190px;border-radius:10px;background:#fff;padding:6px;border:1px solid var(--color-border-subtle)}
+.pay-pix-info{flex:1;min-width:200px;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.pay-pix-info p{margin:0}
+.pay-brcode{width:100%;font-family:monospace;font-size:11px;padding:8px;border-radius:8px;border:1px solid var(--color-border-subtle);background:var(--color-canvas);color:inherit;resize:none}
+.pay-receipt-box{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px dashed var(--color-border-subtle);border-radius:12px;margin-bottom:12px}
+.pay-receipt-box h3{margin:0;font-size:15px}
+.pay-receipt-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pay-receipts-list{display:flex;flex-direction:column;gap:4px;margin-bottom:12px;font-size:13px}
+.pay-dlg-foot{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.pay-alert-bad{margin:0;padding:8px;border-radius:8px;background:#fee2e2;color:#991b1b;font-size:13px}
+.pay-alert-warn{margin:0;padding:8px;border-radius:8px;background:#fef3c7;color:#92400e;font-size:13px}
+.pay-status-msg{margin:0;font-size:12px;color:var(--color-terracotta-text,#b84a27)}
+.pay-user-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.pay-user-kpi{padding:10px 12px;border-radius:12px;background:var(--color-canvas);border:1px solid var(--color-border-subtle);display:flex;flex-direction:column;gap:4px}
+.pay-user-kpi small{color:var(--color-text-secondary);font-size:12px}
+.pay-user-kpi strong{font-size:16px}
+.pay-history-list{list-style:none;margin:8px 0 14px;padding:0;display:flex;flex-direction:column;gap:8px}
+.pay-history-item{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;border:1px solid var(--color-border-subtle);background:var(--color-canvas)}
+.pay-history-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+@media(max-width:600px){.pay-user-kpis{grid-template-columns:1fr}}
 .chat-reactions{padding:1px 8px;border:1px solid var(--color-border-subtle);border-radius:999px;background:var(--color-surface)}
 .chat-bubble-more{min-width:32px;min-height:32px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--color-text-secondary);font-size:18px;line-height:1}
 .chat-bubble-more:hover{background:var(--color-surface-muted)}

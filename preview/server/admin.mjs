@@ -16,12 +16,14 @@ import { jobsAdminActions, jobsAdminAction, jobsAdminView } from './jobs-admin.m
 import { coletaAdminActions, coletaAdminAction, coletaAdminView } from './coleta-admin.mjs';
 import { orgActions, orgAction, orgAdminView } from './organization.mjs';
 import { soundActions, soundAction, soundsAdminView } from './sounds.mjs';
+import { paymentAdminActions, handlePaymentAdminAction, paymentsAdminView } from './payments.mjs';
+import { localDataDir } from './store.mjs';
 // Prestação de contas do desenvolvimento (contrato × entregas). Só administradores veem; atualizado a cada entrega.
 import development from './desenvolvimento.json' with { type: 'json' };
 
 // Centro de gestão do Etnias: indicadores, alertas de moderação, pessoas, conteúdo, comunidades,
-// OPY Páginas, OPY Blogs, Comunidades v1.2, Mercado v1.1, MOMENTOS, OPY Eventos, OPY Empregos, equipe/RBAC, comunicados e registro de transparência.
-export const adminActions = ['admin_suspend_space', 'admin_reactivate_space', 'admin_resolve_alert', 'admin_remove_post', 'admin_suspend', 'admin_reactivate', 'admin_role', 'admin_reset_password', 'admin_announce', 'admin_announce_end', 'admin_feed_campaign_config', 'admin_feed_campaign_save', 'admin_feed_campaign_toggle', 'admin_verify', 'admin_verification_decide', 'admin_plan_decide', 'admin_boost_decide', ...brandingActions, ...rbacActions, ...opyPagesAdminActions, ...opyBlogsAdminActions, ...opyCommunitiesAdminActions, ...marketAdminActions, ...momentosAdminActions, ...eventsAdminActions, ...jobsAdminActions, ...coletaAdminActions, ...orgActions, ...soundActions];
+// OPY Páginas, OPY Blogs, Comunidades v1.2, Mercado v1.1, MOMENTOS, OPY Eventos, OPY Empregos, Etnias Pagamentos 2.0, equipe/RBAC, comunicados e registro de transparência.
+export const adminActions = ['admin_suspend_space', 'admin_reactivate_space', 'admin_resolve_alert', 'admin_remove_post', 'admin_suspend', 'admin_reactivate', 'admin_role', 'admin_reset_password', 'admin_announce', 'admin_announce_end', 'admin_feed_campaign_config', 'admin_feed_campaign_save', 'admin_feed_campaign_toggle', 'admin_verify', 'admin_verification_decide', 'admin_plan_decide', 'admin_boost_decide', ...brandingActions, ...rbacActions, ...opyPagesAdminActions, ...opyBlogsAdminActions, ...opyCommunitiesAdminActions, ...marketAdminActions, ...momentosAdminActions, ...eventsAdminActions, ...jobsAdminActions, ...coletaAdminActions, ...orgActions, ...soundActions, ...paymentAdminActions];
 const DAY = 864e5;
 // Senha provisória fácil de ditar por telefone (sem 0/O/1/I); a pessoa é obrigada a trocá-la na primeira entrada.
 function temporaryPassword() {
@@ -241,7 +243,9 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
   ].filter(e => e.at > 0).sort((a, b) => b.at - a.at).slice(0, 10);
   const organization = orgAdminView(state, viewer, env);
   const soundsAdmin = soundsAdminView(state, viewer, env);
-  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, jobsAdmin, coletaAdmin, organization, soundsAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
+  const paymentsAdmin = paymentsAdminView({ baseDir: localDataDir(), state, actor: viewer, env });
+  if (paymentsAdmin) pendingSummary.payments = (paymentsAdmin.kpis?.proofsPendingCount || 0) + (paymentsAdmin.kpis?.payoutsPendingCount || 0);
+  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, jobsAdmin, coletaAdmin, organization, soundsAdmin, paymentsAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
 }
 
 export function adminAction(state, actor, body, env = process.env, now = Date.now(), upload = null) {
@@ -252,6 +256,7 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
     fail(403, 'Esta ação é só para quem integra a equipe administrativa ou de moderação da rede.');
   }
   touchAdminAccess(state, actor, now);
+  if (paymentAdminActions.includes(body.action)) return handlePaymentAdminAction({ baseDir: localDataDir(), state, actor, body, now });
   if (rbacActions.includes(body.action)) return rbacAction(state, actor, body, env, now);
   if (opyPagesAdminActions.includes(body.action)) return opyPagesAdminAction(state, actor, body, env, now);
   if (opyBlogsAdminActions.includes(body.action)) return opyBlogsAdminAction(state, actor, body, env, now);

@@ -103,6 +103,7 @@ import { accountActions, accountAction, accountView, profileAccess, isBlockedPai
 import { communityActions, communityUploadActions, ensureCommunities, canViewCommunityContent, canPostInCommunity, projectCommunities, communityAction, communitiesPrepareUpload, communityMedia, communityStatsView, hasModPerm, isMemberSuspended, MOD_PERMISSION_GROUPS, MOD_PRESETS, syncCommunityChat } from './communities.mjs';
 import { ensureCommunitiesConfig, activeCommunityCategoriesOf } from './communities-admin.mjs';
 import { conexaoActions, conexaoUploadActions, conexaoAction, conexaoPrepareUpload, conexaoDiscoveryView, conexaoMedia, conexaoPrefsOf, profilePhotosOf, conexaoMaracaItems } from './conexao.mjs';
+import { paymentUserActions, createPayment, submitPaymentReceipt, cancelPayment, getPaymentById, userFinancialHistory, paymentsMaracaItems, parseCents } from './payments.mjs';
 
 const reactions = ['like', 'heart', 'laugh', 'wow', 'sad'];
 const feelings = ['feliz', 'agradecido', 'pensativo', 'animado'];
@@ -535,6 +536,7 @@ function notificationItems(state, me, ctx) {
   for (const en of eventsMaracaItems(state, me)) items.push(en);
   for (const jn of jobsMaracaItems(state, me)) items.push(jn);
   for (const coln of coletaMaracaItems(state, me)) items.push(coln);
+  for (const payn of paymentsMaracaItems(state, me)) items.push(payn);
   for (const cn of state.communityNotices || []) {
     if (cn.userId !== me.id) continue;
     items.push({ id: `comm:${cn.id}`, kind: 'community', destination_type: 'community', destination_id: cn.id, text: `${cn.title} — ${cn.body}`, avatar: '', href: cn.href || '/grupos/', createdAt: cn.createdAt });
@@ -941,6 +943,12 @@ export default async function handler(req, res) {
         if (view === 'my_blog') return res.end(JSON.stringify(myBlogView(state, me)));
         if (view === 'organization') return res.end(JSON.stringify(orgPublicView(state)));
         if (view === 'sounds') return res.end(JSON.stringify(soundsRuntimeView(state, (state.accounts || []).find(a => a.id === me.id))));
+        if (view === 'my_payments') return res.end(JSON.stringify(userFinancialHistory({ baseDir: localDataDir(), userId: me.id })));
+        if (view === 'payment') {
+          const acc = (state.accounts || []).find(a => a.id === me.id);
+          const isFin = hasPerm(state, acc, 'payments_view');
+          return res.end(JSON.stringify({ payment: getPaymentById({ baseDir: localDataDir(), id: String(path.searchParams.get('id') || ''), viewerId: me.id, isAdmin: isFin }) }));
+        }
         if (view === 'community_meta') {
           const cid = String(path.searchParams.get('communityId') || '');
           return res.end(JSON.stringify({
@@ -1327,7 +1335,7 @@ export default async function handler(req, res) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.end(JSON.stringify({ ok: true, status: 'queued', conversation_id: convId, message_id: userMsgId }));
     }
-    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
+    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
       if (!['public', 'friends', 'private'].includes(body.audience)) fail(400, 'Escolha quem pode ver a publicação.');
@@ -1487,7 +1495,7 @@ export default async function handler(req, res) {
     const rotateActions = ['contact_update'];
     const rotatedSession = rotateActions.includes(body.action) ? await createSession(signedIn.id, secret) : null;
     if (rotatedSession) stampSession(rotatedSession.session, req.headers['user-agent']);
-    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, gcallResult = null, chatResult = null, etniaRt = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, blogResult = null, communityResult = null, conexaoResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
+    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, gcallResult = null, chatResult = null, etniaRt = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, blogResult = null, communityResult = null, conexaoResult = null, paymentResult = null, planResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
     const idOf = key => /^id:/.test(key || '') ? key.slice(3) : null;
     const { data } = await transact(state => {
       removedIds = [];
@@ -1522,7 +1530,18 @@ export default async function handler(req, res) {
         activeMe = member(currentAccount);
         return;
       }
-      if (planActions.includes(body.action)) { planAction(state, currentAccount, body); return; }
+      if (planActions.includes(body.action)) { planResult = planAction(state, currentAccount, body); return; }
+      if (paymentUserActions.includes(body.action)) {
+        const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+        if (body.action === 'payment_create') {
+          paymentResult = createPayment({ baseDir: localDataDir(), state, userId: currentAccount.id, beneficiaryId: body.beneficiaryId || '', module: body.module, referenceId: body.referenceId, amountCents: body.amountCents ?? parseCents(body.amount), paymentMethod: body.paymentMethod || 'pix', description: body.description, metadata: body.metadata || {}, idempotencyKey: body.idempotencyKey || '', ipAddress: ip });
+        } else if (body.action === 'payment_submit_receipt') {
+          paymentResult = submitPaymentReceipt({ baseDir: localDataDir(), state, paymentId: body.paymentId, userId: currentAccount.id, fileName: body.fileName || 'comprovante.png', dataUrl: body.dataUrl || '', ipAddress: ip });
+        } else if (body.action === 'payment_cancel') {
+          paymentResult = cancelPayment({ baseDir: localDataDir(), state, actor: currentAccount, paymentId: body.paymentId, justification: body.justification || '', isAdmin: false, ipAddress: ip });
+        }
+        return;
+      }
       if (boostActions.includes(body.action)) { boostResult = boostAction(state, me, currentAccount, body); return; }
       if (saberesActions.includes(body.action)) { saberResult = saberesAction(state, me, body, upload); removedIds.push(...saberResult.removedIds); return; }
       if (marketActions.includes(body.action)) { marketResult = marketAction(state, me, body, photoUploads, marketExtras); removedIds.push(...marketResult.removedIds); return; }
@@ -2017,11 +2036,12 @@ export default async function handler(req, res) {
       return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...conexaoResult }));
     }
     if (marketStoreResult && marketStoreActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...marketStoreResult }));
-    if (planActions.includes(body.action) || boostActions.includes(body.action)) { const acc = data.accounts.find(a => a.id === activeMe.id); return res.end(JSON.stringify({ ...snapshot(data, activeMe), plans: { ...plansView(data, acc), finance: financeView(data, activeMe) } })); }
+    if (planActions.includes(body.action) || boostActions.includes(body.action)) { const acc = data.accounts.find(a => a.id === activeMe.id); return res.end(JSON.stringify({ ...snapshot(data, activeMe), ...(planResult?.payment ? { payment: planResult.payment } : {}), plans: { ...plansView(data, acc), finance: financeView(data, activeMe) } })); }
     if (accountActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ...(accountResult?.totp ? { totp: accountResult.totp } : {}), account: accountView(data, data.accounts.find(a => a.id === activeMe.id), activeSessionId) }));
     if (i18nActions.includes(body.action) && body.action !== 'set_locale') return res.end(JSON.stringify(i18nView(data, data.accounts.find(a => a.id === activeMe.id))));
+    if (paymentResult && paymentUserActions.includes(body.action)) return res.end(JSON.stringify({ ok: true, ...paymentResult, myPayments: userFinancialHistory({ baseDir: localDataDir(), userId: activeMe.id }) }));
     // A senha provisória só existe nesta resposta: não fica no estado nem no registro.
-    if (adminActions.includes(body.action)) return res.end(JSON.stringify({ ...adminView(data, data.accounts.find(a => a.id === activeMe.id), new URL(req.url, 'http://local').searchParams), ...(adminResult?.temporaryPassword ? { temporaryPassword: adminResult.temporaryPassword } : {}) }));
+    if (adminActions.includes(body.action)) return res.end(JSON.stringify({ ...adminView(data, data.accounts.find(a => a.id === activeMe.id), new URL(req.url, 'http://local').searchParams), ...(adminResult?.temporaryPassword ? { temporaryPassword: adminResult.temporaryPassword } : {}), ...(adminResult?.backup ? { backup: adminResult.backup } : {}) }));
     if (marketActions.includes(body.action)) return res.end(JSON.stringify(areaView(data, activeMe, new URLSearchParams({ type: 'mercado', id: marketResult.id }))));
     if (saberesActions.includes(body.action)) return res.end(JSON.stringify(saberesView(data, activeMe, new URLSearchParams({ id: saberResult.id }))));
     if (callActions.includes(body.action)) return res.end(JSON.stringify(callsView(data, activeMe, new URLSearchParams({ id: callResult?.callId || '' }))));

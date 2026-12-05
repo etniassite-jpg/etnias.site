@@ -471,7 +471,11 @@ async function renderEventDetail(root, eventId) {
             try {
               const res = await change({ action: 'event_register', eventId: ev.id, name: iName.value, note: iNote.value });
               dlg.close();
-              if (res?.registration) showTicketModal(ev.title, res.registration);
+              if (res?.payment && window.OpyPayments?.openCheckout) {
+                window.OpyPayments.openCheckout(res.payment, { onUpdated: () => renderEventDetail(root, ev.id) });
+              } else if (res?.registration) {
+                showTicketModal(ev.title, res.registration);
+              }
               renderEventDetail(root, ev.id);
             } catch (err) { showError(err.message); go.disabled = false; }
           };

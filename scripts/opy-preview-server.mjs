@@ -6,11 +6,12 @@ import { resolve, join, extname, sep, basename } from 'node:path';
 import handler, { MAX_BODY_CHARS, purgeDueAccounts, canWatchLive, sessionActive } from '../preview/server/community.mjs';
 import middleware from '../preview/middleware.js';
 import { verifySession, sessionCookie, sessionAccount } from '../preview/server/session.mjs';
-import { readState, localDataDir, getStateVersion, flushState } from '../preview/server/store.mjs';
+import { readState, transact, localDataDir, getStateVersion, flushState } from '../preview/server/store.mjs';
 import { createLruCache, cachePolicyForCommunityGet } from '../preview/server/cache.mjs';
 import { roleOf } from '../preview/server/admin.mjs';
 import { getRealtime } from '../preview/server/realtime/index.mjs';
 import { handleUploadRequest } from '../preview/server/uploads.mjs';
+import { handlePaymentsInternalHttp } from '../preview/server/payments.mjs';
 import { sendFile } from '../preview/server/files.mjs';
 import shareHandler from '../preview/server/share.mjs';
 const root = resolve('preview/dist/public');
@@ -148,6 +149,18 @@ const server = http.createServer(async (req, res) => {
     return res.end(`Contact: ${process.env.OPY_SECURITY_CONTACT || 'https://etnias.site/privacidade/#contato'}\nExpires: ${expires}\nPreferred-Languages: pt, en\nCanonical: https://etnias.site/.well-known/security.txt\n`);
   }
   if (path === '/api/health') { res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store'); return res.end('{"ok":true}'); }
+  // Etnias Pagamentos 2.0 — Endpoints internos privados autenticados (§11)
+  if (pathname.startsWith('/internal/payments/') || pathname.startsWith('/internal/financial/') || pathname.startsWith('/internal/payouts/')) {
+    return await handlePaymentsInternalHttp(req, res, {
+      readState,
+      transact,
+      verifySession,
+      sessionCookie,
+      sessionAccount,
+      secret: process.env.OPY_SESSION_SECRET,
+      baseDir: localDataDir()
+    });
+  }
   // Upload fragmentado (Multipart/Chunked) de vídeos até 2 GB e imagens até 30 MB: stream binário direto em disco.
   if (pathname.startsWith('/api/uploads/')) {
     return await handleUploadRequest(req, res, {

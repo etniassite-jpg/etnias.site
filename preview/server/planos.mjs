@@ -5,6 +5,8 @@
 // aprovada (OPY_PLANS_MANUAL_PAYMENTS=1). Plano e verificação são independentes: plano nunca dá selo.
 import { readFileSync, existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { createPayment } from './payments.mjs';
+import { localDataDir } from './store.mjs';
 
 const here = new URL('.', import.meta.url);
 export const catalog = JSON.parse(readFileSync(new URL('planos.json', here), 'utf8'));
@@ -59,8 +61,37 @@ export function planAction(state, account, body, env = process.env, now = Date.n
       state.planRequests ||= [];
       if (state.planRequests.some(r => r.userId === account.id && r.status === 'aguardando_pagamento')) fail(409, 'Você já tem um pedido de plano aguardando pagamento.');
       const current = planOf(account, now); if (current.ativo && current.id === plan.id) fail(409, 'Este já é o seu plano.');
-      state.planRequests.push({ id: randomUUID(), userId: account.id, planId: plan.id, status: 'aguardando_pagamento', createdAt: now, test: testPayments(env) });
-      return {};
+      const reqId = randomUUID();
+      const priceCents = Math.max(100, Math.round((Number(plan.precoLegado) || 19.9) * 100));
+      let centralPay = null;
+      try {
+        centralPay = createPayment({
+          baseDir: localDataDir(),
+          state,
+          userId: account.id,
+          beneficiaryId: '',
+          module: 'servicos',
+          referenceId: reqId,
+          amountCents: priceCents,
+          paymentMethod: 'pix',
+          description: `Serviços Etnias · Plano ${plan.nome}`,
+          metadata: { planId: plan.id, requestId: reqId, periodo: plan.periodo },
+          now
+        }).payment;
+      } catch {}
+      state.planRequests.push({
+        id: reqId,
+        userId: account.id,
+        planId: plan.id,
+        periodDays: PERIOD_DAYS[plan.periodo] || 30,
+        lifetime: plan.periodo === 'vitalicio',
+        paymentId: centralPay?.id || '',
+        transactionCode: centralPay?.transactionCode || '',
+        status: 'aguardando_pagamento',
+        createdAt: now,
+        test: testPayments(env)
+      });
+      return { payment: centralPay };
     }
     case 'plan_request_cancel': {
       const r = (state.planRequests || []).find(x => x.id === body.requestId && x.userId === account.id);

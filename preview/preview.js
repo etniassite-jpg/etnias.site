@@ -1227,9 +1227,9 @@ function prefGet(k,d){try{return localStorage.getItem(k)||d;}catch{return d;}}
 // Barra inferior: cada botão tem nome acessível e dica (title) mesmo quando só o ícone aparece (Configurações > Aparência).
 function labelBottomBar(){for(const a of all('.opy-bottom .opy-nav-item')){const label=(a.getAttribute('aria-label')||a.querySelector('span')?.textContent||'').trim();if(!label)continue;if(!a.hasAttribute('aria-label'))a.setAttribute('aria-label',label);a.title=label;}}
 function applyA11y(){const r=document.documentElement;r.dataset.nav=prefGet('opy-nav','labels')==='icons'?'icons':'labels';labelBottomBar();r.dataset.text=prefGet('opy-text','normal');r.dataset.motion=prefGet('opy-motion','auto');{const v=prefGet('opy-saver','');r.dataset.saver=v==='on'||(v!=='off'&&navigator.connection?.saveData)?'on':'off';}}
-let plansData=null,cartHubData=null;
-async function loadSettings(){settingsLoading=true;try{const [a,p,m]=await Promise.all([apiGet({view:'account'}),apiGet({view:'plans'}),apiGet({view:'market_hub'}).catch(()=>null)]);settingsData=a;plansData=p;cartHubData=m;}catch(e){showError(e.message);}finally{settingsLoading=false;renderSettings();}}
-async function accountChange(body,ok){try{const next=await change(body);if(next?.account)settingsData=next.account;if(next?.plans)plansData=next.plans;if(!next?.account&&!next?.plans)await loadSettings();if(ok)toast(ok);renderSettings();}catch(e){showError(e.message);}}
+let plansData=null,cartHubData=null,myPaymentsData=null;
+async function loadSettings(){settingsLoading=true;try{const [a,p,m,pay]=await Promise.all([apiGet({view:'account'}),apiGet({view:'plans'}),apiGet({view:'market_hub'}).catch(()=>null),apiGet({view:'my_payments'}).catch(()=>null)]);settingsData=a;plansData=p;cartHubData=m;myPaymentsData=pay;}catch(e){showError(e.message);}finally{settingsLoading=false;renderSettings();}}
+async function accountChange(body,ok){try{const next=await change(body);if(next?.account)settingsData=next.account;if(next?.plans)plansData=next.plans;if(next?.payment&&window.OpyPayments?.openCheckout)window.OpyPayments.openCheckout(next.payment,{onUpdated:()=>loadSettings()});if(!next?.account&&!next?.plans)await loadSettings();if(ok)toast(ok);renderSettings();}catch(e){showError(e.message);}}
 // Planos, verificação e impulsionamentos (P2/P3/P4): textos e formatos usados nas configurações e no diálogo de impulsionar.
 const money=(cents,cur)=>{try{return new Intl.NumberFormat('pt-BR',{style:'currency',currency:cur||'BRL'}).format((cents||0)/100);}catch{return ((cents||0)/100).toFixed(2)+' '+(cur||'');}};
 const dayBR=ts=>ts?new Intl.DateTimeFormat('pt-BR',{dateStyle:'medium'}).format(new Date(ts)):'';
@@ -1333,7 +1333,7 @@ function renderSettings(){
  if(!settingsData){if(!settingsLoading)loadSettings();root.replaceChildren(make('p','Carregando configurações…','pf-loading'));return;}
  const d=settingsData;const page=make('div',undefined,'set-page');page.append(make('h1','Configurações'));
  {const nav=make('nav',undefined,'set-nav');nav.setAttribute('aria-label','Seções das configurações');
-  for(const [id,label] of [['conta','Conta'],['privacidade','Privacidade'],['avisos','Avisos'],['seguranca','Segurança'],['idioma','Idioma e país'],['paginas','Minhas páginas'],['plano','Plano e verificação'],['carrinho','Meu carrinho'],['aparencia','Aparência'],['dados','LGPD e dados'],['verificacao','Desativar / excluir']]){
+  for(const [id,label] of [['conta','Conta'],['privacidade','Privacidade'],['avisos','Avisos'],['seguranca','Segurança'],['idioma','Idioma e país'],['paginas','Minhas páginas'],['plano','Plano e verificação'],['pagamentos','Meus pagamentos'],['carrinho','Meu carrinho'],['aparencia','Aparência'],['dados','LGPD e dados'],['verificacao','Desativar / excluir']]){
    const a=make('a',label);a.href='#'+id;nav.append(a);
   }
   page.append(nav);
@@ -1480,6 +1480,13 @@ function renderSettings(){
  a11y.append(radioGroup('set-text','Tamanho do texto',[['normal','Normal'],['large','Grande']],prefGet('opy-text','normal'),v=>{try{localStorage.setItem('opy-text',v);}catch{}applyA11y();}));
  a11y.append(radioGroup('set-motion','Animações',[['auto','Seguir o aparelho'],['reduce','Reduzir movimento']],prefGet('opy-motion','auto'),v=>{try{localStorage.setItem('opy-motion',v);}catch{}applyA11y();}));
  if(plansData){planCard(card,plansData);boostsCard(card,plansData.finance);}
+ {
+  const payCard=card('Meus pagamentos e histórico financeiro','Acompanhe cobranças Pix, envie comprovantes privados, consulte confirmações e acompanhe repasses em todos os módulos do Etnias.','pagamentos');
+  const payHost=make('div');
+  payCard.append(payHost);
+  if(window.OpyPayments?.renderUserHistory)window.OpyPayments.renderUserHistory(payHost,myPaymentsData,{onReload:()=>loadSettings()});
+  else payHost.append(make('p','Carregando histórico financeiro…','pf-empty'));
+ }
  {
   const cCard=card('Meu carrinho no Mercado','Produtos adicionados ao seu carrinho nas lojas do Etnias.','carrinho');
   const cart=cartHubData?.cart||[];

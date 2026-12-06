@@ -27,6 +27,7 @@ import {
   getPaymentProviderAdapter
 } from './payments-pix.mjs';
 import { hasPerm as hasPermission, activeTeamEntry } from './rbac.mjs';
+import { onMarketPaymentStatusChanged } from './shipping.mjs';
 
 export const paymentUserActions = [
   'payment_create',
@@ -294,6 +295,7 @@ export function createPayment({
   module,
   referenceId,
   amountCents,
+  freightCents = 0,
   paymentMethod = 'pix',
   description,
   metadata = {},
@@ -337,11 +339,18 @@ export function createPayment({
   if (method === 'pix' && methodsCfg.pix === false) fail(409, 'Pagamentos via Pix estão temporariamente desativados nas configurações.');
 
   // Regra comercial de comissão no momento da venda (§9 — nunca alterada retroativamente!)
+  // Regra Etnias Entregas §7: o frete possui identificação separada dos produtos e das comissões.
+  const safeFreight = module === 'mercado' ? Math.max(0, Math.min(amt, Math.round(Number(freightCents || metadata?.freightCents || 0)))) : 0;
+  const productBaseCents = Math.max(0, amt - safeFreight);
   const commBps = commissionRateBpsOverride !== null && commissionRateBpsOverride !== undefined
     ? Math.max(0, Math.min(5000, Math.round(Number(commissionRateBpsOverride) || 0)))
     : moduleCommissionBps(db, module);
-  const commissionAmount = module === 'servicos' ? 0 : Math.round((amt * commBps) / 10000);
-  const netAmount = amt - commissionAmount;
+  const commissionAmount = module === 'servicos' ? 0 : Math.round((productBaseCents * commBps) / 10000);
+  const netAmount = Math.max(0, productBaseCents - commissionAmount);
+  const enrichedMetadata = {
+    ...(metadata || {}),
+    ...(safeFreight > 0 ? { freightCents: safeFreight, productSubtotalCents: productBaseCents } : {})
+  };
 
   const expHours = Math.max(1, Math.min(720, Number(getSetting(db, 'expiration_hours', 'geral')) || 48));
   const expiresAt = now + expHours * 3600_000;
@@ -372,7 +381,7 @@ export function createPayment({
     `).run(
       id, txCode, idem || null, String(userId), String(beneficiaryId || ''), module, ref,
       amt, amt, commBps, commissionAmount, netAmount,
-      method, desc, JSON.stringify(metadata || {}), charge.pixPayload || '',
+      method, desc, JSON.stringify(enrichedMetadata), charge.pixPayload || '',
       now, now, expiresAt
     );
     recalculateBalances(db, null, now);
@@ -601,7 +610,7 @@ export function markPaymentUnderReview({ baseDir, state, actor, paymentId, ipAdd
 }
 
 // Notifica módulo de origem na confirmação ou devolução (§4, §6 passo 12–13, §17.3)
-function notifyOriginModule(state, paymentRow, eventType, now = Date.now()) {
+function notifyOriginModule(state, paymentRow, eventType, now = Date.now(), baseDir = undefined) {
   if (!state || !paymentRow) return;
   const mod = paymentRow.module;
   const refId = paymentRow.reference_id;
@@ -632,6 +641,9 @@ function notifyOriginModule(state, paymentRow, eventType, now = Date.now()) {
         order.updatedAt = now;
       }
     }
+    try {
+      onMarketPaymentStatusChanged({ baseDir, state, orderId: refId, paymentId: paymentRow.id, eventType, now });
+    } catch {}
   } else if (mod === 'coleta') {
     const contrib = (state.coletaContributions || []).find(x => x.id === refId);
     const c = contrib ? (state.coletas || []).find(x => x.id === contrib.campaignId) : null;
@@ -799,6 +811,22 @@ export function confirmPayment({
         description: `Comissão plataforma (${(row.commission_rate_bps / 100).toFixed(2)}%) · ${row.transaction_code}`
       });
     }
+    // Etnias Entregas §7: frete contabilizado separadamente dos produtos e comissões (2005 Valores de frete a liquidar)
+    let metaParsed = {};
+    try { metaParsed = JSON.parse(row.metadata_json || '{}'); } catch {}
+    const freightCredit = row.module === 'mercado'
+      ? Math.max(0, row.gross_amount - row.net_amount - row.commission_amount)
+      : 0;
+    if (freightCredit > 0) {
+      entries.push({
+        accountId: 'acc_fretes_pagar',
+        entryType: 'credit',
+        amount: freightCredit,
+        module: 'mercado',
+        referenceId: row.reference_id,
+        description: `Frete separado do pedido (${metaParsed.freightCents ? formatBRL(freightCredit) : ''}) · ${row.transaction_code}`
+      });
+    }
     const journal = postDoubleEntry(db, entries, {
       transactionId: row.id,
       module: row.module,
@@ -841,7 +869,7 @@ export function confirmPayment({
   });
 
   // Notifica módulo de origem e pagador (§6 passo 12–13, §14)
-  notifyOriginModule(state, result.row, 'confirmed', now);
+  notifyOriginModule(state, result.row, 'confirmed', now, baseDir);
   if (state) {
     pushPaymentNotice(
       state,
@@ -934,7 +962,7 @@ export function cancelPayment({ baseDir, state, actor, paymentId, justification 
     return db.prepare('SELECT * FROM payments WHERE id = ?').get(row.id);
   });
 
-  notifyOriginModule(state, updated, 'cancelled', now);
+  notifyOriginModule(state, updated, 'cancelled', now, baseDir);
   return { payment: formatPaymentRow(db, updated, { includePix: true, includeReceipts: true }) };
 }
 
@@ -983,6 +1011,19 @@ export function refundPayment({ baseDir, state, actor, paymentId, justification,
         description: `Estorno de comissão · ${row.transaction_code}`
       });
     }
+    const freightDebit = row.module === 'mercado'
+      ? Math.max(0, row.gross_amount - row.net_amount - row.commission_amount)
+      : 0;
+    if (freightDebit > 0) {
+      entries.push({
+        accountId: 'acc_fretes_pagar',
+        entryType: 'debit',
+        amount: freightDebit,
+        module: 'mercado',
+        referenceId: row.reference_id,
+        description: `Estorno de frete · ${row.transaction_code}`
+      });
+    }
     const journal = postDoubleEntry(db, entries, {
       transactionId: row.id,
       module: row.module,
@@ -1015,7 +1056,7 @@ export function refundPayment({ baseDir, state, actor, paymentId, justification,
     return { row: db.prepare('SELECT * FROM payments WHERE id = ?').get(row.id), journal };
   });
 
-  notifyOriginModule(state, result.row, 'refunded', now);
+  notifyOriginModule(state, result.row, 'refunded', now, baseDir);
   if (state) {
     pushPaymentNotice(
       state,

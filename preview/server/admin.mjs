@@ -17,6 +17,7 @@ import { coletaAdminActions, coletaAdminAction, coletaAdminView } from './coleta
 import { orgActions, orgAction, orgAdminView } from './organization.mjs';
 import { soundActions, soundAction, soundsAdminView } from './sounds.mjs';
 import { paymentAdminActions, handlePaymentAdminAction, paymentsAdminView } from './payments.mjs';
+import { shippingAdminView } from './shipping.mjs';
 import { localDataDir } from './store.mjs';
 // Prestação de contas do desenvolvimento (contrato × entregas). Só administradores veem; atualizado a cada entrega.
 import development from './desenvolvimento.json' with { type: 'json' };
@@ -245,7 +246,9 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
   const soundsAdmin = soundsAdminView(state, viewer, env);
   const paymentsAdmin = paymentsAdminView({ baseDir: localDataDir(), state, actor: viewer, env });
   if (paymentsAdmin) pendingSummary.payments = (paymentsAdmin.kpis?.proofsPendingCount || 0) + (paymentsAdmin.kpis?.payoutsPendingCount || 0);
-  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, jobsAdmin, coletaAdmin, organization, soundsAdmin, paymentsAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
+  const shippingAdmin = shippingAdminView(state, viewer, env, localDataDir());
+  if (shippingAdmin) pendingSummary.shipping = (shippingAdmin.kpis?.pendingLabels || 0) + (shippingAdmin.kpis?.problems || 0);
+  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, jobsAdmin, coletaAdmin, organization, soundsAdmin, paymentsAdmin, shippingAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
 }
 
 export function adminAction(state, actor, body, env = process.env, now = Date.now(), upload = null) {

@@ -223,6 +223,17 @@ function buildSellerOrderCard(o, onReload, highlighted = false) {
   buyerSec.append(dl);
   body.append(buyerSec);
 
+  // Entregas vinculadas (Etnias Entregas 2.0 · Melhor Envio) (§8, §9)
+  if (Array.isArray(o.shipments) && o.shipments.length && window.OpyShipping?.renderShipmentCard) {
+    const shipSec = make('div', undefined, 'mk-sale-sec');
+    shipSec.append(make('h4', `Logística e etiquetas (${o.shipments.length} envio${o.shipments.length > 1 ? 's' : ''})`));
+    if (o.freightCents > 0) {
+      shipSec.append(make('small', `Produtos: ${o.productSubtotalFormatted || money(o.productSubtotalCents)} · Frete: ${o.freightFormatted || money(o.freightCents)} · Total: ${o.totalFormatted}`, 'set-desc'));
+    }
+    o.shipments.forEach(sh => shipSec.append(window.OpyShipping.renderShipmentCard(sh, { isSeller: true, onReload })));
+    body.append(shipSec);
+  }
+
   // Atualização de status e código de rastreio
   const ctrl = make('div', undefined, 'mk-sale-controls');
   const sel = make('select');
@@ -541,6 +552,18 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
   wrap.append(prodCard);
 
   if (canManage && st.approved) {
+    // Minha Loja → Configurações → Entregas (§4.2)
+    const shipAddrCard = make('section', undefined, 'pf-card');
+    const shipAddrHost = make('div');
+    shipAddrCard.append(shipAddrHost);
+    if (window.OpyShipping?.renderSellerAddressesSection) {
+      window.OpyShipping.renderSellerAddressesSection(shipAddrHost, {
+        pageId: pg.id || pg.pageId || '',
+        addresses: pg.shippingAddresses || hubData?.sellerAddresses || [],
+        onReload
+      });
+    }
+    wrap.append(shipAddrCard);
     wrap.append(renderPixelsSection(pg, onReload));
   }
 
@@ -581,6 +604,35 @@ function openStoreProductDialog(pg, onReload, existing = null) {
   const loc = make('input'); loc.maxLength = 80; loc.value = existing?.location ?? (pg.city || pg.responsible?.city || '');
   const desc = make('textarea'); desc.rows = 3; desc.required = true; desc.maxLength = 2000; desc.value = existing?.description || '';
   const extraInfo = make('textarea'); extraInfo.rows = 2; extraInfo.maxLength = 1000; extraInfo.placeholder = 'Dimensões, materiais, prazo de envio ou cuidados (opcional)'; extraInfo.value = existing?.extraInfo || '';
+
+  // Etnias Entregas §4.1: Dados logísticos da embalagem do produto
+  const exShip = existing?.shipping || {};
+  const shipBox = make('div', undefined, 'mk-ship-pkg-box');
+  const shipPhysWrap = make('label', undefined, 'mk-check-row');
+  const shipPhysChk = make('input'); shipPhysChk.type = 'checkbox'; shipPhysChk.checked = exShip.isPhysical !== false;
+  shipPhysWrap.append(shipPhysChk, make('span', 'Produto físico com entrega via Etnias Entregas (informe dimensões da embalagem)'));
+  const shipWeight = make('input'); shipWeight.type = 'number'; shipWeight.step = '0.001'; shipWeight.min = '0.01'; shipWeight.max = '300'; shipWeight.placeholder = 'Ex.: 0.500'; shipWeight.value = exShip.weight ? String(exShip.weight) : '';
+  const shipHeight = make('input'); shipHeight.type = 'number'; shipHeight.step = '0.1'; shipHeight.min = '1'; shipHeight.max = '200'; shipHeight.placeholder = 'Ex.: 12'; shipHeight.value = exShip.height ? String(exShip.height) : '';
+  const shipWidth = make('input'); shipWidth.type = 'number'; shipWidth.step = '0.1'; shipWidth.min = '1'; shipWidth.max = '200'; shipWidth.placeholder = 'Ex.: 18'; shipWidth.value = exShip.width ? String(exShip.width) : '';
+  const shipLength = make('input'); shipLength.type = 'number'; shipLength.step = '0.1'; shipLength.min = '1'; shipLength.max = '200'; shipLength.placeholder = 'Ex.: 24'; shipLength.value = exShip.length ? String(exShip.length) : '';
+  const shipDeclared = make('input'); shipDeclared.type = 'number'; shipDeclared.step = '0.01'; shipDeclared.min = '0'; shipDeclared.placeholder = 'Opcional (padrão = preço)'; shipDeclared.value = exShip.declaredValue ? String(exShip.declaredValue) : '';
+  const shipOriginSel = make('select');
+  shipOriginSel.append(new Option('Usar endereço padrão da loja', ''));
+  const availAddrs = (pg.shippingAddresses || hubData?.sellerAddresses || []).filter(a => a.active !== false);
+  availAddrs.forEach(a => shipOriginSel.append(new Option(`${a.addressName} (${a.city}/${a.state} · CEP ${a.postalCode})`, a.id)));
+  if (exShip.originAddressId) shipOriginSel.value = exShip.originAddressId;
+  const shipGrid = make('div', undefined, 'mk-form-grid');
+  shipGrid.append(
+    f('Peso da embalagem (kg)', shipWeight),
+    f('Altura da embalagem (cm)', shipHeight),
+    f('Largura da embalagem (cm)', shipWidth),
+    f('Comprimento da embalagem (cm)', shipLength),
+    f('Valor declarado (R$)', shipDeclared),
+    f('Endereço de origem', shipOriginSel)
+  );
+  shipPhysChk.onchange = () => { shipGrid.hidden = !shipPhysChk.checked; };
+  shipGrid.hidden = !shipPhysChk.checked;
+  shipBox.append(shipPhysWrap, shipGrid);
 
   // §1: Opção de qualidade das mídias (Original sem limite rígido vs HD opcional)
   const qualitySel = make('select');
@@ -915,6 +967,7 @@ function openStoreProductDialog(pg, onReload, existing = null) {
     f('Cidade / UF', loc),
     f('Descrição completa *', desc),
     f('Informações adicionais (opcional)', extraInfo),
+    f('Logística e dimensões da embalagem (Etnias Entregas)', shipBox),
     f('Qualidade das imagens enviadas', qualitySel),
     f(`Galeria de fotografias gerais (até ${MAX_GENERAL_PHOTOS} fotos · a primeira é a principal)`, galBox),
     f('Vídeo do produto e capa/banner (opcional)', vidBox),
@@ -969,6 +1022,15 @@ function openStoreProductDialog(pg, onReload, existing = null) {
         photos,
         uploadedPhotoIds,
         variations: variationsPayload,
+        shipping: {
+          isPhysical: !!shipPhysChk.checked,
+          ...(shipWeight.value ? { weight: shipWeight.value } : {}),
+          ...(shipHeight.value ? { height: shipHeight.value } : {}),
+          ...(shipWidth.value ? { width: shipWidth.value } : {}),
+          ...(shipLength.value ? { length: shipLength.value } : {}),
+          ...(shipDeclared.value ? { declaredValue: shipDeclared.value } : {}),
+          originAddressId: shipOriginSel.value || ''
+        },
         ...(videoState.removed ? { removeVideo: true } : {}),
         ...(videoState.uploadedId ? { uploadedVideoId: videoState.uploadedId } : {}),
         ...(videoState.coverRemoved ? { removeVideoCover: true } : {}),
@@ -986,8 +1048,8 @@ function openStoreProductDialog(pg, onReload, existing = null) {
   dlg.showModal();
 }
 
-// Formulário reutilizável de cadastro completo do comprador (§8) para Checkout Individual ou Carrinho.
-function buildBuyerCheckoutFields(profile = {}) {
+// Formulário reutilizável de cadastro completo do comprador (§8) + cotação multi-origem Etnias Entregas (§5, §6).
+function buildBuyerCheckoutFields(profile = {}, { getItems = null, onFreightChange = null } = {}) {
   const bp = profile || {};
   const box = make('div', undefined, 'mk-buyer-form');
   box.append(make('h3', 'Dados do comprador e endereço de entrega'));
@@ -998,7 +1060,13 @@ function buildBuyerCheckoutFields(profile = {}) {
   const cpf = make('input'); cpf.maxLength = 18; cpf.placeholder = '000.000.000-00 (para nota fiscal)'; cpf.value = bp.cpf || '';
   const email = make('input'); email.type = 'email'; email.required = true; email.maxLength = 120; email.placeholder = 'seu@email.com'; email.value = bp.email || '';
   const phone = make('input'); phone.type = 'tel'; phone.required = true; phone.maxLength = 30; phone.placeholder = '(DDD) 90000-0000'; phone.value = bp.phone || '';
+
+  const cepWrap = make('div', undefined, 'ship-cep-row');
   const cep = make('input'); cep.required = true; cep.maxLength = 10; cep.placeholder = '00000-000'; cep.value = bp.cep || '';
+  const cepLookupBtn = make('button', 'Buscar CEP', 'preview-secondary');
+  cepLookupBtn.type = 'button';
+  cepWrap.append(cep, cepLookupBtn);
+
   const street = make('input'); street.required = true; street.maxLength = 140; street.placeholder = 'Rua, avenida, aldeia ou estrada'; street.value = bp.street || '';
   const number = make('input'); number.required = true; number.maxLength = 24; number.placeholder = 'Número ou S/N'; number.value = bp.number || '';
   const complement = make('input'); complement.maxLength = 80; complement.placeholder = 'Apto, bloco, referência (opcional)'; complement.value = bp.complement || '';
@@ -1014,7 +1082,7 @@ function buildBuyerCheckoutFields(profile = {}) {
     f('CPF (opcional / emissão fiscal)', cpf),
     f('E-mail *', email),
     f('Telefone / WhatsApp *', phone),
-    f('CEP *', cep),
+    f('CEP *', cepWrap),
     f('Endereço completo (rua/avenida) *', street),
     f('Número *', number),
     f('Complemento (opcional)', complement),
@@ -1023,20 +1091,143 @@ function buildBuyerCheckoutFields(profile = {}) {
     f('Estado (UF) *', uf)
   );
 
+  // Bloco de cotação multi-vendedor / multi-origem (Etnias Entregas §5, §6)
+  const shipQuoteWrap = make('section', undefined, 'ship-checkout-box');
+  let shippingGroups = [];
+  const selectedByGroup = new Map(); // groupKey -> { quoteId, priceCents, label }
+  let lastQuotedCep = '';
+
+  const getFreightTotalCents = () => [...selectedByGroup.values()].reduce((s, x) => s + Number(x.priceCents || 0), 0);
+  const getShippingSelections = () => {
+    const out = {};
+    for (const [gk, sel] of selectedByGroup.entries()) if (sel?.quoteId) out[gk] = sel.quoteId;
+    return out;
+  };
+  const emitFreight = () => { if (onFreightChange) onFreightChange({ totalFreightCents: getFreightTotalCents(), groups: shippingGroups, selections: getShippingSelections() }); };
+
+  const paintQuotes = () => {
+    shipQuoteWrap.replaceChildren();
+    const headRow = make('div', undefined, 'ship-addr-top');
+    headRow.append(make('h4', 'Opções de frete (Etnias Entregas · Melhor Envio)'));
+    const qBtn = make('button', 'Calcular frete pelo CEP', 'preview-secondary');
+    qBtn.type = 'button';
+    qBtn.onclick = () => runQuote();
+    headRow.append(qBtn);
+    shipQuoteWrap.append(headRow);
+
+    if (!shippingGroups.length) {
+      shipQuoteWrap.append(make('p', 'Informe seu CEP e clique em "Calcular frete pelo CEP" para consultar transportadoras, valores e prazos em tempo real para cada origem.', 'set-desc'));
+      return;
+    }
+
+    shippingGroups.forEach(g => {
+      const gCard = make('div', undefined, 'ship-group-card');
+      gCard.append(
+        make('strong', g.label),
+        make('small', `Itens: ${(g.items || []).map(i => `${i.qty}x ${i.title}`).join(', ')}`, 'set-desc')
+      );
+      if (g.error) {
+        gCard.append(make('p', g.error, 'pay-alert-bad'));
+      } else if (!(g.options || []).length) {
+        gCard.append(make('p', 'Nenhuma modalidade disponível para este trecho.', 'set-desc'));
+      } else {
+        const list = make('div', undefined, 'ship-radio-list');
+        g.options.forEach(opt => {
+          const curSel = selectedByGroup.get(g.groupKey);
+          const lbl = make('label', undefined, 'ship-radio-opt' + (curSel?.quoteId === opt.quoteId ? ' is-selected' : ''));
+          const rd = make('input');
+          rd.type = 'radio';
+          rd.name = `ship_grp_${g.shipmentNumber}`;
+          rd.checked = curSel?.quoteId === opt.quoteId;
+          rd.onchange = () => {
+            selectedByGroup.set(g.groupKey, { quoteId: opt.quoteId, priceCents: opt.priceCents, label: `${opt.companyName} · ${opt.serviceName}` });
+            paintQuotes();
+            emitFreight();
+          };
+          const meta = make('span');
+          meta.append(make('strong', `${opt.companyName} · ${opt.serviceName}`), make('small', ` · ${opt.deliveryLabel}`));
+          lbl.append(rd, meta, make('strong', opt.priceFormatted, 'ship-price'));
+          list.append(lbl);
+        });
+        gCard.append(list);
+      }
+      shipQuoteWrap.append(gCard);
+    });
+  };
+
+  const runQuote = async () => {
+    const digits = cep.value.replace(/\D/g, '');
+    if (digits.length !== 8) { showError('Informe um CEP válido com 8 dígitos para calcular o frete.'); return; }
+    const items = typeof getItems === 'function' ? getItems() : [];
+    if (!items.length) return;
+    shipQuoteWrap.replaceChildren(make('p', 'Consultando transportadoras em tempo real no Melhor Envio…', 'set-desc'));
+    try {
+      const r = await window.OpyShipping.shipApi({ action: 'shipping_quote_cart', cep: digits, items });
+      shippingGroups = r.groups || [];
+      lastQuotedCep = digits;
+      selectedByGroup.clear();
+      // Pré-seleciona a opção mais econômica de cada envio por conveniência
+      for (const g of shippingGroups) {
+        if (g.options && g.options[0]) {
+          selectedByGroup.set(g.groupKey, { quoteId: g.options[0].quoteId, priceCents: g.options[0].priceCents, label: `${g.options[0].companyName} · ${g.options[0].serviceName}` });
+        }
+      }
+      paintQuotes();
+      emitFreight();
+    } catch (err) {
+      shippingGroups = [];
+      selectedByGroup.clear();
+      paintQuotes();
+      shipQuoteWrap.append(make('p', err.message, 'pay-alert-bad'));
+      emitFreight();
+    }
+  };
+
+  cep.oninput = () => {
+    if (window.OpyShipping?.formatCepInput) cep.value = window.OpyShipping.formatCepInput(cep.value);
+    const digits = cep.value.replace(/\D/g, '');
+    if (lastQuotedCep && digits !== lastQuotedCep) {
+      shippingGroups = [];
+      selectedByGroup.clear();
+      paintQuotes();
+      emitFreight();
+    }
+  };
+
+  cepLookupBtn.onclick = async () => {
+    const digits = cep.value.replace(/\D/g, '');
+    if (digits.length !== 8) { showError('Informe um CEP com 8 dígitos.'); return; }
+    cepLookupBtn.disabled = true; cepLookupBtn.textContent = 'Buscando…';
+    try {
+      const r = await window.OpyShipping.shipApi({ action: 'shipping_cep_lookup', cep: digits });
+      const ad = r.address || {};
+      if (ad.street) street.value = ad.street;
+      if (ad.neighborhood) neighborhood.value = ad.neighborhood;
+      if (ad.city) city.value = ad.city;
+      if (ad.state) uf.value = ad.state;
+      if (typeof getItems === 'function' && getItems().length) await runQuote();
+    } catch (err) { showError(err.message); }
+    finally { cepLookupBtn.disabled = false; cepLookupBtn.textContent = 'Buscar CEP'; }
+  };
+
+  paintQuotes();
+
   const paySel = make('select');
   paySel.append(
-    new Option('Pagamento de teste — PIX (homologação)', 'teste_pix'),
-    new Option('Pagamento de teste — Cartão (homologação)', 'teste_cartao'),
+    new Option('Pix · Etnias Pagamentos', 'teste_pix'),
     new Option('Combinar pagamento direto com a loja', 'combinar_loja')
   );
   const notes = make('input'); notes.maxLength = 300; notes.placeholder = 'Observações de entrega ou retirada local (opcional)';
-  box.append(grid, f('Forma de pagamento', paySel), f('Observações (opcional)', notes));
+  box.append(grid, typeof getItems === 'function' ? shipQuoteWrap : '', f('Forma de pagamento', paySel), f('Observações (opcional)', notes));
 
   return {
     el: box,
+    runQuote,
+    getFreightTotalCents,
     getPayload: () => ({
       paymentMethod: paySel.value,
       notes: notes.value,
+      shippingSelections: getShippingSelections(),
       buyerInfo: {
         fullName: fullName.value.trim(),
         cpf: cpf.value.trim(),
@@ -1059,6 +1250,7 @@ function openDirectCheckoutDialog({ product, variation = null, qty = 1, buyerPro
   const unitCents = (variation && variation.priceCents > 0) ? variation.priceCents : (product.effectivePriceCents || product.priceCents || 0);
   const maxStock = variation ? variation.stock : product.stock;
   let curQty = Math.max(1, Math.min(maxStock || 1, qty));
+  let curFreightCents = 0;
 
   trackMarketEvent('Checkout', { pageId: product.pageId, productId: product.id, detail: product.title, valueCents: unitCents * curQty, tracking: product.storeTracking });
 
@@ -1071,10 +1263,16 @@ function openDirectCheckoutDialog({ product, variation = null, qty = 1, buyerPro
 
   const summary = make('div', undefined, 'mk-direct-summary');
   const totalEl = make('strong', money(unitCents * curQty), 'mk-price');
+  const updateTotal = () => {
+    const sub = unitCents * curQty;
+    totalEl.textContent = curFreightCents > 0
+      ? `Produtos: ${money(sub)} + Frete: ${money(curFreightCents)} = Total: ${money(sub + curFreightCents)}`
+      : money(sub);
+  };
   const qtyInp = make('input'); qtyInp.type = 'number'; qtyInp.min = '1'; qtyInp.max = String(Math.max(1, maxStock || 1)); qtyInp.value = String(curQty);
   qtyInp.oninput = () => {
     curQty = Math.max(1, Math.min(maxStock || 99, Math.trunc(Number(qtyInp.value) || 1)));
-    totalEl.textContent = money(unitCents * curQty);
+    updateTotal();
   };
   const qtyLbl = make('label', 'Quantidade');
   qtyLbl.append(qtyInp);
@@ -1084,7 +1282,10 @@ function openDirectCheckoutDialog({ product, variation = null, qty = 1, buyerPro
     qtyLbl,
     totalEl
   );
-  const buyerForm = buildBuyerCheckoutFields(buyerProfile);
+  const buyerForm = buildBuyerCheckoutFields(buyerProfile, {
+    getItems: () => [{ productId: product.id, variationId: variation?.id || '', qty: curQty }],
+    onFreightChange: ({ totalFreightCents }) => { curFreightCents = totalFreightCents; updateTotal(); }
+  });
   const acts = make('div', undefined, 'cx-dialog-acts');
   const cancel = button('Cancelar', () => dlg.close(), acts); cancel.type = 'button'; cancel.className = 'preview-secondary';
   const submit = make('button', 'Confirmar compra individual', 'opy-primary'); submit.type = 'submit'; acts.append(submit);
@@ -1101,7 +1302,7 @@ function openDirectCheckoutDialog({ product, variation = null, qty = 1, buyerPro
         refCode: refCodeSession,
         ...payload
       });
-      trackMarketEvent('Purchase', { pageId: product.pageId, productId: product.id, detail: product.title, valueCents: unitCents * curQty, tracking: product.storeTracking });
+      trackMarketEvent('Purchase', { pageId: product.pageId, productId: product.id, detail: product.title, valueCents: unitCents * curQty + curFreightCents, tracking: product.storeTracking });
       dlg.close();
       if (orderRes?.payments?.[0] && window.OpyPayments?.openCheckout) {
         window.OpyPayments.openCheckout(orderRes.payments[0]);
@@ -1307,6 +1508,17 @@ function renderProductDetailView(root, d, productId, reload) {
     infoCol.append(storeBox);
   }
   infoCol.append(actsSlot);
+
+  // Etnias Entregas §5: Calculadora de frete em tempo real por CEP no produto
+  if (window.OpyShipping?.renderProductFreightCalc) {
+    const freightHost = make('div');
+    window.OpyShipping.renderProductFreightCalc(freightHost, {
+      product: p,
+      getQty: () => 1,
+      initialCep: d.buyerProfile?.cep || ''
+    });
+    infoCol.append(freightHost);
+  }
 
   const descSec = make('div', undefined, 'mk-detail-desc');
   descSec.append(make('h2', 'Descrição do produto'), make('p', p.description));
@@ -1603,13 +1815,20 @@ async function renderMarketPage(root) {
         li.append(row);
         ul.append(li);
       });
-      box.append(
-        ul,
-        make('p', `Total dos ${selectedCount} item(ns) selecionado(s): ${money(selectedTotal)}`, 'mk-price')
-      );
+      const cartTotalEl = make('p', `Total dos ${selectedCount} item(ns) selecionado(s): ${money(selectedTotal)}`, 'mk-price');
+      box.append(ul, cartTotalEl);
 
       const form = make('form', undefined, 'mk-form');
-      const buyerForm = buildBuyerCheckoutFields(d.buyerProfile);
+      let cartFreightCents = 0;
+      const buyerForm = buildBuyerCheckoutFields(d.buyerProfile, {
+        getItems: () => d.cart.filter(ci => selectedCartKeys.has(ci.key)).map(ci => ({ productId: ci.productId, variationId: ci.variationId || '', qty: ci.qty })),
+        onFreightChange: ({ totalFreightCents }) => {
+          cartFreightCents = totalFreightCents;
+          cartTotalEl.textContent = cartFreightCents > 0
+            ? `Produtos (${selectedCount}): ${money(selectedTotal)} + Frete: ${money(cartFreightCents)} = Total Geral: ${money(selectedTotal + cartFreightCents)}`
+            : `Total dos ${selectedCount} item(ns) selecionado(s): ${money(selectedTotal)}`;
+        }
+      });
       const finLabel = selectedCount === d.cart.length
         ? `Finalizar todo o carrinho (${selectedCount})`
         : `Finalizar somente selecionados (${selectedCount})`;
@@ -1624,7 +1843,7 @@ async function renderMarketPage(root) {
         try {
           const keysToBuy = [...selectedCartKeys];
           const firstItem = d.cart.find(ci => selectedCartKeys.has(ci.key));
-          trackMarketEvent('Checkout', { pageId: firstItem?.product?.pageId || '', detail: `Carrinho (${selectedCount} itens)`, valueCents: selectedTotal, tracking: firstItem?.product?.storeTracking });
+          trackMarketEvent('Checkout', { pageId: firstItem?.product?.pageId || '', detail: `Carrinho (${selectedCount} itens)`, valueCents: selectedTotal + cartFreightCents, tracking: firstItem?.product?.storeTracking });
           const payload = buyerForm.getPayload();
           const orderRes = await change({
             action: 'market_order_create',
@@ -1632,7 +1851,7 @@ async function renderMarketPage(root) {
             refCode: refCodeSession,
             ...payload
           });
-          trackMarketEvent('Purchase', { pageId: firstItem?.product?.pageId || '', detail: `Compra (${selectedCount} itens)`, valueCents: selectedTotal, tracking: firstItem?.product?.storeTracking });
+          trackMarketEvent('Purchase', { pageId: firstItem?.product?.pageId || '', detail: `Compra (${selectedCount} itens)`, valueCents: selectedTotal + cartFreightCents, tracking: firstItem?.product?.storeTracking });
           keysToBuy.forEach(k => selectedCartKeys.delete(k));
           if (orderRes?.payments?.[0] && window.OpyPayments?.openCheckout) {
             window.OpyPayments.openCheckout(orderRes.payments[0]);
@@ -1649,7 +1868,10 @@ async function renderMarketPage(root) {
 
   if (activeTab === 'pedidos') {
     const box = make('section', undefined, 'pf-card');
-    box.append(make('h2', 'Histórico de compras e acompanhamento'));
+    box.append(
+      make('h2', 'Meus pedidos · Minhas entregas'),
+      make('p', 'Acompanhe seus pedidos, transportadoras, fretes, códigos de rastreamento e histórico completo de movimentações dentro do Etnias.', 'set-desc')
+    );
     if (!(d.orders || []).length) box.append(make('p', 'Você ainda não realizou pedidos no Mercado.', 'pf-empty'));
     else {
       const ul = make('ul', undefined, 'mk-order-list');
@@ -1657,10 +1879,18 @@ async function renderMarketPage(root) {
         const li = make('li', undefined, 'mk-order-item');
         li.append(
           make('strong', `Pedido #${o.id.slice(0, 8)} · ${o.storeName} · ${o.totalFormatted}`),
-          make('span', `${o.statusLabel} · ${fmtDate(o.createdAt)}`),
+          make('span', `${o.statusLabel} · ${fmtDate(o.createdAt)}${o.freightCents > 0 ? ` · Frete ${o.freightFormatted}` : ''}`),
           make('small', (o.items || []).map(i => `${i.qty}x ${i.title}${i.variationLabel ? ` (${i.variationLabel})` : ''}`).join(' · '))
         );
-        if (o.trackingCode) li.append(make('small', 'Rastreio: ' + o.trackingCode));
+        if (o.paymentId && o.status === 'aguardando_pagamento' && window.OpyPayments?.openCheckout) {
+          const payBtn = button('Pagar Pix / Enviar comprovante', () => window.OpyPayments.openCheckout(o.paymentId, { onUpdated: reload }), li);
+          payBtn.className = 'opy-primary cx-mini-btn';
+        }
+        if (Array.isArray(o.shipments) && o.shipments.length && window.OpyShipping?.renderShipmentCard) {
+          o.shipments.forEach(sh => li.append(window.OpyShipping.renderShipmentCard(sh, { isSeller: false, onReload: reload })));
+        } else if (o.trackingCode) {
+          li.append(make('small', 'Rastreio: ' + o.trackingCode));
+        }
         ul.append(li);
       });
       box.append(ul);

@@ -7,6 +7,14 @@ import { activeTeamEntry, effectiveLevel, effectivePerms, hasPerm, requirePerm }
 import { isPagePublic, pageStatusOf } from './opy-pages-admin.mjs';
 import { canPostAsPage, pageAvatar, pageRole } from './pages.mjs';
 import { createPayment } from './payments.mjs';
+import {
+  getPackagesMap,
+  validateSelectedQuotesForOrder,
+  createOrderShipments,
+  attachPaymentToOrderShipments,
+  getShipmentsByOrderIds,
+  listAddressesForStoreIds
+} from './shipping.mjs';
 import { localDataDir } from './store.mjs';
 
 const DAY = 864e5;
@@ -659,11 +667,22 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
         });
       }
 
-      // Efetiva baixa de estoque (por variação quando aplicável) e grava pedidos agrupados por loja.
-      // Regra §17.3 e §17.7: o módulo Mercado solicita cobrança ao Etnias Pagamentos e nunca confirma pagamento sozinho.
+      // Efetiva baixa de estoque (por variação quando aplicável) e grava pedidos agrupados por loja/origem.
+      // Regra §17.3 e §17.7 (Pagamentos) + §6 e §7 (Etnias Entregas):
+      // - Separa fretes por vendedor e origem logística;
+      // - Discrimina valor dos produtos, frete e comissões no Etnias Pagamentos;
+      // - Nunca confirma pagamento sozinho nem compra etiqueta antes da confirmação do pagamento.
+      const baseDir = localDataDir();
+      const pkgMap = getPackagesMap(baseDir);
+      const rawShipSel = body.shippingSelections && typeof body.shippingSelections === 'object' ? body.shippingSelections : {};
+      const selEntries = Array.isArray(rawShipSel)
+        ? rawShipSel.map(x => [String(x?.groupKey || ''), String(x?.quoteId || '')]).filter(([, q]) => q)
+        : Object.entries(rawShipSel).map(([k, v]) => [String(k), String(v || '')]).filter(([, q]) => q);
+
       state.marketOrders ||= [];
       const createdOrders = [];
       const createdPayments = [];
+      const createdShipments = [];
       for (const group of byStore.values()) {
         for (const line of group.items) {
           const prod = state.market.find(m => m.id === line.productId);
@@ -676,29 +695,88 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
             prod.stock = Math.max(0, cur - line.qty);
           }
         }
-        const totalCents = group.items.reduce((s, l) => s + l.lineCents, 0);
+        const productSubtotalCents = group.items.reduce((s, l) => s + l.lineCents, 0);
         const pg = group.pageId ? (state.pages || []).find(p => p.id === group.pageId) : null;
         const orderId = randomUUID();
+
+        // Identifica e valida cotações selecionadas para este vendedor/loja (pode haver >1 origem logística!)
+        const matchedQuoteIds = selEntries
+          .filter(([k]) => !k || k.startsWith(`${group.sellerId}::`))
+          .map(([, qid]) => qid);
+        const validQuotes = matchedQuoteIds.length
+          ? validateSelectedQuotesForOrder({ baseDir, sellerId: group.sellerId, destinationCep: buyerInfo.cep, selectedQuotes: matchedQuoteIds, now })
+          : [];
+        const freightCents = validQuotes.reduce((s, q) => s + Number(q.price_cents || 0), 0);
+        const totalCents = productSubtotalCents + freightCents;
+
         let centralPay = null;
         if (paymentMethod !== 'combinar_loja' && totalCents > 0) {
           try {
             const payRes = createPayment({
-              baseDir: localDataDir(),
+              baseDir,
               state,
               userId: myId,
               beneficiaryId: group.sellerId,
               module: 'mercado',
               referenceId: orderId,
               amountCents: totalCents,
+              freightCents,
               paymentMethod: 'pix',
-              description: `Mercado · ${pg?.name || 'Loja'} · ${group.items.map(i => `${i.qty}x ${i.title}`).join(', ').slice(0, 120)}`,
-              metadata: { orderId, pageId: group.pageId, storeName: pg?.name || 'Vendedor da comunidade' },
+              description: `Mercado · ${pg?.name || 'Loja'} · ${group.items.map(i => `${i.qty}x ${i.title}`).join(', ').slice(0, 120)}${freightCents > 0 ? ` (+ Frete ${moneyLabel(freightCents)})` : ''}`,
+              metadata: {
+                orderId,
+                pageId: group.pageId,
+                storeName: pg?.name || 'Vendedor da comunidade',
+                productSubtotalCents,
+                freightCents
+              },
               now
             });
             centralPay = payRes.payment;
             createdPayments.push(centralPay);
           } catch {}
         }
+
+        // Cria envios logísticos separados por origem (shipping_orders + shipping_transactions)
+        let orderShipments = [];
+        if (validQuotes.length) {
+          const shipmentsPayload = validQuotes.map(q => {
+            const originItems = group.items.filter(it => {
+              const pk = pkgMap.get(it.productId);
+              return !pk?.originAddressId || pk.originAddressId === q.origin_address_id;
+            });
+            const usedItems = originItems.length ? originItems : group.items;
+            return {
+              quoteRow: q,
+              groupKey: `${group.sellerId}::${group.pageId || ''}::${q.origin_address_id}`,
+              items: usedItems.map(it => {
+                const pk = pkgMap.get(it.productId);
+                return {
+                  ...it,
+                  weight: pk?.weight || 0,
+                  height: pk?.height || 0,
+                  width: pk?.width || 0,
+                  length: pk?.length || 0
+                };
+              }),
+              packages: []
+            };
+          });
+          orderShipments = createOrderShipments({
+            baseDir,
+            orderId,
+            buyerId: myId,
+            sellerId: group.sellerId,
+            pageId: group.pageId,
+            paymentId: centralPay?.id || '',
+            buyerInfo,
+            shipments: shipmentsPayload,
+            now
+          });
+          if (centralPay?.id) attachPaymentToOrderShipments({ baseDir, orderId, paymentId: centralPay.id, now });
+          createdShipments.push(...orderShipments);
+        }
+
         const order = {
           id: orderId,
           buyerId: myId,
@@ -708,13 +786,18 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
           storeName: pg?.name || 'Vendedor da comunidade',
           sellerId: group.sellerId,
           items: group.items,
+          productSubtotalCents,
+          productSubtotalFormatted: moneyLabel(productSubtotalCents),
+          freightCents,
+          freightFormatted: moneyLabel(freightCents),
           totalCents,
           totalFormatted: moneyLabel(totalCents),
           paymentMethod,
           paymentId: centralPay?.id || '',
           transactionCode: centralPay?.transactionCode || '',
           commissionCents: centralPay?.commissionAmount || 0,
-          sellerNetCents: centralPay?.netAmount || totalCents,
+          sellerNetCents: centralPay?.netAmount || productSubtotalCents,
+          shippingOrderIds: orderShipments.map(s => s.id),
           status: 'aguardando_pagamento',
           notes: deliveryNotes,
           trackingCode: '',
@@ -722,13 +805,13 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
           updatedAt: now
         };
         state.marketOrders.push(order);
-        createdOrders.push(order);
+        createdOrders.push({ ...order, shipments: orderShipments });
         if (pg) recordStoreAnalytics(pg, 'Purchase', `Pedido #${order.id.slice(0, 8)}`, totalCents, now);
         pushMarketNotice(
           state,
           group.sellerId,
           'Novo pedido no Mercado (aguardando pagamento)',
-          `${order.buyerName} fez um pedido de ${group.items.map(i => `${i.qty}x ${i.title}${i.variationLabel ? ` (${i.variationLabel})` : ''}`).join(', ')} (${order.totalFormatted}). A liberação ocorre após confirmação no Etnias Pagamentos.`,
+          `${order.buyerName} fez um pedido de ${group.items.map(i => `${i.qty}x ${i.title}${i.variationLabel ? ` (${i.variationLabel})` : ''}`).join(', ')} (${order.totalFormatted}${freightCents > 0 ? `, sendo ${order.freightFormatted} de frete` : ''}). A liberação ocorre após confirmação no Etnias Pagamentos.`,
           `/mercado/?tab=vendas&pedido=${encodeURIComponent(order.id)}`,
           now
         );
@@ -742,7 +825,7 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
           state.marketCarts[myId] = [];
         }
       }
-      return { orders: createdOrders, payments: createdPayments, cart: state.marketCarts?.[myId] || [] };
+      return { orders: createdOrders, payments: createdPayments, shipments: createdShipments, cart: state.marketCarts?.[myId] || [] };
     }
 
     case 'market_order_status': {
@@ -1178,6 +1261,9 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
   const storePages = pages.filter(p => p.shopEnabled);
   const myFavIds = new Set(state.marketInterests?.[me.id] || []);
   const myLikeIds = new Set(state.marketLikes?.[me.id] || []);
+  const baseDir = localDataDir();
+  let pkgMap = new Map();
+  try { pkgMap = getPackagesMap(baseDir); } catch {}
 
   // Vitrine pública: apenas produtos de lojas aprovadas comercialmente (ou anúncios pessoais compatíveis) e não suspensos.
   const mapProdVideo = v => v?.id ? { id: v.id, name: v.name || 'video.mp4', url: `/api/media?id=${v.id}`, coverId: v.coverId || '', coverUrl: v.coverId ? `/api/media?id=${v.coverId}` : '' } : null;
@@ -1238,6 +1324,7 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
       photos: (m.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
       video: mapProdVideo(m.video),
       variations,
+      shipping: pkgMap.get(m.id) || null,
       pageId: m.pageId || '',
       storeName: pg?.name || '',
       storeHref: pg ? `/paginas/?p=${encodeURIComponent(pg.id)}` : '',
@@ -1270,9 +1357,25 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     };
   }).filter(Boolean);
 
-  const orders = (state.marketOrders || []).filter(o => o.buyerId === me.id).slice().reverse().map(o => ({
+  const managedPages = storePages.filter(p => ['owner', 'admin'].includes(pageRole(p, viewer)));
+  const managedPageIds = new Set(managedPages.map(p => p.id));
+
+  const buyerOrdersRaw = (state.marketOrders || []).filter(o => o.buyerId === me.id).slice().reverse();
+  const salesOrdersRaw = (state.marketOrders || [])
+    .filter(o => o.sellerId === me.id || (o.pageId && managedPageIds.has(o.pageId)))
+    .slice()
+    .reverse();
+
+  const relevantOrderIds = [...new Set([...buyerOrdersRaw.map(o => o.id), ...salesOrdersRaw.map(o => o.id)])];
+  let shipmentsByOrder = new Map();
+  try { shipmentsByOrder = getShipmentsByOrderIds(baseDir, relevantOrderIds); } catch {}
+  let sellerAddresses = [];
+  try { sellerAddresses = listAddressesForStoreIds({ baseDir, sellerId: me.id, pageIds: [...managedPageIds] }); } catch {}
+
+  const orders = buyerOrdersRaw.map(o => ({
     ...o,
-    statusLabel: ORDER_STATUS_LABELS[o.status] || o.status
+    statusLabel: ORDER_STATUS_LABELS[o.status] || o.status,
+    shipments: shipmentsByOrder.get(o.id) || []
   }));
 
   const aff = (state.marketAffiliates || []).find(a => a.userId === me.id) || null;
@@ -1283,12 +1386,14 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     })))
     : [];
 
-  const managedPages = storePages.filter(p => ['owner', 'admin'].includes(pageRole(p, viewer)));
-  const managedPageIds = new Set(managedPages.map(p => p.id));
-
   const myStores = managedPages.map(pg => ({
     ...pageStoreSummary(state, pg, viewer, true),
-    orders: (state.marketOrders || []).filter(o => o.pageId === pg.id).slice().reverse().map(o => ({ ...o, statusLabel: ORDER_STATUS_LABELS[o.status] || o.status })),
+    shippingAddresses: sellerAddresses.filter(a => a.pageId === pg.id || (!a.pageId && a.sellerId === me.id)),
+    orders: (state.marketOrders || []).filter(o => o.pageId === pg.id).slice().reverse().map(o => ({
+      ...o,
+      statusLabel: ORDER_STATUS_LABELS[o.status] || o.status,
+      shipments: shipmentsByOrder.get(o.id) || []
+    })),
     campaigns: (state.marketCampaigns || []).filter(c => c.pageId === pg.id).slice().reverse(),
     products: (state.market || []).filter(m => m.pageId === pg.id).map(m => {
       const variations = mapProdVars(m.variations);
@@ -1303,19 +1408,17 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
         image: m.photos?.[0] ? `/api/media?id=${m.photos[0].id}` : (variations.find(v => v.images.length)?.images[0] || ''),
         photos: (m.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
         video: mapProdVideo(m.video),
-        variations
+        variations,
+        shipping: pkgMap.get(m.id) || null
       };
     })
   }));
 
   // Relatório consolidado de vendas do vendedor (§4 — lojas administradas + anúncios pessoais).
-  const salesOrdersRaw = (state.marketOrders || [])
-    .filter(o => o.sellerId === me.id || (o.pageId && managedPageIds.has(o.pageId)))
-    .slice()
-    .reverse();
   const salesOrders = salesOrdersRaw.map(o => ({
     ...o,
-    statusLabel: ORDER_STATUS_LABELS[o.status] || o.status
+    statusLabel: ORDER_STATUS_LABELS[o.status] || o.status,
+    shipments: shipmentsByOrder.get(o.id) || []
   }));
   const activeSales = salesOrders.filter(o => o.status !== 'cancelado');
   const paidSales = salesOrders.filter(o => ['pago', 'em_separacao', 'enviado', 'entregue'].includes(o.status));
@@ -1378,6 +1481,7 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     cart,
     orders,
     buyerProfile,
+    sellerAddresses,
     sellerReport,
     followedStores: storePages.filter(p => (p.followers || []).some(f => f.id === me.id)).map(p => ({ id: p.id, name: p.name, avatar: pageAvatar(p), approved: isStoreCommerciallyApproved(p) })),
     affiliate: aff ? { ...aff, sales: affSales } : null,

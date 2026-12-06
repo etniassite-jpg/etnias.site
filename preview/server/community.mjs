@@ -104,6 +104,7 @@ import { communityActions, communityUploadActions, ensureCommunities, canViewCom
 import { ensureCommunitiesConfig, activeCommunityCategoriesOf } from './communities-admin.mjs';
 import { conexaoActions, conexaoUploadActions, conexaoAction, conexaoPrepareUpload, conexaoDiscoveryView, conexaoMedia, conexaoPrefsOf, profilePhotosOf, conexaoMaracaItems } from './conexao.mjs';
 import { paymentUserActions, createPayment, submitPaymentReceipt, cancelPayment, getPaymentById, userFinancialHistory, paymentsMaracaItems, parseCents } from './payments.mjs';
+import { shippingUserActions, shippingAdminActions, handleShippingUserAction, handleShippingAdminAction, buyerDeliveriesView, sellerDeliveriesView, shippingMaracaItems } from './shipping.mjs';
 
 const reactions = ['like', 'heart', 'laugh', 'wow', 'sad'];
 const feelings = ['feliz', 'agradecido', 'pensativo', 'animado'];
@@ -537,6 +538,7 @@ function notificationItems(state, me, ctx) {
   for (const jn of jobsMaracaItems(state, me)) items.push(jn);
   for (const coln of coletaMaracaItems(state, me)) items.push(coln);
   for (const payn of paymentsMaracaItems(state, me)) items.push(payn);
+  for (const shn of shippingMaracaItems(state, me)) items.push(shn);
   for (const cn of state.communityNotices || []) {
     if (cn.userId !== me.id) continue;
     items.push({ id: `comm:${cn.id}`, kind: 'community', destination_type: 'community', destination_id: cn.id, text: `${cn.title} — ${cn.body}`, avatar: '', href: cn.href || '/grupos/', createdAt: cn.createdAt });
@@ -944,6 +946,11 @@ export default async function handler(req, res) {
         if (view === 'organization') return res.end(JSON.stringify(orgPublicView(state)));
         if (view === 'sounds') return res.end(JSON.stringify(soundsRuntimeView(state, (state.accounts || []).find(a => a.id === me.id))));
         if (view === 'my_payments') return res.end(JSON.stringify(userFinancialHistory({ baseDir: localDataDir(), userId: me.id })));
+        if (view === 'my_deliveries') return res.end(JSON.stringify(buyerDeliveriesView({ baseDir: localDataDir(), state, userId: me.id })));
+        if (view === 'seller_deliveries') {
+          const acc = (state.accounts || []).find(a => a.id === me.id);
+          return res.end(JSON.stringify(sellerDeliveriesView({ baseDir: localDataDir(), state, account: acc })));
+        }
         if (view === 'payment') {
           const acc = (state.accounts || []).find(a => a.id === me.id);
           const isFin = hasPerm(state, acc, 'payments_view');
@@ -1334,6 +1341,45 @@ export default async function handler(req, res) {
       res.statusCode = 202;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.end(JSON.stringify({ ok: true, status: 'queued', conversation_id: convId, message_id: userMsgId }));
+    }
+    // Etnias Entregas 2.0 — Ações logísticas assíncronas (Melhor Envio / CEP) executadas fora do lock de escrita.
+    if (shippingUserActions.includes(body.action) || shippingAdminActions.includes(body.action)) {
+      const snap = (await readState()).data;
+      const curAcc = sessionAccount(snap, session);
+      if (!curAcc) fail(401, 'Entre novamente para continuar.');
+      const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+      const origin = `${proto}://${req.headers.host || '127.0.0.1'}`;
+      const prevNoticesLen = (snap.shippingNotices || []).length;
+      const orderSnapshots = new Map((snap.marketOrders || []).map(o => [o.id, { status: o.status, trackingCode: o.trackingCode || '' }]));
+      const result = shippingAdminActions.includes(body.action)
+        ? await handleShippingAdminAction({ baseDir: localDataDir(), state: snap, actor: curAcc, body, origin })
+        : await handleShippingUserAction({ baseDir: localDataDir(), state: snap, account: curAcc, body });
+      const newNotices = (snap.shippingNotices || []).slice(prevNoticesLen);
+      const changedOrders = (snap.marketOrders || []).filter(o => {
+        const old = orderSnapshots.get(o.id);
+        return old && (old.status !== o.status || (old.trackingCode || '') !== (o.trackingCode || ''));
+      }).map(o => ({ id: o.id, status: o.status, trackingCode: o.trackingCode || '', updatedAt: o.updatedAt || Date.now() }));
+      let latestData = snap;
+      if (newNotices.length || changedOrders.length) {
+        const txRes = await transact(st => {
+          if (newNotices.length) {
+            st.shippingNotices ||= [];
+            st.shippingNotices.push(...newNotices);
+            if (st.shippingNotices.length > 600) st.shippingNotices = st.shippingNotices.slice(-600);
+          }
+          for (const ch of changedOrders) {
+            const ord = (st.marketOrders || []).find(o => o.id === ch.id);
+            if (ord) { ord.status = ch.status; ord.trackingCode = ch.trackingCode; ord.updatedAt = ch.updatedAt; }
+          }
+        });
+        latestData = txRes.data;
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      if (shippingAdminActions.includes(body.action)) {
+        const adminAcc = latestData.accounts.find(a => a.id === curAcc.id);
+        return res.end(JSON.stringify({ ...adminView(latestData, adminAcc, new URL(req.url, 'http://local').searchParams), ok: true, ...result }));
+      }
+      return res.end(JSON.stringify({ ok: true, ...result }));
     }
     if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {

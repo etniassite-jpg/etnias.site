@@ -4719,3 +4719,31 @@ body.opy-enabled #conexao-app .cx-radius-presets .cx-rad-chip{
   .mk-sale-dl{grid-template-columns:1fr;gap:2px}
   .mk-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* ===== ETNIAS ENTREGAS 2.0 (MELHOR ENVIO) ===== */
+.ship-calc-box,.ship-checkout-box,.ship-addr-section,.mk-ship-pkg-box{display:grid;gap:10px;padding:12px;border:1px solid var(--color-border-subtle);border-radius:12px;background:var(--color-surface-subtle);margin-top:8px}
+.ship-calc-box h4,.ship-checkout-box h4,.ship-addr-section h4{margin:0;font-size:14px;color:var(--color-text-primary)}
+.ship-calc-row,.ship-cep-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ship-calc-row input,.ship-cep-row input{flex:1 1 140px;min-height:38px;padding:6px 10px;border:1px solid var(--color-border-strong);border-radius:8px;background:var(--color-surface);color:var(--color-text-primary);font:inherit}
+.ship-options-list,.ship-radio-list,.ship-addr-list,.ship-deliv-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ship-option-row,.ship-radio-opt{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--color-border-subtle);border-radius:10px;background:var(--color-surface)}
+.ship-radio-opt{cursor:pointer}
+.ship-radio-opt.is-selected{border-color:#00843D;box-shadow:0 0 0 2px rgba(0,132,61,.18)}
+.ship-price{font-size:14px;color:#00843D;white-space:nowrap}
+.ship-group-card,.ship-addr-card,.ship-deliv-card,.ship-inline-card{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--color-border-subtle);border-radius:10px;background:var(--color-surface)}
+.ship-addr-card.is-inactive{opacity:.65}
+.ship-addr-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ship-btn-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.ship-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.ship-addr-form{display:grid;gap:10px;margin-top:10px}
+.ship-addr-form label{display:grid;gap:4px;font-size:13px;font-weight:600}
+.ship-addr-form input,.ship-addr-form select{min-height:36px;padding:6px 10px;border:1px solid var(--color-border-strong);border-radius:8px;background:var(--color-surface);color:var(--color-text-primary);font:inherit}
+.ship-check-inline{display:flex!important;align-items:center;gap:8px;font-weight:500!important}
+.ship-track-dlg{max-width:560px;width:min(95vw,560px)}
+.ship-track-summary{display:grid;gap:4px;padding:12px;border-radius:10px;background:var(--color-surface-subtle);border:1px solid var(--color-border-subtle);margin:10px 0}
+.ship-track-summary p{margin:0;font-size:13px}
+.ship-subhead{margin:12px 0 6px;font-size:14px}
+.ship-timeline{list-style:none;margin:0;padding:0 0 0 16px;border-left:2px solid var(--color-terracotta,#c85a32);display:grid;gap:10px}
+.ship-timeline-item{position:relative;display:grid;gap:2px;font-size:13px}
+.ship-timeline-item::before{content:"";position:absolute;left:-22px;top:4px;width:10px;height:10px;border-radius:50%;background:var(--color-terracotta,#c85a32)}
+.ship-track-code{margin:2px 0;font-family:monospace;font-size:12.5px;color:var(--color-text-primary)}

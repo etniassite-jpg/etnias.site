@@ -12,6 +12,7 @@ import { roleOf } from '../preview/server/admin.mjs';
 import { getRealtime } from '../preview/server/realtime/index.mjs';
 import { handleUploadRequest } from '../preview/server/uploads.mjs';
 import { handlePaymentsInternalHttp } from '../preview/server/payments.mjs';
+import { handleShippingHttp, syncShipmentTracking } from '../preview/server/shipping.mjs';
 import { sendFile } from '../preview/server/files.mjs';
 import shareHandler from '../preview/server/share.mjs';
 const root = resolve('preview/dist/public');
@@ -152,6 +153,18 @@ const server = http.createServer(async (req, res) => {
   // Etnias Pagamentos 2.0 — Endpoints internos privados autenticados (§11)
   if (pathname.startsWith('/internal/payments/') || pathname.startsWith('/internal/financial/') || pathname.startsWith('/internal/payouts/')) {
     return await handlePaymentsInternalHttp(req, res, {
+      readState,
+      transact,
+      verifySession,
+      sessionCookie,
+      sessionAccount,
+      secret: process.env.OPY_SESSION_SECRET,
+      baseDir: localDataDir()
+    });
+  }
+  // Etnias Entregas 2.0 — Webhook Melhor Envio, Callback OAuth 2.0 e Exportação CSV Logística
+  if (pathname === '/api/webhooks/melhor-envio' || pathname === '/api/shipping/oauth/callback' || pathname.startsWith('/internal/shipping/')) {
+    return await handleShippingHttp(req, res, {
       readState,
       transact,
       verifySession,
@@ -350,6 +363,28 @@ server.listen(port, host, () => console.log(`Etnias ouvindo em http://${host}:${
 // LGPD: contas com pedido de exclusão vencido (30 dias) são apagadas de verdade, de hora em hora.
 const purge = () => purgeDueAccounts().catch(error => console.error(`ERRO 503 limpeza LGPD: ${error.message}`));
 setTimeout(purge, Number(process.env.OPY_PURGE_FIRST_MS) || 120_000).unref(); setInterval(purge, 3600_000).unref();
+// Etnias Entregas 2.0: sincronização periódica de rastreamento e renovação proativa do token OAuth (§11, §14).
+if (process.env.OPY_SHIPPING_POLL_DISABLED !== '1') {
+  const pollShipping = async () => {
+    try {
+      const snap = (await readState()).data;
+      const prevLen = (snap.shippingNotices || []).length;
+      const res = await syncShipmentTracking({ baseDir: localDataDir(), state: snap });
+      const newNotices = (snap.shippingNotices || []).slice(prevLen);
+      if (res.updated > 0 || newNotices.length) {
+        await transact(st => {
+          if (newNotices.length) {
+            st.shippingNotices ||= [];
+            st.shippingNotices.push(...newNotices);
+            if (st.shippingNotices.length > 600) st.shippingNotices = st.shippingNotices.slice(-600);
+          }
+        });
+      }
+    } catch {}
+  };
+  setTimeout(pollShipping, 180_000).unref();
+  setInterval(pollShipping, 15 * 60_000).unref();
+}
 // Encerramento limpo: garante gravação em disco de qualquer escrita coalescida antes de parar o contêiner.
 let shuttingDown = false;
 async function gracefulShutdown(signal) {

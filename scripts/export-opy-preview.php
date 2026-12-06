@@ -47,7 +47,7 @@ if (!is_dir($emogismoDest)) mkdir($emogismoDest, 0755, true);
 foreach (glob($root . '/public_html/assets/opy/icons/emogismo/*.png') as $file) {
     copy($file, $emogismoDest . '/' . basename($file));
 }
-foreach (array('preview.css','preview.js','realtime.js','video-uploader.js','chat.js','calls.js','live.js','stories.js','creator.js','videos.js','theme.js','admin.js','admin-pages.js','admin-blogs.js','admin-communities.js','admin-events.js','admin-jobs.js','admin-coleta.js','admin-market.js','admin-momentos.js','admin.css','saberes.js','i18n.js','fase3.js','panels.js','pages.js','blogs.js','communities.js','conexao.js','market.js','events.js','jobs.js','coleta.js','emojis.json') as $file) copy($root . '/preview/' . $file, $destination . '/assets/' . $file);
+foreach (array('preview.css','preview.js','realtime.js','video-uploader.js','payments-ui.js','shipping-ui.js','chat.js','calls.js','live.js','stories.js','creator.js','videos.js','theme.js','admin.js','admin-pages.js','admin-blogs.js','admin-communities.js','admin-events.js','admin-jobs.js','admin-coleta.js','admin-market.js','admin-momentos.js','admin-payments.js','admin-shipping.js','admin.css','saberes.js','i18n.js','fase3.js','panels.js','pages.js','blogs.js','communities.js','conexao.js','market.js','events.js','jobs.js','coleta.js','emojis.json') as $file) copy($root . '/preview/' . $file, $destination . '/assets/' . $file);
 if (is_file($root . '/preview/vendor/pusher.min.js')) {
     $vendorDest = $destination . '/assets/vendor';
     if (!is_dir($vendorDest)) mkdir($vendorDest, 0755, true);

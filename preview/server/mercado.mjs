@@ -8,6 +8,8 @@ import { log } from './admin.mjs';
 import { canPostAsPage, pageAvatar } from './pages.mjs';
 import { isPagePublic } from './opy-pages-admin.mjs';
 import { activeMarketCategories, ensureMarketConfig, isStoreCommerciallyApproved } from './market-admin.mjs';
+import { upsertProductPackage, getProductPackage, getPackagesMap } from './shipping.mjs';
+import { localDataDir } from './store.mjs';
 
 export const marketActions = ['market_save', 'market_delete', 'market_review'];
 export const MARKET_CATEGORIES = ['Artesanato', 'Arte e grafismo', 'Alimentos', 'Livros e música', 'Serviços', 'Outros'];
@@ -71,6 +73,8 @@ function findVisible(state, me, id) {
 }
 // Cartões da lista, no formato das áreas do 1.0 (o cliente usa o mesmo renderizador).
 export function marketList(state, me) {
+  let pkgMap = new Map();
+  try { pkgMap = getPackagesMap(localDataDir()); } catch {}
   return listOf(state).filter(x => visible(state, me, x)).map(x => {
     const stock = effectiveStockOf(x);
     return {
@@ -78,6 +82,7 @@ export function marketList(state, me) {
       priceCents: x.priceCents || 0, promoPriceCents: x.promoPriceCents || 0, promoPrice: x.promoPrice || '',
       available: x.available !== false && stock > 0, stock, extraInfo: x.extraInfo || '', mediaQuality: x.mediaQuality || 'original',
       location: x.location, images: x.photos.map(photoUrl), video: mapVideo(x.video), variations: mapVariations(x.variations),
+      shipping: pkgMap.get(x.id) || null,
       createdAt: x.createdAt, author: person(state, x.sellerId), page: pageBadge(state, x), rating: rating(x)
     };
   });
@@ -86,6 +91,8 @@ export function marketDetail(state, me, id) {
   const x = findVisible(state, me, id);
   const own = x.sellerId === me.id;
   const stock = effectiveStockOf(x);
+  let shipPkg = null;
+  try { shipPkg = getProductPackage({ baseDir: localDataDir(), productId: x.id }); } catch {}
   const reviews = Object.entries(x.reviews || {}).filter(([who]) => profileAccess(state, me.id, who) !== 'none')
     .map(([who, r]) => ({ ...person(state, who), stars: r.stars, text: r.text, at: r.at, own: who === me.id })).filter(r => r.key).sort((a, b) => b.at - a.at);
   return {
@@ -96,6 +103,7 @@ export function marketDetail(state, me, id) {
       category: x.category, location: x.location, pageId: x.pageId || '', page: pageBadge(state, x),
       images: x.photos.map(photoUrl), photoIds: own ? x.photos.map(m => m.id) : [],
       video: mapVideo(x.video), variations: mapVariations(x.variations),
+      shipping: shipPkg,
       createdAt: x.createdAt, updatedAt: x.updatedAt
     },
     author: person(state, x.sellerId), own, canRemove: own || isStaff(me), rating: rating(x), reviews, myReview: x.reviews?.[me.id] || null, categoriesFixed: MARKET_CATEGORIES
@@ -238,15 +246,33 @@ export function marketAction(state, me, body, uploads = [], extras = {}) {
       video: nextVideo
     };
     const now = Date.now();
+    const savePkg = (prodId, sellerId, pid) => {
+      const sh = body.shipping && typeof body.shipping === 'object' ? body.shipping : null;
+      if (!sh) return;
+      const hasAny = sh.weight !== undefined || sh.height !== undefined || sh.width !== undefined || sh.length !== undefined || sh.originAddressId !== undefined || sh.isPhysical === false;
+      if (!hasAny) return;
+      if (sh.isPhysical === false || (Number(String(sh.weight || '').replace(',', '.')) > 0 && Number(String(sh.height || '').replace(',', '.')) > 0 && Number(String(sh.width || '').replace(',', '.')) > 0 && Number(String(sh.length || '').replace(',', '.')) > 0)) {
+        upsertProductPackage({
+          baseDir: localDataDir(),
+          productId: prodId,
+          sellerId,
+          pageId: pid || '',
+          pkg: sh,
+          now
+        });
+      }
+    };
     if (editing) {
       const keptVarIdsSet = new Set(nextVariations.flatMap(v => v.photos.map(ph => ph.id)));
       removedIds.push(...editing.photos.filter(m => !kept.includes(m)).map(m => m.id));
       for (const oldId of oldVarPhotoMap.keys()) if (!keptVarIdsSet.has(oldId)) removedIds.push(oldId);
       Object.assign(editing, fields, { updatedAt: now });
+      savePkg(editing.id, editing.sellerId, editing.pageId);
       return { id: editing.id, removedIds };
     }
     const x = { id: randomUUID(), sellerId: me.id, ...fields, reviews: {}, createdAt: now, updatedAt: now };
     listOf(state).unshift(x);
+    savePkg(x.id, x.sellerId, x.pageId);
     return { id: x.id, removedIds };
   }
   const x = findVisible(state, me, body.id);

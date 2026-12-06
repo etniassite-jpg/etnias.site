@@ -158,6 +158,16 @@ export const ADMIN_PERMISSION_GROUPS = [
       { id: 'payments_audit', label: 'Consultar trilha de auditoria financeira imutável' },
       { id: 'payments_settings', label: 'Configurar chave Pix, prazos, métodos e backups financeiros' }
     ]
+  },
+  {
+    id: 'shipping',
+    label: 'L. Etnias Entregas (Logística · Melhor Envio)',
+    items: [
+      { id: 'shipping_view', label: 'Consultar painel logístico, envios, rastreamentos e custos de frete' },
+      { id: 'shipping_manage', label: 'Comprar/gerar etiquetas, imprimir, cancelar envios e sincronizar rastreamento' },
+      { id: 'shipping_settings', label: 'Configurar integração OAuth 2.0 Melhor Envio (Sandbox/Produção) e webhooks' },
+      { id: 'shipping_audit', label: 'Consultar logs de webhooks, fila de reprocessamento e auditoria logística' }
+    ]
   }
 ];
 
@@ -180,7 +190,8 @@ export const LEVEL_PRESETS = {
     'market_view', 'market_stores_view', 'market_stores_analyze', 'market_stores_approve', 'market_products_view', 'market_products_moderate', 'market_categories_manage', 'market_affiliates_manage', 'market_commissions_approve', 'market_campaigns_manage', 'market_reports_view', 'market_settings_manage',
     'org_view', 'org_members_manage', 'org_structure_manage', 'org_public_manage', 'org_invites_manage', 'org_audit_view',
     'sounds_view', 'sounds_manage',
-    'payments_view', 'payments_review', 'payments_confirm', 'payments_refund', 'payments_reconcile', 'payments_commissions', 'payments_payout_request', 'payments_payout_approve', 'payments_payout_execute', 'payments_audit', 'payments_settings'
+    'payments_view', 'payments_review', 'payments_confirm', 'payments_refund', 'payments_reconcile', 'payments_commissions', 'payments_payout_request', 'payments_payout_approve', 'payments_payout_execute', 'payments_audit', 'payments_settings',
+    'shipping_view', 'shipping_manage', 'shipping_settings', 'shipping_audit'
   ]),
   moderator: permsFrom([
     'pages_view',
@@ -199,7 +210,8 @@ export const LEVEL_PRESETS = {
     'blogs_view', 'blogs_request_correction',
     'communities_view', 'communities_analyze_requests', 'communities_request_correction', 'communities_stats_view',
     'market_view', 'market_stores_view', 'market_stores_analyze', 'market_products_view',
-    'payments_view', 'payments_review', 'payments_payout_request', 'payments_audit'
+    'payments_view', 'payments_review', 'payments_payout_request', 'payments_audit',
+    'shipping_view', 'shipping_audit'
   ]),
   marketing_manager: permsFrom([
     'market_view', 'market_stores_view', 'market_products_view', 'market_affiliates_manage', 'market_commissions_approve', 'market_campaigns_manage', 'market_reports_view'

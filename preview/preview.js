@@ -1227,8 +1227,8 @@ function prefGet(k,d){try{return localStorage.getItem(k)||d;}catch{return d;}}
 // Barra inferior: cada botão tem nome acessível e dica (title) mesmo quando só o ícone aparece (Configurações > Aparência).
 function labelBottomBar(){for(const a of all('.opy-bottom .opy-nav-item')){const label=(a.getAttribute('aria-label')||a.querySelector('span')?.textContent||'').trim();if(!label)continue;if(!a.hasAttribute('aria-label'))a.setAttribute('aria-label',label);a.title=label;}}
 function applyA11y(){const r=document.documentElement;r.dataset.nav=prefGet('opy-nav','labels')==='icons'?'icons':'labels';labelBottomBar();r.dataset.text=prefGet('opy-text','normal');r.dataset.motion=prefGet('opy-motion','auto');{const v=prefGet('opy-saver','');r.dataset.saver=v==='on'||(v!=='off'&&navigator.connection?.saveData)?'on':'off';}}
-let plansData=null,cartHubData=null,myPaymentsData=null;
-async function loadSettings(){settingsLoading=true;try{const [a,p,m,pay]=await Promise.all([apiGet({view:'account'}),apiGet({view:'plans'}),apiGet({view:'market_hub'}).catch(()=>null),apiGet({view:'my_payments'}).catch(()=>null)]);settingsData=a;plansData=p;cartHubData=m;myPaymentsData=pay;}catch(e){showError(e.message);}finally{settingsLoading=false;renderSettings();}}
+let plansData=null,cartHubData=null,myPaymentsData=null,myDeliveriesData=null;
+async function loadSettings(){settingsLoading=true;try{const [a,p,m,pay,deliv]=await Promise.all([apiGet({view:'account'}),apiGet({view:'plans'}),apiGet({view:'market_hub'}).catch(()=>null),apiGet({view:'my_payments'}).catch(()=>null),apiGet({view:'my_deliveries'}).catch(()=>null)]);settingsData=a;plansData=p;cartHubData=m;myPaymentsData=pay;myDeliveriesData=deliv;}catch(e){showError(e.message);}finally{settingsLoading=false;renderSettings();}}
 async function accountChange(body,ok){try{const next=await change(body);if(next?.account)settingsData=next.account;if(next?.plans)plansData=next.plans;if(next?.payment&&window.OpyPayments?.openCheckout)window.OpyPayments.openCheckout(next.payment,{onUpdated:()=>loadSettings()});if(!next?.account&&!next?.plans)await loadSettings();if(ok)toast(ok);renderSettings();}catch(e){showError(e.message);}}
 // Planos, verificação e impulsionamentos (P2/P3/P4): textos e formatos usados nas configurações e no diálogo de impulsionar.
 const money=(cents,cur)=>{try{return new Intl.NumberFormat('pt-BR',{style:'currency',currency:cur||'BRL'}).format((cents||0)/100);}catch{return ((cents||0)/100).toFixed(2)+' '+(cur||'');}};
@@ -1486,6 +1486,13 @@ function renderSettings(){
   payCard.append(payHost);
   if(window.OpyPayments?.renderUserHistory)window.OpyPayments.renderUserHistory(payHost,myPaymentsData,{onReload:()=>loadSettings()});
   else payHost.append(make('p','Carregando histórico financeiro…','pf-empty'));
+ }
+ {
+  const delCard=card('Meus pedidos · Minhas entregas','Acompanhe fretes, transportadoras, códigos de rastreamento e movimentações das suas compras dentro do Etnias.','entregas');
+  const delHost=make('div');
+  delCard.append(delHost);
+  if(window.OpyShipping?.renderBuyerDeliveries)window.OpyShipping.renderBuyerDeliveries(delHost,myDeliveriesData?.deliveries||[],{onReload:()=>loadSettings()});
+  else delHost.append(make('p','Carregando entregas…','pf-empty'));
  }
  {
   const cCard=card('Meu carrinho no Mercado','Produtos adicionados ao seu carrinho nas lojas do Etnias.','carrinho');

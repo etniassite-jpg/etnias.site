@@ -314,6 +314,35 @@ export async function getMelhorEnvioBalance({ environment, accessToken, userAgen
   });
 }
 
+export async function getMelhorEnvioProfile({ environment, accessToken, userAgentEmail, fetchImpl }) {
+  return await meRequest({
+    environment,
+    path: '/api/v2/me',
+    method: 'GET',
+    accessToken,
+    userAgentEmail,
+    fetchImpl
+  });
+}
+
+export async function getMelhorEnvioCompanies({ environment, accessToken, userAgentEmail, fetchImpl }) {
+  const raw = await meRequest({
+    environment,
+    path: '/api/v2/me/shipment/companies',
+    method: 'GET',
+    accessToken,
+    userAgentEmail,
+    fetchImpl
+  });
+  const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : []);
+  return list.map(c => ({
+    id: String(c.id || ''),
+    name: String(c.name || ''),
+    picture: String(c.picture || ''),
+    services: Array.isArray(c.services) ? c.services.map(s => ({ id: String(s.id || ''), name: String(s.name || '') })) : []
+  })).filter(c => c.name);
+}
+
 // --- 4. Mapeamento fiel de eventos/status do Melhor Envio para os 13 estados internos (§11) ---
 export function mapProviderStatusToInternal(providerStatus = '', eventText = '') {
   const st = String(providerStatus || '').toLowerCase().trim();

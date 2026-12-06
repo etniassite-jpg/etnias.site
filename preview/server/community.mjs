@@ -1353,7 +1353,7 @@ export default async function handler(req, res) {
       const orderSnapshots = new Map((snap.marketOrders || []).map(o => [o.id, { status: o.status, trackingCode: o.trackingCode || '' }]));
       const result = shippingAdminActions.includes(body.action)
         ? await handleShippingAdminAction({ baseDir: localDataDir(), state: snap, actor: curAcc, body, origin })
-        : await handleShippingUserAction({ baseDir: localDataDir(), state: snap, account: curAcc, body });
+        : await handleShippingUserAction({ baseDir: localDataDir(), state: snap, account: curAcc, body, origin });
       const newNotices = (snap.shippingNotices || []).slice(prevNoticesLen);
       const changedOrders = (snap.marketOrders || []).filter(o => {
         const old = orderSnapshots.get(o.id);

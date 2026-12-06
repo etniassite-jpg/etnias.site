@@ -148,8 +148,10 @@ const { marketStoreAction, marketHubView } = await import('../../preview/server/
 const {
   saveShippingSettings,
   startOAuthFlow,
+  startSellerOAuthFlow,
   completeOAuthCallback,
   ensureValidAccessToken,
+  ensureSellerAccessToken,
   saveSellerAddress,
   upsertProductPackage,
   quoteProductShipping,
@@ -237,11 +239,25 @@ try {
     assert.ok(!rawRow.encrypted_credentials_reference.includes('super-secret-me-client-secret'));
   });
 
-  // 2. Renovação automática proativa de token (§14)
-  await test('2. Renovação automática proativa de access_token antes do vencimento', async () => {
+  // 2. Renovação automática proativa de token + OAuth individual dos vendedores PA e SP (§4, §14)
+  await test('2. Renovação automática proativa de access_token e conexão OAuth individual das lojas PA e SP', async () => {
     const futureNearExpiry = Date.now() + 29.5 * 864e5; // faltando 12h para vencer 30d
     const ctx = await ensureValidAccessToken({ baseDir: tmpDir, now: futureNearExpiry });
     assert.equal(ctx.accessToken, 'me_access_token_refreshed_789');
+
+    // Conecta as contas individuais das lojas PA e SP (no modelo multilojista, cada vendedor usa seu próprio token!)
+    const stPa = startSellerOAuthFlow({ baseDir: tmpDir, state, account: sellerPaAcc, pageId: 'pg-pa', origin: 'https://homolog.etnias.site' });
+    const donePa = await completeOAuthCallback({ baseDir: tmpDir, code: 'auth-code-pa', stateParam: stPa.state, actorId: sellerPaAcc.id });
+    assert.equal(donePa.scopeType, 'seller');
+    assert.equal(donePa.integration.connected, true);
+
+    const stSp = startSellerOAuthFlow({ baseDir: tmpDir, state, account: sellerSpAcc, pageId: 'pg-sp', origin: 'https://homolog.etnias.site' });
+    const doneSp = await completeOAuthCallback({ baseDir: tmpDir, code: 'auth-code-sp', stateParam: stSp.state, actorId: sellerSpAcc.id });
+    assert.equal(doneSp.scopeType, 'seller');
+    assert.equal(doneSp.integration.connected, true);
+
+    const ctxPa = await ensureSellerAccessToken({ baseDir: tmpDir, sellerId: sellerPaAcc.id, now: futureNearExpiry });
+    assert.equal(ctxPa.accessToken, 'me_access_token_refreshed_789');
   });
 
   // 3. Cadastro de múltiplos endereços de origem + consulta CEP + criptografia CPF/CNPJ (§4.2)

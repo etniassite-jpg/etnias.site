@@ -343,6 +343,163 @@ function renderSellerAddressesSection(container, { pageId = '', addresses = [], 
   container.append(sec);
 }
 
+// --- 3B. Painel do Vendedor: Minha Loja → Configurações → Entregas → Melhor Envio (§5 Multilojista) ---
+function renderSellerMelhorEnvioSection(container, { pageId = '', storeName = '', integration = null, shipments = [], onReload } = {}) {
+  if (!container) return;
+  container.replaceChildren();
+  const me = integration || { connected: false, status: 'disconnected', environment: 'sandbox', appConfigured: true, availableCarriers: [] };
+
+  const sec = el('section', undefined, 'ship-addr-section ship-me-panel');
+  const head = el('div', undefined, 'ship-addr-top');
+  head.append(el('h4', 'Configurações → Entregas → Melhor Envio'));
+  const badgeText = me.connected
+    ? `Conectado (${me.environment === 'production' ? 'Produção' : 'Sandbox'})`
+    : me.status === 'token_expired'
+      ? 'Token expirado'
+      : me.status === 'error'
+        ? 'Erro na autorização'
+        : 'Desconectado';
+  const badgeCls = me.connected ? 'is-ok' : (me.status === 'disconnected' ? 'is-warn' : 'is-bad');
+  head.append(el('span', badgeText, 'pay-badge ' + badgeCls));
+  sec.append(head);
+
+  sec.append(el('p',
+    me.connected
+      ? 'Sua loja utiliza a própria conta Melhor Envio para cotações, compra de etiquetas (usando seu saldo no Melhor Envio) e rastreamento de entregas.'
+      : 'Conecte sua própria conta Melhor Envio para habilitar cálculo de frete em tempo real e emissão de etiquetas desta loja. Cada vendedor utiliza seu próprio saldo no Melhor Envio.',
+    'pay-muted'
+  ));
+
+  const meta = el('ul', undefined, 'adm-list ship-me-meta');
+  meta.append(
+    el('li', `Status da conexão: ${badgeText}`),
+    el('li', `Ambiente da plataforma: ${me.environment === 'production' ? 'Produção (melhorenvio.com.br)' : 'Sandbox (sandbox.melhorenvio.com.br)'}`)
+  );
+  if (me.providerUserName || me.providerUserEmail) {
+    meta.append(el('li', `Conta Melhor Envio vinculada: ${[me.providerUserName, me.providerUserEmail].filter(Boolean).join(' · ')}`));
+  }
+  if (me.connectedAt) meta.append(el('li', `Conectada em: ${fmtDate(me.connectedAt)}`));
+  if (me.expiresAt) meta.append(el('li', `Validade do token (renovação automática): ${fmtDate(me.expiresAt)}`));
+  if (me.lastSyncAt) meta.append(el('li', `Última sincronização: ${fmtDate(me.lastSyncAt)}`));
+  if (me.lastError) meta.append(el('li', `Último aviso: ${me.lastError}`, 'pay-alert-bad'));
+  sec.append(meta);
+
+  const balanceBox = el('div', undefined, 'ship-me-balance');
+  sec.append(balanceBox);
+
+  const btnRow = el('div', undefined, 'ship-btn-row');
+  const connectBtn = el('button', me.connected ? 'Reconectar conta Melhor Envio' : 'Conectar minha conta Melhor Envio', me.connected ? 'preview-secondary' : 'opy-primary');
+  connectBtn.type = 'button';
+  connectBtn.onclick = async () => {
+    connectBtn.disabled = true;
+    try {
+      const r = await shipApi({ action: 'shipping_seller_oauth_start', pageId });
+      if (r.authorizeUrl) {
+        window.location.href = r.authorizeUrl;
+      } else {
+        throw new Error('URL de autorização do Melhor Envio não foi gerada.');
+      }
+    } catch (err) {
+      notify(err.message, true);
+      connectBtn.disabled = false;
+    }
+  };
+  btnRow.append(connectBtn);
+
+  if (me.connected || me.hasRefreshToken) {
+    const syncBtn = el('button', 'Atualizar saldo e transportadoras', 'preview-secondary');
+    syncBtn.type = 'button';
+    syncBtn.onclick = async () => {
+      syncBtn.disabled = true; syncBtn.textContent = 'Consultando…';
+      try {
+        const r = await shipApi({ action: 'shipping_seller_sync_info', pageId });
+        if (r.balance && r.balance.balance !== undefined) {
+          balanceBox.replaceChildren(el('p', `Saldo na sua carteira Melhor Envio: R$ ${Number(r.balance.balance || 0).toFixed(2).replace('.', ',')}`, 'pay-badge is-ok'));
+        }
+        notify('Dados da sua conta Melhor Envio atualizados.');
+        if (onReload) await onReload();
+      } catch (err) {
+        notify(err.message, true);
+        syncBtn.disabled = false; syncBtn.textContent = 'Atualizar saldo e transportadoras';
+      }
+    };
+    btnRow.append(syncBtn);
+
+    if (me.hasRefreshToken) {
+      const refBtn = el('button', 'Renovar token', 'preview-secondary');
+      refBtn.type = 'button';
+      refBtn.onclick = async () => {
+        refBtn.disabled = true;
+        try {
+          await shipApi({ action: 'shipping_seller_token_refresh', pageId });
+          notify('Token da sua conta Melhor Envio renovado.');
+          if (onReload) await onReload();
+        } catch (err) {
+          notify(err.message, true);
+          refBtn.disabled = false;
+        }
+      };
+      btnRow.append(refBtn);
+    }
+
+    const discBtn = el('button', 'Desconectar conta', 'preview-secondary');
+    discBtn.type = 'button';
+    discBtn.onclick = async () => {
+      if (!window.confirm(`Desconectar a conta Melhor Envio da loja ${storeName || ''}? As cotações e emissão de novas etiquetas ficarão pausadas até reconectar, mas pedidos e etiquetas já emitidas permanecem preservados.`)) return;
+      discBtn.disabled = true;
+      try {
+        await shipApi({ action: 'shipping_seller_disconnect', pageId });
+        notify('Conta Melhor Envio desconectada desta loja.');
+        if (onReload) await onReload();
+      } catch (err) {
+        notify(err.message, true);
+        discBtn.disabled = false;
+      }
+    };
+    btnRow.append(discBtn);
+  }
+  sec.append(btnRow);
+
+  // Transportadoras disponíveis na conta do vendedor (§5)
+  const carriers = Array.isArray(me.availableCarriers) ? me.availableCarriers : [];
+  if (me.connected) {
+    const cDet = el('details', undefined, 'ship-addr-details');
+    cDet.append(el('summary', `Transportadoras disponíveis (${carriers.length})`));
+    if (!carriers.length) {
+      cDet.append(el('p', 'Clique em "Atualizar saldo e transportadoras" para listar as transportadoras habilitadas na sua conta Melhor Envio.', 'pay-muted'));
+    } else {
+      const ul = el('ul', undefined, 'ship-options-list');
+      for (const c of carriers) {
+        const li = el('li', undefined, 'ship-option-row');
+        const svcs = (c.services || []).map(s => s.name).filter(Boolean).join(', ');
+        const left = el('div');
+        left.append(el('strong', c.name || 'Transportadora'), el('small', svcs || 'Serviços disponíveis na cotação', 'pay-muted'));
+        li.append(left);
+        ul.append(li);
+      }
+      cDet.append(ul);
+    }
+    sec.append(cDet);
+  }
+
+  // Histórico de etiquetas e acompanhamento de entregas desta loja (§5)
+  const storeShipments = Array.isArray(shipments) ? shipments : [];
+  const hDet = el('details', undefined, 'ship-addr-details');
+  hDet.append(el('summary', `Histórico de etiquetas e entregas desta loja (${storeShipments.length})`));
+  if (!storeShipments.length) {
+    hDet.append(el('p', 'Nenhuma etiqueta ou envio registrado para esta loja ainda.', 'pay-muted'));
+  } else {
+    const listWrap = el('div', undefined, 'ship-deliv-list');
+    for (const sh of storeShipments.slice(0, 25)) {
+      listWrap.append(renderShipmentCard(sh, { isSeller: true, onReload }));
+    }
+    hDet.append(listWrap);
+  }
+  sec.append(hDet);
+
+  container.append(sec);
+}
+
 // --- 4. Painel do Comprador: Meus Pedidos → Minhas Entregas (§10) ---
 function renderBuyerDeliveries(container, deliveries = [], { onReload } = {}) {
   if (!container) return;
@@ -466,6 +623,7 @@ window.OpyShipping = {
   openTrackingModal,
   renderProductFreightCalc,
   renderSellerAddressesSection,
+  renderSellerMelhorEnvioSection,
   renderBuyerDeliveries,
   renderShipmentCard
 };

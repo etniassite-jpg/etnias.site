@@ -350,7 +350,52 @@ export function getShippingDb(baseDir) {
       updated_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_ship_queue_status ON shipping_queue (status, next_attempt_at ASC);
+
+    -- Integração Multilojista OAuth 2.0 por vendedor (cada loja conecta sua própria conta Melhor Envio)
+    CREATE TABLE IF NOT EXISTS shipping_seller_integrations (
+      id TEXT PRIMARY KEY,
+      seller_id TEXT NOT NULL,
+      page_id TEXT NOT NULL DEFAULT '',
+      provider TEXT NOT NULL DEFAULT 'melhor_envio',
+      environment TEXT NOT NULL DEFAULT 'sandbox' CHECK (environment IN ('sandbox','production')),
+      encrypted_access_token TEXT NOT NULL DEFAULT '',
+      encrypted_refresh_token TEXT NOT NULL DEFAULT '',
+      expires_at INTEGER,
+      refresh_expires_at INTEGER,
+      status TEXT NOT NULL DEFAULT 'disconnected' CHECK (status IN ('disconnected','connected','token_expired','error')),
+      provider_user_id TEXT NOT NULL DEFAULT '',
+      provider_user_name TEXT NOT NULL DEFAULT '',
+      provider_user_email TEXT NOT NULL DEFAULT '',
+      available_carriers_json TEXT NOT NULL DEFAULT '[]',
+      connected_at INTEGER,
+      last_error TEXT NOT NULL DEFAULT '',
+      last_sync_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(seller_id, environment)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ship_seller_int_status ON shipping_seller_integrations (environment, status);
+
+    -- Estados OAuth 2.0 concorrentes (suporta múltiplos vendedores autorizando ao mesmo tempo com expiração 15 min)
+    CREATE TABLE IF NOT EXISTS shipping_oauth_states (
+      state_token TEXT PRIMARY KEY,
+      scope_type TEXT NOT NULL CHECK (scope_type IN ('seller','central')),
+      seller_id TEXT NOT NULL DEFAULT '',
+      page_id TEXT NOT NULL DEFAULT '',
+      actor_id TEXT NOT NULL DEFAULT '',
+      environment TEXT NOT NULL DEFAULT 'sandbox',
+      redirect_uri TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ship_oauth_expires ON shipping_oauth_states (expires_at);
   `);
+
+  // Migração não-destrutiva (§7): preserva pedidos/etiquetas existentes e adiciona vínculo explícito do dono do token
+  const orderCols = db.prepare('PRAGMA table_info(shipping_orders)').all().map(c => c.name);
+  if (!orderCols.includes('token_owner_seller_id')) {
+    db.exec(`ALTER TABLE shipping_orders ADD COLUMN token_owner_seller_id TEXT NOT NULL DEFAULT ''`);
+  }
 
   // Seed default Melhor Envio settings row (Sandbox by default per §15)
   const existingSetting = db.prepare('SELECT id FROM shipping_settings WHERE id = ?').get('melhor_envio_central');

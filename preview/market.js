@@ -552,6 +552,22 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
   wrap.append(prodCard);
 
   if (canManage && st.approved) {
+    // Minha Loja → Configurações → Entregas → Melhor Envio (§5 Multilojista)
+    const meCard = make('section', undefined, 'pf-card');
+    const meHost = make('div');
+    meCard.append(meHost);
+    if (window.OpyShipping?.renderSellerMelhorEnvioSection) {
+      const storeShipments = (pg.orders || []).flatMap(o => Array.isArray(o.shipments) ? o.shipments : []);
+      window.OpyShipping.renderSellerMelhorEnvioSection(meHost, {
+        pageId: pg.id || pg.pageId || '',
+        storeName: pg.name || pg.pageName || '',
+        integration: pg.melhorEnvio || st.melhorEnvio || hubData?.sellerMelhorEnvio || null,
+        shipments: storeShipments,
+        onReload
+      });
+    }
+    wrap.append(meCard);
+
     // Minha Loja → Configurações → Entregas (§4.2)
     const shipAddrCard = make('section', undefined, 'pf-card');
     const shipAddrHost = make('div');
@@ -1652,6 +1668,15 @@ async function renderMarketPage(root) {
   const urlP = new URLSearchParams(location.search);
   const tabParam = urlP.get('tab');
   if (tabParam && ['vitrine', 'carrinho', 'pedidos', 'vendas', 'divulgador', 'lojas'].includes(tabParam)) activeTab = tabParam;
+  if (urlP.get('me_connected') === '1' || urlP.get('me_error')) {
+    const errMsg = urlP.get('me_error');
+    const cleanU = new URL(location.href);
+    cleanU.searchParams.delete('me_connected');
+    cleanU.searchParams.delete('me_error');
+    history.replaceState(null, '', cleanU.pathname + cleanU.search);
+    if (errMsg) showError(`Autorização Melhor Envio cancelada ou recusada (${errMsg}).`);
+    else toast('Conta Melhor Envio conectada à sua loja com sucesso!');
+  }
   const pedParam = urlP.get('pedido');
   if (pedParam) highlightOrderId = pedParam;
   const prodParam = urlP.get('produto');

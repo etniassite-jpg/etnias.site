@@ -9,11 +9,12 @@ let walletBalance = null;
 
 const SUB_TABS = [
   ['visao', '1. Visão geral'],
-  ['envios', '2. Envios e etiquetas'],
-  ['financeiro', '3. Financeiro logístico'],
-  ['webhooks', '4. Webhooks e fila'],
-  ['integracao', '5. Melhor Envio (OAuth)'],
-  ['auditoria', '6. Auditoria']
+  ['lojas', '2. Lojas conectadas'],
+  ['envios', '3. Envios e etiquetas'],
+  ['financeiro', '4. Financeiro logístico'],
+  ['webhooks', '5. Webhooks e fila'],
+  ['integracao', '6. App Melhor Envio (OAuth)'],
+  ['auditoria', '7. Auditoria']
 ];
 
 function shipTone(st) {
@@ -32,19 +33,16 @@ window.OpyAdminShippingView = function ({ data, el, btn, pill, table, fmtDate, a
   const head = el('header', undefined, 'adm-sec-head');
   const titleBox = el('div');
   titleBox.append(
-    el('h2', 'Etnias Entregas 2.0 · Melhor Envio'),
-    el('p', 'Núcleo logístico centralizado do Mercado Etnias — OAuth 2.0, cotações multi-origem, etiquetas, rastreamento e controle de custos.', 'adm-muted')
+    el('h2', 'Etnias Entregas 2.0 · Melhor Envio Multilojista'),
+    el('p', 'Marketplace multilojista: uma aplicação OAuth 2.0 da Etnias com contas, tokens e etiquetas individuais por vendedor.', 'adm-muted')
   );
   const headActions = el('div', undefined, 'adm-actions');
   const st = sh.settings || {};
-  const connLabel = st.integrationStatus === 'connected'
-    ? `Conectado (${st.environment === 'production' ? 'Produção' : 'Sandbox'})`
-    : st.integrationStatus === 'token_expired'
-      ? 'Token expirado'
-      : st.integrationStatus === 'error'
-        ? 'Erro de conexão'
-        : `Desconectado (${st.environment === 'production' ? 'Produção' : 'Sandbox'})`;
-  headActions.append(pill(connLabel, shipTone(st.integrationStatus)));
+  const k = sh.kpis || {};
+  const connLabel = st.clientId && st.hasClientSecret
+    ? `App OAuth ativo (${st.environment === 'production' ? 'Produção' : 'Sandbox'}) · ${k.connectedSellersCount || 0} loja(s)`
+    : `App OAuth pendente (${st.environment === 'production' ? 'Produção' : 'Sandbox'})`;
+  headActions.append(pill(connLabel, (st.clientId && st.hasClientSecret) ? 'is-ok' : 'is-warn'));
   if (sh.canManage) {
     headActions.append(btn('Sincronizar rastreamentos', () => act({ action: 'shipping_admin_track_sync' }, 'Rastreamentos sincronizados.'), 'is-primary'));
   }
@@ -65,12 +63,11 @@ window.OpyAdminShippingView = function ({ data, el, btn, pill, table, fmtDate, a
   const body = el('div', undefined, 'pay-subbody');
   wrap.append(body);
 
-  const k = sh.kpis || {};
-
   // 1. VISÃO GERAL
   if (subTab === 'visao') {
     const grid = el('div', undefined, 'adm-kpis');
     const cards = [
+      ['Lojas conectadas (Melhor Envio)', String(k.connectedSellersCount || 0), 'Vendedores com OAuth individual ativo'],
       ['Total de envios', String(k.totalOrders || 0), 'Pedidos logísticos registrados'],
       ['Aguardando preparação / etiqueta', String(k.pendingLabels || 0), 'Pedidos pagos pendentes de etiqueta'],
       ['Etiquetas prontas p/ postagem', String(k.readyToPost || 0), 'Etiqueta gerada ou impressa'],
@@ -119,12 +116,62 @@ window.OpyAdminShippingView = function ({ data, el, btn, pill, table, fmtDate, a
     if (walletBalance) {
       quickRow.append(pill(`Carteira Melhor Envio: R$ ${Number(walletBalance.balance ?? 0).toFixed(2).replace('.', ',')}`, 'is-ok'));
     }
-    quickRow.append(btn('Configurar OAuth 2.0', () => { subTab = 'integracao'; render(); }));
+    quickRow.append(btn('Ver lojas conectadas', () => { subTab = 'lojas'; render(); }));
+    quickRow.append(btn('Configurar App OAuth 2.0', () => { subTab = 'integracao'; render(); }));
     statusCard.append(quickRow);
     body.append(statusCard);
   }
 
-  // 2. ENVIOS E ETIQUETAS
+  // 2. LOJAS CONECTADAS (MULTILOJISTA)
+  if (subTab === 'lojas') {
+    const infoCard = el('div', undefined, 'adm-card');
+    infoCard.append(
+      el('h3', 'Integrações individuais por vendedor (Multilojista)'),
+      el('p', 'Cada proprietário de loja conecta sua própria conta Melhor Envio via Minha Loja → Configurações → Entregas → Melhor Envio. Os tokens são armazenados criptografados (AES-256-GCM) por seller_id e nunca são compartilhados entre lojas nem substituídos pela conta central.', 'adm-muted')
+    );
+    if (sh.canSettings && st.hasAccessToken) {
+      const migRow = el('div', undefined, 'adm-actions');
+      migRow.append(btn('Migrar token legado da conta central para minha loja', () => {
+        if (window.confirm('Copiar o token administrativo legado da Etnias para a sua própria conta de vendedor? Isso mantém o histórico intacto e não afeta nenhum outro vendedor.')) {
+          act({ action: 'shipping_admin_migrate_central_to_seller' }, 'Token legado vinculado à sua conta de vendedor.');
+        }
+      }));
+      infoCard.append(migRow);
+    }
+    body.append(infoCard);
+
+    const sellers = sh.sellerIntegrations || [];
+    if (!sellers.length) {
+      body.append(el('p', 'Nenhuma loja conectou sua própria conta Melhor Envio ainda.', 'adm-muted'));
+    } else {
+      body.append(table(
+        ['Vendedor / Loja', 'Conta Melhor Envio', 'Ambiente', 'Status', 'Conectada em / Expira em', 'Ações'],
+        sellers.map(s => {
+          const actions = el('div', undefined, 'adm-actions');
+          if (sh.canSettings && s.status !== 'disconnected') {
+            actions.append(btn('Desconectar loja', () => {
+              if (window.confirm(`Revogar a conexão Melhor Envio de ${s.storeName || s.sellerName}?`)) {
+                act({ action: 'shipping_admin_seller_disconnect', sellerId: s.sellerId }, 'Integração da loja desconectada.');
+              }
+            }, 'is-danger-ghost'));
+          }
+          const stEl = el('div');
+          stEl.append(pill(s.status, shipTone(s.status)));
+          if (s.lastError) stEl.append(el('div', s.lastError, 'adm-danger-text'));
+          return [
+            `${s.storeName ? `${s.storeName} · ` : ''}${s.sellerName}${s.sellerUsername ? ` (@${s.sellerUsername})` : ''}`,
+            [s.providerUserName, s.providerUserEmail].filter(Boolean).join(' · ') || '—',
+            s.environment === 'production' ? 'Produção' : 'Sandbox',
+            stEl,
+            `${fmtDate(s.connectedAt)} · Expira: ${fmtDate(s.expiresAt)}`,
+            actions
+          ];
+        })
+      ));
+    }
+  }
+
+  // 3. ENVIOS E ETIQUETAS
   if (subTab === 'envios') {
     const bar = el('div', undefined, 'adm-toolbar');
     const qInput = el('input');
@@ -286,12 +333,12 @@ window.OpyAdminShippingView = function ({ data, el, btn, pill, table, fmtDate, a
     }
   }
 
-  // 5. INTEGRAÇÃO MELHOR ENVIO (OAUTH 2.0)
+  // 6. APLICAÇÃO MELHOR ENVIO (OAUTH 2.0 DO MARKETPLACE)
   if (subTab === 'integracao') {
     const card = el('div', undefined, 'adm-card');
     card.append(
-      el('h3', 'Configuração OAuth 2.0 · Conta Central Melhor Envio'),
-      el('p', 'Credenciais e tokens são armazenados criptografados com AES-256-GCM exclusivamente no servidor. Nunca são expostos no navegador.', 'adm-muted')
+      el('h3', 'Configuração OAuth 2.0 · Aplicativo Etnias no Melhor Envio (Multilojista)'),
+      el('p', 'Uma única aplicação Etnias cadastrada no Melhor Envio permite que cada vendedor autorize sua própria conta individual em Minha Loja → Configurações → Entregas → Melhor Envio. Credenciais e tokens são criptografados com AES-256-GCM exclusivamente no servidor. A conta central legada nunca é usada como fallback para outros vendedores.', 'adm-muted')
     );
 
     const f = el('form', undefined, 'org-form');

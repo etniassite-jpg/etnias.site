@@ -13,7 +13,8 @@ import {
   createOrderShipments,
   attachPaymentToOrderShipments,
   getShipmentsByOrderIds,
-  listAddressesForStoreIds
+  listAddressesForStoreIds,
+  getSellerIntegrationSummary
 } from './shipping.mjs';
 import { localDataDir } from './store.mjs';
 
@@ -1386,8 +1387,15 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     })))
     : [];
 
-  const myStores = managedPages.map(pg => ({
+  let sellerMelhorEnvio = null;
+  try { sellerMelhorEnvio = getSellerIntegrationSummary({ baseDir, sellerId: me.id }); } catch {}
+
+  const myStores = managedPages.map(pg => {
+    let storeMe = sellerMelhorEnvio;
+    try { storeMe = getSellerIntegrationSummary({ baseDir, sellerId: pg.ownerId || me.id }); } catch {}
+    return {
     ...pageStoreSummary(state, pg, viewer, true),
+    melhorEnvio: storeMe,
     shippingAddresses: sellerAddresses.filter(a => a.pageId === pg.id || (!a.pageId && a.sellerId === me.id)),
     orders: (state.marketOrders || []).filter(o => o.pageId === pg.id).slice().reverse().map(o => ({
       ...o,
@@ -1412,7 +1420,8 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
         shipping: pkgMap.get(m.id) || null
       };
     })
-  }));
+  };
+  });
 
   // Relatório consolidado de vendas do vendedor (§4 — lojas administradas + anúncios pessoais).
   const salesOrders = salesOrdersRaw.map(o => ({
@@ -1481,6 +1490,7 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     cart,
     orders,
     buyerProfile,
+    sellerMelhorEnvio,
     sellerAddresses,
     sellerReport,
     followedStores: storePages.filter(p => (p.followers || []).some(f => f.id === me.id)).map(p => ({ id: p.id, name: p.name, avatar: pageAvatar(p), approved: isStoreCommerciallyApproved(p) })),

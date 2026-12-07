@@ -162,7 +162,7 @@
     } else if (subtab === 'pagamentos' && col.paymentConfig) {
       const pc = col.paymentConfig;
       const acc = pc.account || {};
-      const form = el('form', '', 'org-form adm-form');
+      const form = el('form', '', 'org-form');
       form.innerHTML = `
         <h3>Conta Recebedora Oficial & Formas de Recebimento — OPY Coleta (§21)</h3>
         <p class="adm-muted">Alinhada à conta central do Etnias Pagamentos 2.0 (PIX CNPJ e Transferência Bancária / TED).</p>

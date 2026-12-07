@@ -49,27 +49,32 @@ export const DEFAULT_COLETA_CATEGORIES = [
 ];
 
 const DEFAULT_PAYMENT_CONFIG = {
-  environment: 'sandbox',
+  environment: 'production',
   pixEnabled: true,
-  creditCardEnabled: true,
+  bankTransferEnabled: true,
+  creditCardEnabled: false,
   maxInstallments: 6,
-  autoConfirmPix: true,
+  autoConfirmPix: false,
   minAmount: 5,
   maxAmount: 50000,
-  gatewayFeePixPct: 0.99,
+  gatewayFeePixPct: 0,
   gatewayFeeCardPct: 3.99,
-  partnerName: 'Parceiro Sandbox OPY',
-  partnerIntegrationId: 'opy-coleta-sandbox',
+  partnerName: 'Etnias Pagamentos 2.0 (Central)',
+  partnerIntegrationId: 'etnias-pagamentos-central',
   webhookUrl: '',
   connectionStatus: 'ok',
   lastSyncAt: 0,
   account: {
-    institution: 'Banco Solidário OPY (Homologação)',
-    holderName: 'Instituto Etnias Brasil',
-    holderDoc: '00.000.000/0001-00',
-    accountId: '0001 / 12345-6',
-    pixKey: 'coleta@etnias.site',
-    pixKeyType: 'email',
+    bankCode: '0260',
+    institution: 'Nu Pagamentos S.A. - Instituição de Pagamento',
+    holderName: 'Etnias Tecnologia',
+    holderDoc: '62.583.352/0001-74',
+    agency: '0001',
+    accountNumber: '800869156-0',
+    accountType: 'Conta de Pagamento / Corrente',
+    accountId: 'Agência 0001 · Conta 800869156-0',
+    pixKey: '62.583.352/0001-74',
+    pixKeyType: 'cnpj',
     validated: true
   },
   credentials: {
@@ -401,6 +406,9 @@ export function coletaAdminAction(state, actor, body, env = process.env, now = D
       body.account.pixKey !== p.account.pixKey ||
       body.account.holderDoc !== p.account.holderDoc ||
       body.account.accountId !== p.account.accountId ||
+      body.account.agency !== p.account.agency ||
+      body.account.accountNumber !== p.account.accountNumber ||
+      body.account.bankCode !== p.account.bankCode ||
       body.account.institution !== p.account.institution
     );
     if (accountChanged && !body.confirmChange) {
@@ -409,6 +417,7 @@ export function coletaAdminAction(state, actor, body, env = process.env, now = D
 
     if (body.environment && ['sandbox', 'production'].includes(body.environment)) p.environment = body.environment;
     if (typeof body.pixEnabled === 'boolean') p.pixEnabled = body.pixEnabled;
+    if (typeof body.bankTransferEnabled === 'boolean') p.bankTransferEnabled = body.bankTransferEnabled;
     if (typeof body.creditCardEnabled === 'boolean') p.creditCardEnabled = body.creditCardEnabled;
     if (typeof body.autoConfirmPix === 'boolean') p.autoConfirmPix = body.autoConfirmPix;
     if (body.maxInstallments !== undefined) p.maxInstallments = Math.min(12, Math.max(1, Number(body.maxInstallments) || 1));
@@ -419,13 +428,22 @@ export function coletaAdminAction(state, actor, body, env = process.env, now = D
     if (body.webhookUrl !== undefined) p.webhookUrl = clean(body.webhookUrl, 240);
 
     if (body.account) {
+      const bankCode = clean(body.account.bankCode ?? p.account.bankCode ?? '', 16);
+      const agency = clean(body.account.agency ?? p.account.agency ?? '', 24);
+      const accountNumber = clean(body.account.accountNumber ?? p.account.accountNumber ?? '', 40);
+      const accountType = clean(body.account.accountType ?? p.account.accountType ?? 'Conta de Pagamento / Corrente', 60);
+      const derivedAccId = agency && accountNumber ? `Agência ${agency} · Conta ${accountNumber}` : clean(body.account.accountId ?? p.account.accountId, 60, true, 'identificação da conta');
       p.account = {
-        institution: clean(body.account.institution ?? p.account.institution, 100, true, 'instituição financeira'),
+        bankCode,
+        institution: clean(body.account.institution ?? p.account.institution, 120, true, 'instituição financeira'),
         holderName: clean(body.account.holderName ?? p.account.holderName, 120, true, 'titular da conta'),
         holderDoc: clean(body.account.holderDoc ?? p.account.holderDoc, 30, true, 'CNPJ ou CPF do titular'),
-        accountId: clean(body.account.accountId ?? p.account.accountId, 60, true, 'identificação da conta'),
+        agency,
+        accountNumber,
+        accountType,
+        accountId: derivedAccId,
         pixKey: clean(body.account.pixKey ?? p.account.pixKey, 120, true, 'chave PIX'),
-        pixKeyType: clean(body.account.pixKeyType ?? p.account.pixKeyType, 20) || 'email',
+        pixKeyType: clean(body.account.pixKeyType ?? p.account.pixKeyType, 20) || 'cnpj',
         validated: true
       };
     }
@@ -529,6 +547,7 @@ export function coletaAdminView(state, viewer, env = process.env, now = Date.now
   const paymentView = canManagePayments ? {
     environment: p.environment,
     pixEnabled: p.pixEnabled,
+    bankTransferEnabled: p.bankTransferEnabled !== false,
     creditCardEnabled: p.creditCardEnabled,
     maxInstallments: p.maxInstallments,
     autoConfirmPix: p.autoConfirmPix,

@@ -33,7 +33,7 @@
       ['prestacao', 'Prestação de Contas'],
       ['estornos', `Estornos (${(col.refunds || []).length})`],
       ['categorias', 'Categorias'],
-      ...(col.paymentConfig ? [['pagamentos', 'Config. Pagamentos (PIX/Cartão)']] : []),
+      ...(col.paymentConfig ? [['pagamentos', 'Config. Pagamentos (PIX/Conta)']] : []),
       ['log', 'Auditoria']
     ];
     for (const [id, label] of subs) {
@@ -161,22 +161,36 @@
       ])));
     } else if (subtab === 'pagamentos' && col.paymentConfig) {
       const pc = col.paymentConfig;
-      const form = el('form', '', 'adm-form');
+      const acc = pc.account || {};
+      const form = el('form', '', 'org-form adm-form');
       form.innerHTML = `
-        <h3>Conta Recebedora Oficial & Gateway (§21)</h3>
-        <div class="col-grid-2">
-          <label>Ambiente<select name="environment"><option value="sandbox" ${pc.environment === 'sandbox' ? 'selected' : ''}>Testes / Sandbox</option><option value="production" ${pc.environment === 'production' ? 'selected' : ''}>Produção</option></select></label>
-          <label>Parceiro financeiro<input name="partnerName" value="${pc.partnerName || ''}" required></label>
-          <label>Instituição financeira<input name="institution" value="${pc.account?.institution || ''}" required></label>
-          <label>Titular / Razão Social<input name="holderName" value="${pc.account?.holderName || ''}" required></label>
-          <label>CNPJ / CPF<input name="holderDoc" value="${pc.account?.holderDoc || ''}" required></label>
-          <label>Conta / Agência<input name="accountId" value="${pc.account?.accountId || ''}" required></label>
-          <label>Chave PIX oficial<input name="pixKey" value="${pc.account?.pixKey || ''}" required></label>
-          <label>Chave secreta Produção (mascarada)<input name="secretKeyProd" type="password" placeholder="${pc.credentials?.secretKeyProdMasked || 'Não configurada'}"></label>
+        <h3>Conta Recebedora Oficial & Formas de Recebimento — OPY Coleta (§21)</h3>
+        <p class="adm-muted">Alinhada à conta central do Etnias Pagamentos 2.0 (PIX CNPJ e Transferência Bancária / TED).</p>
+        <div class="org-form-grid">
+          <label class="org-field">Ambiente<select name="environment"><option value="production" ${pc.environment === 'production' ? 'selected' : ''}>Produção</option><option value="sandbox" ${pc.environment === 'sandbox' ? 'selected' : ''}>Testes / Sandbox</option></select></label>
+          <label class="org-field">Parceiro financeiro<input name="partnerName" value="${pc.partnerName || 'Etnias Pagamentos 2.0 (Central)'}" required></label>
+          <label class="org-field">Tipo da chave PIX<select name="pixKeyType">
+            <option value="cnpj" ${(acc.pixKeyType || 'cnpj') === 'cnpj' ? 'selected' : ''}>CNPJ</option>
+            <option value="email" ${acc.pixKeyType === 'email' ? 'selected' : ''}>E-mail</option>
+            <option value="phone" ${acc.pixKeyType === 'phone' ? 'selected' : ''}>Telefone</option>
+            <option value="evp" ${acc.pixKeyType === 'evp' ? 'selected' : ''}>Chave aleatória (EVP)</option>
+          </select></label>
+          <label class="org-field">Chave PIX oficial<input name="pixKey" value="${acc.pixKey || ''}" placeholder="62.583.352/0001-74" required></label>
+          <label class="org-field">Código do banco (COMPE)<input name="bankCode" value="${acc.bankCode || ''}" placeholder="0260" required></label>
+          <label class="org-field">Instituição financeira / Banco<input name="institution" value="${acc.institution || ''}" placeholder="Nu Pagamentos S.A. - Instituição de Pagamento" required></label>
+          <label class="org-field">Agência<input name="agency" value="${acc.agency || ''}" placeholder="0001" required></label>
+          <label class="org-field">Conta (com dígito)<input name="accountNumber" value="${acc.accountNumber || ''}" placeholder="800869156-0" required></label>
+          <label class="org-field">Tipo de conta<input name="accountType" value="${acc.accountType || 'Conta de Pagamento / Corrente'}"></label>
+          <label class="org-field">Titular / Razão Social<input name="holderName" value="${acc.holderName || ''}" placeholder="Etnias Tecnologia" required></label>
+          <label class="org-field">CNPJ / CPF<input name="holderDoc" value="${acc.holderDoc || ''}" placeholder="62.583.352/0001-74" required></label>
+          <label class="org-field">Chave secreta Produção (mascarada)<input name="secretKeyProd" type="password" placeholder="${pc.credentials?.secretKeyProdMasked || 'Opcional (Etnias Pagamentos 2.0)'}"></label>
         </div>
-        <label><input type="checkbox" name="pixEnabled" ${pc.pixEnabled ? 'checked' : ''}> PIX ativo</label>
-        <label><input type="checkbox" name="creditCardEnabled" ${pc.creditCardEnabled ? 'checked' : ''}> Cartão de crédito ativo</label>
-        <label><input type="checkbox" name="confirmChange" required> Confirmo a alteração dos dados financeiros oficiais (gera registro de auditoria)</label>
+        <div class="org-flags">
+          <label class="org-check"><input type="checkbox" name="pixEnabled" ${pc.pixEnabled ? 'checked' : ''}> <span>PIX ativo (CNPJ · QR Code)</span></label>
+          <label class="org-check"><input type="checkbox" name="bankTransferEnabled" ${pc.bankTransferEnabled !== false ? 'checked' : ''}> <span>Transferência bancária / Conta bancária ativa</span></label>
+          <label class="org-check"><input type="checkbox" name="creditCardEnabled" ${pc.creditCardEnabled ? 'checked' : ''}> <span>Cartão de crédito ativo</span></label>
+          <label class="org-check"><input type="checkbox" name="confirmChange" required> <span>Confirmo a alteração dos dados financeiros oficiais (gera registro de auditoria)</span></label>
+        </div>
         <div class="adm-row-acts">
           <button type="submit" class="opy-primary">Salvar configuração de pagamentos</button>
         </div>
@@ -193,18 +207,23 @@
           environment: form.environment.value,
           partnerName: form.partnerName.value,
           pixEnabled: !!form.pixEnabled.checked,
+          bankTransferEnabled: !!form.bankTransferEnabled.checked,
           creditCardEnabled: !!form.creditCardEnabled.checked,
           confirmChange: !!form.confirmChange.checked,
           account: {
+            bankCode: form.bankCode.value,
             institution: form.institution.value,
+            agency: form.agency.value,
+            accountNumber: form.accountNumber.value,
+            accountType: form.accountType.value,
             holderName: form.holderName.value,
             holderDoc: form.holderDoc.value,
-            accountId: form.accountId.value,
-            pixKey: form.pixKey.value
+            pixKey: form.pixKey.value,
+            pixKeyType: form.pixKeyType.value
           },
           credentials: form.secretKeyProd.value ? { secretKeyProd: form.secretKeyProd.value } : undefined
         });
-        toast('Configuração de pagamentos atualizada.');
+        toast('Configuração de pagamentos do OPY Coleta atualizada.');
       };
       wrap.append(form);
     } else if (subtab === 'log') {

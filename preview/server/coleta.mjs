@@ -261,6 +261,7 @@ export function coletaAction(state, me, body, upload = {}, now = Date.now()) {
     const cfg = ensureColetaConfig(state).payment;
     const method = body.method === 'transfer_manual' ? 'transfer_manual' : (body.method === 'cartao' ? 'cartao' : 'pix');
     if (method === 'pix' && !cfg.pixEnabled) fail(400, 'Pagamentos por PIX estão temporariamente desativados.');
+    if (method === 'transfer_manual' && cfg.bankTransferEnabled === false) fail(400, 'Pagamentos por transferência bancária estão temporariamente desativados.');
     if (method === 'cartao' && !cfg.creditCardEnabled) fail(400, 'Pagamentos por cartão de crédito estão temporariamente desativados.');
 
     const amount = Number(body.amount);

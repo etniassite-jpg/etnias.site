@@ -608,16 +608,13 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
           const stockRow = make('div', undefined, 'mk-quick-stock');
           const hasVars = Array.isArray(pr.variations) && pr.variations.length > 0;
           if (!hasVars) {
-            const lbl = make('span', 'Estoque:', 'mk-qs-lbl');
+            stockRow.append(make('span', 'Estoque:', 'mk-qs-lbl'));
             const minusB = button('−', async () => {
               if (ps.stock <= 0) return;
-              minusB.disabled = true;
-              try {
-                const res = await change({ action: 'market_product_stock', productId: pr.id, delta: -1 });
-                toast(res.product?.stock === 0 ? 'Estoque zerado — produto saiu da vitrine.' : `Estoque atualizado para ${res.product?.stock}.`);
-                await onReload();
-              } catch (err) { showError(err.message); minusB.disabled = false; }
-            });
+              const res = await change({ action: 'market_product_stock', productId: pr.id, delta: -1 });
+              toast(res.product?.stock === 0 ? 'Estoque zerado — produto saiu da vitrine.' : `Estoque atualizado para ${res.product?.stock}.`);
+              await onReload();
+            }, stockRow);
             minusB.className = 'mk-qs-btn'; minusB.title = 'Diminuir 1 unidade';
             const qtyInp = make('input', undefined, 'mk-qs-inp');
             qtyInp.type = 'number'; qtyInp.min = '0'; qtyInp.max = '99999'; qtyInp.value = String(ps.stock);
@@ -634,21 +631,17 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
             };
             qtyInp.onchange = saveQty;
             qtyInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveQty(); } };
+            stockRow.append(qtyInp);
             const plusB = button('+', async () => {
-              plusB.disabled = true;
-              try {
-                const res = await change({ action: 'market_product_stock', productId: pr.id, delta: 1 });
-                toast(ps.outOfStock && res.product?.inStorefront ? 'Estoque reposto — produto voltou para a vitrine!' : `Estoque atualizado para ${res.product?.stock}.`);
-                await onReload();
-              } catch (err) { showError(err.message); plusB.disabled = false; }
-            });
+              const res = await change({ action: 'market_product_stock', productId: pr.id, delta: 1 });
+              toast(ps.outOfStock && res.product?.inStorefront ? 'Estoque reposto — produto voltou para a vitrine!' : `Estoque atualizado para ${res.product?.stock}.`);
+              await onReload();
+            }, stockRow);
             plusB.className = 'mk-qs-btn'; plusB.title = 'Adicionar 1 unidade';
-            stockRow.append(lbl, minusB, qtyInp, plusB);
           } else {
-            const vSummary = make('small', `Estoque total: ${ps.stock} (${pr.variations.length} variações)`, 'mk-qs-vars');
-            const vAdj = button('Repor / Ajustar', () => openOwnerProductPreviewDialog(pg, pr, onReload, { focusStock: true }));
+            stockRow.append(make('small', `Estoque total: ${ps.stock} (${pr.variations.length} variações)`, 'mk-qs-vars'));
+            const vAdj = button('Repor / Ajustar', () => openOwnerProductPreviewDialog(pg, pr, onReload, { focusStock: true }), stockRow);
             vAdj.className = 'preview-secondary cx-mini-btn';
-            stockRow.append(vSummary, vAdj);
           }
           b.append(stockRow);
 
@@ -975,22 +968,19 @@ function openOwnerProductPreviewDialog(pg, pr, onReload, opts = {}) {
     row.append(make('span', label, 'mk-psr-lbl'));
     const inp = make('input', undefined, 'mk-qs-inp');
     inp.type = 'number'; inp.min = '0'; inp.max = '99999'; inp.value = String(curVal);
-    const minus = button('−', () => { inp.value = String(Math.max(0, (Number(inp.value) || 0) - 1)); });
+    const minus = button('−', () => { inp.value = String(Math.max(0, (Number(inp.value) || 0) - 1)); }, row);
     minus.className = 'mk-qs-btn';
-    const plus = button('+', () => { inp.value = String((Number(inp.value) || 0) + 1); });
+    row.append(inp);
+    const plus = button('+', () => { inp.value = String((Number(inp.value) || 0) + 1); }, row);
     plus.className = 'mk-qs-btn';
     const saveB = button('Salvar estoque', async () => {
       const nextVal = Math.max(0, Math.trunc(Number(inp.value) || 0));
-      saveB.disabled = true;
-      try {
-        const res = await change({ action: 'market_product_stock', productId: pr.id, ...(varId ? { variationId: varId } : {}), stock: nextVal });
-        toast(res.product?.stock === 0 ? 'Estoque zerado — produto saiu da vitrine.' : `Estoque atualizado (${res.product?.stock} total).`);
-        dlg.close();
-        await onReload();
-      } catch (err) { showError(err.message); saveB.disabled = false; }
-    });
+      const res = await change({ action: 'market_product_stock', productId: pr.id, ...(varId ? { variationId: varId } : {}), stock: nextVal });
+      toast(res.product?.stock === 0 ? 'Estoque zerado — produto saiu da vitrine.' : `Estoque atualizado (${res.product?.stock} total).`);
+      dlg.close();
+      await onReload();
+    }, row);
     saveB.className = 'opy-primary cx-mini-btn';
-    row.append(minus, inp, plus, saveB);
     return row;
   };
   if (variations.length) {

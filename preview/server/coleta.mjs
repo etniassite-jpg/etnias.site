@@ -259,9 +259,12 @@ export function coletaAction(state, me, body, upload = {}, now = Date.now()) {
     if (c.deadline && c.deadline < now) fail(400, 'O prazo desta campanha já encerrou.');
 
     const cfg = ensureColetaConfig(state).payment;
-    const method = body.method === 'transfer_manual' ? 'transfer_manual' : (body.method === 'cartao' ? 'cartao' : 'pix');
+    const method = body.method === 'transfer_manual'
+      ? 'transfer_manual'
+      : (body.method === 'international' ? 'international' : (body.method === 'cartao' ? 'cartao' : 'pix'));
     if (method === 'pix' && !cfg.pixEnabled) fail(400, 'Pagamentos por PIX estão temporariamente desativados.');
     if (method === 'transfer_manual' && cfg.bankTransferEnabled === false) fail(400, 'Pagamentos por transferência bancária estão temporariamente desativados.');
+    if (method === 'international' && cfg.internationalEnabled === false) fail(400, 'Doações internacionais estão temporariamente desativadas.');
     if (method === 'cartao' && !cfg.creditCardEnabled) fail(400, 'Pagamentos por cartão de crédito estão temporariamente desativados.');
 
     const amount = Number(body.amount);
@@ -294,7 +297,7 @@ export function coletaAction(state, me, body, upload = {}, now = Date.now()) {
       module: 'coleta',
       referenceId: contribId,
       amountCents: Math.round(amount * 100),
-      paymentMethod: method === 'transfer_manual' ? 'transfer_manual' : 'pix',
+      paymentMethod: method === 'transfer_manual' ? 'transfer_manual' : (method === 'international' ? 'international' : 'pix'),
       description: `Coleta · ${c.title}`,
       metadata: { campaignId: c.id, contribId, anonymous: !!body.anonymous },
       idempotencyKey: idemp || undefined,
@@ -316,7 +319,7 @@ export function coletaAction(state, me, body, upload = {}, now = Date.now()) {
       contributorName: me.name,
       anonymous: !!body.anonymous,
       message: clean(body.message || '', 280),
-      method: method === 'transfer_manual' ? 'transfer_manual' : 'pix',
+      method: method === 'transfer_manual' ? 'transfer_manual' : (method === 'international' ? 'international' : 'pix'),
       installments,
       amount: Number(amount.toFixed(2)),
       feeAmount,

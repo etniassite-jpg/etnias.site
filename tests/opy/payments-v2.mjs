@@ -288,9 +288,13 @@ test('Etnias Pagamentos 2.0: Fluxo completo, partidas dobradas, 4-olhos, concili
         bankAccount: '800869156-0',
         bankAccountType: 'Conta de Pagamento / Corrente',
         bankHolderName: 'Etnias Tecnologia',
-        methodsEnabled: { pix: true, transfer_manual: true }
+        intlPaypalUsdUrl: 'https://www.paypal.com/ncp/payment/RARJ5H8WYCB9W',
+        intlPaypalEurUrl: 'https://www.paypal.com/ncp/payment/XY5XWR8ZS986J',
+        intlPaypalBrlUrl: 'https://www.paypal.com/ncp/payment/72GZJ89MPCJT6',
+        methodsEnabled: { pix: true, transfer_manual: true, international: true }
       }
     });
+    assert.throws(() => savePaymentSettings({ baseDir: tmpDir, state, actor: admin1, body: { intlPaypalUsdUrl: 'javascript:alert(1)' } }), /URL inválida/i);
     const recv = publicReceivingMethodsView({ baseDir: tmpDir });
     assert.equal(recv.pix.configured, true);
     assert.equal(recv.pix.pixKey, '62583352000174', 'Chave Pix CNPJ deve ser normalizada para 14 dígitos puros no EMVCo');
@@ -301,6 +305,10 @@ test('Etnias Pagamentos 2.0: Fluxo completo, partidas dobradas, 4-olhos, concili
     assert.equal(recv.bankTransfer.bankCode, '0260');
     assert.equal(recv.bankTransfer.agency, '0001');
     assert.equal(recv.bankTransfer.account, '800869156-0');
+    assert.equal(recv.international.configured, true);
+    assert.equal(recv.international.paypalUsdUrl, 'https://www.paypal.com/ncp/payment/RARJ5H8WYCB9W');
+    assert.equal(recv.international.paypalEurUrl, 'https://www.paypal.com/ncp/payment/XY5XWR8ZS986J');
+    assert.equal(recv.international.paypalBrlUrl, 'https://www.paypal.com/ncp/payment/72GZJ89MPCJT6');
 
     const colRes = coletaAction(state, buyer, { action: 'coleta_contribute', campaignId: 'col-1', amount: 100, method: 'transfer_manual' });
     assert.equal(colRes.status, 'pendente');

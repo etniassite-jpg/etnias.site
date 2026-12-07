@@ -292,6 +292,28 @@ function formatPaymentRow(db, row, { includePix = false, includeReceipts = false
       holderDocument: receiverDocDisplay,
       instructions
     };
+    const paypalUsdUrl = getSetting(db, 'intl_paypal_usd_url', 'geral') || '';
+    const paypalEurUrl = getSetting(db, 'intl_paypal_eur_url', 'geral') || '';
+    const paypalBrlUrl = getSetting(db, 'intl_paypal_brl_url', 'geral') || '';
+    const stripeUrl = getSetting(db, 'intl_stripe_url', 'geral') || '';
+    const wiseUrl = getSetting(db, 'intl_wise_url', 'geral') || '';
+    const swiftBic = getSetting(db, 'intl_swift_bic', 'geral') || '';
+    const iban = getSetting(db, 'intl_iban', 'geral') || '';
+    const intlBankName = getSetting(db, 'intl_bank_name', 'geral') || '';
+    const intlInstructions = getSetting(db, 'intl_instructions', 'geral') || '';
+    out.international = {
+      enabled: methodsCfg.international !== false,
+      configured: !!(paypalUsdUrl || paypalEurUrl || paypalBrlUrl || stripeUrl || wiseUrl || (swiftBic && iban)),
+      paypalUsdUrl,
+      paypalEurUrl,
+      paypalBrlUrl,
+      stripeUrl,
+      wiseUrl,
+      swiftBic,
+      iban,
+      bankName: intlBankName,
+      instructions: intlInstructions
+    };
   }
   if (includeReceipts) {
     const receipts = db.prepare(`
@@ -369,10 +391,11 @@ export function createPayment({
   }
 
   // Regra de métodos ativos (§5.8)
-  let methodsCfg = { pix: true, transfer_manual: true };
-  try { methodsCfg = JSON.parse(getSetting(db, 'methods_enabled', 'geral') || '{}'); } catch {}
+  let methodsCfg = { pix: true, transfer_manual: true, international: true };
+  try { methodsCfg = { ...methodsCfg, ...JSON.parse(getSetting(db, 'methods_enabled', 'geral') || '{}') }; } catch {}
   if (method === 'pix' && methodsCfg.pix === false) fail(409, 'Pagamentos via Pix estão temporariamente desativados nas configurações.');
   if (method === 'transfer_manual' && methodsCfg.transfer_manual === false) fail(409, 'Pagamentos via transferência bancária estão temporariamente desativados nas configurações.');
+  if (method === 'international' && methodsCfg.international === false) fail(409, 'Pagamentos internacionais estão temporariamente desativados nas configurações.');
 
   // Regra comercial de comissão no momento da venda (§9 — nunca alterada retroativamente!)
   // Regra Etnias Entregas §7: o frete possui identificação separada dos produtos e das comissões.
@@ -1622,13 +1645,38 @@ export function savePaymentSettings({ baseDir, state, actor, body, ipAddress = '
     if (body.bankAccount !== undefined) setSetting(db, { settingName: 'bank_account', value: clean(String(body.bankAccount), 40), module: 'geral', updatedBy: actor.id, now });
     if (body.bankAccountType !== undefined) setSetting(db, { settingName: 'bank_account_type', value: clean(String(body.bankAccountType), 60), module: 'geral', updatedBy: actor.id, now });
     if (body.bankHolderName !== undefined) setSetting(db, { settingName: 'bank_holder_name', value: clean(String(body.bankHolderName), 100), module: 'geral', updatedBy: actor.id, now });
+    const cleanHttpsUrl = (raw, label) => {
+      const u = String(raw || '').trim();
+      if (!u) return '';
+      if (!/^https:\/\/[^\s<>"]{5,300}$/i.test(u)) fail(400, `URL inválida em ${label}. Informe um link HTTPS válido.`);
+      return u;
+    };
+    if (body.intlPaypalUsdUrl !== undefined) setSetting(db, { settingName: 'intl_paypal_usd_url', value: cleanHttpsUrl(body.intlPaypalUsdUrl, 'PayPal USD'), module: 'geral', updatedBy: actor.id, now });
+    if (body.intlPaypalEurUrl !== undefined) setSetting(db, { settingName: 'intl_paypal_eur_url', value: cleanHttpsUrl(body.intlPaypalEurUrl, 'PayPal EUR'), module: 'geral', updatedBy: actor.id, now });
+    if (body.intlPaypalBrlUrl !== undefined) setSetting(db, { settingName: 'intl_paypal_brl_url', value: cleanHttpsUrl(body.intlPaypalBrlUrl, 'PayPal BRL'), module: 'geral', updatedBy: actor.id, now });
+    if (body.intlStripeUrl !== undefined) setSetting(db, { settingName: 'intl_stripe_url', value: cleanHttpsUrl(body.intlStripeUrl, 'Stripe'), module: 'geral', updatedBy: actor.id, now });
+    if (body.intlWiseUrl !== undefined) setSetting(db, { settingName: 'intl_wise_url', value: cleanHttpsUrl(body.intlWiseUrl, 'Wise / Remessa'), module: 'geral', updatedBy: actor.id, now });
+    if (body.intlSwiftBic !== undefined) setSetting(db, { settingName: 'intl_swift_bic', value: clean(String(body.intlSwiftBic), 32).toUpperCase(), module: 'geral', updatedBy: actor.id, now });
+    if (body.intlIban !== undefined) setSetting(db, { settingName: 'intl_iban', value: clean(String(body.intlIban), 64).toUpperCase(), module: 'geral', updatedBy: actor.id, now });
+    if (body.intlBankName !== undefined) setSetting(db, { settingName: 'intl_bank_name', value: clean(String(body.intlBankName), 120), module: 'geral', updatedBy: actor.id, now });
+    if (body.intlInstructions !== undefined) setSetting(db, { settingName: 'intl_instructions', value: clean(String(body.intlInstructions), 600), module: 'geral', updatedBy: actor.id, now });
     if (body.displayInstructions !== undefined) setSetting(db, { settingName: 'display_instructions', value: clean(String(body.displayInstructions), 600), module: 'geral', updatedBy: actor.id, now });
     if (body.expirationHours !== undefined) {
       const h = Math.max(1, Math.min(720, Math.round(Number(body.expirationHours) || 48)));
       setSetting(db, { settingName: 'expiration_hours', value: String(h), module: 'geral', updatedBy: actor.id, now });
     }
     if (body.methodsEnabled && typeof body.methodsEnabled === 'object') {
-      setSetting(db, { settingName: 'methods_enabled', value: JSON.stringify({ pix: body.methodsEnabled.pix !== false, transfer_manual: body.methodsEnabled.transfer_manual !== false }), module: 'geral', updatedBy: actor.id, now });
+      setSetting(db, {
+        settingName: 'methods_enabled',
+        value: JSON.stringify({
+          pix: body.methodsEnabled.pix !== false,
+          transfer_manual: body.methodsEnabled.transfer_manual !== false,
+          international: body.methodsEnabled.international !== false
+        }),
+        module: 'geral',
+        updatedBy: actor.id,
+        now
+      });
     }
     if (body.notifyRules && typeof body.notifyRules === 'object') {
       setSetting(db, { settingName: 'notify_rules', value: JSON.stringify(body.notifyRules), module: 'geral', updatedBy: actor.id, now });
@@ -1996,7 +2044,31 @@ export function publicReceivingMethodsView({ baseDir }) {
       holderName: bankHolderName,
       holderDocument: receiverDocDisplay,
       instructions
-    }
+    },
+    international: (() => {
+      const paypalUsdUrl = getSetting(db, 'intl_paypal_usd_url', 'geral') || '';
+      const paypalEurUrl = getSetting(db, 'intl_paypal_eur_url', 'geral') || '';
+      const paypalBrlUrl = getSetting(db, 'intl_paypal_brl_url', 'geral') || '';
+      const stripeUrl = getSetting(db, 'intl_stripe_url', 'geral') || '';
+      const wiseUrl = getSetting(db, 'intl_wise_url', 'geral') || '';
+      const swiftBic = getSetting(db, 'intl_swift_bic', 'geral') || '';
+      const iban = getSetting(db, 'intl_iban', 'geral') || '';
+      const intlBankName = getSetting(db, 'intl_bank_name', 'geral') || '';
+      const intlInstructions = getSetting(db, 'intl_instructions', 'geral') || '';
+      return {
+        enabled: methodsCfg.international !== false,
+        configured: !!(paypalUsdUrl || paypalEurUrl || paypalBrlUrl || stripeUrl || wiseUrl || (swiftBic && iban)),
+        paypalUsdUrl,
+        paypalEurUrl,
+        paypalBrlUrl,
+        stripeUrl,
+        wiseUrl,
+        swiftBic,
+        iban,
+        bankName: intlBankName,
+        instructions: intlInstructions
+      };
+    })()
   };
 }
 

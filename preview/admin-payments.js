@@ -582,18 +582,33 @@ window.OpyAdminPaymentsView = function ({ data, el, btn, pill, table, fmtDate, a
     const fBankHolder = mkField('Favorecido / Titular da conta', 'bankHolderName', pay.settings.bank_holder_name || pay.settings.receiver_name || 'Etnias Tecnologia');
     bg.append(fBankCode.l, fBankName.l, fBankAgency.l, fBankAccount.l, fBankType.l, fBankHolder.l);
 
+    const intlHeading = el('h4', 'Recebimento Internacional (PayPal USD / EUR / BRL · Stripe · SWIFT / IBAN)', 'adm-subhead');
+    const ig = el('div', undefined, 'org-form-grid');
+    const fPpUsd = mkField('Link PayPal em Dólar (USD)', 'intlPaypalUsdUrl', pay.settings.intl_paypal_usd_url || '', 'url', 'https://www.paypal.com/ncp/payment/...');
+    const fPpEur = mkField('Link PayPal em Euro (EUR)', 'intlPaypalEurUrl', pay.settings.intl_paypal_eur_url || '', 'url', 'https://www.paypal.com/ncp/payment/...');
+    const fPpBrl = mkField('Link PayPal em Real (BRL)', 'intlPaypalBrlUrl', pay.settings.intl_paypal_brl_url || '', 'url', 'https://www.paypal.com/ncp/payment/...');
+    const fStripe = mkField('Link Stripe Internacional (opcional)', 'intlStripeUrl', pay.settings.intl_stripe_url || '', 'url', 'https://buy.stripe.com/...');
+    const fWise = mkField('Link Wise / Remessa Online (opcional)', 'intlWiseUrl', pay.settings.intl_wise_url || '', 'url', 'https://wise.com/...');
+    const fSwift = mkField('Código SWIFT / BIC (opcional)', 'intlSwiftBic', pay.settings.intl_swift_bic || '', 'text', 'Ex.: ...');
+    const fIban = mkField('IBAN (opcional)', 'intlIban', pay.settings.intl_iban || '', 'text', 'Ex.: BR...');
+    const fIntlBank = mkField('Banco / Intermediário Internacional (opcional)', 'intlBankName', pay.settings.intl_bank_name || '', 'text');
+    ig.append(fPpUsd.l, fPpEur.l, fPpBrl.l, fStripe.l, fWise.l, fSwift.l, fIban.l, fIntlBank.l);
+    const fIntlInst = mkField('Instruções internacionais (PT / EN)', 'intlInstructions', pay.settings.intl_instructions || '', 'textarea');
+
     const fInst = mkField('Instruções exibidas ao pagador na tela de pagamento', 'displayInstructions', pay.settings.display_instructions || '', 'textarea');
 
-    let methods = { pix: true, transfer_manual: true };
-    try { methods = JSON.parse(pay.settings.methods_enabled || '{}'); } catch {}
+    let methods = { pix: true, transfer_manual: true, international: true };
+    try { methods = { ...methods, ...JSON.parse(pay.settings.methods_enabled || '{}') }; } catch {}
     const mRow = el('div', undefined, 'org-flags');
     const ckPix = el('input'); ckPix.type = 'checkbox'; ckPix.checked = methods.pix !== false;
     const ckTr = el('input'); ckTr.type = 'checkbox'; ckTr.checked = methods.transfer_manual !== false;
+    const ckIntl = el('input'); ckIntl.type = 'checkbox'; ckIntl.checked = methods.international !== false;
     const lp1 = el('label', undefined, 'org-check'); lp1.append(ckPix, el('span', 'Pix central ativo'));
     const lp2 = el('label', undefined, 'org-check'); lp2.append(ckTr, el('span', 'Transferência bancária / Conta bancária ativa'));
-    mRow.append(lp1, lp2);
+    const lp3 = el('label', undefined, 'org-check'); lp3.append(ckIntl, el('span', 'Recebimento internacional ativo (PayPal USD/EUR/BRL)'));
+    mRow.append(lp1, lp2, lp3);
 
-    f.append(g, bankHeading, bg, fInst.l, mRow);
+    f.append(g, bankHeading, bg, intlHeading, ig, fIntlInst.l, fInst.l, mRow);
     if (pay.perms.settings) {
       const saveBtn = el('button', 'Salvar configurações financeiras', 'adm-btn is-primary'); saveBtn.type = 'submit';
       f.onsubmit = e => {
@@ -611,9 +626,18 @@ window.OpyAdminPaymentsView = function ({ data, el, btn, pill, table, fmtDate, a
           bankAccount: fBankAccount.i.value.trim(),
           bankAccountType: fBankType.i.value.trim(),
           bankHolderName: fBankHolder.i.value.trim(),
+          intlPaypalUsdUrl: fPpUsd.i.value.trim(),
+          intlPaypalEurUrl: fPpEur.i.value.trim(),
+          intlPaypalBrlUrl: fPpBrl.i.value.trim(),
+          intlStripeUrl: fStripe.i.value.trim(),
+          intlWiseUrl: fWise.i.value.trim(),
+          intlSwiftBic: fSwift.i.value.trim(),
+          intlIban: fIban.i.value.trim(),
+          intlBankName: fIntlBank.i.value.trim(),
+          intlInstructions: fIntlInst.i.value.trim(),
           expirationHours: Number(fExp.i.value) || 48,
           displayInstructions: fInst.i.value.trim(),
-          methodsEnabled: { pix: ckPix.checked, transfer_manual: ckTr.checked }
+          methodsEnabled: { pix: ckPix.checked, transfer_manual: ckTr.checked, international: ckIntl.checked }
         }, 'Configurações de Etnias Pagamentos salvas.');
       };
       f.append(saveBtn);

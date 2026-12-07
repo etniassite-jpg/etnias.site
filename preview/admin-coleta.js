@@ -33,7 +33,7 @@
       ['prestacao', 'Prestação de Contas'],
       ['estornos', `Estornos (${(col.refunds || []).length})`],
       ['categorias', 'Categorias'],
-      ...(col.paymentConfig ? [['pagamentos', 'Config. Pagamentos (PIX/Conta)']] : []),
+      ...(col.paymentConfig ? [['pagamentos', 'Config. Pagamentos (PIX/Conta/Intl)']] : []),
       ['log', 'Auditoria']
     ];
     for (const [id, label] of subs) {
@@ -162,10 +162,11 @@
     } else if (subtab === 'pagamentos' && col.paymentConfig) {
       const pc = col.paymentConfig;
       const acc = pc.account || {};
+      const intl = pc.international || {};
       const form = el('form', '', 'org-form');
       form.innerHTML = `
         <h3>Conta Recebedora Oficial & Formas de Recebimento — OPY Coleta (§21)</h3>
-        <p class="adm-muted">Alinhada à conta central do Etnias Pagamentos 2.0 (PIX CNPJ e Transferência Bancária / TED).</p>
+        <p class="adm-muted">Alinhada à conta central do Etnias Pagamentos 2.0 (PIX CNPJ, Conta Bancária e PayPal Internacional USD/EUR/BRL).</p>
         <div class="org-form-grid">
           <label class="org-field">Ambiente<select name="environment"><option value="production" ${pc.environment === 'production' ? 'selected' : ''}>Produção</option><option value="sandbox" ${pc.environment === 'sandbox' ? 'selected' : ''}>Testes / Sandbox</option></select></label>
           <label class="org-field">Parceiro financeiro<input name="partnerName" value="${pc.partnerName || 'Etnias Pagamentos 2.0 (Central)'}" required></label>
@@ -184,10 +185,15 @@
           <label class="org-field">Titular / Razão Social<input name="holderName" value="${acc.holderName || ''}" placeholder="Etnias Tecnologia" required></label>
           <label class="org-field">CNPJ / CPF<input name="holderDoc" value="${acc.holderDoc || ''}" placeholder="62.583.352/0001-74" required></label>
           <label class="org-field">Chave secreta Produção (mascarada)<input name="secretKeyProd" type="password" placeholder="${pc.credentials?.secretKeyProdMasked || 'Opcional (Etnias Pagamentos 2.0)'}"></label>
+          <label class="org-field">PayPal Internacional (USD)<input name="paypalUsdUrl" type="url" value="${intl.paypalUsdUrl || ''}" placeholder="https://www.paypal.com/ncp/payment/..."></label>
+          <label class="org-field">PayPal Internacional (EUR)<input name="paypalEurUrl" type="url" value="${intl.paypalEurUrl || ''}" placeholder="https://www.paypal.com/ncp/payment/..."></label>
+          <label class="org-field">PayPal (BRL)<input name="paypalBrlUrl" type="url" value="${intl.paypalBrlUrl || ''}" placeholder="https://www.paypal.com/ncp/payment/..."></label>
+          <label class="org-field">Stripe Internacional (opcional)<input name="stripeUrl" type="url" value="${intl.stripeUrl || ''}" placeholder="https://buy.stripe.com/..."></label>
         </div>
         <div class="org-flags">
           <label class="org-check"><input type="checkbox" name="pixEnabled" ${pc.pixEnabled ? 'checked' : ''}> <span>PIX ativo (CNPJ · QR Code)</span></label>
           <label class="org-check"><input type="checkbox" name="bankTransferEnabled" ${pc.bankTransferEnabled !== false ? 'checked' : ''}> <span>Transferência bancária / Conta bancária ativa</span></label>
+          <label class="org-check"><input type="checkbox" name="internationalEnabled" ${pc.internationalEnabled !== false ? 'checked' : ''}> <span>Doações internacionais ativas (PayPal USD/EUR/BRL)</span></label>
           <label class="org-check"><input type="checkbox" name="creditCardEnabled" ${pc.creditCardEnabled ? 'checked' : ''}> <span>Cartão de crédito ativo</span></label>
           <label class="org-check"><input type="checkbox" name="confirmChange" required> <span>Confirmo a alteração dos dados financeiros oficiais (gera registro de auditoria)</span></label>
         </div>
@@ -208,6 +214,7 @@
           partnerName: form.partnerName.value,
           pixEnabled: !!form.pixEnabled.checked,
           bankTransferEnabled: !!form.bankTransferEnabled.checked,
+          internationalEnabled: !!form.internationalEnabled.checked,
           creditCardEnabled: !!form.creditCardEnabled.checked,
           confirmChange: !!form.confirmChange.checked,
           account: {
@@ -220,6 +227,12 @@
             holderDoc: form.holderDoc.value,
             pixKey: form.pixKey.value,
             pixKeyType: form.pixKeyType.value
+          },
+          international: {
+            paypalUsdUrl: form.paypalUsdUrl.value,
+            paypalEurUrl: form.paypalEurUrl.value,
+            paypalBrlUrl: form.paypalBrlUrl.value,
+            stripeUrl: form.stripeUrl.value
           },
           credentials: form.secretKeyProd.value ? { secretKeyProd: form.secretKeyProd.value } : undefined
         });

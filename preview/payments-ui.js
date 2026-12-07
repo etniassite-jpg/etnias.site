@@ -40,7 +40,9 @@ async function openCheckout(paymentOrId, { onUpdated } = {}) {
   if (!payment) return;
 
   const dlg = el('dialog', undefined, 'opy-dialog pay-checkout-dlg');
-  let activeMethodTab = payment.paymentMethod === 'transfer_manual' && payment.bankTransfer?.configured ? 'bank' : 'pix';
+  let activeMethodTab = payment.paymentMethod === 'international' && payment.international?.configured
+    ? 'intl'
+    : (payment.paymentMethod === 'transfer_manual' && payment.bankTransfer?.configured ? 'bank' : 'pix');
   const copyText = async (btn, text, origLabel) => {
     try { await navigator.clipboard.writeText(text); btn.textContent = 'Copiado ✓'; setTimeout(() => { btn.textContent = origLabel; }, 2000); }
     catch {
@@ -53,7 +55,7 @@ async function openCheckout(paymentOrId, { onUpdated } = {}) {
     dlg.replaceChildren();
     const head = el('header', undefined, 'pay-dlg-head');
     const titleWrap = el('div');
-    titleWrap.append(el('h2', 'Etnias Pagamentos · Pix e Conta Bancária'), el('small', `${payment.moduleLabel || payment.module} · Código ${payment.transactionCode}`, 'pay-muted'));
+    titleWrap.append(el('h2', 'Etnias Pagamentos · Pix, Conta e Internacional'), el('small', `${payment.moduleLabel || payment.module} · Código ${payment.transactionCode}`, 'pay-muted'));
     const closeBtn = el('button', '✕', 'preview-secondary pay-dlg-close');
     closeBtn.type = 'button'; closeBtn.setAttribute('aria-label', 'Fechar'); closeBtn.onclick = () => dlg.close();
     head.append(titleWrap, closeBtn);
@@ -74,21 +76,33 @@ async function openCheckout(paymentOrId, { onUpdated } = {}) {
     dlg.append(summary);
 
     const canPay = ['pending', 'proof_submitted', 'under_review', 'rejected'].includes(payment.status);
-    if (canPay && (payment.pix || payment.bankTransfer)) {
+    if (canPay && (payment.pix || payment.bankTransfer || payment.international)) {
       const hasPix = payment.pix?.enabled !== false && payment.pix?.configured;
       const hasBank = payment.bankTransfer?.enabled !== false && payment.bankTransfer?.configured;
-      if (activeMethodTab === 'bank' && !hasBank && hasPix) activeMethodTab = 'pix';
-      if (activeMethodTab === 'pix' && !hasPix && hasBank) activeMethodTab = 'bank';
+      const hasIntl = payment.international?.enabled !== false && payment.international?.configured;
+      const availTabs = [...(hasPix ? ['pix'] : []), ...(hasBank ? ['bank'] : []), ...(hasIntl ? ['intl'] : [])];
+      if (availTabs.length && !availTabs.includes(activeMethodTab)) activeMethodTab = availTabs[0];
 
-      if (hasPix && hasBank) {
+      if (availTabs.length > 1) {
         const tabs = el('div', undefined, 'pay-method-tabs');
-        const tPix = el('button', 'PIX (CNPJ · QR Code)', 'pg-chip');
-        tPix.type = 'button'; tPix.setAttribute('aria-pressed', String(activeMethodTab === 'pix'));
-        tPix.onclick = () => { activeMethodTab = 'pix'; paint(); };
-        const tBank = el('button', 'Conta Bancária (TED / Transferência)', 'pg-chip');
-        tBank.type = 'button'; tBank.setAttribute('aria-pressed', String(activeMethodTab === 'bank'));
-        tBank.onclick = () => { activeMethodTab = 'bank'; paint(); };
-        tabs.append(tPix, tBank);
+        if (hasPix) {
+          const tPix = el('button', 'PIX (CNPJ · QR Code)', 'pg-chip');
+          tPix.type = 'button'; tPix.setAttribute('aria-pressed', String(activeMethodTab === 'pix'));
+          tPix.onclick = () => { activeMethodTab = 'pix'; paint(); };
+          tabs.append(tPix);
+        }
+        if (hasBank) {
+          const tBank = el('button', 'Conta Bancária (TED / Transferência)', 'pg-chip');
+          tBank.type = 'button'; tBank.setAttribute('aria-pressed', String(activeMethodTab === 'bank'));
+          tBank.onclick = () => { activeMethodTab = 'bank'; paint(); };
+          tabs.append(tBank);
+        }
+        if (hasIntl) {
+          const tIntl = el('button', 'Internacional · PayPal (USD / EUR)', 'pg-chip');
+          tIntl.type = 'button'; tIntl.setAttribute('aria-pressed', String(activeMethodTab === 'intl'));
+          tIntl.onclick = () => { activeMethodTab = 'intl'; paint(); };
+          tabs.append(tIntl);
+        }
         dlg.append(tabs);
       }
 
@@ -158,12 +172,40 @@ async function openCheckout(paymentOrId, { onUpdated } = {}) {
         bankBox.append(grid, cpBank);
         if (b.instructions) bankBox.append(el('small', b.instructions, 'pay-muted'));
         dlg.append(bankBox);
+      } else if (activeMethodTab === 'intl' && hasIntl) {
+        const it = payment.international;
+        const intlBox = el('section', undefined, 'pay-bank-box');
+        intlBox.append(
+          el('h3', 'Doação Internacional · International Donation (PayPal)'),
+          el('p', 'Escolha a moeda desejada para concluir no ambiente seguro do PayPal. Choose your currency to donate securely via PayPal:', 'pay-muted')
+        );
+        const btnRow = el('div', undefined, 'pay-intl-links');
+        const addExtBtn = (label, href, cls = 'opy-primary') => {
+          if (!href) return;
+          const a = el('a', label, cls + ' pay-intl-btn');
+          a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+          btnRow.append(a);
+        };
+        addExtBtn('PayPal · USD ($ Dólar)', it.paypalUsdUrl, 'opy-primary');
+        addExtBtn('PayPal · EUR (€ Euro)', it.paypalEurUrl, 'opy-primary');
+        addExtBtn('PayPal · BRL (R$ Real)', it.paypalBrlUrl, 'preview-secondary');
+        addExtBtn('Cartão Internacional · Stripe', it.stripeUrl, 'preview-secondary');
+        addExtBtn('Wise / Remessa Online', it.wiseUrl, 'preview-secondary');
+        intlBox.append(btnRow);
+        if (it.swiftBic && it.iban) {
+          const dl = el('dl', undefined, 'pay-bank-grid');
+          dl.append(el('dt', 'SWIFT / BIC'), el('dd', it.swiftBic), el('dt', 'IBAN'), el('dd', it.iban));
+          if (it.bankName) dl.append(el('dt', 'Banco'), el('dd', it.bankName));
+          intlBox.append(dl);
+        }
+        if (it.instructions) intlBox.append(el('small', it.instructions, 'pay-muted'));
+        dlg.append(intlBox);
       }
 
       // Envio de comprovante privado (§5.2, §6)
       const rcptBox = el('section', undefined, 'pay-receipt-box');
       rcptBox.append(
-        el('h3', 'Anexar comprovante (Pix ou Transferência)'),
+        el('h3', 'Anexar comprovante (Pix, Transferência ou PayPal)'),
         el('p', 'O comprovante fica em armazenamento privado. A confirmação final ocorre após a conferência do crédito no extrato bancário da Etnias Tecnologia.', 'pay-muted')
       );
       const fileInp = el('input');
@@ -312,7 +354,8 @@ async function renderReceivingMethodsCard(container, opts = {}) {
     const data = await payFetch('/api/community?view=payment_methods');
     const pix = data?.pix || {};
     const bank = data?.bankTransfer || {};
-    if (!pix.configured && !bank.configured) return;
+    const intl = data?.international || {};
+    if (!pix.configured && !bank.configured && !intl.configured) return;
 
     const copyBtn = (label, text, cls = 'preview-secondary cx-mini-btn') => {
       const b = el('button', label, cls);
@@ -331,7 +374,7 @@ async function renderReceivingMethodsCard(container, opts = {}) {
     const sec = el('section', undefined, 'pf-card pay-doar-card');
     sec.append(
       el('h2', opts.title || 'Formas oficiais de recebimento · Doações e Coleta'),
-      el('p', 'Você pode contribuir por PIX (CNPJ) ou por Transferência Bancária (TED/Depósito) diretamente para a conta oficial da Etnias Tecnologia.', 'pay-muted')
+      el('p', 'Você pode contribuir pelo Brasil via PIX (CNPJ) ou Conta Bancária, ou do exterior via PayPal Internacional (USD / EUR).', 'pay-muted')
     );
 
     const grid = el('div', undefined, 'pay-doar-grid');
@@ -378,6 +421,34 @@ async function renderReceivingMethodsCard(container, opts = {}) {
       bCard.append(dl, acts);
       grid.append(bCard);
     }
+
+    if (intl.enabled !== false && intl.configured) {
+      const iCard = el('article', undefined, 'pay-doar-box');
+      iCard.append(
+        el('h3', 'Doação Internacional · International (PayPal)'),
+        el('p', 'Apoie o Etnias de qualquer país com cartão internacional ou saldo PayPal em Dólar (USD), Euro (EUR) ou Real (BRL).')
+      );
+      const links = el('div', undefined, 'pay-intl-links');
+      const addLink = (label, href, cls = 'opy-primary') => {
+        if (!href) return;
+        const a = el('a', label, cls + ' pay-intl-btn');
+        a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        links.append(a);
+      };
+      addLink('Doar em USD ($ · PayPal)', intl.paypalUsdUrl, 'opy-primary');
+      addLink('Doar em EUR (€ · PayPal)', intl.paypalEurUrl, 'opy-primary');
+      addLink('Doar em BRL (R$ · PayPal)', intl.paypalBrlUrl, 'preview-secondary');
+      addLink('Cartão Internacional (Stripe)', intl.stripeUrl, 'preview-secondary');
+      addLink('Wise / Remessa Online', intl.wiseUrl, 'preview-secondary');
+      iCard.append(links);
+      if (intl.swiftBic && intl.iban) {
+        const dl = el('dl', undefined, 'pay-bank-grid');
+        dl.append(el('dt', 'SWIFT/BIC'), el('dd', intl.swiftBic), el('dt', 'IBAN'), el('dd', intl.iban));
+        if (intl.bankName) dl.append(el('dt', 'Banco'), el('dd', intl.bankName));
+        iCard.append(dl);
+      }
+      grid.append(iCard);
+    }
     sec.append(grid);
 
     if (opts.allowQuickDonate) {
@@ -390,6 +461,7 @@ async function renderReceivingMethodsCard(container, opts = {}) {
       const methSel = el('select');
       if (pix.enabled !== false && pix.configured) methSel.append(new Option('PIX (CNPJ · QR Code)', 'pix'));
       if (bank.enabled !== false && bank.configured) methSel.append(new Option('Conta Bancária (Transferência / TED)', 'transfer_manual'));
+      if (intl.enabled !== false && intl.configured) methSel.append(new Option('Internacional — PayPal (USD / EUR / BRL)', 'international'));
       const goBtn = el('button', 'Gerar cobrança e enviar comprovante', 'opy-primary');
       goBtn.type = 'submit';
       const msg = el('p', '', 'pay-status-msg');
@@ -432,7 +504,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const hdr = doarRoot.querySelector('.opy-module-header');
     if (hdr && hdr.nextSibling) doarRoot.insertBefore(slot, hdr.nextSibling);
     else doarRoot.prepend(slot);
-    renderReceivingMethodsCard(slot, { title: 'Doe agora · PIX (CNPJ) ou Conta Bancária', allowQuickDonate: true });
+    renderReceivingMethodsCard(slot, { title: 'Doe agora · PIX (CNPJ), Conta Bancária ou PayPal Internacional', allowQuickDonate: true });
   }
 });
 

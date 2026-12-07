@@ -52,6 +52,7 @@ const DEFAULT_PAYMENT_CONFIG = {
   environment: 'production',
   pixEnabled: true,
   bankTransferEnabled: true,
+  internationalEnabled: true,
   creditCardEnabled: false,
   maxInstallments: 6,
   autoConfirmPix: false,
@@ -76,6 +77,12 @@ const DEFAULT_PAYMENT_CONFIG = {
     pixKey: '62.583.352/0001-74',
     pixKeyType: 'cnpj',
     validated: true
+  },
+  international: {
+    paypalUsdUrl: 'https://www.paypal.com/ncp/payment/RARJ5H8WYCB9W',
+    paypalEurUrl: 'https://www.paypal.com/ncp/payment/XY5XWR8ZS986J',
+    paypalBrlUrl: 'https://www.paypal.com/ncp/payment/72GZJ89MPCJT6',
+    stripeUrl: ''
   },
   credentials: {
     publicKey: '',
@@ -418,6 +425,7 @@ export function coletaAdminAction(state, actor, body, env = process.env, now = D
     if (body.environment && ['sandbox', 'production'].includes(body.environment)) p.environment = body.environment;
     if (typeof body.pixEnabled === 'boolean') p.pixEnabled = body.pixEnabled;
     if (typeof body.bankTransferEnabled === 'boolean') p.bankTransferEnabled = body.bankTransferEnabled;
+    if (typeof body.internationalEnabled === 'boolean') p.internationalEnabled = body.internationalEnabled;
     if (typeof body.creditCardEnabled === 'boolean') p.creditCardEnabled = body.creditCardEnabled;
     if (typeof body.autoConfirmPix === 'boolean') p.autoConfirmPix = body.autoConfirmPix;
     if (body.maxInstallments !== undefined) p.maxInstallments = Math.min(12, Math.max(1, Number(body.maxInstallments) || 1));
@@ -445,6 +453,21 @@ export function coletaAdminAction(state, actor, body, env = process.env, now = D
         pixKey: clean(body.account.pixKey ?? p.account.pixKey, 120, true, 'chave PIX'),
         pixKeyType: clean(body.account.pixKeyType ?? p.account.pixKeyType, 20) || 'cnpj',
         validated: true
+      };
+    }
+
+    if (body.international && typeof body.international === 'object') {
+      const chkUrl = (v, lbl) => {
+        const s = String(v || '').trim();
+        if (!s) return '';
+        if (!/^https:\/\/[^\s<>"]{5,300}$/i.test(s)) fail(400, `URL HTTPS inválida em ${lbl}.`);
+        return s;
+      };
+      p.international = {
+        paypalUsdUrl: chkUrl(body.international.paypalUsdUrl ?? p.international?.paypalUsdUrl ?? '', 'PayPal USD'),
+        paypalEurUrl: chkUrl(body.international.paypalEurUrl ?? p.international?.paypalEurUrl ?? '', 'PayPal EUR'),
+        paypalBrlUrl: chkUrl(body.international.paypalBrlUrl ?? p.international?.paypalBrlUrl ?? '', 'PayPal BRL'),
+        stripeUrl: chkUrl(body.international.stripeUrl ?? p.international?.stripeUrl ?? '', 'Stripe')
       };
     }
 
@@ -548,6 +571,7 @@ export function coletaAdminView(state, viewer, env = process.env, now = Date.now
     environment: p.environment,
     pixEnabled: p.pixEnabled,
     bankTransferEnabled: p.bankTransferEnabled !== false,
+    internationalEnabled: p.internationalEnabled !== false,
     creditCardEnabled: p.creditCardEnabled,
     maxInstallments: p.maxInstallments,
     autoConfirmPix: p.autoConfirmPix,
@@ -561,6 +585,7 @@ export function coletaAdminView(state, viewer, env = process.env, now = Date.now
     connectionStatus: p.connectionStatus,
     lastSyncAt: p.lastSyncAt,
     account: p.account,
+    international: p.international || { paypalUsdUrl: '', paypalEurUrl: '', paypalBrlUrl: '', stripeUrl: '' },
     credentials: {
       publicKey: p.credentials.publicKey || '',
       secretKeyTestMasked: maskSecret(p.credentials.secretKeyTestEnc, env),

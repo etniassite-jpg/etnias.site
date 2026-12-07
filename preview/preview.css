@@ -4820,3 +4820,5 @@ body.opy-enabled #conexao-app .cx-radius-presets .cx-rad-chip{
 .pay-quick-donate-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pay-quick-donate-row input,.pay-quick-donate-row select{min-height:38px;padding:6px 10px;border:1px solid var(--color-border-strong);border-radius:8px;background:var(--color-surface);color:var(--color-text-primary);font:inherit}
 .pay-quick-donate-row input{width:130px}
+.pay-intl-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.pay-intl-btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;padding:9px 14px;border-radius:10px;font-weight:700;font-size:13.5px}

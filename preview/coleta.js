@@ -247,6 +247,7 @@
           <label>Forma de pagamento *<select name="method" required>
             ${payInfo.pixEnabled ? '<option value="pix">PIX (CNPJ · QR Code / Copia e Cola)</option>' : ''}
             <option value="transfer_manual">Transferência bancária / TED (Conta bancária)</option>
+            <option value="international">Internacional — PayPal (USD / EUR / BRL)</option>
             ${payInfo.creditCardEnabled ? '<option value="cartao">Cartão de crédito</option>' : ''}
           </select></label>
         </div>
@@ -358,7 +359,7 @@
 
       const acts = el('div', '', 'col-detail-actions');
       if (c.status === 'aprovada') {
-        const cb = el('button', 'Contribuir agora (PIX / Conta bancária)', 'opy-primary');
+        const cb = el('button', 'Contribuir agora (PIX / Conta / Internacional)', 'opy-primary');
         cb.type = 'button';
         cb.onclick = () => openContributeModal(c, d.paymentInfo, () => renderDetail(root, id));
         acts.append(cb);

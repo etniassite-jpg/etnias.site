@@ -718,12 +718,13 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
         const productSubtotalCents = group.items.reduce((s, l) => s + l.lineCents, 0);
         const pg = group.pageId ? (state.pages || []).find(p => p.id === group.pageId) : null;
 
-        // Identifica e valida cotações selecionadas para este vendedor/loja (pode haver >1 origem logística!)
+        // Identifica e valida cotações selecionadas para esta loja específica (sellerId + pageId, evitando cruzar 2 lojas do mesmo dono!)
+        const groupPrefix = `${group.sellerId}::${group.pageId || ''}::`;
         const matchedQuoteIds = selEntries
-          .filter(([k]) => !k || k.startsWith(`${group.sellerId}::`))
+          .filter(([k]) => !k || k.startsWith(groupPrefix))
           .map(([, qid]) => qid);
         const validQuotes = matchedQuoteIds.length
-          ? validateSelectedQuotesForOrder({ baseDir, sellerId: group.sellerId, destinationCep: buyerInfo.cep, selectedQuotes: matchedQuoteIds, now })
+          ? validateSelectedQuotesForOrder({ baseDir, sellerId: group.sellerId, pageId: group.pageId, destinationCep: buyerInfo.cep, selectedQuotes: matchedQuoteIds, now })
           : [];
         const freightCents = validQuotes.reduce((s, q) => s + Number(q.price_cents || 0), 0);
         const totalCents = productSubtotalCents + freightCents;

@@ -1770,7 +1770,7 @@ export async function quoteCartShipments({ baseDir, state, items = [], destinati
 }
 
 // --- 5. Validação de Cotações e Criação de Envios no Checkout do Mercado (§6, §7) ---
-export function validateSelectedQuotesForOrder({ baseDir, sellerId, destinationCep, selectedQuotes = [], now = Date.now() }) {
+export function validateSelectedQuotesForOrder({ baseDir, sellerId, pageId = '', destinationCep, selectedQuotes = [], now = Date.now() }) {
   const destCep = cleanCep(destinationCep, true);
   const { db } = getShippingDb(baseDir);
   const out = [];
@@ -1780,6 +1780,7 @@ export function validateSelectedQuotesForOrder({ baseDir, sellerId, destinationC
     const row = db.prepare('SELECT * FROM shipping_quotes WHERE id = ?').get(qid);
     if (!row) fail(400, 'Cotação de frete não encontrada. Calcule o frete novamente antes de finalizar.');
     if (row.seller_id !== String(sellerId)) fail(400, 'Cotação de frete não corresponde ao vendedor deste pedido.');
+    if (pageId && row.page_id && row.page_id !== String(pageId)) fail(400, 'Cotação de frete não corresponde à loja deste pedido.');
     if (row.destination_postal_code !== destCep) fail(400, 'O CEP de entrega foi alterado. Recalcule o frete antes de finalizar.');
     if (row.expires_at < now) fail(409, 'A cotação de frete expirou. Calcule o frete novamente.');
     out.push(row);

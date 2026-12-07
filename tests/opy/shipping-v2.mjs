@@ -177,8 +177,8 @@ const buyerAcc = { id: 'buy-1', username: 'comprador', name: 'Aline Compradora',
 const state = {
   accounts: [adminAcc, sellerPaAcc, sellerSpAcc, buyerAcc],
   pages: [
-    { id: 'pg-pa', name: 'Atelier Belém', ownerId: 'sel-pa', shopEnabled: true, status: 'publicada', store: { commercialStatus: 'aprovada' } },
-    { id: 'pg-sp', name: 'Galeria SP', ownerId: 'sel-sp', shopEnabled: true, status: 'publicada', store: { commercialStatus: 'aprovada' } }
+    { id: 'pg-pa', name: 'Atelier Belém', ownerId: 'sel-pa', shopEnabled: true, status: 'aprovada', store: { commercialStatus: 'aprovada' } },
+    { id: 'pg-sp', name: 'Galeria SP', ownerId: 'sel-sp', shopEnabled: true, status: 'aprovada', store: { commercialStatus: 'aprovada' } }
   ],
   market: [
     { id: 'prod-a', sellerId: 'sel-pa', pageId: 'pg-pa', title: 'Cesto Arumã PA', description: 'Trançado', category: 'Artesanato', price: 'R$ 100,00', priceCents: 10000, stock: 10, photos: [{ id: 'f1' }] },

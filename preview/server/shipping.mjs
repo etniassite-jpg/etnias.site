@@ -61,7 +61,8 @@ export const shippingUserActions = [
   'shipping_seller_token_refresh',
   'shipping_seller_disconnect',
   'shipping_seller_sync_info',
-  'shipping_seller_status'
+  'shipping_seller_status',
+  'shipping_store_preferences_save'
 ];
 
 export const shippingAdminActions = [
@@ -384,13 +385,177 @@ function sanitizeSellerIntegrationRow(row, appSettings = null, fallbackSellerId 
   };
 }
 
-export function getSellerIntegrationSummary({ baseDir, sellerId, environment = '' }) {
+function findSellerIntegrationRow(db, { sellerId, pageId = '', environment }) {
+  const sid = String(sellerId || '').trim();
+  const pid = String(pageId || '').trim();
+  if (!sid) return null;
+  if (pid) {
+    const exact = db.prepare('SELECT * FROM shipping_seller_integrations WHERE seller_id = ? AND page_id = ? AND environment = ?')
+      .get(sid, pid, environment);
+    if (exact) return exact;
+    // Compatibilidade com migração legada a nível de vendedor (page_id = '') sem cruzar para outra loja específica
+    return db.prepare("SELECT * FROM shipping_seller_integrations WHERE seller_id = ? AND page_id = '' AND environment = ?")
+      .get(sid, environment) || null;
+  }
+  return db.prepare('SELECT * FROM shipping_seller_integrations WHERE seller_id = ? AND environment = ? ORDER BY CASE WHEN page_id = \'\' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1')
+    .get(sid, environment) || null;
+}
+
+export function getSellerIntegrationSummary({ baseDir, sellerId, pageId = '', environment = '' }) {
   const { db } = getShippingDb(baseDir);
   const appSettings = loadSettingsRow(db);
   const targetEnv = environment || appSettings.environment;
-  const row = db.prepare('SELECT * FROM shipping_seller_integrations WHERE seller_id = ? AND environment = ?')
-    .get(String(sellerId || ''), targetEnv);
+  const row = findSellerIntegrationRow(db, { sellerId, pageId, environment: targetEnv });
   return sanitizeSellerIntegrationRow(row, appSettings, sellerId);
+}
+
+// --- 1C. Preferências Individuais de Envio por Loja (§4) ---
+export function getStoreShippingPreferences({ baseDir, pageId = '', sellerId = '' }) {
+  const pid = String(pageId || '').trim();
+  const defaults = {
+    pageId: pid,
+    sellerId: String(sellerId || ''),
+    extraHandlingDays: 0,
+    disabledServiceIds: [],
+    useInsurance: true,
+    useReceipt: false,
+    useOwnHand: false,
+    nonCommercial: true,
+    updatedAt: null
+  };
+  if (!pid) return defaults;
+  const { db } = getShippingDb(baseDir);
+  const row = db.prepare('SELECT * FROM shipping_store_preferences WHERE page_id = ?').get(pid);
+  if (!row) return defaults;
+  let disabled = [];
+  try {
+    const parsed = JSON.parse(row.disabled_services_json || '[]');
+    if (Array.isArray(parsed)) disabled = parsed.map(String);
+  } catch {}
+  return {
+    pageId: row.page_id,
+    sellerId: row.seller_id || String(sellerId || ''),
+    extraHandlingDays: Math.max(0, Math.min(30, Number(row.extra_handling_days || 0))),
+    disabledServiceIds: disabled,
+    useInsurance: row.use_insurance !== 0,
+    useReceipt: !!row.use_receipt,
+    useOwnHand: !!row.use_own_hand,
+    nonCommercial: row.non_commercial !== 0,
+    updatedAt: row.updated_at || null
+  };
+}
+
+export function saveStoreShippingPreferences({ baseDir, state, account, body, env = process.env, now = Date.now() }) {
+  const { sellerId, pageId } = resolveSellerOwnerId(state, account, body.pageId || '', env);
+  if (!pageId) fail(400, 'Informe a loja (pageId) para salvar preferências de envio.');
+  const extraHandlingDays = Math.max(0, Math.min(30, Math.trunc(Number(body.extraHandlingDays || 0))));
+  const disabledServiceIds = Array.isArray(body.disabledServiceIds)
+    ? [...new Set(body.disabledServiceIds.map(x => String(x || '').trim()).filter(Boolean))].slice(0, 60)
+    : [];
+  const useInsurance = body.useInsurance !== false ? 1 : 0;
+  const useReceipt = body.useReceipt ? 1 : 0;
+  const useOwnHand = body.useOwnHand ? 1 : 0;
+  const nonCommercial = body.nonCommercial !== false ? 1 : 0;
+
+  const { db } = getShippingDb(baseDir);
+  withShippingTx(db, () => {
+    db.prepare(`
+      INSERT INTO shipping_store_preferences (
+        page_id, seller_id, extra_handling_days, disabled_services_json,
+        use_insurance, use_receipt, use_own_hand, non_commercial, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(page_id) DO UPDATE SET
+        seller_id = excluded.seller_id,
+        extra_handling_days = excluded.extra_handling_days,
+        disabled_services_json = excluded.disabled_services_json,
+        use_insurance = excluded.use_insurance,
+        use_receipt = excluded.use_receipt,
+        use_own_hand = excluded.use_own_hand,
+        non_commercial = excluded.non_commercial,
+        updated_at = excluded.updated_at
+    `).run(pageId, sellerId, extraHandlingDays, JSON.stringify(disabledServiceIds), useInsurance, useReceipt, useOwnHand, nonCommercial, now);
+    writeShippingAudit(db, {
+      actorId: account.id,
+      action: 'shipping.store_preferences_saved',
+      entityType: 'shipping_store_preferences',
+      entityId: pageId,
+      detail: { extraHandlingDays, disabledCount: disabledServiceIds.length, useInsurance: !!useInsurance, useReceipt: !!useReceipt, useOwnHand: !!useOwnHand, nonCommercial: !!nonCommercial }
+    }, now);
+  });
+  return { preferences: getStoreShippingPreferences({ baseDir, pageId, sellerId }) };
+}
+
+// --- 1D. Visão Administrativa Consolidada de Logística por Loja (§8: Administração → Mercado → Lojas → Logística) ---
+export function buildAdminStoreLogisticsSummary({ baseDir, state }) {
+  const { db } = getShippingDb(baseDir);
+  const appSettings = loadSettingsRow(db);
+  const targetEnv = appSettings.environment;
+  const accById = new Map((state?.accounts || []).map(a => [a.id, a]));
+  const allShopPages = (state?.pages || []).filter(p => p.shopEnabled);
+  const allOrders = db.prepare('SELECT id, page_id, seller_id, status FROM shipping_orders').all();
+  const addrCounts = db.prepare('SELECT page_id, seller_id, COUNT(*) AS c FROM shipping_seller_addresses WHERE active = 1 GROUP BY page_id, seller_id').all();
+
+  const stores = allShopPages.map(pg => {
+    const owner = accById.get(pg.ownerId);
+    const pageStatus = pg.status || 'aprovada';
+    const pageApproved = pageStatus === 'aprovada' && !pg.blocked && !pg.suspended;
+    const commercialStatus = pg.store?.commercialStatus || 'nao_solicitada';
+    const commercialApproved = commercialStatus === 'aprovada';
+    const enabledForSale = pageApproved && commercialApproved;
+    const integration = getSellerIntegrationSummary({ baseDir, sellerId: pg.ownerId, pageId: pg.id, environment: targetEnv });
+    const prefs = getStoreShippingPreferences({ baseDir, pageId: pg.id, sellerId: pg.ownerId });
+    const storeOrders = allOrders.filter(o => o.page_id === pg.id || (!o.page_id && o.seller_id === pg.ownerId));
+    const pendingCount = storeOrders.filter(o => ['aguardando_preparacao', 'aguardando_etiqueta', 'etiqueta_gerada', 'aguardando_postagem'].includes(o.status)).length;
+    const inTransitCount = storeOrders.filter(o => ['postado', 'em_transito', 'saiu_para_entrega', 'tentativa_de_entrega'].includes(o.status)).length;
+    const deliveredCount = storeOrders.filter(o => o.status === 'entregue').length;
+    const problemCount = storeOrders.filter(o => ['problema_no_envio', 'devolucao'].includes(o.status)).length;
+    const addressesCount = addrCounts
+      .filter(a => a.page_id === pg.id || (!a.page_id && a.seller_id === pg.ownerId))
+      .reduce((s, a) => s + Number(a.c || 0), 0);
+    const productsCount = (state?.market || []).filter(m => m.pageId === pg.id && !m.suspended).length;
+
+    return {
+      pageId: pg.id,
+      storeName: pg.name,
+      sellerId: pg.ownerId,
+      sellerName: owner?.name || 'Responsável',
+      sellerUsername: owner?.username || '',
+      pageStatus,
+      pageApproved,
+      commercialStatus,
+      commercialApproved,
+      enabledForSale,
+      melhorEnvioStatus: integration.status,
+      melhorEnvioConnected: integration.connected,
+      melhorEnvioAccount: [integration.providerUserName, integration.providerUserEmail].filter(Boolean).join(' · '),
+      melhorEnvioConnectedAt: integration.connectedAt,
+      melhorEnvioExpiresAt: integration.expiresAt,
+      melhorEnvioLastError: integration.lastError || '',
+      extraHandlingDays: prefs.extraHandlingDays,
+      addressesCount,
+      productsCount,
+      ordersTotal: storeOrders.length,
+      pendingCount,
+      inTransitCount,
+      deliveredCount,
+      problemCount
+    };
+  });
+
+  const kpis = {
+    storesTotal: stores.length,
+    storesApproved: stores.filter(s => s.pageApproved).length,
+    storesEnabledForSale: stores.filter(s => s.enabledForSale).length,
+    storesConnected: stores.filter(s => s.melhorEnvioConnected).length,
+    storesWithoutIntegration: stores.filter(s => s.melhorEnvioStatus === 'disconnected').length,
+    storesWithError: stores.filter(s => ['error', 'token_expired'].includes(s.melhorEnvioStatus)).length,
+    pendingShipment: allOrders.filter(o => ['aguardando_preparacao', 'aguardando_etiqueta', 'etiqueta_gerada', 'aguardando_postagem'].includes(o.status)).length,
+    inTransit: allOrders.filter(o => ['postado', 'em_transito', 'saiu_para_entrega', 'tentativa_de_entrega'].includes(o.status)).length,
+    delivered: allOrders.filter(o => o.status === 'entregue').length,
+    problems: allOrders.filter(o => ['problema_no_envio', 'devolucao'].includes(o.status)).length
+  };
+
+  return { environment: targetEnv, kpis, stores };
 }
 
 export function listAllSellerIntegrations({ baseDir, state }) {
@@ -521,8 +686,8 @@ export async function completeOAuthCallback({ baseDir, code, stateParam, actorId
       });
       const encAccess = encryptSensitive(tokens.accessToken);
       const encRefresh = tokens.refreshToken ? encryptSensitive(tokens.refreshToken) : '';
-      const existing = db.prepare('SELECT * FROM shipping_seller_integrations WHERE seller_id = ? AND environment = ?')
-        .get(targetSellerId, targetEnv);
+      const existing = db.prepare('SELECT * FROM shipping_seller_integrations WHERE seller_id = ? AND page_id = ? AND environment = ?')
+        .get(targetSellerId, targetPageId, targetEnv);
       const integrationId = existing?.id || randomUUID();
       const carriersJson = carriers ? JSON.stringify(carriers) : (existing?.available_carriers_json || '[]');
       const pUserId = profile?.id || existing?.provider_user_id || '';
@@ -534,15 +699,14 @@ export async function completeOAuthCallback({ baseDir, code, stateParam, actorId
         if (existing) {
           db.prepare(`
             UPDATE shipping_seller_integrations
-            SET page_id = COALESCE(NULLIF(?, ''), page_id),
-                encrypted_access_token = ?, encrypted_refresh_token = ?,
+            SET encrypted_access_token = ?, encrypted_refresh_token = ?,
                 expires_at = ?, refresh_expires_at = ?, status = 'connected',
                 provider_user_id = ?, provider_user_name = ?, provider_user_email = ?,
                 available_carriers_json = ?, connected_at = COALESCE(connected_at, ?),
                 last_error = '', last_sync_at = ?, updated_at = ?
             WHERE id = ?
           `).run(
-            targetPageId, encAccess, encRefresh,
+            encAccess, encRefresh,
             tokens.expiresAt, tokens.refreshExpiresAt,
             pUserId, pUserName, pUserEmail,
             carriersJson, now, now, now, existing.id
@@ -566,8 +730,8 @@ export async function completeOAuthCallback({ baseDir, code, stateParam, actorId
           actorId: effectiveActorId,
           action: 'shipping.seller_oauth_connected',
           entityType: 'shipping_seller_integration',
-          entityId: targetSellerId,
-          detail: { pageId: targetPageId, environment: targetEnv, expiresAt: tokens.expiresAt, hasProfile: !!pUserId }
+          entityId: targetPageId || targetSellerId,
+          detail: { sellerId: targetSellerId, pageId: targetPageId, environment: targetEnv, expiresAt: tokens.expiresAt, hasProfile: !!pUserId }
         }, now);
       });
 
@@ -576,7 +740,7 @@ export async function completeOAuthCallback({ baseDir, code, stateParam, actorId
         scopeType: 'seller',
         sellerId: targetSellerId,
         pageId: targetPageId,
-        integration: getSellerIntegrationSummary({ baseDir, sellerId: targetSellerId, environment: targetEnv }),
+        integration: getSellerIntegrationSummary({ baseDir, sellerId: targetSellerId, pageId: targetPageId, environment: targetEnv }),
         redirectTo
       };
     }
@@ -640,19 +804,18 @@ export async function completeOAuthCallback({ baseDir, code, stateParam, actorId
   }
 }
 
-// Regra crítica §6: obtém e renova EXCLUSIVAMENTE o token do vendedor proprietário da loja.
+// Regra crítica §6: obtém e renova EXCLUSIVAMENTE o token da loja/vendedor proprietário.
 // NUNCA utiliza automaticamente o token central da Etnias como substituto!
-export async function ensureSellerAccessToken({ baseDir, sellerId, forceRefresh = false, actorId = 'system', fetchImpl, now = Date.now() }) {
+export async function ensureSellerAccessToken({ baseDir, sellerId, pageId = '', forceRefresh = false, actorId = 'system', fetchImpl, now = Date.now() }) {
   if (!sellerId) fail(409, 'Vendedor responsável pela loja não identificado para operação no Melhor Envio.');
   const { db } = getShippingDb(baseDir);
   const appRow = loadSettingsRow(db);
   const appCreds = decodeCredentials(appRow);
   const targetEnv = appRow.environment;
-  const intRow = db.prepare('SELECT * FROM shipping_seller_integrations WHERE seller_id = ? AND environment = ?')
-    .get(String(sellerId), targetEnv);
+  const intRow = findSellerIntegrationRow(db, { sellerId, pageId, environment: targetEnv });
 
   if (!intRow || !intRow.encrypted_access_token || intRow.status === 'disconnected') {
-    fail(409, 'Esta loja ainda não conectou sua própria conta Melhor Envio. O vendedor deve conectar em Minha Loja → Configurações → Entregas → Melhor Envio.');
+    fail(409, 'Esta loja ainda não conectou sua própria conta Melhor Envio. O vendedor deve conectar em Minha Loja → Entregas → Melhor Envio.');
   }
 
   const accessToken = decryptSensitive(intRow.encrypted_access_token);
@@ -744,44 +907,68 @@ export async function ensureSellerAccessToken({ baseDir, sellerId, forceRefresh 
 
 export function disconnectSellerIntegration({ baseDir, state, actor, targetSellerId = '', pageId = '', isAdmin = false, env = process.env, now = Date.now() }) {
   let sellerId = '';
+  let resolvedPageId = String(pageId || '').trim();
   if (isAdmin) {
     checkAdminPerm(state, actor, 'shipping_settings', env);
     sellerId = String(targetSellerId || '').trim();
-    if (!sellerId) fail(400, 'Informe o vendedor (sellerId) a desconectar.');
+    if (!sellerId && resolvedPageId) {
+      const pg = (state?.pages || []).find(p => p.id === resolvedPageId);
+      if (pg?.ownerId) sellerId = String(pg.ownerId);
+    }
+    if (!sellerId) fail(400, 'Informe o vendedor (sellerId) ou loja (pageId) a desconectar.');
   } else {
-    sellerId = resolveSellerOwnerId(state, actor, pageId, env).sellerId;
+    const res = resolveSellerOwnerId(state, actor, resolvedPageId, env);
+    sellerId = res.sellerId;
+    resolvedPageId = res.pageId;
   }
   const { db } = getShippingDb(baseDir);
   const appRow = loadSettingsRow(db);
-  const existing = db.prepare('SELECT * FROM shipping_seller_integrations WHERE seller_id = ? AND environment = ?')
-    .get(sellerId, appRow.environment);
+  const existing = findSellerIntegrationRow(db, { sellerId, pageId: resolvedPageId, environment: appRow.environment });
 
   withShippingTx(db, () => {
-    db.prepare('DELETE FROM shipping_oauth_states WHERE scope_type = ? AND seller_id = ?').run('seller', sellerId);
+    if (resolvedPageId) {
+      db.prepare('DELETE FROM shipping_oauth_states WHERE scope_type = ? AND seller_id = ? AND page_id = ?').run('seller', sellerId, resolvedPageId);
+    } else {
+      db.prepare('DELETE FROM shipping_oauth_states WHERE scope_type = ? AND seller_id = ?').run('seller', sellerId);
+    }
     if (existing) {
-      db.prepare(`
-        UPDATE shipping_seller_integrations
-        SET encrypted_access_token = '', encrypted_refresh_token = '',
+      // Se existe apenas um registro legado (page_id='') e o vendedor desconectou uma loja específica, cria marcador disconnected para essa loja se for outra loja, ou limpa o existente
+      if (resolvedPageId && !existing.page_id) {
+        db.prepare(`
+          INSERT INTO shipping_seller_integrations (
+            id, seller_id, page_id, provider, environment,
+            encrypted_access_token, encrypted_refresh_token, status, created_at, updated_at
+          ) VALUES (?, ?, ?, 'melhor_envio', ?, '', '', 'disconnected', ?, ?)
+          ON CONFLICT(seller_id, page_id, environment) DO UPDATE SET
+            encrypted_access_token = '', encrypted_refresh_token = '',
             expires_at = NULL, refresh_expires_at = NULL,
-            status = 'disconnected', last_error = '', updated_at = ?
-        WHERE id = ?
-      `).run(now, existing.id);
+            status = 'disconnected', last_error = '', updated_at = excluded.updated_at
+        `).run(randomUUID(), sellerId, resolvedPageId, appRow.environment, now, now);
+      } else {
+        db.prepare(`
+          UPDATE shipping_seller_integrations
+          SET encrypted_access_token = '', encrypted_refresh_token = '',
+              expires_at = NULL, refresh_expires_at = NULL,
+              status = 'disconnected', last_error = '', updated_at = ?
+          WHERE id = ?
+        `).run(now, existing.id);
+      }
     }
     writeShippingAudit(db, {
       actorId: actor.id,
       action: isAdmin ? 'shipping.admin_seller_disconnected' : 'shipping.seller_oauth_disconnected',
       entityType: 'shipping_seller_integration',
-      entityId: sellerId,
-      detail: { environment: appRow.environment }
+      entityId: resolvedPageId || sellerId,
+      detail: { sellerId, pageId: resolvedPageId, environment: appRow.environment }
     }, now);
   });
 
-  return { integration: getSellerIntegrationSummary({ baseDir, sellerId, environment: appRow.environment }) };
+  return { integration: getSellerIntegrationSummary({ baseDir, sellerId, pageId: resolvedPageId, environment: appRow.environment }) };
 }
 
 export async function syncSellerMelhorEnvioInfo({ baseDir, state, account, pageId = '', env = process.env, fetchImpl, now = Date.now() }) {
-  const { sellerId } = resolveSellerOwnerId(state, account, pageId, env);
-  const tokenCtx = await ensureSellerAccessToken({ baseDir, sellerId, actorId: account.id, fetchImpl, now });
+  const { sellerId, pageId: resolvedPageId } = resolveSellerOwnerId(state, account, pageId, env);
+  const tokenCtx = await ensureSellerAccessToken({ baseDir, sellerId, pageId: resolvedPageId, actorId: account.id, fetchImpl, now });
   const { db } = getShippingDb(baseDir);
 
   let balance = null;
@@ -822,7 +1009,7 @@ export async function syncSellerMelhorEnvioInfo({ baseDir, state, account, pageI
   });
 
   return {
-    integration: getSellerIntegrationSummary({ baseDir, sellerId, environment: tokenCtx.environment }),
+    integration: getSellerIntegrationSummary({ baseDir, sellerId, pageId: resolvedPageId, environment: tokenCtx.environment }),
     balance
   };
 }
@@ -855,8 +1042,8 @@ export async function migrateCentralTokenToSeller({ baseDir, state, actor, targe
 
   const encAccess = encryptSensitive(creds.accessToken);
   const encRefresh = creds.refreshToken ? encryptSensitive(creds.refreshToken) : '';
-  const existing = db.prepare('SELECT * FROM shipping_seller_integrations WHERE seller_id = ? AND environment = ?')
-    .get(sellerId, appRow.environment);
+  const existing = db.prepare('SELECT * FROM shipping_seller_integrations WHERE seller_id = ? AND page_id = ? AND environment = ?')
+    .get(sellerId, resolvedPageId, appRow.environment);
 
   withShippingTx(db, () => {
     if (existing) {
@@ -1433,19 +1620,20 @@ export async function quoteCartShipments({ baseDir, state, items = [], destinati
     }
 
     const ownerKey = grp.tokenOwnerSellerId || grp.sellerId;
-    if (!sellerTokenCache.has(ownerKey)) {
+    const tokenCacheKey = `${ownerKey}::${grp.pageId || ''}`;
+    if (!sellerTokenCache.has(tokenCacheKey)) {
       try {
-        const ctx = await ensureSellerAccessToken({ baseDir, sellerId: ownerKey, fetchImpl, now });
-        sellerTokenCache.set(ownerKey, { ok: true, tokenCtx: ctx, error: '' });
+        const ctx = await ensureSellerAccessToken({ baseDir, sellerId: ownerKey, pageId: grp.pageId || '', fetchImpl, now });
+        sellerTokenCache.set(tokenCacheKey, { ok: true, tokenCtx: ctx, error: '' });
       } catch (err) {
-        sellerTokenCache.set(ownerKey, {
+        sellerTokenCache.set(tokenCacheKey, {
           ok: false,
           tokenCtx: null,
           error: err.message || `A loja "${grp.storeName}" ainda não conectou sua conta Melhor Envio.`
         });
       }
     }
-    const sellerTokenEntry = sellerTokenCache.get(ownerKey);
+    const sellerTokenEntry = sellerTokenCache.get(tokenCacheKey);
     if (!sellerTokenEntry.ok || !sellerTokenEntry.tokenCtx) {
       groups.push({
         groupKey: grp.groupKey,
@@ -1464,9 +1652,11 @@ export async function quoteCartShipments({ baseDir, state, items = [], destinati
       continue;
     }
     const tokenCtx = sellerTokenEntry.tokenCtx;
+    const storePrefs = getStoreShippingPreferences({ baseDir, pageId: grp.pageId || '', sellerId: ownerKey });
+    const disabledSet = new Set(storePrefs.disabledServiceIds || []);
 
     try {
-      const apiOptions = await calculateFreight({
+      const rawApiOptions = await calculateFreight({
         environment: tokenCtx.environment,
         accessToken: tokenCtx.accessToken,
         userAgentEmail: tokenCtx.userAgentEmail,
@@ -1478,11 +1668,23 @@ export async function quoteCartShipments({ baseDir, state, items = [], destinati
           height: it.height,
           length: it.length,
           weight: it.weight,
-          insuranceValue: it.insuranceValue,
+          insuranceValue: storePrefs.useInsurance ? it.insuranceValue : 0,
           quantity: it.qty
         })),
+        options: {
+          receipt: !!storePrefs.useReceipt,
+          own_hand: !!storePrefs.useOwnHand
+        },
         fetchImpl
       });
+      // Aplica preferências individuais da loja (§4): filtro de transportadoras/serviços e prazo extra de preparação
+      const apiOptions = rawApiOptions
+        .filter(o => !disabledSet.has(String(o.serviceId)))
+        .map(o => ({
+          ...o,
+          deliveryTime: Number(o.deliveryTime || 0) + Number(storePrefs.extraHandlingDays || 0),
+          extraHandlingDays: Number(storePrefs.extraHandlingDays || 0)
+        }));
 
       const expiresAt = now + QUOTE_TTL_MS;
       const savedOptions = withShippingTx(db, () => {
@@ -1862,6 +2064,19 @@ function buildMelhorEnvioCartPayload(db, shipRow, originRow, state) {
     weight: Number(volumes.reduce((s, v) => s + v.weight, 0).toFixed(3))
   };
 
+  let storePrefs = { useInsurance: true, useReceipt: false, useOwnHand: false, nonCommercial: true };
+  if (shipRow.page_id) {
+    const prefRow = db.prepare('SELECT * FROM shipping_store_preferences WHERE page_id = ?').get(String(shipRow.page_id));
+    if (prefRow) {
+      storePrefs = {
+        useInsurance: prefRow.use_insurance !== 0,
+        useReceipt: !!prefRow.use_receipt,
+        useOwnHand: !!prefRow.use_own_hand,
+        nonCommercial: prefRow.non_commercial !== 0
+      };
+    }
+  }
+
   return {
     service: Number(shipRow.service_id) || shipRow.service_id,
     from: {
@@ -1896,11 +2111,11 @@ function buildMelhorEnvioCartPayload(db, shipRow, originRow, state) {
     products,
     volumes: [consolidatedVolume],
     options: {
-      insurance_value: Number(totalInsurance.toFixed(2)),
-      receipt: false,
-      own_hand: false,
+      insurance_value: storePrefs.useInsurance ? Number(totalInsurance.toFixed(2)) : 0,
+      receipt: !!storePrefs.useReceipt,
+      own_hand: !!storePrefs.useOwnHand,
       reverse: false,
-      non_commercial: true,
+      non_commercial: storePrefs.nonCommercial !== false,
       platform: 'Etnias.site 2.0',
       tags: [{ tag: shipRow.order_id.slice(0, 16), url: null }]
     }
@@ -1942,9 +2157,9 @@ export async function purchaseAndGenerateLabel({ baseDir, state, actor, shipping
   const originRow = db.prepare('SELECT * FROM shipping_seller_addresses WHERE id = ?').get(row.origin_address_id);
   if (!originRow) fail(400, 'Endereço de origem deste envio não foi encontrado.');
 
-  // Regra crítica §6: identifica o vendedor dono do pedido e usa EXCLUSIVAMENTE o token daquele vendedor!
+  // Regra crítica §6: identifica a loja/vendedor dono do pedido e usa EXCLUSIVAMENTE o token daquela loja!
   const tokenOwnerSellerId = resolveShipmentTokenOwner(state, row);
-  const tokenCtx = await ensureSellerAccessToken({ baseDir, sellerId: tokenOwnerSellerId, actorId: actor.id, fetchImpl, now });
+  const tokenCtx = await ensureSellerAccessToken({ baseDir, sellerId: tokenOwnerSellerId, pageId: row.page_id || '', actorId: actor.id, fetchImpl, now });
   const cartPayload = buildMelhorEnvioCartPayload(db, row, originRow, state);
 
   let providerOrderId = row.provider_shipment_id || activeLabel?.provider_label_id || '';
@@ -2193,7 +2408,7 @@ export async function cancelShipmentOrder({ baseDir, state, actor, shippingOrder
   if (row.provider_shipment_id) {
     try {
       const tokenOwnerSellerId = resolveShipmentTokenOwner(state, row);
-      const tokenCtx = await ensureSellerAccessToken({ baseDir, sellerId: tokenOwnerSellerId, actorId: actor.id, fetchImpl, now });
+      const tokenCtx = await ensureSellerAccessToken({ baseDir, sellerId: tokenOwnerSellerId, pageId: row.page_id || '', actorId: actor.id, fetchImpl, now });
       await cancelMelhorEnvioShipment({
         environment: tokenCtx.environment,
         accessToken: tokenCtx.accessToken,
@@ -2334,25 +2549,26 @@ export async function syncShipmentTracking({ baseDir, state, actor = null, shipp
   }
   if (!rows.length) return { synced: 0, updated: 0, errors: [] };
 
-  // Agrupa envios por vendedor dono do token (§6 — cada vendedor sincroniza seus próprios envios com seu próprio token!)
+  // Agrupa envios por loja/vendedor dono do token (§6 — cada loja sincroniza seus próprios envios com seu próprio token!)
   const byOwner = new Map();
   for (const r of rows) {
     const ownerSellerId = resolveShipmentTokenOwner(state, r);
-    if (!byOwner.has(ownerSellerId)) byOwner.set(ownerSellerId, []);
-    byOwner.get(ownerSellerId).push(r);
+    const key = `${ownerSellerId}::${r.page_id || ''}`;
+    if (!byOwner.has(key)) byOwner.set(key, { ownerSellerId, pageId: r.page_id || '', rows: [] });
+    byOwner.get(key).rows.push(r);
   }
 
   let synced = 0;
   let updated = 0;
   const errors = [];
 
-  for (const [ownerSellerId, sellerRows] of byOwner.entries()) {
+  for (const { ownerSellerId, pageId: ownerPageId, rows: sellerRows } of byOwner.values()) {
     let tokenCtx;
     try {
-      tokenCtx = await ensureSellerAccessToken({ baseDir, sellerId: ownerSellerId, actorId: actor?.id || 'system', fetchImpl, now });
+      tokenCtx = await ensureSellerAccessToken({ baseDir, sellerId: ownerSellerId, pageId: ownerPageId, actorId: actor?.id || 'system', fetchImpl, now });
     } catch (err) {
       if (shippingOrderId) throw err;
-      errors.push({ sellerId: ownerSellerId, error: err.message });
+      errors.push({ sellerId: ownerSellerId, pageId: ownerPageId, error: err.message });
       continue;
     }
 
@@ -2637,13 +2853,16 @@ export function sellerDeliveriesView({ baseDir, state, account }) {
 
   const integration = getSellerIntegrationSummary({ baseDir, sellerId: account.id });
   const storeIntegrations = {};
+  const storePreferences = {};
   for (const pg of managedPages) {
-    storeIntegrations[pg.id] = getSellerIntegrationSummary({ baseDir, sellerId: pg.ownerId || account.id });
+    storeIntegrations[pg.id] = getSellerIntegrationSummary({ baseDir, sellerId: pg.ownerId || account.id, pageId: pg.id });
+    storePreferences[pg.id] = getStoreShippingPreferences({ baseDir, pageId: pg.id, sellerId: pg.ownerId || account.id });
   }
 
   return {
     integration,
     storeIntegrations,
+    storePreferences,
     addresses,
     shipments: rows.map(r => formatShippingOrder(db, r))
   };
@@ -2654,6 +2873,7 @@ export function shippingAdminView(state, viewer, env = process.env, baseDir) {
   const { db } = getShippingDb(baseDir);
   const settings = sanitizeSettingsRow(loadSettingsRow(db));
   const sellerIntegrations = listAllSellerIntegrations({ baseDir, state });
+  const storeLogistics = buildAdminStoreLogisticsSummary({ baseDir, state });
   const orders = db.prepare('SELECT * FROM shipping_orders ORDER BY created_at DESC LIMIT 200').all();
   const transactions = db.prepare('SELECT * FROM shipping_transactions ORDER BY created_at DESC LIMIT 200').all();
   const webhooks = db.prepare('SELECT id, provider, event_id, event_type, received_at, processed_at, processing_status, error_message FROM shipping_webhook_logs ORDER BY received_at DESC LIMIT 100').all();
@@ -2693,6 +2913,7 @@ export function shippingAdminView(state, viewer, env = process.env, baseDir) {
     canAudit: hasPerm(state, viewer, 'shipping_audit', env),
     settings,
     sellerIntegrations,
+    storeLogistics,
     kpis: {
       connectedSellersCount,
       totalOrders: Number(totals?.totalOrders || 0),
@@ -2762,7 +2983,7 @@ export async function handleShippingAdminAction({ baseDir, state, actor, body, o
     case 'shipping_admin_disconnect':
       return disconnectIntegration({ baseDir, state, actor, env, now });
     case 'shipping_admin_seller_disconnect':
-      return disconnectSellerIntegration({ baseDir, state, actor, targetSellerId: body.sellerId || body.targetSellerId, isAdmin: true, env, now });
+      return disconnectSellerIntegration({ baseDir, state, actor, targetSellerId: body.sellerId || body.targetSellerId, pageId: body.pageId || '', isAdmin: true, env, now });
     case 'shipping_admin_migrate_central_to_seller':
       return await migrateCentralTokenToSeller({ baseDir, state, actor, targetSellerId: body.sellerId || body.targetSellerId || '', pageId: body.pageId || '', env, fetchImpl, now });
     case 'shipping_admin_label_buy':
@@ -2827,20 +3048,25 @@ export async function handleShippingUserAction({ baseDir, state, account, body, 
       return { pkg: upsertProductPackage({ baseDir, productId: prod.id, sellerId: prod.sellerId, pageId: prod.pageId || '', pkg: body, now }) };
     }
     case 'shipping_seller_status': {
-      const { sellerId } = resolveSellerOwnerId(state, account, body.pageId || '', env);
-      return { integration: getSellerIntegrationSummary({ baseDir, sellerId }) };
+      const { sellerId, pageId } = resolveSellerOwnerId(state, account, body.pageId || '', env);
+      return {
+        integration: getSellerIntegrationSummary({ baseDir, sellerId, pageId }),
+        preferences: pageId ? getStoreShippingPreferences({ baseDir, pageId, sellerId }) : null
+      };
     }
     case 'shipping_seller_oauth_start':
       return startSellerOAuthFlow({ baseDir, state, account, pageId: body.pageId || '', origin, env, now });
     case 'shipping_seller_token_refresh': {
-      const { sellerId } = resolveSellerOwnerId(state, account, body.pageId || '', env);
-      await ensureSellerAccessToken({ baseDir, sellerId, forceRefresh: true, actorId: account.id, fetchImpl, now });
-      return { integration: getSellerIntegrationSummary({ baseDir, sellerId }) };
+      const { sellerId, pageId } = resolveSellerOwnerId(state, account, body.pageId || '', env);
+      await ensureSellerAccessToken({ baseDir, sellerId, pageId, forceRefresh: true, actorId: account.id, fetchImpl, now });
+      return { integration: getSellerIntegrationSummary({ baseDir, sellerId, pageId }) };
     }
     case 'shipping_seller_disconnect':
       return disconnectSellerIntegration({ baseDir, state, actor: account, pageId: body.pageId || '', isAdmin: false, env, now });
     case 'shipping_seller_sync_info':
       return await syncSellerMelhorEnvioInfo({ baseDir, state, account, pageId: body.pageId || '', env, fetchImpl, now });
+    case 'shipping_store_preferences_save':
+      return saveStoreShippingPreferences({ baseDir, state, account, body, env, now });
     case 'shipping_quote_product':
       return await quoteProductShipping({ baseDir, state, productId: body.productId, destinationCep: body.cep || body.destinationCep, quantity: body.qty || body.quantity || 1, fetchImpl, now });
     case 'shipping_quote_cart':

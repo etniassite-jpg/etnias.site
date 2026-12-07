@@ -122,13 +122,26 @@ window.OpyAdminShippingView = function ({ data, el, btn, pill, table, fmtDate, a
     body.append(statusCard);
   }
 
-  // 2. LOJAS CONECTADAS (MULTILOJISTA)
+  // 2. LOJAS CONECTADAS (MULTILOJISTA — TODAS AS LOJAS: CONECTADAS, SEM INTEGRAÇÃO E COM ERRO)
   if (subTab === 'lojas') {
+    const sl = sh.storeLogistics || null;
     const infoCard = el('div', undefined, 'adm-card');
     infoCard.append(
-      el('h3', 'Integrações individuais por vendedor (Multilojista)'),
-      el('p', 'Cada proprietário de loja conecta sua própria conta Melhor Envio via Minha Loja → Configurações → Entregas → Melhor Envio. Os tokens são armazenados criptografados (AES-256-GCM) por seller_id e nunca são compartilhados entre lojas nem substituídos pela conta central.', 'adm-muted')
+      el('h3', 'Integrações individuais por loja (Multilojista)'),
+      el('p', 'Cada proprietário de loja conecta sua própria conta Melhor Envio em Minha Loja → Entregas → Melhor Envio. Os tokens ficam criptografados (AES-256-GCM) por loja e nunca são compartilhados entre lojas nem substituídos pela conta central.', 'adm-muted')
     );
+    if (sl?.kpis) {
+      const kp = sl.kpis;
+      const sumRow = el('div', undefined, 'adm-actions');
+      sumRow.append(
+        pill(`Aprovadas: ${kp.storesApproved}`, 'is-ok'),
+        pill(`Habilitadas: ${kp.storesEnabledForSale}`, 'is-ok'),
+        pill(`Conectadas: ${kp.storesConnected}`, 'is-ok'),
+        pill(`Sem integração: ${kp.storesWithoutIntegration}`, 'is-warn'),
+        pill(`Com erro: ${kp.storesWithError}`, kp.storesWithError ? 'is-danger' : 'is-muted')
+      );
+      infoCard.append(sumRow);
+    }
     if (sh.canSettings && st.hasAccessToken) {
       const migRow = el('div', undefined, 'adm-actions');
       migRow.append(btn('Migrar token legado da conta central para minha loja', () => {
@@ -140,34 +153,34 @@ window.OpyAdminShippingView = function ({ data, el, btn, pill, table, fmtDate, a
     }
     body.append(infoCard);
 
-    const sellers = sh.sellerIntegrations || [];
-    if (!sellers.length) {
-      body.append(el('p', 'Nenhuma loja conectou sua própria conta Melhor Envio ainda.', 'adm-muted'));
-    } else {
+    const storesList = sl?.stores || [];
+    if (storesList.length) {
       body.append(table(
-        ['Vendedor / Loja', 'Conta Melhor Envio', 'Ambiente', 'Status', 'Conectada em / Expira em', 'Ações'],
-        sellers.map(s => {
+        ['Loja / Proprietário', 'Habilitação', 'Conta Melhor Envio', 'Status', 'Envios (Aguard. / Trâns. / Entreg.)', 'Ações'],
+        storesList.map(s => {
           const actions = el('div', undefined, 'adm-actions');
-          if (sh.canSettings && s.status !== 'disconnected') {
+          if (sh.canSettings && s.melhorEnvioStatus !== 'disconnected') {
             actions.append(btn('Desconectar loja', () => {
-              if (window.confirm(`Revogar a conexão Melhor Envio de ${s.storeName || s.sellerName}?`)) {
-                act({ action: 'shipping_admin_seller_disconnect', sellerId: s.sellerId }, 'Integração da loja desconectada.');
+              if (window.confirm(`Revogar a conexão Melhor Envio de ${s.storeName}?`)) {
+                act({ action: 'shipping_admin_seller_disconnect', sellerId: s.sellerId, pageId: s.pageId }, 'Integração da loja desconectada.');
               }
             }, 'is-danger-ghost'));
           }
           const stEl = el('div');
-          stEl.append(pill(s.status, shipTone(s.status)));
-          if (s.lastError) stEl.append(el('div', s.lastError, 'adm-danger-text'));
+          stEl.append(pill(s.melhorEnvioConnected ? 'connected' : s.melhorEnvioStatus, shipTone(s.melhorEnvioStatus)));
+          if (s.melhorEnvioLastError) stEl.append(el('div', s.melhorEnvioLastError, 'adm-danger-text'));
           return [
-            `${s.storeName ? `${s.storeName} · ` : ''}${s.sellerName}${s.sellerUsername ? ` (@${s.sellerUsername})` : ''}`,
-            [s.providerUserName, s.providerUserEmail].filter(Boolean).join(' · ') || '—',
-            s.environment === 'production' ? 'Produção' : 'Sandbox',
+            `${s.storeName} · ${s.sellerName}${s.sellerUsername ? ` (@${s.sellerUsername})` : ''}`,
+            s.enabledForSale ? 'Habilitada para venda' : `Página: ${s.pageStatus} / Comercial: ${s.commercialStatus}`,
+            s.melhorEnvioAccount || '—',
             stEl,
-            `${fmtDate(s.connectedAt)} · Expira: ${fmtDate(s.expiresAt)}`,
+            `${s.pendingCount} / ${s.inTransitCount} / ${s.deliveredCount}${s.problemCount ? ` (${s.problemCount} probl.)` : ''}`,
             actions
           ];
         })
       ));
+    } else {
+      body.append(el('p', 'Nenhuma página habilitada como loja ainda.', 'adm-muted'));
     }
   }
 

@@ -175,7 +175,10 @@ process.env.MELHOR_ENVIO_API_BASE = `http://127.0.0.1:${port}`;
 
 const { getShippingDb, closeShippingDbCache } = await import('../../preview/server/shipping-db.mjs');
 const { confirmPayment } = await import('../../preview/server/payments.mjs');
-const { marketStoreAction, marketHubView } = await import('../../preview/server/market-admin.mjs');
+const { marketStoreAction, marketHubView, marketAdminView } = await import('../../preview/server/market-admin.mjs');
+const { pageAction, pageView } = await import('../../preview/server/pages.mjs');
+const { opyPagesAdminAction } = await import('../../preview/server/opy-pages-admin.mjs');
+const { marketAction } = await import('../../preview/server/mercado.mjs');
 const {
   saveShippingSettings,
   startOAuthFlow,
@@ -185,6 +188,9 @@ const {
   disconnectSellerIntegration,
   syncSellerMelhorEnvioInfo,
   migrateCentralTokenToSeller,
+  saveStoreShippingPreferences,
+  getStoreShippingPreferences,
+  buildAdminStoreLogisticsSummary,
   saveSellerAddress,
   upsertProductPackage,
   quoteCartShipments,
@@ -205,10 +211,10 @@ const buyerAcc = { id: 'buyer-1', username: 'comprador', name: 'Comprador Teste'
 const state = {
   accounts: [adminAcc, sellerA, sellerB, sellerC, sellerD, buyerAcc],
   pages: [
-    { id: 'pg-a', name: 'Loja A · Artesanato PA', ownerId: 'seller-a', shopEnabled: true, status: 'publicada', store: { commercialStatus: 'aprovada' } },
-    { id: 'pg-b', name: 'Loja B · Grafismo SP', ownerId: 'seller-b', shopEnabled: true, status: 'publicada', store: { commercialStatus: 'aprovada' } },
-    { id: 'pg-c', name: 'Loja C · Cerâmica RJ', ownerId: 'seller-c', shopEnabled: true, status: 'publicada', store: { commercialStatus: 'aprovada' } },
-    { id: 'pg-d', name: 'Loja D · Desconectada MG', ownerId: 'seller-d', shopEnabled: true, status: 'publicada', store: { commercialStatus: 'aprovada' } }
+    { id: 'pg-a', name: 'Loja A · Artesanato PA', ownerId: 'seller-a', shopEnabled: true, status: 'aprovada', store: { commercialStatus: 'aprovada' } },
+    { id: 'pg-b', name: 'Loja B · Grafismo SP', ownerId: 'seller-b', shopEnabled: true, status: 'aprovada', store: { commercialStatus: 'aprovada' } },
+    { id: 'pg-c', name: 'Loja C · Cerâmica RJ', ownerId: 'seller-c', shopEnabled: true, status: 'aprovada', store: { commercialStatus: 'aprovada' } },
+    { id: 'pg-d', name: 'Loja D · Desconectada MG', ownerId: 'seller-d', shopEnabled: true, status: 'aprovada', store: { commercialStatus: 'aprovada' } }
   ],
   market: [
     { id: 'p-a', sellerId: 'seller-a', pageId: 'pg-a', title: 'Cesto Loja A', description: 'A', category: 'Artesanato', price: 'R$ 100,00', priceCents: 10000, stock: 10, photos: [{ id: 'fa' }] },
@@ -479,7 +485,113 @@ try {
     assert.equal(hubB.myStores[0].melhorEnvio.connected, false);
   });
 
-  console.log(`\n✅ Todos os ${passed} cenários de isolamento Multilojista (Loja A, B, C + D) passaram com sucesso!`);
+  // 9. Página ainda não aprovada NÃO pode vender nem solicitar ativação comercial (§2, §12)
+  await test('9. Página ainda não aprovada fica bloqueada de ativar loja comercial e vender até aprovação admin', async () => {
+    const created = pageAction(state, sellerD, {
+      action: 'page_create',
+      name: 'Loja Pendente Aprovação',
+      category: 'Loja e empreendimento',
+      shopEnabled: true
+    });
+    assert.equal(created.status, 'aguardando_aprovacao');
+    assert.throws(() => marketStoreAction(state, sellerD, {
+      action: 'market_store_apply',
+      pageId: created.pageId,
+      fullName: sellerD.name,
+      city: 'BH',
+      uf: 'MG',
+      category: 'Artesanato',
+      activityDescription: 'Teste bloqueio'
+    }), /Página precisa ser aprovada/i);
+    assert.throws(() => marketAction(state, { id: sellerD.id, role: 'member' }, {
+      action: 'market_save',
+      pageId: created.pageId,
+      title: 'Item Bloqueado',
+      description: 'Nao deve publicar',
+      price: 'R$ 50,00',
+      priceCents: 5000,
+      category: 'Artesanato'
+    }, [{ id: '99999999-9999-4999-8999-999999999999', kind: 'image', name: 'x.jpg' }]), /Página aprovada/i);
+
+    // Após aprovação do admin, a página é liberada para solicitar habilitação comercial
+    opyPagesAdminAction(state, adminAcc, { action: 'opy_page_approve', pageId: created.pageId });
+    const appRes = marketStoreAction(state, sellerD, {
+      action: 'market_store_apply',
+      pageId: created.pageId,
+      fullName: sellerD.name,
+      city: 'BH',
+      uf: 'MG',
+      category: 'Artesanato',
+      activityDescription: 'Aprovada agora'
+    });
+    assert.equal(appRes.store.commercialStatus, 'aguardando_analise');
+  });
+
+  // 10. Preferências de envio por loja (§4) + isolamento entre 2 lojas do mesmo proprietário (§3)
+  await test('10. Preferências de envio isoladas por loja (prazo extra + filtro de serviços) e 2ª loja do mesmo dono isolada', async () => {
+    // Loja A desabilita SEDEX (serviceId='2') e adiciona +2 dias úteis de preparo
+    const prefRes = saveStoreShippingPreferences({
+      baseDir: tmpDir, state, account: sellerA,
+      body: { pageId: 'pg-a', extraHandlingDays: 2, disabledServiceIds: ['2'], useInsurance: true, useReceipt: true, useOwnHand: false, nonCommercial: true }
+    });
+    assert.equal(prefRes.preferences.extraHandlingDays, 2);
+    assert.deepEqual(prefRes.preferences.disabledServiceIds, ['2']);
+
+    // Proteção contra acesso cruzado em preferências (Loja B não altera preferências da Loja A)
+    assert.throws(() => saveStoreShippingPreferences({
+      baseDir: tmpDir, state, account: sellerB,
+      body: { pageId: 'pg-a', extraHandlingDays: 10 }
+    }), /proprietário ou administrador/i);
+
+    // Cotação da Loja A vs Loja C: Loja A retorna só PAC com 5+2=7 dias; Loja C retorna PAC (5d) e SEDEX (2d)
+    const qAC = await quoteCartShipments({
+      baseDir: tmpDir, state, destinationCep: '70040-010',
+      items: [{ productId: 'p-a', qty: 1 }, { productId: 'p-c', qty: 1 }]
+    });
+    const gA = qAC.groups.find(g => g.pageId === 'pg-a');
+    const gC = qAC.groups.find(g => g.pageId === 'pg-c');
+    assert.equal(gA.options.length, 1);
+    assert.equal(gA.options[0].serviceName, 'PAC');
+    assert.equal(gA.options[0].deliveryTime, 7);
+    assert.equal(gC.options.length, 2);
+    assert.equal(gC.options[0].deliveryTime, 5);
+
+    // 2ª loja do mesmo proprietário A (pg-a2) desconectada NÃO usa token da pg-a!
+    state.pages.push({ id: 'pg-a2', name: 'Loja A Filial', ownerId: 'seller-a', shopEnabled: true, status: 'aprovada', store: { commercialStatus: 'aprovada' } });
+    await assert.rejects(
+      () => ensureSellerAccessToken({ baseDir: tmpDir, sellerId: 'seller-a', pageId: 'pg-a2' }),
+      /ainda não conectou/i
+    );
+  });
+
+  // 11. Visão integrada em Páginas (/paginas/?p=ID#loja) + Administração → Mercado → Lojas → Logística (§4, §8)
+  await test('11. pageView entrega logística apenas ao dono/equipe e Administração → Mercado → Lojas → Logística consolida todas as lojas', async () => {
+    const pvOwner = pageView(state, sellerA, 'pg-a');
+    assert.equal(pvOwner.melhorEnvio.connected, true);
+    assert.equal(pvOwner.shippingPreferences.extraHandlingDays, 2);
+    assert.ok(pvOwner.shippingAddresses.length >= 1);
+    assert.equal(pvOwner.orders.length, 1);
+    assert.equal(pvOwner.orders[0].shipments.length, 1);
+    assert.equal(JSON.stringify(pvOwner).includes('tok_loja_'), false);
+
+    // Visitante comum (comprador) NÃO vê dados privados de logística/integração da página
+    const pvVisitor = pageView(state, buyerAcc, 'pg-a');
+    assert.equal(pvVisitor.melhorEnvio, undefined);
+    assert.equal(pvVisitor.shippingPreferences, undefined);
+    assert.equal(pvVisitor.orders.length, 0);
+
+    // Administração → Mercado → Lojas → Logística (§8)
+    const mkAdm = marketAdminView(state, adminAcc);
+    assert.ok(mkAdm.allowedSections.includes('logistica'));
+    const sl = mkAdm.storeLogistics;
+    assert.ok(sl && sl.kpis);
+    assert.equal(sl.kpis.storesConnected, 2); // pg-a e pg-c (pg-b desconectada, pg-d sem integração, pg-a2 sem integração)
+    assert.ok(sl.kpis.storesWithoutIntegration >= 3);
+    assert.equal(JSON.stringify(mkAdm).includes('tok_loja_'), false);
+    assert.equal(JSON.stringify(mkAdm).includes('tok_central_'), false);
+  });
+
+  console.log(`\n✅ Todos os ${passed} cenários de isolamento Multilojista (Loja A, B, C + D + §2/§4/§8) passaram com sucesso!`);
 } finally {
   closeShippingDbCache();
   mockServer.close();

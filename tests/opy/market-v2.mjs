@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pageAction } from '../../preview/server/pages.mjs';
+import { opyPagesAdminAction } from '../../preview/server/opy-pages-admin.mjs';
 import { marketAction, marketMedia, MAX_MARKET_PHOTOS, MAX_VARIATION_PHOTOS } from '../../preview/server/mercado.mjs';
 import { marketStoreAction, marketAdminAction, marketHubView } from '../../preview/server/market-admin.mjs';
 
@@ -34,19 +35,42 @@ const VALID_BUYER = {
   email: 'tupa@etnias.site'
 };
 
-test('§3 Páginas institucionais publicam automaticamente, enquanto Loja exige aprovação comercial', () => {
+test('§2 Aprovação obrigatória da Página pelo administrador antes de habilitar loja comercial e vender', () => {
   const st = makeState();
   const seller = st.accounts[0];
+  const admin = st.accounts[2];
   const created = pageAction(st, seller, {
     action: 'page_create',
     name: 'Atelie Indigena',
     category: 'Loja e empreendimento',
     shopEnabled: true
   });
-  assert.equal(created.status, 'aprovada', 'Página institucional deve ser aprovada automaticamente');
+  assert.equal(created.status, 'aguardando_aprovacao', 'Nova página criada por membro deve aguardar aprovação do administrador');
   const pg = st.pages.find(p => p.id === created.pageId);
+  assert.equal(pg.status, 'aguardando_aprovacao');
+  // Antes da aprovação da Página, não pode solicitar ativação comercial nem criar produto!
+  assert.throws(() => marketStoreAction(st, seller, {
+    action: 'market_store_apply',
+    pageId: pg.id,
+    fullName: seller.name,
+    city: 'Manaus',
+    uf: 'AM',
+    category: 'Artesanato',
+    activityDescription: 'Artesanato tradicional'
+  }), /Página precisa ser aprovada/i);
+  assert.throws(() => marketAction(st, { id: seller.id, role: 'member' }, {
+    action: 'market_save',
+    pageId: pg.id,
+    title: 'Colar',
+    description: 'Colar artesanal',
+    price: 'R$ 80,00',
+    priceCents: 8000,
+    category: 'Artesanato'
+  }, [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', kind: 'image', name: 'a.jpg' }]), /Página aprovada/i);
+
+  // Após aprovação da Página pelo administrador, ainda exige aprovação comercial antes de cadastrar produto
+  opyPagesAdminAction(st, admin, { action: 'opy_page_approve', pageId: pg.id });
   assert.equal(pg.status, 'aprovada');
-  // Antes da aprovação comercial da loja, criar produto deve falhar!
   assert.throws(() => marketAction(st, { id: seller.id, role: 'member' }, {
     action: 'market_save',
     pageId: pg.id,
@@ -63,6 +87,7 @@ test('§1, §2, §5, §6 Produto com qualidade original, vídeo+capa, 8 fotos ge
   const seller = st.accounts[0];
   const admin = st.accounts[2];
   const { pageId } = pageAction(st, seller, { action: 'page_create', name: 'Loja Raiz', category: 'Loja e empreendimento', shopEnabled: true });
+  opyPagesAdminAction(st, admin, { action: 'opy_page_approve', pageId });
   marketStoreAction(st, seller, {
     action: 'market_store_apply',
     pageId,
@@ -131,6 +156,7 @@ test('§4, §7, §8, §9 Pixels, cadastro do comprador, compra individual sem es
   const buyer = st.accounts[1];
   const admin = st.accounts[2];
   const { pageId } = pageAction(st, seller, { action: 'page_create', name: 'Loja Floresta', category: 'Loja e empreendimento', shopEnabled: true });
+  opyPagesAdminAction(st, admin, { action: 'opy_page_approve', pageId });
   marketStoreAction(st, seller, { action: 'market_store_apply', pageId, fullName: seller.name, city: 'Manaus', uf: 'AM', category: 'Artesanato', activityDescription: 'Arte indigena' });
   marketAdminAction(st, admin, { action: 'market_admin_store_decide', pageId, decision: 'aprovar' });
 

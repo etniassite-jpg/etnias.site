@@ -7,12 +7,14 @@ let sub = 'visao';
 let selectedStoreId = '';
 let storeFilterStatus = '';
 let storeQuery = '';
+let logFilter = '';
 let prodFilterCat = '';
 let prodQuery = '';
 
 const ALL_SUBTABS = [
   ['visao', 'Visão geral'],
   ['lojas', 'Lojas'],
+  ['logistica', 'Lojas · Logística'],
   ['solicitacoes', 'Solicitações comerciais'],
   ['produtos', 'Produtos'],
   ['categorias', 'Categorias e classificações'],
@@ -154,16 +156,117 @@ window.OpyAdminMarketView = function renderOpyAdminMarket(ctx) {
           }));
         }
       }
+      const meLog = s.logistics || null;
+      const meBadge = !meLog
+        ? pill('Sem integração', 'is-muted')
+        : meLog.melhorEnvioConnected
+          ? pill('Conectado', 'is-ok')
+          : meLog.melhorEnvioStatus === 'disconnected'
+            ? pill('Sem integração', 'is-warn')
+            : pill(meLog.melhorEnvioStatus === 'token_expired' ? 'Token expirado' : 'Erro', 'is-danger');
       return [
         nameBox,
         ownerCell,
         pill(s.pagePublic ? 'Página publicada' : `Página: ${s.pageStatus}`, s.pagePublic ? 'is-ok' : 'is-muted'),
         pill(s.commercialLabel, COMM_KIND[s.commercialStatus] || 'is-muted'),
+        meBadge,
         String(s.productsCount || 0),
         acts
       ];
     });
-    root.append(table(['Loja', 'Responsável / SICAB', 'Status da Página', 'Status Comercial', 'Produtos', 'Ações'], rows));
+    root.append(table(['Loja', 'Responsável / SICAB', 'Status da Página', 'Status Comercial', 'Melhor Envio', 'Produtos', 'Ações'], rows));
+    return root;
+  }
+
+  // Administração → Mercado → Lojas → Logística (§8)
+  if (sub === 'logistica') {
+    const sl = mk.storeLogistics;
+    if (!sl) {
+      root.append(el('p', 'Resumo logístico das lojas indisponível no momento.', 'adm-empty'));
+      return root;
+    }
+    const lk = sl.kpis || {};
+    const kGrid = el('div', undefined, 'adm-kpis');
+    const addK = (t, v, n) => {
+      const c = el('section', undefined, 'adm-kpi');
+      c.append(el('h3', t), el('p', String(v), 'adm-kpi-value'));
+      if (n) c.append(el('p', n, 'adm-muted'));
+      kGrid.append(c);
+    };
+    addK('Lojas aprovadas', lk.storesApproved || 0, `${lk.storesEnabledForSale || 0} habilitadas para venda`);
+    addK('Conectadas ao Melhor Envio', lk.storesConnected || 0, `Ambiente: ${sl.environment === 'production' ? 'Produção' : 'Sandbox'}`);
+    addK('Lojas sem integração', lk.storesWithoutIntegration || 0, `${lk.storesWithError || 0} com erro ou token expirado`);
+    addK('Pedidos aguardando envio', lk.pendingShipment || 0, 'Em preparo, etiqueta ou postagem');
+    addK('Pedidos em trânsito', lk.inTransit || 0, 'Postados ou em rota');
+    addK('Entregas concluídas', lk.delivered || 0, `${lk.problems || 0} problema(s) logístico(s)`);
+    root.append(kGrid);
+
+    const filters = el('div', undefined, 'opy-adm-filters');
+    const qInp = el('input'); qInp.type = 'search'; qInp.placeholder = 'Filtrar por loja, responsável ou e-mail Melhor Envio…'; qInp.value = storeQuery;
+    qInp.oninput = () => { storeQuery = qInp.value; render(); };
+    const fSel = el('select');
+    for (const [v, l] of [
+      ['', 'Todas as lojas'],
+      ['connected', 'Conectadas ao Melhor Envio'],
+      ['disconnected', 'Sem integração'],
+      ['error', 'Com erro / token expirado'],
+      ['pending', 'Com pedidos aguardando envio'],
+      ['problems', 'Com problemas logísticos']
+    ]) fSel.append(new Option(l, v));
+    fSel.value = logFilter;
+    fSel.onchange = () => { logFilter = fSel.value; render(); };
+    filters.append(qInp, fSel);
+    root.append(filters);
+
+    const list = (sl.stores || []).filter(s => {
+      if (logFilter === 'connected' && !s.melhorEnvioConnected) return false;
+      if (logFilter === 'disconnected' && s.melhorEnvioStatus !== 'disconnected') return false;
+      if (logFilter === 'error' && !['error', 'token_expired'].includes(s.melhorEnvioStatus)) return false;
+      if (logFilter === 'pending' && !(s.pendingCount > 0)) return false;
+      if (logFilter === 'problems' && !(s.problemCount > 0)) return false;
+      if (storeQuery.trim()) {
+        const hay = `${s.storeName} ${s.sellerName} ${s.sellerUsername} ${s.melhorEnvioAccount}`.toLowerCase();
+        if (!hay.includes(storeQuery.trim().toLowerCase())) return false;
+      }
+      return true;
+    });
+
+    if (!list.length) {
+      root.append(el('p', 'Nenhuma loja encontrada neste filtro logístico.', 'adm-empty'));
+      return root;
+    }
+
+    const rows = list.map(s => {
+      const nameBox = el('div');
+      const link = el('a', s.storeName, 'adm-link'); link.href = '/paginas/?p=' + encodeURIComponent(s.pageId) + '#loja'; link.target = '_blank';
+      nameBox.append(link, el('small', `${s.sellerName}${s.sellerUsername ? ` (@${s.sellerUsername})` : ''}`, 'adm-muted'));
+      const meCell = el('div');
+      meCell.append(
+        pill(
+          s.melhorEnvioConnected ? 'Conectado' : s.melhorEnvioStatus === 'disconnected' ? 'Sem integração' : (s.melhorEnvioStatus === 'token_expired' ? 'Token expirado' : 'Erro'),
+          s.melhorEnvioConnected ? 'is-ok' : (s.melhorEnvioStatus === 'disconnected' ? 'is-warn' : 'is-danger')
+        )
+      );
+      if (s.melhorEnvioAccount) meCell.append(el('div', s.melhorEnvioAccount, 'adm-muted'));
+      if (s.melhorEnvioLastError) meCell.append(el('div', s.melhorEnvioLastError, 'adm-danger-text'));
+      const acts = el('div', undefined, 'adm-actions');
+      if (can('shipping_settings') && s.melhorEnvioStatus !== 'disconnected') {
+        acts.append(btn('Desconectar', () => {
+          if (window.confirm(`Desconectar a conta Melhor Envio da loja ${s.storeName}?`)) {
+            act({ action: 'shipping_admin_seller_disconnect', sellerId: s.sellerId, pageId: s.pageId }, 'Conexão Melhor Envio da loja revogada.');
+          }
+        }, 'is-danger-ghost'));
+      }
+      return [
+        nameBox,
+        pill(s.enabledForSale ? 'Habilitada' : (s.pageApproved ? `Comercial: ${s.commercialStatus}` : `Página: ${s.pageStatus}`), s.enabledForSale ? 'is-ok' : 'is-warn'),
+        meCell,
+        `${s.addressesCount} origem(ns) · +${s.extraHandlingDays || 0}d preparo`,
+        `Aguardando: ${s.pendingCount} · Trânsito: ${s.inTransitCount} · Entregues: ${s.deliveredCount}${s.problemCount ? ` · Problemas: ${s.problemCount}` : ''}`,
+        acts
+      ];
+    });
+    root.append(table(['Loja / Proprietário', 'Habilitação', 'Melhor Envio', 'Configuração', 'Envios', 'Ações'], rows));
     return root;
   }
 

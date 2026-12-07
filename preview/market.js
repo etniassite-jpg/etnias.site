@@ -362,8 +362,10 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
   head.append(pills);
   topCard.append(head);
   topCard.append(make('p', st.approved
-    ? 'Autorização comercial aprovada! Você pode cadastrar produtos com variações, fotos em alta resolução, vídeos com capa, acompanhar vendas e instalar pixels de rastreamento.'
-    : 'Sua Página institucional já está publicada automaticamente. A aprovação prévia fica concentrada aqui na autorização comercial da Loja para liberar vendas no Mercado.', 'set-desc'));
+    ? 'Página e autorização comercial aprovadas! Gerencie produtos, variações, vendas, logística (Melhor Envio individual) e pixels de rastreamento desta loja.'
+    : !(pg.isPublic || pg.pagePublic)
+      ? 'A Página precisa ser aprovada pela administração antes de poder ser habilitada como loja comercial no Mercado.'
+      : 'Página aprovada! Solicite abaixo a autorização comercial da Loja para liberar vendas e configurar sua conta Melhor Envio no Mercado.', 'set-desc'));
 
   if (st.pendingMessage) {
     const warn = make('div', undefined, 'mk-alert is-warn');
@@ -552,7 +554,7 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
   wrap.append(prodCard);
 
   if (canManage && st.approved) {
-    // Minha Loja → Configurações → Entregas → Melhor Envio (§5 Multilojista)
+    // Minha Loja → Entregas → Melhor Envio (§4 Multilojista completo)
     const meCard = make('section', undefined, 'pf-card');
     const meHost = make('div');
     meCard.append(meHost);
@@ -562,6 +564,7 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
         pageId: pg.id || pg.pageId || '',
         storeName: pg.name || pg.pageName || '',
         integration: pg.melhorEnvio || st.melhorEnvio || hubData?.sellerMelhorEnvio || null,
+        preferences: pg.shippingPreferences || st.shippingPreferences || null,
         shipments: storeShipments,
         onReload
       });
@@ -575,7 +578,7 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
     if (window.OpyShipping?.renderSellerAddressesSection) {
       window.OpyShipping.renderSellerAddressesSection(shipAddrHost, {
         pageId: pg.id || pg.pageId || '',
-        addresses: pg.shippingAddresses || hubData?.sellerAddresses || [],
+        addresses: pg.shippingAddresses || st.shippingAddresses || hubData?.sellerAddresses || [],
         onReload
       });
     }

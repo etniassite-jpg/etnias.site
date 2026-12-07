@@ -6,7 +6,14 @@ import { randomUUID } from 'node:crypto';
 import { activeTeamEntry, effectiveLevel } from './rbac.mjs';
 import { ensureOpyPagesConfig, activeCategoriesOf, pageStatusOf, isPagePublic, PAGE_STATUS_LABELS, pushPageNotice } from './opy-pages-admin.mjs';
 import { COMMERCIAL_STATUS_LABELS, DOC_TYPES, ORDER_STATUS_LABELS, RESPONSIBLE_TYPES, isStoreCommerciallyApproved, storeStatusOf } from './market-admin.mjs';
-import { readState } from './store.mjs';
+import { readState, localDataDir } from './store.mjs';
+import {
+  getSellerIntegrationSummary,
+  getStoreShippingPreferences,
+  listAddressesForStoreIds,
+  getShipmentsByOrderIds,
+  getPackagesMap
+} from './shipping.mjs';
 import {
   allPublicEventsLegacyShape,
   deleteEventsOfPage,
@@ -192,6 +199,9 @@ export function pageView(state, me, id) {
 
   const storeStatus = storeStatusOf(page);
   const storeApproved = isStoreCommerciallyApproved(page);
+  const baseDir = localDataDir();
+  let pkgMap = new Map();
+  if (page.shopEnabled) { try { pkgMap = getPackagesMap(baseDir); } catch {} }
   const products = page.shopEnabled ? (state.market || []).filter(m => m.pageId === page.id && (!m.suspended || staff) && (storeApproved || staff)).map(m => ({
     id: m.id, title: m.title, price: m.price, priceCents: Number(m.priceCents || 0), promoPriceCents: Number(m.promoPriceCents || 0), promoPrice: m.promoPrice || '',
     available: m.available !== false, stock: Number.isInteger(m.stock) ? m.stock : 10, category: m.category, location: m.location || '', extraInfo: m.extraInfo || '',
@@ -207,8 +217,28 @@ export function pageView(state, me, id) {
       photos: (v.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
       images: (v.photos || []).map(ph => `/api/media?id=${ph.id}`)
     })) : [],
+    shipping: pkgMap.get(m.id) || null,
     createdAt: m.createdAt
   })) : [];
+
+  let storeMelhorEnvio = null;
+  let storeShippingPrefs = null;
+  let storeShippingAddresses = [];
+  let storeOrders = [];
+  if (staff && page.shopEnabled) {
+    try { storeMelhorEnvio = getSellerIntegrationSummary({ baseDir, sellerId: page.ownerId, pageId: page.id }); } catch {}
+    try { storeShippingPrefs = getStoreShippingPreferences({ baseDir, pageId: page.id, sellerId: page.ownerId }); } catch {}
+    try { storeShippingAddresses = listAddressesForStoreIds({ baseDir, sellerId: page.ownerId, pageIds: [page.id] }).filter(a => a.pageId === page.id || !a.pageId); } catch {}
+    const rawOrders = (state.marketOrders || []).filter(o => o.pageId === page.id).slice().reverse();
+    let shipByOrder = new Map();
+    try { shipByOrder = getShipmentsByOrderIds(baseDir, rawOrders.map(o => o.id)); } catch {}
+    storeOrders = rawOrders.map(o => ({
+      ...o,
+      statusLabel: ORDER_STATUS_LABELS[o.status] || o.status,
+      shipments: shipByOrder.get(o.id) || []
+    }));
+  }
+
   const storeInfo = page.shopEnabled ? {
     commercialStatus: storeStatus,
     commercialLabel: COMMERCIAL_STATUS_LABELS[storeStatus] || storeStatus,
@@ -226,6 +256,9 @@ export function pageView(state, me, id) {
       tiktokPixelId: page.store.tracking.tiktokPixelId || ''
     } : { enabled: false, metaPixelId: '', ga4MeasurementId: '', gtmId: '', tiktokPixelId: '' },
     ...(staff ? {
+      melhorEnvio: storeMelhorEnvio,
+      shippingPreferences: storeShippingPrefs,
+      shippingAddresses: storeShippingAddresses,
       responsible: page.store?.responsible || {},
       documents: (page.store?.documents || []).map(d => ({ id: d.id, docType: d.docType, label: d.label, name: d.name, status: d.status, notes: d.notes || '', uploadedAt: d.uploadedAt, url: `/api/media?id=${d.mediaId}` })),
       history: (page.store?.history || []).slice().reverse(),
@@ -272,6 +305,11 @@ export function pageView(state, me, id) {
     visibility: page.visibility || 'public',
     shopEnabled: !!page.shopEnabled,
     store: storeInfo,
+    ...(staff && page.shopEnabled ? {
+      melhorEnvio: storeMelhorEnvio,
+      shippingPreferences: storeShippingPrefs,
+      shippingAddresses: storeShippingAddresses
+    } : {}),
     followers: (page.followers || []).length,
     following: (page.followers || []).some(f => f.id === me.id),
     role,
@@ -286,7 +324,7 @@ export function pageView(state, me, id) {
     jobs: jobsForPage(state, page.id, mine, now),
     coletas: coletasForPage(state, page.id),
     products,
-    orders: (staff && page.shopEnabled) ? (state.marketOrders || []).filter(o => o.pageId === page.id).slice().reverse().map(o => ({ ...o, statusLabel: ORDER_STATUS_LABELS[o.status] || o.status })) : [],
+    orders: storeOrders,
     eventsLink: '/eventos/',
     jobsLink: '/empregos/',
     coletasLink: '/coletas/',

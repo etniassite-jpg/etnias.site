@@ -44,13 +44,13 @@ const DEFAULT_CATEGORIES = [
 ];
 
 const DEFAULT_SETTINGS = {
-  requireApproval: false,
+  requireApproval: true,
   autoApproveAdmins: true,
   maxPagesPerUser: 5,
   allowCommentsDefault: true,
   allowVisitorPostsDefault: false,
   allowShopDefault: true,
-  approvalGuidelines: 'Páginas institucionais são publicadas automaticamente. A aprovação prévia fica concentrada no cadastro e validação comercial das lojas no Mercado.',
+  approvalGuidelines: 'Toda nova Página precisa ser analisada e aprovada pela administração antes da publicação e da habilitação como loja no Mercado.',
   reportRules: 'Toda advertência, bloqueio ou suspensão exige registro de justificativa e fica salva no histórico administrativo.'
 };
 
@@ -78,10 +78,10 @@ export function ensureOpyPagesConfig(state) {
     }));
   }
   state.opyPagesConfig.settings = { ...DEFAULT_SETTINGS, ...(state.opyPagesConfig.settings || {}) };
-  // Migração v2: publicação automática de páginas institucionais (aprovação concentrada nas lojas).
-  if (!state.opyPagesConfig.autoPublishMigratedV2) {
-    state.opyPagesConfig.settings.requireApproval = false;
-    state.opyPagesConfig.autoPublishMigratedV2 = true;
+  // Migração v3 (§2): reativa aprovação obrigatória de novas páginas pela administração, preservando páginas já aprovadas.
+  if (!state.opyPagesConfig.requireApprovalMigratedV3) {
+    state.opyPagesConfig.settings.requireApproval = true;
+    state.opyPagesConfig.requireApprovalMigratedV3 = true;
   }
   return state.opyPagesConfig;
 }

@@ -343,15 +343,16 @@ function renderSellerAddressesSection(container, { pageId = '', addresses = [], 
   container.append(sec);
 }
 
-// --- 3B. Painel do Vendedor: Minha Loja → Configurações → Entregas → Melhor Envio (§5 Multilojista) ---
-function renderSellerMelhorEnvioSection(container, { pageId = '', storeName = '', integration = null, shipments = [], onReload } = {}) {
+// --- 3B. Painel do Vendedor: Minha Loja → Entregas → Melhor Envio (§4 Multilojista Completo) ---
+function renderSellerMelhorEnvioSection(container, { pageId = '', storeName = '', integration = null, preferences = null, shipments = [], onReload } = {}) {
   if (!container) return;
   container.replaceChildren();
   const me = integration || { connected: false, status: 'disconnected', environment: 'sandbox', appConfigured: true, availableCarriers: [] };
+  const prefs = preferences || { extraHandlingDays: 0, disabledServiceIds: [], useInsurance: true, useReceipt: false, useOwnHand: false, nonCommercial: true };
 
   const sec = el('section', undefined, 'ship-addr-section ship-me-panel');
   const head = el('div', undefined, 'ship-addr-top');
-  head.append(el('h4', 'Configurações → Entregas → Melhor Envio'));
+  head.append(el('h4', 'Minha Loja → Entregas → Melhor Envio'));
   const badgeText = me.connected
     ? `Conectado (${me.environment === 'production' ? 'Produção' : 'Sandbox'})`
     : me.status === 'token_expired'
@@ -365,8 +366,8 @@ function renderSellerMelhorEnvioSection(container, { pageId = '', storeName = ''
 
   sec.append(el('p',
     me.connected
-      ? 'Sua loja utiliza a própria conta Melhor Envio para cotações, compra de etiquetas (usando seu saldo no Melhor Envio) e rastreamento de entregas.'
-      : 'Conecte sua própria conta Melhor Envio para habilitar cálculo de frete em tempo real e emissão de etiquetas desta loja. Cada vendedor utiliza seu próprio saldo no Melhor Envio.',
+      ? 'Esta loja opera com sua própria conta Melhor Envio para cotações, compra e pagamento de etiquetas (com seu próprio saldo), postagem e rastreamento.'
+      : 'Conecte sua própria conta Melhor Envio para habilitar cálculo de frete em tempo real e emissão de etiquetas desta loja. Cada lojista administra sua conta, saldo e postagens.',
     'pay-muted'
   ));
 
@@ -388,7 +389,7 @@ function renderSellerMelhorEnvioSection(container, { pageId = '', storeName = ''
   sec.append(balanceBox);
 
   const btnRow = el('div', undefined, 'ship-btn-row');
-  const connectBtn = el('button', me.connected ? 'Reconectar conta Melhor Envio' : 'Conectar minha conta Melhor Envio', me.connected ? 'preview-secondary' : 'opy-primary');
+  const connectBtn = el('button', me.connected ? 'Reconectar conta Melhor Envio' : 'Conectar conta Melhor Envio', me.connected ? 'preview-secondary' : 'opy-primary');
   connectBtn.type = 'button';
   connectBtn.onclick = async () => {
     connectBtn.disabled = true;
@@ -460,7 +461,7 @@ function renderSellerMelhorEnvioSection(container, { pageId = '', storeName = ''
   }
   sec.append(btnRow);
 
-  // Transportadoras disponíveis na conta do vendedor (§5)
+  // Transportadoras disponíveis na conta da loja (§4)
   const carriers = Array.isArray(me.availableCarriers) ? me.availableCarriers : [];
   if (me.connected) {
     const cDet = el('details', undefined, 'ship-addr-details');
@@ -482,20 +483,102 @@ function renderSellerMelhorEnvioSection(container, { pageId = '', storeName = ''
     sec.append(cDet);
   }
 
-  // Histórico de etiquetas e acompanhamento de entregas desta loja (§5)
-  const storeShipments = Array.isArray(shipments) ? shipments : [];
-  const hDet = el('details', undefined, 'ship-addr-details');
-  hDet.append(el('summary', `Histórico de etiquetas e entregas desta loja (${storeShipments.length})`));
-  if (!storeShipments.length) {
-    hDet.append(el('p', 'Nenhuma etiqueta ou envio registrado para esta loja ainda.', 'pay-muted'));
-  } else {
-    const listWrap = el('div', undefined, 'ship-deliv-list');
-    for (const sh of storeShipments.slice(0, 25)) {
-      listWrap.append(renderShipmentCard(sh, { isSeller: true, onReload }));
+  // Preferências de envio da loja (§4)
+  if (pageId) {
+    const prefDet = el('details', undefined, 'ship-addr-details');
+    prefDet.append(el('summary', `Preferências de envio desta loja${prefs.extraHandlingDays > 0 ? ` (+${prefs.extraHandlingDays}d preparo)` : ''}`));
+    const pForm = el('form', undefined, 'ship-addr-form');
+    const daysIn = el('input');
+    daysIn.type = 'number'; daysIn.min = '0'; daysIn.max = '30';
+    daysIn.value = String(prefs.extraHandlingDays || 0);
+    const daysLbl = el('label', 'Prazo adicional de preparação/embalagem (dias úteis)');
+    daysLbl.append(daysIn);
+
+    const mkChk = (label, checked) => {
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!checked;
+      const l = el('label', undefined, 'ship-check-inline');
+      l.append(cb, el('span', label));
+      return [l, cb];
+    };
+    const [insWrap, insCb] = mkChk('Usar seguro / valor declarado nas cotações e etiquetas', prefs.useInsurance !== false);
+    const [recWrap, recCb] = mkChk('Solicitar Aviso de Recebimento (AR)', !!prefs.useReceipt);
+    const [handWrap, handCb] = mkChk('Solicitar Mão Própria (entrega somente ao destinatário)', !!prefs.useOwnHand);
+    const [nonComWrap, nonComCb] = mkChk('Emitir com Declaração de Conteúdo (envio não comercial)', prefs.nonCommercial !== false);
+
+    pForm.append(daysLbl, insWrap, recWrap, handWrap, nonComWrap);
+
+    // Seleção opcional de serviços ativos/desabilitados pela loja
+    const disabledSet = new Set((prefs.disabledServiceIds || []).map(String));
+    const svcChecks = [];
+    const allServices = carriers.flatMap(c => (c.services || []).map(s => ({ id: String(s.id), label: `${c.name} · ${s.name}` })));
+    if (allServices.length) {
+      const svcBox = el('div', undefined, 'ship-pref-svcs');
+      svcBox.append(el('strong', 'Serviços habilitados na cotação desta loja:'));
+      for (const sv of allServices) {
+        const [sl, scb] = mkChk(sv.label, !disabledSet.has(sv.id));
+        svcChecks.push({ id: sv.id, cb: scb });
+        svcBox.append(sl);
+      }
+      pForm.append(svcBox);
     }
-    hDet.append(listWrap);
+
+    const savePrefBtn = el('button', 'Salvar preferências de envio', 'opy-primary');
+    savePrefBtn.type = 'submit';
+    pForm.append(savePrefBtn);
+    pForm.onsubmit = async e => {
+      e.preventDefault();
+      savePrefBtn.disabled = true;
+      try {
+        const nextDisabled = svcChecks.length
+          ? svcChecks.filter(x => !x.cb.checked).map(x => x.id)
+          : (prefs.disabledServiceIds || []);
+        await shipApi({
+          action: 'shipping_store_preferences_save',
+          pageId,
+          extraHandlingDays: Math.max(0, Math.min(30, Number(daysIn.value) || 0)),
+          disabledServiceIds: nextDisabled,
+          useInsurance: insCb.checked,
+          useReceipt: recCb.checked,
+          useOwnHand: handCb.checked,
+          nonCommercial: nonComCb.checked
+        });
+        notify('Preferências de envio desta loja salvas!');
+        if (onReload) await onReload();
+      } catch (err) {
+        notify(err.message, true);
+      } finally {
+        savePrefBtn.disabled = false;
+      }
+    };
+    prefDet.append(pForm);
+    sec.append(prefDet);
   }
-  sec.append(hDet);
+
+  // Filas operacionais separadas (§4): Pedidos aguardando postagem, Pedidos enviados e Histórico de etiquetas
+  const storeShipments = Array.isArray(shipments) ? shipments : [];
+  const awaitingPost = storeShipments.filter(s => ['aguardando_preparacao', 'aguardando_etiqueta', 'etiqueta_gerada', 'aguardando_postagem'].includes(s.status));
+  const sentShipments = storeShipments.filter(s => ['postado', 'em_transito', 'saiu_para_entrega', 'tentativa_de_entrega', 'entregue', 'problema_no_envio', 'devolucao'].includes(s.status));
+  const withLabels = storeShipments.filter(s => !!s.label || !!s.providerShipmentId);
+
+  const addQueueBlock = (title, items, emptyText, openDefault = false) => {
+    const det = el('details', undefined, 'ship-addr-details');
+    if (openDefault && items.length) det.open = true;
+    det.append(el('summary', `${title} (${items.length})`));
+    if (!items.length) {
+      det.append(el('p', emptyText, 'pay-muted'));
+    } else {
+      const listWrap = el('div', undefined, 'ship-deliv-list');
+      for (const sh of items.slice(0, 25)) {
+        listWrap.append(renderShipmentCard(sh, { isSeller: true, onReload }));
+      }
+      det.append(listWrap);
+    }
+    sec.append(det);
+  };
+
+  addQueueBlock('Pedidos aguardando postagem', awaitingPost, 'Nenhum pedido aguardando preparação, etiqueta ou postagem nesta loja.', true);
+  addQueueBlock('Pedidos enviados e rastreamento', sentShipments, 'Nenhum pedido postado ou em trânsito nesta loja ainda.');
+  addQueueBlock('Histórico de etiquetas desta loja', withLabels, 'Nenhuma etiqueta emitida para esta loja ainda.');
 
   container.append(sec);
 }

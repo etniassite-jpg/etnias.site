@@ -351,7 +351,7 @@ export function getShippingDb(baseDir) {
     );
     CREATE INDEX IF NOT EXISTS idx_ship_queue_status ON shipping_queue (status, next_attempt_at ASC);
 
-    -- Integração Multilojista OAuth 2.0 por vendedor (cada loja conecta sua própria conta Melhor Envio)
+    -- Integração Multilojista OAuth 2.0 por loja e vendedor (cada loja conecta sua própria conta Melhor Envio)
     CREATE TABLE IF NOT EXISTS shipping_seller_integrations (
       id TEXT PRIMARY KEY,
       seller_id TEXT NOT NULL,
@@ -372,9 +372,23 @@ export function getShippingDb(baseDir) {
       last_sync_at INTEGER,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
-      UNIQUE(seller_id, environment)
+      UNIQUE(seller_id, page_id, environment)
     );
     CREATE INDEX IF NOT EXISTS idx_ship_seller_int_status ON shipping_seller_integrations (environment, status);
+    CREATE INDEX IF NOT EXISTS idx_ship_seller_int_page ON shipping_seller_integrations (page_id, environment);
+
+    -- Preferências individuais de envio por loja (§4: prazo de preparo, transportadoras desabilitadas, opções de etiqueta)
+    CREATE TABLE IF NOT EXISTS shipping_store_preferences (
+      page_id TEXT PRIMARY KEY,
+      seller_id TEXT NOT NULL DEFAULT '',
+      extra_handling_days INTEGER NOT NULL DEFAULT 0 CHECK (extra_handling_days >= 0 AND extra_handling_days <= 30),
+      disabled_services_json TEXT NOT NULL DEFAULT '[]',
+      use_insurance INTEGER NOT NULL DEFAULT 1,
+      use_receipt INTEGER NOT NULL DEFAULT 0,
+      use_own_hand INTEGER NOT NULL DEFAULT 0,
+      non_commercial INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL
+    );
 
     -- Estados OAuth 2.0 concorrentes (suporta múltiplos vendedores autorizando ao mesmo tempo com expiração 15 min)
     CREATE TABLE IF NOT EXISTS shipping_oauth_states (
@@ -390,6 +404,42 @@ export function getShippingDb(baseDir) {
     );
     CREATE INDEX IF NOT EXISTS idx_ship_oauth_expires ON shipping_oauth_states (expires_at);
   `);
+
+  // Migração não-destrutiva v2 (§3/§4): permite múltiplas lojas do mesmo proprietário terem conexões independentes
+  const intSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='shipping_seller_integrations'").get()?.sql || '';
+  if (intSql.includes('UNIQUE(seller_id, environment)') && !intSql.includes('UNIQUE(seller_id, page_id, environment)')) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE shipping_seller_integrations_v2 (
+        id TEXT PRIMARY KEY,
+        seller_id TEXT NOT NULL,
+        page_id TEXT NOT NULL DEFAULT '',
+        provider TEXT NOT NULL DEFAULT 'melhor_envio',
+        environment TEXT NOT NULL DEFAULT 'sandbox' CHECK (environment IN ('sandbox','production')),
+        encrypted_access_token TEXT NOT NULL DEFAULT '',
+        encrypted_refresh_token TEXT NOT NULL DEFAULT '',
+        expires_at INTEGER,
+        refresh_expires_at INTEGER,
+        status TEXT NOT NULL DEFAULT 'disconnected' CHECK (status IN ('disconnected','connected','token_expired','error')),
+        provider_user_id TEXT NOT NULL DEFAULT '',
+        provider_user_name TEXT NOT NULL DEFAULT '',
+        provider_user_email TEXT NOT NULL DEFAULT '',
+        available_carriers_json TEXT NOT NULL DEFAULT '[]',
+        connected_at INTEGER,
+        last_error TEXT NOT NULL DEFAULT '',
+        last_sync_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE(seller_id, page_id, environment)
+      );
+      INSERT INTO shipping_seller_integrations_v2 SELECT * FROM shipping_seller_integrations;
+      DROP TABLE shipping_seller_integrations;
+      ALTER TABLE shipping_seller_integrations_v2 RENAME TO shipping_seller_integrations;
+      CREATE INDEX IF NOT EXISTS idx_ship_seller_int_status ON shipping_seller_integrations (environment, status);
+      CREATE INDEX IF NOT EXISTS idx_ship_seller_int_page ON shipping_seller_integrations (page_id, environment);
+      COMMIT;
+    `);
+  }
 
   // Migração não-destrutiva (§7): preserva pedidos/etiquetas existentes e adiciona vínculo explícito do dono do token
   const orderCols = db.prepare('PRAGMA table_info(shipping_orders)').all().map(c => c.name);

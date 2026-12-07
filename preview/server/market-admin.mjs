@@ -14,7 +14,9 @@ import {
   attachPaymentToOrderShipments,
   getShipmentsByOrderIds,
   listAddressesForStoreIds,
-  getSellerIntegrationSummary
+  getSellerIntegrationSummary,
+  getStoreShippingPreferences,
+  buildAdminStoreLogisticsSummary
 } from './shipping.mjs';
 import { localDataDir } from './store.mjs';
 
@@ -161,7 +163,7 @@ export function activeMarketCategories(state) {
 }
 
 export function isStoreCommerciallyApproved(page) {
-  return page?.store?.commercialStatus === 'aprovada';
+  return isPagePublic(page) && page?.store?.commercialStatus === 'aprovada';
 }
 
 export function storeStatusOf(page) {
@@ -427,6 +429,7 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
   switch (body.action) {
     case 'market_store_apply': {
       const pg = getManagedStorePage(body.pageId);
+      if (!isPagePublic(pg)) fail(403, 'A Página precisa ser aprovada pela administração antes de solicitar ativação comercial no Mercado.');
       const st = pg.store;
       if (st.commercialStatus === 'suspensa') fail(403, 'Esta loja está com autorização comercial suspensa pela administração.');
       const respType = RESPONSIBLE_TYPES.some(t => t.id === body.responsibleType) ? body.responsibleType : 'pessoa_fisica';
@@ -1170,6 +1173,7 @@ export function marketAdminView(state, viewer, env = process.env, now = Date.now
 
   const allowedSections = ['visao'];
   if (can('market_stores_view')) allowedSections.push('lojas', 'solicitacoes');
+  if (can('market_stores_view') || can('shipping_view')) allowedSections.push('logistica');
   if (can('market_products_view')) allowedSections.push('produtos');
   if (can('market_categories_manage')) allowedSections.push('categorias');
   if (can('market_affiliates_manage')) allowedSections.push('divulgadores');
@@ -1180,6 +1184,12 @@ export function marketAdminView(state, viewer, env = process.env, now = Date.now
   if (can('audit_view')) allowedSections.push('auditoria');
   if (can('market_settings_manage')) allowedSections.push('configuracoes');
 
+  let storeLogistics = null;
+  if (can('market_stores_view') || can('shipping_view')) {
+    try { storeLogistics = buildAdminStoreLogisticsSummary({ baseDir: localDataDir(), state }); } catch {}
+  }
+  const logByPage = new Map((storeLogistics?.stores || []).map(x => [x.pageId, x]));
+
   const canAnalyze = can('market_stores_analyze');
   const stores = can('market_stores_view')
     ? storePages.map(pg => ({
@@ -1187,7 +1197,8 @@ export function marketAdminView(state, viewer, env = process.env, now = Date.now
       ownerName: byAcc.get(pg.ownerId)?.name || 'Responsável',
       ownerUsername: byAcc.get(pg.ownerId)?.username || '',
       ownerKey: `id:${pg.ownerId}`,
-      ownerCreatedAt: byAcc.get(pg.ownerId)?.createdAt || 0
+      ownerCreatedAt: byAcc.get(pg.ownerId)?.createdAt || 0,
+      logistics: logByPage.get(pg.id) || null
     })).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))
     : [];
 
@@ -1222,6 +1233,7 @@ export function marketAdminView(state, viewer, env = process.env, now = Date.now
     responsibleTypes: RESPONSIBLE_TYPES,
     commercialStatuses: COMMERCIAL_STATUS_LABELS,
     stores,
+    storeLogistics,
     products: productRows,
     categories: can('market_categories_manage') ? cfg.categories : [],
     affiliates: can('market_affiliates_manage')
@@ -1392,10 +1404,13 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
 
   const myStores = managedPages.map(pg => {
     let storeMe = sellerMelhorEnvio;
-    try { storeMe = getSellerIntegrationSummary({ baseDir, sellerId: pg.ownerId || me.id }); } catch {}
+    let storePrefs = null;
+    try { storeMe = getSellerIntegrationSummary({ baseDir, sellerId: pg.ownerId || me.id, pageId: pg.id }); } catch {}
+    try { storePrefs = getStoreShippingPreferences({ baseDir, pageId: pg.id, sellerId: pg.ownerId || me.id }); } catch {}
     return {
     ...pageStoreSummary(state, pg, viewer, true),
     melhorEnvio: storeMe,
+    shippingPreferences: storePrefs,
     shippingAddresses: sellerAddresses.filter(a => a.pageId === pg.id || (!a.pageId && a.sellerId === me.id)),
     orders: (state.marketOrders || []).filter(o => o.pageId === pg.id).slice().reverse().map(o => ({
       ...o,

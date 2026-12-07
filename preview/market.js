@@ -590,9 +590,6 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
     const ordCard = make('section', undefined, 'pf-card');
     const oHead = make('div', undefined, 'pf-card-head');
     oHead.append(make('h3', `Pedidos recebidos (${pg.orders.length})`));
-    const fullLink = make('a', 'Abrir relatório completo →', 'preview-secondary cx-mini-btn');
-    fullLink.href = '/mercado/?tab=vendas';
-    oHead.append(fullLink);
     ordCard.append(oHead);
     const ul = make('ul', undefined, 'mk-order-list');
     pg.orders.forEach(o => ul.append(buildSellerOrderCard(o, onReload, highlightOrderId === o.id)));
@@ -1670,7 +1667,16 @@ async function renderMarketPage(root) {
   const reload = async () => { await loadHub(); renderMarketPage(root); };
   const urlP = new URLSearchParams(location.search);
   const tabParam = urlP.get('tab');
-  if (tabParam && ['vitrine', 'carrinho', 'pedidos', 'vendas', 'divulgador', 'lojas'].includes(tabParam)) activeTab = tabParam;
+  const pageParam = urlP.get('page');
+  // Minhas lojas agora fica exclusivamente em Páginas (/paginas/)
+  if (tabParam === 'lojas') {
+    const dest = pageParam
+      ? `/paginas/?p=${encodeURIComponent(pageParam)}${urlP.get('me_connected') === '1' ? '&me_connected=1' : ''}${urlP.get('me_error') ? `&me_error=${encodeURIComponent(urlP.get('me_error'))}` : ''}#loja`
+      : '/paginas/?scope=mine';
+    location.replace(dest);
+    return;
+  }
+  activeTab = (tabParam && ['carrinho', 'pedidos', 'vendas', 'divulgador'].includes(tabParam)) ? tabParam : 'vitrine';
   if (urlP.get('me_connected') === '1' || urlP.get('me_error')) {
     const errMsg = urlP.get('me_error');
     const cleanU = new URL(location.href);
@@ -1686,53 +1692,33 @@ async function renderMarketPage(root) {
   if (prodParam) { renderProductDetailView(root, d, prodParam, reload); return; }
   const shell = make('div', undefined, 'mk-shell');
 
-  const top = make('header', undefined, 'pf-card mk-header');
-  const titleRow = make('div', undefined, 'mk-head-row');
-  const tBox = make('div');
-  tBox.append(make('h1', 'Mercado Etnias'), make('p', 'Lojas aprovadas, artesanato, economia criativa, variações, relatório de vendas e programa de divulgadores.', 'set-desc'));
-  titleRow.append(tBox);
-  top.append(titleRow);
-
-  const nav = make('nav', undefined, 'mk-tabs');
-  nav.setAttribute('aria-label', 'Navegação do Mercado');
-  const cartQty = (d.cart || []).reduce((s, x) => s + (x.qty || 0), 0);
-  const salesCount = d.sellerReport?.ordersCount || 0;
-  for (const [id, label] of [
-    ['vitrine', 'Vitrine'],
-    ['carrinho', `Carrinho (${cartQty})`],
-    ['pedidos', `Minhas compras (${(d.orders || []).length})`],
-    ['vendas', `Vendas (${salesCount})`],
-    ['divulgador', 'Divulgador'],
-    ['lojas', `Minhas lojas (${(d.myStores || []).length})`]
-  ]) {
-    const b = button(label, () => {
-      activeTab = id;
-      const u = new URL(location.href);
-      u.searchParams.set('tab', id);
-      u.searchParams.delete('produto');
-      if (id !== 'vendas') u.searchParams.delete('pedido');
-      history.replaceState(null, '', u.pathname + u.search);
-      renderMarketPage(root);
-    }, nav);
-    b.className = 'pg-chip'; b.setAttribute('aria-pressed', String(activeTab === id));
-  }
-  top.append(nav);
-  shell.append(top);
-
   if (activeTab === 'vitrine') {
+    // Em /mercado/: somente vitrine de produtos, pesquisa de produto e categorias!
+    const top = make('header', undefined, 'pf-card mk-header');
+    const titleRow = make('div', undefined, 'mk-head-row');
+    const tBox = make('div');
+    tBox.append(make('h1', 'Mercado Etnias'), make('p', 'Produtos das lojas aprovadas do Etnias.', 'set-desc'));
+    titleRow.append(tBox);
+    top.append(titleRow);
+    shell.append(top);
+
     const fBar = make('div', undefined, 'mk-filters');
-    const qi = make('input'); qi.type = 'search'; qi.placeholder = 'Buscar produtos ou lojas…'; qi.value = searchQ;
-    qi.oninput = () => { searchQ = qi.value; renderMarketPage(root); };
+    const qi = make('input'); qi.type = 'search'; qi.placeholder = 'Pesquisar produtos…'; qi.value = searchQ;
     const cs = make('select'); cs.append(new Option('Todas as categorias', ''));
     (d.categories || []).forEach(c => cs.append(new Option(c, c)));
-    cs.value = catFilter; cs.onchange = () => { catFilter = cs.value; renderMarketPage(root); };
+    cs.value = catFilter;
     fBar.append(qi, cs);
     shell.append(fBar);
 
-    const list = (d.catalog || []).filter(p => (!catFilter || p.category === catFilter) && (!searchQ.trim() || `${p.title} ${p.storeName} ${p.description}`.toLowerCase().includes(searchQ.trim().toLowerCase())));
-    if (!list.length) {
-      shell.append(emptyState('Nenhum produto neste filtro', 'Lojas aprovadas comercialmente exibem seus produtos aqui. Você também pode abrir uma Página de Loja em Páginas.', [['Explorar Páginas', '/paginas/']]));
-    } else {
+    const gridSlot = make('div');
+    shell.append(gridSlot);
+    const paintCatalog = () => {
+      gridSlot.replaceChildren();
+      const list = (d.catalog || []).filter(p => (!catFilter || p.category === catFilter) && (!searchQ.trim() || `${p.title} ${p.storeName} ${p.description}`.toLowerCase().includes(searchQ.trim().toLowerCase())));
+      if (!list.length) {
+        gridSlot.append(emptyState('Nenhum produto encontrado', 'Tente outro termo de pesquisa ou selecione outra categoria.', []));
+        return;
+      }
       const grid = make('div', undefined, 'mk-grid');
       list.forEach(p => {
         const card = make('article', undefined, 'mk-card is-clickable');
@@ -1763,7 +1749,7 @@ async function renderMarketPage(root) {
             try {
               await change({ action: 'market_cart_set', productId: p.id, ...(defVar ? { variationId: defVar.id } : {}), qty: 1, refCode: refCodeSession });
               selectedCartKeys.add(`${p.id}::${defVar?.id || ''}`);
-              toast('Adicionado ao carrinho!');
+              toast('Adicionado ao carrinho! Acesse Meu carrinho no menu da sua conta.');
               await reload();
             } catch (err) { showError(err.message); }
           }, acts);
@@ -1780,8 +1766,21 @@ async function renderMarketPage(root) {
         card.append(pic, body);
         grid.append(card);
       });
-      shell.append(grid);
-    }
+      gridSlot.append(grid);
+    };
+    qi.oninput = () => { searchQ = qi.value; paintCatalog(); };
+    cs.onchange = () => { catFilter = cs.value; paintCatalog(); };
+    paintCatalog();
+  } else {
+    // Telas acessadas pelo Menu do Usuário (Meu carrinho / Minhas compras): cabeçalho limpo com botão de retorno à vitrine
+    const backRow = make('div', undefined, 'mk-card-acts');
+    const backBtn = button('← Voltar à vitrine do Mercado', () => {
+      activeTab = 'vitrine';
+      history.pushState(null, '', '/mercado/');
+      renderMarketPage(root);
+    }, backRow);
+    backBtn.className = 'preview-secondary';
+    shell.append(backRow);
   }
 
   if (activeTab === 'carrinho') {
@@ -1957,18 +1956,6 @@ async function renderMarketPage(root) {
       }
     }
     shell.append(box);
-  }
-
-  if (activeTab === 'lojas') {
-    if (!(d.myStores || []).length) {
-      shell.append(emptyState('Você ainda não administra nenhuma Página de Loja', 'Crie uma Página em OPY Páginas (publicação automática) e ative o modo Loja para solicitar autorização comercial no Mercado.', [['Ir para Páginas', '/paginas/']]));
-    } else {
-      d.myStores.forEach(st => {
-        const holder = make('div');
-        renderStoreTab({ ...st, id: st.pageId, name: st.pageName, store: st, canEdit: true }, holder, { onReload: reload, ownerView: true, showDocsAlways: true });
-        shell.append(holder);
-      });
-    }
   }
 
   root.replaceChildren(shell);

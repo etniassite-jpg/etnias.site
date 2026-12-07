@@ -276,7 +276,7 @@ try {
     assert.equal(doneA.integration.providerUserEmail, 'lojaa@me.test');
     assert.equal(doneB.integration.providerUserEmail, 'lojab@me.test');
     assert.equal(doneC.integration.providerUserEmail, 'lojac@me.test');
-    assert.ok(doneA.redirectTo.startsWith('/mercado/?tab=lojas&me_connected=1'));
+    assert.ok(doneA.redirectTo.startsWith('/paginas/?p=pg-a&me_connected=1#loja'));
 
     // Reutilização do mesmo state OAuth deve falhar (one-time token)
     await assert.rejects(() => completeOAuthCallback({ baseDir: tmpDir, code: 'code_loja_a', stateParam: startA.state }), /inválido ou expirado/i);

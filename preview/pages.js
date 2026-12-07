@@ -70,6 +70,8 @@ const visitedIds = new Set();
 const route = () => new URLSearchParams(location.search).get('p');
 
 async function paintList() {
+  const urlScope = new URLSearchParams(location.search).get('scope');
+  if (urlScope && ['all', 'following', 'mine'].includes(urlScope)) scope = urlScope;
   const wrap = make('div', undefined, 'pg-list');
   const head = make('div', undefined, 'pg-head');
   head.append(make('h1', 'OPY Páginas'));
@@ -166,6 +168,17 @@ async function paintPage(id) {
   if (pg.isPublic && !visitedIds.has(pg.id)) {
     visitedIds.add(pg.id);
     change({ action: 'page_visit', pageId: pg.id }).catch(() => {});
+  }
+
+  const pageUrlP = new URLSearchParams(location.search);
+  if (pageUrlP.get('me_connected') === '1' || pageUrlP.get('me_error')) {
+    const errMsg = pageUrlP.get('me_error');
+    const cleanU = new URL(location.href);
+    cleanU.searchParams.delete('me_connected');
+    cleanU.searchParams.delete('me_error');
+    history.replaceState(null, '', cleanU.pathname + cleanU.search + cleanU.hash);
+    if (errMsg) showError(`Autorização Melhor Envio cancelada ou recusada (${errMsg}).`);
+    else toast('Conta Melhor Envio conectada à sua loja com sucesso!');
   }
 
   if (location.hash === '#agenda') activeTab = 'agenda';

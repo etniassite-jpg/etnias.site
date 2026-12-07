@@ -735,7 +735,9 @@ export async function completeOAuthCallback({ baseDir, code, stateParam, actorId
         }, now);
       });
 
-      const redirectTo = `/mercado/?tab=lojas&me_connected=1${targetPageId ? `&page=${encodeURIComponent(targetPageId)}` : ''}`;
+      const redirectTo = targetPageId
+        ? `/paginas/?p=${encodeURIComponent(targetPageId)}&me_connected=1#loja`
+        : '/paginas/?scope=mine&me_connected=1';
       return {
         scopeType: 'seller',
         sellerId: targetSellerId,
@@ -3155,7 +3157,9 @@ export async function handleShippingHttp(req, res, { readState, transact, verify
           const { db } = getShippingDb(baseDir);
           const stRow = st ? db.prepare('SELECT scope_type, page_id FROM shipping_oauth_states WHERE state_token = ?').get(st) : null;
           if (stRow?.scope_type === 'seller') {
-            errDest = `/mercado/?tab=lojas&me_error=${encodeURIComponent(errParam)}${stRow.page_id ? `&page=${encodeURIComponent(stRow.page_id)}` : ''}`;
+            errDest = stRow.page_id
+              ? `/paginas/?p=${encodeURIComponent(stRow.page_id)}&me_error=${encodeURIComponent(errParam)}#loja`
+              : `/paginas/?scope=mine&me_error=${encodeURIComponent(errParam)}`;
           }
         } catch {}
         res.writeHead(302, { Location: errDest, 'Cache-Control': 'no-store' });
@@ -3169,7 +3173,7 @@ export async function handleShippingHttp(req, res, { readState, transact, verify
       return res.end();
     } catch (err) {
       res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(`<!doctype html><html lang="pt-BR"><body style="font-family:sans-serif;padding:24px"><h2>Não foi possível concluir a autorização do Melhor Envio</h2><p>${String(err.message || '').replace(/[<>&]/g, '')}</p><p><a href="/mercado/?tab=lojas">Voltar para Minha Loja</a> · <a href="/admin/#entregas">Maloca dos Caciques</a></p></body></html>`);
+      return res.end(`<!doctype html><html lang="pt-BR"><body style="font-family:sans-serif;padding:24px"><h2>Não foi possível concluir a autorização do Melhor Envio</h2><p>${String(err.message || '').replace(/[<>&]/g, '')}</p><p><a href="/paginas/?scope=mine">Voltar para Minhas Páginas</a> · <a href="/admin/#entregas">Maloca dos Caciques</a></p></body></html>`);
     }
   }
 

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageAction } from '../../preview/server/pages.mjs';
+import { pageAction, pageView } from '../../preview/server/pages.mjs';
 import { opyPagesAdminAction } from '../../preview/server/opy-pages-admin.mjs';
-import { marketAction, marketMedia, MAX_MARKET_PHOTOS, MAX_VARIATION_PHOTOS } from '../../preview/server/mercado.mjs';
+import { marketAction, marketList, marketMedia, MAX_MARKET_PHOTOS, MAX_VARIATION_PHOTOS } from '../../preview/server/mercado.mjs';
 import { marketStoreAction, marketAdminAction, marketHubView } from '../../preview/server/market-admin.mjs';
 
 function makeState() {
@@ -232,4 +232,96 @@ test('§4, §7, §8, §9 Pixels, cadastro do comprador, compra individual sem es
   assert.equal(sellerHub.myStores[0].analytics.purchases, 2);
   assert.equal(sellerHub.myStores[0].analytics.pageViews, 1);
   assert.ok(st.marketNotices.some(n => n.userId === seller.id && n.href.includes('/mercado/?tab=vendas&pedido=')));
+});
+
+test('Estoque automático: sai da vitrine ao zerar, estorna no cancelamento, pausa, duplica e calcula métricas', () => {
+  const st = makeState();
+  const seller = st.accounts[0];
+  const buyer = st.accounts[1];
+  const admin = st.accounts[2];
+  const { pageId } = pageAction(st, seller, { action: 'page_create', name: 'Loja Raiz Viva', category: 'Loja e empreendimento', shopEnabled: true });
+  opyPagesAdminAction(st, admin, { action: 'opy_page_approve', pageId });
+  marketStoreAction(st, seller, { action: 'market_store_apply', pageId, fullName: seller.name, city: 'Manaus', uf: 'AM', category: 'Artesanato', activityDescription: 'Arte indigena' });
+  marketAdminAction(st, admin, { action: 'market_admin_store_decide', pageId, decision: 'aprovar' });
+
+  // Produto com 1 unidade em estoque
+  const saved = marketAction(st, { id: seller.id, role: 'member' }, {
+    action: 'market_save',
+    pageId,
+    title: 'Arco Cerimonial Único',
+    description: 'Peça única artesanal',
+    price: 'R$ 250,00',
+    priceCents: 25000,
+    stock: 1,
+    lowStockThreshold: 2,
+    category: 'Artesanato'
+  }, [{ id: '60000000-0000-4000-8000-000000000001', kind: 'image', name: 'arco.jpg' }]);
+
+  // Antes da venda: aparece na vitrine do Mercado, na lista pública e na Página para o comprador
+  assert.ok(marketHubView(st, { id: buyer.id }).catalog.some(p => p.id === saved.id), 'Produto com estoque 1 deve aparecer no Mercado');
+  assert.ok(pageView(st, { id: buyer.id, role: 'member' }, pageId).products.some(p => p.id === saved.id), 'Produto com estoque 1 deve aparecer na aba Loja para visitantes');
+  assert.ok(marketList(st, { id: buyer.id, role: 'member' }).some(p => p.id === saved.id));
+
+  // Visualizações e interações (do comprador contam; do vendedor não infla views)
+  marketStoreAction(st, buyer, { action: 'market_track_event', event: 'ProductView', pageId, productId: saved.id });
+  marketStoreAction(st, seller, { action: 'market_track_event', event: 'ProductView', pageId, productId: saved.id });
+  marketStoreAction(st, buyer, { action: 'market_like_toggle', productId: saved.id });
+  marketStoreAction(st, buyer, { action: 'market_interest_toggle', productId: saved.id });
+
+  // Comprador adquire a última unidade
+  const orderRes = marketStoreAction(st, buyer, {
+    action: 'market_order_create',
+    directItem: { productId: saved.id, qty: 1 },
+    paymentMethod: 'combinar_loja',
+    buyerInfo: VALID_BUYER
+  });
+  const orderId = orderRes.orders[0].id;
+
+  // Ao chegar em 0: sai AUTOMATICAMENTE da vitrine pública (Mercado e Página), mas segue visível ao dono!
+  assert.equal(marketHubView(st, { id: buyer.id }).catalog.some(p => p.id === saved.id), false, 'Produto esgotado deve sair do Mercado');
+  assert.equal(pageView(st, { id: buyer.id, role: 'member' }, pageId).products.some(p => p.id === saved.id), false, 'Produto esgotado deve sair da Loja pública');
+  assert.equal(marketList(st, { id: buyer.id, role: 'member' }).some(p => p.id === saved.id), false, 'Produto esgotado deve sair de marketList');
+
+  const ownerPage = pageView(st, { id: seller.id, role: 'member' }, pageId);
+  const ownerProd = ownerPage.products.find(p => p.id === saved.id);
+  assert.ok(ownerProd, 'Dono da loja deve continuar vendo o produto esgotado no painel');
+  assert.equal(ownerProd.stock, 0);
+  assert.equal(ownerProd.inStorefront, false);
+  assert.equal(ownerProd.metrics.views, 1);
+  assert.equal(ownerProd.metrics.likes, 1);
+  assert.equal(ownerProd.metrics.favorites, 1);
+  assert.equal(ownerProd.metrics.soldQty, 1);
+  assert.equal(ownerProd.metrics.revenueCents, 25000);
+  assert.ok(ownerProd.stockHistory.some(h => h.delta === -1), 'Movimentação de venda deve estar registrada');
+  assert.ok(st.marketNotices.some(n => n.userId === seller.id && /esgotado/i.test(n.title)), 'Dono deve receber aviso de produto esgotado no Maracá');
+
+  // Cancelamento do pedido devolve o estoque automaticamente (com idempotência) e recoloca o produto na vitrine!
+  marketStoreAction(st, seller, { action: 'market_order_status', orderId, status: 'cancelado' });
+  marketStoreAction(st, seller, { action: 'market_order_status', orderId, status: 'cancelado' }); // 2a vez não pode duplicar!
+  const restored = st.market.find(m => m.id === saved.id);
+  assert.equal(restored.stock, 1, 'Cancelamento deve devolver exatamente 1 unidade sem duplicar');
+  assert.ok(marketHubView(st, { id: buyer.id }).catalog.some(p => p.id === saved.id), 'Produto deve voltar à vitrine após devolução do estoque');
+
+  // Controle rápido: comprador não pode ajustar estoque nem duplicar (403)
+  assert.throws(() => marketStoreAction(st, buyer, { action: 'market_product_stock', productId: saved.id, delta: 5 }), /equipe da loja/i);
+  assert.throws(() => marketStoreAction(st, buyer, { action: 'market_product_duplicate', productId: saved.id }), /equipe da loja/i);
+
+  // Dono pausa o produto em 1 clique -> sai da vitrine e bloqueia compra/carrinho
+  marketStoreAction(st, seller, { action: 'market_product_stock', productId: saved.id, available: false });
+  assert.equal(marketHubView(st, { id: buyer.id }).catalog.some(p => p.id === saved.id), false, 'Produto pausado deve sair da vitrine');
+  assert.throws(() => marketStoreAction(st, buyer, { action: 'market_cart_set', productId: saved.id, qty: 1 }), /pausado/i);
+
+  // Dono reativa e repõe +4 unidades via ajuste rápido
+  const stockUp = marketStoreAction(st, seller, { action: 'market_product_stock', productId: saved.id, available: true, delta: 4 });
+  assert.equal(stockUp.product.stock, 5);
+  assert.equal(stockUp.product.inStorefront, true);
+
+  // Dono duplica produto (criado pausado) e exclui cópia sem apagar a foto do original!
+  const dup = marketStoreAction(st, seller, { action: 'market_product_duplicate', productId: saved.id });
+  const copyProd = st.market.find(m => m.id === dup.productId);
+  assert.ok(copyProd);
+  assert.equal(copyProd.available, false, 'Produto duplicado nasce pausado para revisão');
+  assert.equal(copyProd.stock, 5);
+  const delRes = marketAction(st, { id: seller.id, role: 'member' }, { action: 'market_delete', id: copyProd.id });
+  assert.equal(delRes.removedIds.length, 0, 'Excluir cópia não deve apagar mídia ainda usada pelo produto original');
 });

@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { activeTeamEntry, effectiveLevel } from './rbac.mjs';
 import { ensureOpyPagesConfig, activeCategoriesOf, pageStatusOf, isPagePublic, PAGE_STATUS_LABELS, pushPageNotice } from './opy-pages-admin.mjs';
 import { COMMERCIAL_STATUS_LABELS, DOC_TYPES, ORDER_STATUS_LABELS, RESPONSIBLE_TYPES, isStoreCommerciallyApproved, storeStatusOf } from './market-admin.mjs';
+import { effectiveStockOf, isProductInStorefront, lowStockThresholdOf, buildProductMetricsMap } from './market-stock.mjs';
 import { readState, localDataDir } from './store.mjs';
 import {
   getSellerIntegrationSummary,
@@ -202,24 +203,38 @@ export function pageView(state, me, id) {
   const baseDir = localDataDir();
   let pkgMap = new Map();
   if (page.shopEnabled) { try { pkgMap = getPackagesMap(baseDir); } catch {} }
-  const products = page.shopEnabled ? (state.market || []).filter(m => m.pageId === page.id && (!m.suspended || staff) && (storeApproved || staff)).map(m => ({
-    id: m.id, title: m.title, price: m.price, priceCents: Number(m.priceCents || 0), promoPriceCents: Number(m.promoPriceCents || 0), promoPrice: m.promoPrice || '',
-    available: m.available !== false, stock: Number.isInteger(m.stock) ? m.stock : 10, category: m.category, location: m.location || '', extraInfo: m.extraInfo || '',
-    mediaQuality: m.mediaQuality || 'original',
-    commissionPct: Number(m.commissionPct || 0), commissionStatus: m.commissionStatus || 'nenhuma', suspended: m.suspended || null,
-    description: m.description, excerpt: m.description.replace(/\s+/g, ' ').slice(0, 140),
-    images: (m.photos || []).map(ph => `/api/media?id=${ph.id}`),
-    photos: (m.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
-    video: m.video?.id ? { id: m.video.id, name: m.video.name || '', url: `/api/media?id=${m.video.id}`, coverId: m.video.coverId || '', coverUrl: m.video.coverId ? `/api/media?id=${m.video.coverId}` : '' } : null,
-    variations: Array.isArray(m.variations) ? m.variations.map(v => ({
-      id: v.id, label: v.label || '', model: v.model || '', color: v.color || '', size: v.size || '', sku: v.sku || '',
-      priceCents: Number(v.priceCents || 0), stock: Number.isInteger(v.stock) ? v.stock : 0,
-      photos: (v.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
-      images: (v.photos || []).map(ph => `/api/media?id=${ph.id}`)
-    })) : [],
-    shipping: pkgMap.get(m.id) || null,
-    createdAt: m.createdAt
-  })) : [];
+  const rawPageProducts = page.shopEnabled
+    ? (state.market || []).filter(m => m.pageId === page.id && (!m.suspended || staff) && (storeApproved || staff) && (staff || isProductInStorefront(m)))
+    : [];
+  const metricsMap = staff && rawPageProducts.length ? buildProductMetricsMap(state, rawPageProducts.map(m => m.id)) : new Map();
+  const products = rawPageProducts.map(m => {
+    const stock = effectiveStockOf(m);
+    const lowStockThreshold = lowStockThresholdOf(m);
+    const inStorefront = isProductInStorefront(m) && storeApproved;
+    return {
+      id: m.id, title: m.title, price: m.price, priceCents: Number(m.priceCents || 0), promoPriceCents: Number(m.promoPriceCents || 0), promoPrice: m.promoPrice || '',
+      available: m.available !== false, inStorefront, stock, lowStockThreshold, lowStock: stock > 0 && stock <= lowStockThreshold,
+      category: m.category, location: m.location || '', extraInfo: m.extraInfo || '',
+      mediaQuality: m.mediaQuality || 'original',
+      commissionPct: Number(m.commissionPct || 0), commissionStatus: m.commissionStatus || 'nenhuma', suspended: m.suspended || null,
+      description: m.description, excerpt: m.description.replace(/\s+/g, ' ').slice(0, 140),
+      images: (m.photos || []).map(ph => `/api/media?id=${ph.id}`),
+      photos: (m.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
+      video: m.video?.id ? { id: m.video.id, name: m.video.name || '', url: `/api/media?id=${m.video.id}`, coverId: m.video.coverId || '', coverUrl: m.video.coverId ? `/api/media?id=${m.video.coverId}` : '' } : null,
+      variations: Array.isArray(m.variations) ? m.variations.map(v => ({
+        id: v.id, label: v.label || '', model: v.model || '', color: v.color || '', size: v.size || '', sku: v.sku || '',
+        priceCents: Number(v.priceCents || 0), stock: Number.isInteger(v.stock) ? v.stock : 0,
+        photos: (v.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
+        images: (v.photos || []).map(ph => `/api/media?id=${ph.id}`)
+      })) : [],
+      shipping: pkgMap.get(m.id) || null,
+      ...(staff ? {
+        metrics: metricsMap.get(m.id) || { views: 0, likes: 0, favorites: 0, soldQty: 0, revenueCents: 0 },
+        stockHistory: Array.isArray(m.stockHistory) ? m.stockHistory.slice(-15).reverse() : []
+      } : {}),
+      createdAt: m.createdAt
+    };
+  });
 
   let storeMelhorEnvio = null;
   let storeShippingPrefs = null;

@@ -8,6 +8,7 @@ import { log } from './admin.mjs';
 import { canPostAsPage, pageAvatar } from './pages.mjs';
 import { isPagePublic } from './opy-pages-admin.mjs';
 import { activeMarketCategories, ensureMarketConfig, isStoreCommerciallyApproved } from './market-admin.mjs';
+import { effectiveStockOf, isProductInStorefront, lowStockThresholdOf, recordStockMovement } from './market-stock.mjs';
 import { upsertProductPackage, getProductPackage, getPackagesMap } from './shipping.mjs';
 import { localDataDir } from './store.mjs';
 
@@ -52,12 +53,6 @@ const mapVariations = list => Array.isArray(list) ? list.map(v => ({
   photos: (v.photos || []).map(ph => ({ id: ph.id, url: photoUrl(ph), name: ph.name || '' })),
   images: (v.photos || []).map(photoUrl)
 })) : [];
-const effectiveStockOf = x => {
-  if (Array.isArray(x.variations) && x.variations.length) {
-    return x.variations.reduce((s, v) => s + Math.max(0, Number(v.stock) || 0), 0);
-  }
-  return Number.isInteger(x.stock) ? x.stock : 10;
-};
 function person(state, id) {
   const a = (state.accounts || []).find(x => x.id === id);
   return a ? { key: 'id:' + a.id, name: a.name, avatar: a.avatarUrl || (a.avatarId ? `/api/media?id=${a.avatarId}` : '') } : null;
@@ -72,15 +67,16 @@ function findVisible(state, me, id) {
   return x;
 }
 // Cartões da lista, no formato das áreas do 1.0 (o cliente usa o mesmo renderizador).
+// Produtos com estoque zerado ou pausados saem automaticamente da vitrine pública (visíveis apenas para dono/equipe).
 export function marketList(state, me) {
   let pkgMap = new Map();
   try { pkgMap = getPackagesMap(localDataDir()); } catch {}
-  return listOf(state).filter(x => visible(state, me, x)).map(x => {
+  return listOf(state).filter(x => visible(state, me, x) && (isProductInStorefront(x) || x.sellerId === me.id || isStaff(me))).map(x => {
     const stock = effectiveStockOf(x);
     return {
       id: x.id, member: true, title: x.title, excerpt: x.description.replace(/\s+/g, ' ').slice(0, 180), description: x.description, category: x.category, price: x.price,
       priceCents: x.priceCents || 0, promoPriceCents: x.promoPriceCents || 0, promoPrice: x.promoPrice || '',
-      available: x.available !== false && stock > 0, stock, extraInfo: x.extraInfo || '', mediaQuality: x.mediaQuality || 'original',
+      available: x.available !== false && stock > 0, inStorefront: isProductInStorefront(x), stock, lowStockThreshold: lowStockThresholdOf(x), extraInfo: x.extraInfo || '', mediaQuality: x.mediaQuality || 'original',
       location: x.location, images: x.photos.map(photoUrl), video: mapVideo(x.video), variations: mapVariations(x.variations),
       shipping: pkgMap.get(x.id) || null,
       createdAt: x.createdAt, author: person(state, x.sellerId), page: pageBadge(state, x), rating: rating(x)
@@ -162,6 +158,9 @@ export function marketAction(state, me, body, uploads = [], extras = {}) {
     const available = body.available !== undefined ? !!body.available : (editing?.available ?? true);
     const extraInfo = body.extraInfo !== undefined ? text(body.extraInfo, 1000, 'informações adicionais', false) : (editing?.extraInfo ?? '');
     const mediaQuality = ['original', 'hd'].includes(body.mediaQuality) ? body.mediaQuality : (editing?.mediaQuality || 'original');
+    const lowStockThreshold = body.lowStockThreshold !== undefined
+      ? Math.max(0, Math.min(999, Math.trunc(Number(body.lowStockThreshold) || 0)))
+      : lowStockThresholdOf(editing);
     let stock = body.stock !== undefined ? Math.max(0, Math.min(99999, Math.trunc(Number(body.stock) || 0))) : (editing?.stock ?? 10);
     let combinedPhotos = [...kept, ...uploads.map(u => ({ id: u.id, kind: u.kind || 'image', name: u.name || 'foto.jpg' }))];
     if (Number.isInteger(body.mainIndex) && body.mainIndex > 0 && body.mainIndex < combinedPhotos.length) {
@@ -239,7 +238,7 @@ export function marketAction(state, me, body, uploads = [], extras = {}) {
       title: text(body.title, 100, 'título'), description: text(body.description, 2000, 'descrição'), price: priceLabel,
       ...(rawPriceCents !== undefined ? { priceCents: rawPriceCents } : {}),
       promoPriceCents, promoPrice, available, extraInfo, mediaQuality,
-      stock, commissionPct, commissionStatus,
+      stock, lowStockThreshold, commissionPct, commissionStatus,
       category, location: text(body.location, 80, 'cidade/UF', false), ...(pageId ? { pageId } : { pageId: '' }),
       photos: combinedPhotos,
       variations: nextVariations,
@@ -263,14 +262,37 @@ export function marketAction(state, me, body, uploads = [], extras = {}) {
       }
     };
     if (editing) {
+      const prevStock = effectiveStockOf(editing);
       const keptVarIdsSet = new Set(nextVariations.flatMap(v => v.photos.map(ph => ph.id)));
-      removedIds.push(...editing.photos.filter(m => !kept.includes(m)).map(m => m.id));
-      for (const oldId of oldVarPhotoMap.keys()) if (!keptVarIdsSet.has(oldId)) removedIds.push(oldId);
+      const otherMediaIds = new Set(
+        listOf(state).filter(l => l !== editing).flatMap(l => [
+          ...(l.photos || []).map(p => p.id),
+          ...(l.variations || []).flatMap(v => (v.photos || []).map(p => p.id)),
+          l.video?.id,
+          l.video?.coverId
+        ].filter(Boolean))
+      );
+      removedIds.push(...editing.photos.filter(m => !kept.includes(m) && !otherMediaIds.has(m.id)).map(m => m.id));
+      for (const oldId of oldVarPhotoMap.keys()) if (!keptVarIdsSet.has(oldId) && !otherMediaIds.has(oldId)) removedIds.push(oldId);
       Object.assign(editing, fields, { updatedAt: now });
+      if (stock !== prevStock) {
+        recordStockMovement(editing, {
+          delta: stock - prevStock,
+          after: stock,
+          reason: 'Edição do produto',
+          byName: person(state, me.id)?.name || 'Lojista'
+        }, now);
+      }
       savePkg(editing.id, editing.sellerId, editing.pageId);
       return { id: editing.id, removedIds };
     }
-    const x = { id: randomUUID(), sellerId: me.id, ...fields, reviews: {}, createdAt: now, updatedAt: now };
+    const x = { id: randomUUID(), sellerId: me.id, ...fields, views: 0, stockHistory: [], reviews: {}, createdAt: now, updatedAt: now };
+    recordStockMovement(x, {
+      delta: stock,
+      after: stock,
+      reason: 'Estoque inicial no cadastro',
+      byName: person(state, me.id)?.name || 'Lojista'
+    }, now);
     listOf(state).unshift(x);
     savePkg(x.id, x.sellerId, x.pageId);
     return { id: x.id, removedIds };
@@ -280,10 +302,19 @@ export function marketAction(state, me, body, uploads = [], extras = {}) {
     if (x.sellerId !== me.id && !isStaff(me)) fail(403, 'Somente quem anunciou ou a equipe pode remover este anúncio.');
     if (x.sellerId !== me.id) log(state, me, 'Anúncio removido do Mercado', person(state, x.sellerId)?.name || 'Conta removida', text(body.reason, 300, 'motivo', false) || 'Moderação do Mercado', { excerpt: x.title });
     state.market = listOf(state).filter(l => l !== x);
-    removedIds.push(...(x.photos || []).map(m => m.id));
-    for (const v of (x.variations || [])) removedIds.push(...(v.photos || []).map(m => m.id));
-    if (x.video?.id) removedIds.push(x.video.id);
-    if (x.video?.coverId) removedIds.push(x.video.coverId);
+    const stillUsed = new Set(
+      state.market.flatMap(l => [
+        ...(l.photos || []).map(p => p.id),
+        ...(l.variations || []).flatMap(v => (v.photos || []).map(p => p.id)),
+        l.video?.id,
+        l.video?.coverId
+      ].filter(Boolean))
+    );
+    const maybeRemove = id => { if (id && !stillUsed.has(id)) removedIds.push(id); };
+    for (const m of (x.photos || [])) maybeRemove(m.id);
+    for (const v of (x.variations || [])) for (const m of (v.photos || [])) maybeRemove(m.id);
+    maybeRemove(x.video?.id);
+    maybeRemove(x.video?.coverId);
     return { id: '', removedIds };
   }
   // market_review

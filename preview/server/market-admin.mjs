@@ -9,6 +9,8 @@ import { canPostAsPage, pageAvatar, pageRole } from './pages.mjs';
 import { createPayment } from './payments.mjs';
 import {
   getPackagesMap,
+  getProductPackage,
+  upsertProductPackage,
   validateSelectedQuotesForOrder,
   createOrderShipments,
   attachPaymentToOrderShipments,
@@ -18,6 +20,15 @@ import {
   getStoreShippingPreferences,
   buildAdminStoreLogisticsSummary
 } from './shipping.mjs';
+import {
+  effectiveStockOf,
+  isProductInStorefront,
+  lowStockThresholdOf,
+  recordStockMovement,
+  deductItemsStock,
+  restoreOrderStock,
+  buildProductMetricsMap
+} from './market-stock.mjs';
 import { localDataDir } from './store.mjs';
 
 const DAY = 864e5;
@@ -90,7 +101,9 @@ export const marketStoreActions = [
   'market_interest_toggle',
   'market_store_follow_toggle',
   'market_affiliate_apply',
-  'market_campaign_create'
+  'market_campaign_create',
+  'market_product_stock',
+  'market_product_duplicate'
 ];
 
 export const marketUploadActions = ['market_store_doc_upload'];
@@ -518,10 +531,13 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
       const prodId = String(body.productId || '');
       let pg = pid ? (state.pages || []).find(p => p.id === pid && p.shopEnabled) : null;
       let detail = clean(body.detail || '', 120, false);
-      if (!pg && prodId) {
-        const pr = (state.market || []).find(m => m.id === prodId);
-        if (pr?.pageId) pg = (state.pages || []).find(p => p.id === pr.pageId && p.shopEnabled);
-        if (!detail && pr?.title) detail = pr.title;
+      const pr = prodId ? (state.market || []).find(m => m.id === prodId) : null;
+      if (pr) {
+        if (!pg && pr.pageId) pg = (state.pages || []).find(p => p.id === pr.pageId && p.shopEnabled);
+        if (!detail && pr.title) detail = pr.title;
+        if (eventName === 'ProductView' && pr.sellerId !== myId) {
+          pr.views = Math.max(0, Number(pr.views || 0)) + 1;
+        }
       }
       if (pg) recordStoreAnalytics(pg, eventName, detail, Number(body.valueCents || 0), now);
       return { silent: true };
@@ -555,6 +571,7 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
       const variationId = String(body.variationId || '').trim();
       const prod = (state.market || []).find(m => m.id === pid && !m.suspended);
       if (!prod) fail(404, 'Produto indisponível.');
+      if (prod.available === false) fail(409, 'Este produto está temporariamente pausado pela loja.');
       if (prod.pageId) {
         const pg = (state.pages || []).find(p => p.id === prod.pageId);
         if (!pg || !isStoreCommerciallyApproved(pg)) fail(403, 'Esta loja não está autorizada comercialmente.');
@@ -624,6 +641,7 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
       for (const item of itemsToBuy) {
         const prod = (state.market || []).find(m => m.id === item.productId && !m.suspended);
         if (!prod) fail(409, 'Um dos produtos selecionados não está mais disponível.');
+        if (prod.available === false) fail(409, `O produto "${prod.title}" está temporariamente pausado pela loja.`);
         if (prod.sellerId === myId) fail(400, 'Você não pode comprar o próprio produto.');
         if (prod.pageId) {
           const pg = (state.pages || []).find(p => p.id === prod.pageId);
@@ -688,20 +706,17 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
       const createdPayments = [];
       const createdShipments = [];
       for (const group of byStore.values()) {
-        for (const line of group.items) {
-          const prod = state.market.find(m => m.id === line.productId);
-          if (line.variationId && Array.isArray(prod.variations)) {
-            const v = prod.variations.find(x => x.id === line.variationId);
-            if (v) v.stock = Math.max(0, Number(v.stock || 0) - line.qty);
-            prod.stock = prod.variations.reduce((s, x) => s + Math.max(0, Number(x.stock) || 0), 0);
-          } else {
-            const cur = Number.isInteger(prod.stock) ? prod.stock : 10;
-            prod.stock = Math.max(0, cur - line.qty);
-          }
-        }
+        const orderId = randomUUID();
+        deductItemsStock(state, {
+          items: group.items,
+          orderId,
+          buyerName: buyerInfo.fullName || account.name,
+          pageId: group.pageId,
+          sellerId: group.sellerId,
+          now
+        });
         const productSubtotalCents = group.items.reduce((s, l) => s + l.lineCents, 0);
         const pg = group.pageId ? (state.pages || []).find(p => p.id === group.pageId) : null;
-        const orderId = randomUUID();
 
         // Identifica e valida cotações selecionadas para este vendedor/loja (pode haver >1 origem logística!)
         const matchedQuoteIds = selEntries
@@ -839,11 +854,174 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
       const isStoreStaff = pg ? ['owner', 'admin'].includes(pageRole(pg, account)) : order.sellerId === myId;
       if (!isStoreStaff) fail(403, 'Somente a loja responsável pode atualizar o status do pedido.');
       if (!ORDER_STATUS_LABELS[body.status]) fail(400, 'Status de pedido inválido.');
+      const prevStatus = order.status;
       order.status = body.status;
       order.trackingCode = clean(body.trackingCode || order.trackingCode || '', 80, false);
       order.updatedAt = now;
+      if (body.status === 'cancelado' && prevStatus !== 'cancelado') {
+        restoreOrderStock(state, order, 'Pedido cancelado pela loja', now);
+      }
       pushMarketNotice(state, order.buyerId, 'Atualização do seu pedido', `Pedido em ${order.storeName}: ${ORDER_STATUS_LABELS[order.status]}.`, '/mercado/', now);
       return { order };
+    }
+
+    case 'market_product_stock': {
+      const pid = String(body.productId || '');
+      const prod = (state.market || []).find(m => m.id === pid);
+      if (!prod) fail(404, 'Produto não encontrado.');
+      const pg = prod.pageId ? (state.pages || []).find(p => p.id === prod.pageId) : null;
+      const canEdit = prod.sellerId === myId || (pg && ['owner', 'admin'].includes(pageRole(pg, account)));
+      if (!canEdit) fail(403, 'Somente a equipe da loja pode ajustar o estoque deste produto.');
+      if (pg && !isStoreCommerciallyApproved(pg)) fail(403, 'Autorização comercial da loja pendente ou suspensa.');
+
+      const prevStock = effectiveStockOf(prod);
+      let variationLabel = '';
+      const variationId = String(body.variationId || '').trim();
+      const reason = clean(body.reason || '', 120, false);
+
+      if (body.lowStockThreshold !== undefined) {
+        prod.lowStockThreshold = Math.max(0, Math.min(999, Math.trunc(Number(body.lowStockThreshold) || 0)));
+      }
+      if (body.available !== undefined) {
+        prod.available = !!body.available;
+      }
+
+      if (variationId && Array.isArray(prod.variations) && prod.variations.length) {
+        const v = prod.variations.find(x => x.id === variationId);
+        if (!v) fail(404, 'Variação do produto não encontrada.');
+        variationLabel = v.label || [v.model, v.color, v.size].filter(Boolean).join(' · ') || 'Variação';
+        const curV = Math.max(0, Number(v.stock || 0));
+        if (body.delta !== undefined) {
+          v.stock = Math.max(0, Math.min(99999, curV + Math.trunc(Number(body.delta) || 0)));
+        } else if (body.stock !== undefined) {
+          v.stock = Math.max(0, Math.min(99999, Math.trunc(Number(body.stock) || 0)));
+        }
+        prod.stock = prod.variations.reduce((s, x) => s + Math.max(0, Number(x.stock) || 0), 0);
+      } else if (!Array.isArray(prod.variations) || !prod.variations.length) {
+        const cur = Number.isInteger(prod.stock) ? Math.max(0, prod.stock) : 10;
+        if (body.delta !== undefined) {
+          prod.stock = Math.max(0, Math.min(99999, cur + Math.trunc(Number(body.delta) || 0)));
+        } else if (body.stock !== undefined) {
+          prod.stock = Math.max(0, Math.min(99999, Math.trunc(Number(body.stock) || 0)));
+        }
+      } else if (body.stock !== undefined || body.delta !== undefined) {
+        fail(400, 'Este produto possui variações. Ajuste o estoque selecionando a variação desejada.');
+      }
+
+      const nextStock = effectiveStockOf(prod);
+      if (nextStock !== prevStock) {
+        recordStockMovement(prod, {
+          delta: nextStock - prevStock,
+          after: nextStock,
+          reason: reason || (nextStock > prevStock ? 'Reposição manual' : 'Ajuste manual de estoque'),
+          variationId,
+          variationLabel,
+          byName: account.name || 'Lojista'
+        }, now);
+      } else if (body.available !== undefined) {
+        recordStockMovement(prod, {
+          delta: 0,
+          after: nextStock,
+          reason: prod.available ? 'Produto reativado na vitrine' : 'Produto pausado pela loja',
+          byName: account.name || 'Lojista'
+        }, now);
+      }
+      prod.updatedAt = now;
+
+      return {
+        product: {
+          id: prod.id,
+          stock: nextStock,
+          available: prod.available !== false,
+          inStorefront: isProductInStorefront(prod) && (!pg || isStoreCommerciallyApproved(pg)),
+          lowStockThreshold: lowStockThresholdOf(prod),
+          variations: Array.isArray(prod.variations) ? prod.variations.map(v => ({ id: v.id, label: v.label, stock: v.stock })) : [],
+          stockHistory: Array.isArray(prod.stockHistory) ? prod.stockHistory.slice(-15).reverse() : []
+        }
+      };
+    }
+
+    case 'market_product_duplicate': {
+      const pid = String(body.productId || '');
+      const src = (state.market || []).find(m => m.id === pid);
+      if (!src) fail(404, 'Produto não encontrado.');
+      const pg = src.pageId ? (state.pages || []).find(p => p.id === src.pageId) : null;
+      const canEdit = src.sellerId === myId || (pg && ['owner', 'admin'].includes(pageRole(pg, account)));
+      if (!canEdit) fail(403, 'Somente a equipe da loja pode duplicar este produto.');
+      if (pg && !isStoreCommerciallyApproved(pg)) fail(403, 'Autorização comercial da loja pendente ou suspensa.');
+      if ((state.market || []).filter(x => x.sellerId === src.sellerId).length >= 30) {
+        fail(409, 'Esta conta já atingiu o limite de 30 produtos.');
+      }
+      const copyTitle = `${src.title} (cópia)`.slice(0, 100);
+      const copyVars = Array.isArray(src.variations)
+        ? src.variations.map(v => ({
+            ...v,
+            id: randomUUID(),
+            photos: (v.photos || []).map(ph => ({ ...ph }))
+          }))
+        : [];
+      const copyStock = copyVars.length
+        ? copyVars.reduce((s, v) => s + Math.max(0, Number(v.stock) || 0), 0)
+        : effectiveStockOf(src);
+      const clone = {
+        id: randomUUID(),
+        sellerId: src.sellerId,
+        pageId: src.pageId || '',
+        title: copyTitle,
+        description: src.description,
+        price: src.price,
+        priceCents: Number(src.priceCents || 0),
+        promoPriceCents: Number(src.promoPriceCents || 0),
+        promoPrice: src.promoPrice || '',
+        available: false, // Criado pausado para o lojista revisar antes de ir à vitrine
+        extraInfo: src.extraInfo || '',
+        mediaQuality: src.mediaQuality || 'original',
+        stock: copyStock,
+        lowStockThreshold: lowStockThresholdOf(src),
+        commissionPct: Number(src.commissionPct || 0),
+        commissionStatus: src.commissionPct > 0 ? 'pendente' : 'nenhuma',
+        category: src.category,
+        location: src.location || '',
+        photos: (src.photos || []).map(ph => ({ ...ph })),
+        variations: copyVars,
+        video: src.video ? { ...src.video } : null,
+        views: 0,
+        stockHistory: [],
+        reviews: {},
+        createdAt: now,
+        updatedAt: now
+      };
+      recordStockMovement(clone, {
+        delta: copyStock,
+        after: copyStock,
+        reason: `Duplicado de "${src.title.slice(0, 50)}" (pausado para revisão)`,
+        byName: account.name || 'Lojista'
+      }, now);
+      state.market ||= [];
+      state.market.unshift(clone);
+      try {
+        const baseDir = localDataDir();
+        const srcPkg = getProductPackage({ baseDir, productId: src.id });
+        if (srcPkg) {
+          upsertProductPackage({
+            baseDir,
+            productId: clone.id,
+            sellerId: clone.sellerId,
+            pageId: clone.pageId,
+            pkg: {
+              isPhysical: srcPkg.isPhysical,
+              originAddressId: srcPkg.originAddressId,
+              weight: srcPkg.weight,
+              height: srcPkg.height,
+              width: srcPkg.width,
+              length: srcPkg.length,
+              declaredValue: srcPkg.declaredValue
+            },
+            now
+          });
+        }
+      } catch {}
+      return { productId: clone.id, title: clone.title };
     }
 
     case 'market_affiliate_apply': {
@@ -1293,7 +1471,7 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     images: (v.photos || []).map(ph => `/api/media?id=${ph.id}`)
   })) : [];
 
-  const catalog = (state.market || []).filter(m => {
+  const allMappedProducts = (state.market || []).filter(m => {
     if (m.suspended) return false;
     if (m.pageId) {
       const pg = pages.find(p => p.id === m.pageId);
@@ -1329,6 +1507,7 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
       promoPrice: promoPriceCents > 0 ? (m.promoPrice || moneyLabel(promoPriceCents)) : '',
       effectivePriceCents,
       available,
+      inStorefront: available && stock > 0,
       stock,
       extraInfo: m.extraInfo || '',
       mediaQuality: m.mediaQuality || 'original',
@@ -1351,9 +1530,13 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     };
   });
 
+  // Vitrine pública: sai automaticamente quando o estoque zera (stock <= 0) ou quando o produto é pausado.
+  const catalog = allMappedProducts.filter(p => p.inStorefront);
+  const allProductsById = new Map(allMappedProducts.map(p => [p.id, p]));
+
   const cartRaw = state.marketCarts?.[me.id] || [];
   const cart = cartRaw.map(ci => {
-    const pr = catalog.find(x => x.id === ci.productId);
+    const pr = allProductsById.get(ci.productId);
     if (!pr) return null;
     const chosenVar = ci.variationId ? (pr.variations || []).find(v => v.id === ci.variationId) : null;
     const unitCents = (chosenVar && chosenVar.priceCents > 0) ? chosenVar.priceCents : (pr.effectivePriceCents || pr.priceCents || 0);
@@ -1402,11 +1585,15 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
   let sellerMelhorEnvio = null;
   try { sellerMelhorEnvio = getSellerIntegrationSummary({ baseDir, sellerId: me.id }); } catch {}
 
+  const managedProductIds = (state.market || []).filter(m => m.pageId && managedPageIds.has(m.pageId)).map(m => m.id);
+  const managedMetricsMap = managedProductIds.length ? buildProductMetricsMap(state, managedProductIds) : new Map();
+
   const myStores = managedPages.map(pg => {
     let storeMe = sellerMelhorEnvio;
     let storePrefs = null;
     try { storeMe = getSellerIntegrationSummary({ baseDir, sellerId: pg.ownerId || me.id, pageId: pg.id }); } catch {}
     try { storePrefs = getStoreShippingPreferences({ baseDir, pageId: pg.id, sellerId: pg.ownerId || me.id }); } catch {}
+    const pgApproved = isStoreCommerciallyApproved(pg);
     return {
     ...pageStoreSummary(state, pg, viewer, true),
     melhorEnvio: storeMe,
@@ -1421,18 +1608,24 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     products: (state.market || []).filter(m => m.pageId === pg.id).map(m => {
       const variations = mapProdVars(m.variations);
       const stock = variations.length ? variations.reduce((s, v) => s + Math.max(0, v.stock), 0) : (Number.isInteger(m.stock) ? m.stock : 10);
+      const lowStockThreshold = lowStockThresholdOf(m);
       return {
         id: m.id, title: m.title, description: m.description, price: m.price, priceCents: Number(m.priceCents) || parsePriceCents(m.price),
-        promoPriceCents: Number(m.promoPriceCents || 0), available: m.available !== false, extraInfo: m.extraInfo || '', location: m.location || '',
+        promoPriceCents: Number(m.promoPriceCents || 0), available: m.available !== false, inStorefront: isProductInStorefront(m) && pgApproved,
+        lowStockThreshold, lowStock: stock > 0 && stock <= lowStockThreshold,
+        extraInfo: m.extraInfo || '', location: m.location || '',
         mediaQuality: m.mediaQuality || 'original',
         stock, category: m.category,
         commissionPct: Number(m.commissionPct || 0), commissionStatus: m.commissionStatus || 'nenhuma',
         suspended: m.suspended || null,
         image: m.photos?.[0] ? `/api/media?id=${m.photos[0].id}` : (variations.find(v => v.images.length)?.images[0] || ''),
+        images: (m.photos || []).map(ph => `/api/media?id=${ph.id}`),
         photos: (m.photos || []).map(ph => ({ id: ph.id, url: `/api/media?id=${ph.id}`, name: ph.name || '' })),
         video: mapProdVideo(m.video),
         variations,
-        shipping: pkgMap.get(m.id) || null
+        shipping: pkgMap.get(m.id) || null,
+        metrics: managedMetricsMap.get(m.id) || { views: 0, likes: 0, favorites: 0, soldQty: 0, revenueCents: 0 },
+        stockHistory: Array.isArray(m.stockHistory) ? m.stockHistory.slice(-15).reverse() : []
       };
     })
   };

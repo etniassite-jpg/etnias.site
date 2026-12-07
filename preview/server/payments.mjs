@@ -28,6 +28,7 @@ import {
 } from './payments-pix.mjs';
 import { hasPerm as hasPermission, activeTeamEntry } from './rbac.mjs';
 import { onMarketPaymentStatusChanged } from './shipping.mjs';
+import { restoreOrderStock } from './market-stock.mjs';
 
 export const paymentUserActions = [
   'payment_create',
@@ -577,6 +578,7 @@ export function expireOverduePayments({ baseDir, state = null, now = Date.now() 
         '/configuracoes/#pagamentos',
         now
       );
+      try { notifyOriginModule(state, row, 'expired', now, baseDir); } catch {}
     }
   }
   return { expiredCount: overdue.length };
@@ -636,9 +638,13 @@ function notifyOriginModule(state, paymentRow, eventType, now = Date.now(), base
             now
           );
         }
-      } else if (eventType === 'refunded' || eventType === 'cancelled') {
+      } else if (eventType === 'refunded' || eventType === 'cancelled' || eventType === 'expired') {
         order.status = 'cancelado';
         order.updatedAt = now;
+        const restoreReason = eventType === 'expired'
+          ? 'Cobrança vencida sem pagamento'
+          : (eventType === 'refunded' ? 'Pagamento devolvido/estornado' : 'Pagamento cancelado');
+        try { restoreOrderStock(state, order, restoreReason, now); } catch {}
       }
     }
     try {

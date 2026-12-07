@@ -504,8 +504,54 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
   }
 
   const prodCard = make('section', undefined, 'pf-card');
+  const allProds = Array.isArray(pg.products) ? pg.products : [];
+  const hasShipDims = pr => {
+    const sh = pr?.shipping;
+    if (!sh) return false;
+    if (sh.isPhysical === false) return true;
+    return Number(sh.weight) > 0 && Number(sh.height) > 0 && Number(sh.width) > 0 && Number(sh.length) > 0;
+  };
+  const prodState = pr => {
+    const stock = Number.isInteger(pr.stock) ? pr.stock : (Array.isArray(pr.variations) && pr.variations.length ? pr.variations.reduce((s, v) => s + Math.max(0, Number(v.stock) || 0), 0) : 10);
+    const threshold = Number.isInteger(pr.lowStockThreshold) ? pr.lowStockThreshold : 2;
+    const paused = pr.available === false;
+    const outOfStock = stock <= 0;
+    const suspended = !!pr.suspended;
+    const inStorefront = !suspended && !paused && !outOfStock && !!st.approved;
+    const lowStock = !suspended && !paused && stock > 0 && stock <= threshold;
+    return { stock, threshold, paused, outOfStock, suspended, inStorefront, lowStock };
+  };
+
+  if (canManage && st.approved) {
+    const counts = allProds.reduce((acc, pr) => {
+      const ps = prodState(pr);
+      if (ps.inStorefront) acc.active += 1;
+      if (ps.lowStock) acc.low += 1;
+      if (ps.outOfStock) acc.out += 1;
+      if (ps.paused) acc.paused += 1;
+      return acc;
+    }, { active: 0, low: 0, out: 0, paused: 0 });
+    const pendingShipOrders = (pg.orders || []).filter(o => ['pago', 'em_separacao'].includes(o.status)).length;
+    const meConn = !!(pg.melhorEnvio?.connected || st.melhorEnvio?.connected || hubData?.sellerMelhorEnvio?.connected);
+
+    const kpiBar = make('div', undefined, 'mk-store-kpis');
+    const addKpi = (val, lbl, cls = '', onClick = null) => {
+      const box = make(onClick ? 'button' : 'div', undefined, 'mk-kpi-box ' + cls);
+      if (onClick) { box.type = 'button'; box.onclick = onClick; }
+      box.append(make('strong', String(val)), make('span', lbl));
+      kpiBar.append(box);
+    };
+    addKpi(counts.active, 'Na vitrine', 'is-ok');
+    addKpi(counts.low, 'Estoque baixo', counts.low ? 'is-warn' : '');
+    addKpi(counts.out, 'Esgotados', counts.out ? 'is-danger' : '');
+    addKpi(counts.paused, 'Pausados', '');
+    addKpi(pendingShipOrders, 'Pedidos a enviar', pendingShipOrders ? 'is-accent' : '');
+    addKpi(meConn ? 'Conectado' : 'Pendente', 'Melhor Envio', meConn ? 'is-ok' : 'is-warn');
+    prodCard.append(kpiBar);
+  }
+
   const pHead = make('div', undefined, 'pf-card-head');
-  pHead.append(make('h3', `Produtos da loja (${(pg.products || []).length})`));
+  pHead.append(make('h3', `Produtos da loja (${allProds.length})`));
   if (canManage && st.approved) {
     const newBtn = button('+ Cadastrar produto', () => openStoreProductDialog(pg, onReload), pHead);
     newBtn.className = 'opy-primary';
@@ -513,43 +559,204 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
   prodCard.append(pHead);
   if (!st.approved) {
     prodCard.append(make('p', 'O cadastro e a publicação de produtos ficam liberados assim que a autorização comercial da loja for aprovada.', 'pf-empty'));
-  } else if (!(pg.products || []).length) {
+  } else if (!allProds.length) {
     prodCard.append(make('p', canManage ? 'Nenhum produto cadastrado ainda. Clique em "+ Cadastrar produto".' : 'Nenhum produto disponível nesta loja no momento.', 'pf-empty'));
   } else {
-    const grid = make('div', undefined, 'mk-grid');
-    (pg.products || []).forEach(pr => {
-      const card = make('article', undefined, 'mk-card');
-      const pic = make('div', undefined, 'mk-card-pic');
-      const imgUrl = pr.image || pr.images?.[0] || pr.variations?.find(v => v.images?.length)?.images?.[0];
-      if (imgUrl) { const im = make('img'); im.src = imgUrl; im.alt = pr.title; im.loading = 'lazy'; pic.append(im); }
-      else pic.append(make('span', pr.title.slice(0, 1).toUpperCase(), 'mk-card-init'));
-      if (pr.video?.id) pic.append(make('span', '▶ Vídeo', 'mk-badge'));
-      if (pr.suspended) pic.append(make('span', 'Suspenso', 'mk-badge is-danger'));
-      const b = make('div', undefined, 'mk-card-body');
-      b.append(make('small', pr.category), make('strong', pr.title), priceNode(pr), make('small', `Estoque: ${pr.stock ?? 10}${(pr.variations || []).length ? ` · ${pr.variations.length} variação(ões)` : ''}${pr.available === false ? ' · Indisponível' : ''}`));
-      if (pr.commissionPct > 0) b.append(make('small', `Comissão divulgadores: ${pr.commissionPct}% (${pr.commissionStatus})`));
-      const acts = make('div', undefined, 'mk-card-acts');
-      const viewA = make('a', 'Abrir', 'preview-secondary cx-mini-btn'); viewA.href = '/mercado/?produto=' + encodeURIComponent(pr.id);
-      acts.append(viewA);
-      if (canManage) {
-        const editB = button('Editar', () => openStoreProductDialog(pg, onReload, pr), acts);
-        editB.className = 'preview-secondary cx-mini-btn';
-        const boostB = button('Impulsionar', async () => {
-          const days = prompt('Duração da campanha de impulsionamento em dias (3, 7, 14 ou 30):', '7');
-          if (!days) return;
-          try {
-            await change({ action: 'market_campaign_create', pageId: pg.id || pg.pageId, productId: pr.id, days: Number(days), budget: '50,00' });
-            toast('Campanha de impulsionamento enviada para aprovação do Gestor de Marketing.');
-            await onReload();
-          } catch (err) { showError(err.message); }
-        }, acts);
-        boostB.className = 'preview-secondary cx-mini-btn';
+    let storeFilter = 'all';
+    let storeQuery = '';
+    const gridHost = make('div');
+
+    const paintStoreGrid = () => {
+      const q = storeQuery.trim().toLowerCase();
+      const filtered = allProds.filter(pr => {
+        const ps = prodState(pr);
+        if (storeFilter === 'active' && !ps.inStorefront) return false;
+        if (storeFilter === 'low' && !ps.lowStock) return false;
+        if (storeFilter === 'out' && !ps.outOfStock) return false;
+        if (storeFilter === 'paused' && !ps.paused) return false;
+        if (q && !`${pr.title} ${pr.category} ${pr.description || ''}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      gridHost.replaceChildren();
+      if (!filtered.length) {
+        gridHost.append(make('p', 'Nenhum produto encontrado com este filtro.', 'pf-empty'));
+        return;
       }
-      b.append(acts);
-      card.append(pic, b);
-      grid.append(card);
-    });
-    prodCard.append(grid);
+      const grid = make('div', undefined, 'mk-grid');
+      filtered.forEach(pr => {
+        const ps = prodState(pr);
+        const card = make('article', undefined, 'mk-card' + (!ps.inStorefront && canManage ? ' is-off-vitrine' : ''));
+        const pic = make('div', undefined, 'mk-card-pic');
+        const imgUrl = pr.image || pr.images?.[0] || pr.variations?.find(v => v.images?.length)?.images?.[0];
+        if (imgUrl) { const im = make('img'); im.src = imgUrl; im.alt = pr.title; im.loading = 'lazy'; pic.append(im); }
+        else pic.append(make('span', pr.title.slice(0, 1).toUpperCase(), 'mk-card-init'));
+        if (canManage) {
+          if (ps.suspended) pic.append(make('span', 'Suspenso', 'mk-badge is-danger'));
+          else if (ps.outOfStock) pic.append(make('span', 'Esgotado · Fora da vitrine', 'mk-badge is-danger'));
+          else if (ps.paused) pic.append(make('span', 'Pausado · Fora da vitrine', 'mk-badge is-warn'));
+          else if (ps.lowStock) pic.append(make('span', `Estoque baixo (${ps.stock})`, 'mk-badge is-warn'));
+          else pic.append(make('span', 'Na vitrine', 'mk-badge is-ok'));
+        } else if (ps.suspended) {
+          pic.append(make('span', 'Suspenso', 'mk-badge is-danger'));
+        }
+        if (pr.video?.id) pic.append(make('span', '▶ Vídeo', 'mk-badge is-video'));
+
+        const b = make('div', undefined, 'mk-card-body');
+        b.append(make('small', pr.category), make('strong', pr.title), priceNode(pr));
+
+        if (canManage) {
+          const stockRow = make('div', undefined, 'mk-quick-stock');
+          const hasVars = Array.isArray(pr.variations) && pr.variations.length > 0;
+          if (!hasVars) {
+            const lbl = make('span', 'Estoque:', 'mk-qs-lbl');
+            const minusB = button('−', async () => {
+              if (ps.stock <= 0) return;
+              minusB.disabled = true;
+              try {
+                const res = await change({ action: 'market_product_stock', productId: pr.id, delta: -1 });
+                toast(res.product?.stock === 0 ? 'Estoque zerado — produto saiu da vitrine.' : `Estoque atualizado para ${res.product?.stock}.`);
+                await onReload();
+              } catch (err) { showError(err.message); minusB.disabled = false; }
+            });
+            minusB.className = 'mk-qs-btn'; minusB.title = 'Diminuir 1 unidade';
+            const qtyInp = make('input', undefined, 'mk-qs-inp');
+            qtyInp.type = 'number'; qtyInp.min = '0'; qtyInp.max = '99999'; qtyInp.value = String(ps.stock);
+            qtyInp.setAttribute('aria-label', `Estoque de ${pr.title}`);
+            const saveQty = async () => {
+              const target = Math.max(0, Math.trunc(Number(qtyInp.value) || 0));
+              if (target === ps.stock) return;
+              qtyInp.disabled = true;
+              try {
+                const res = await change({ action: 'market_product_stock', productId: pr.id, stock: target });
+                toast(res.product?.stock === 0 ? 'Estoque zerado — produto saiu da vitrine.' : `Estoque atualizado para ${res.product?.stock}.`);
+                await onReload();
+              } catch (err) { showError(err.message); qtyInp.disabled = false; qtyInp.value = String(ps.stock); }
+            };
+            qtyInp.onchange = saveQty;
+            qtyInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveQty(); } };
+            const plusB = button('+', async () => {
+              plusB.disabled = true;
+              try {
+                const res = await change({ action: 'market_product_stock', productId: pr.id, delta: 1 });
+                toast(ps.outOfStock && res.product?.inStorefront ? 'Estoque reposto — produto voltou para a vitrine!' : `Estoque atualizado para ${res.product?.stock}.`);
+                await onReload();
+              } catch (err) { showError(err.message); plusB.disabled = false; }
+            });
+            plusB.className = 'mk-qs-btn'; plusB.title = 'Adicionar 1 unidade';
+            stockRow.append(lbl, minusB, qtyInp, plusB);
+          } else {
+            const vSummary = make('small', `Estoque total: ${ps.stock} (${pr.variations.length} variações)`, 'mk-qs-vars');
+            const vAdj = button('Repor / Ajustar', () => openOwnerProductPreviewDialog(pg, pr, onReload, { focusStock: true }));
+            vAdj.className = 'preview-secondary cx-mini-btn';
+            stockRow.append(vSummary, vAdj);
+          }
+          b.append(stockRow);
+
+          if (pr.metrics) {
+            const m = pr.metrics;
+            b.append(make('small', `👁 ${m.views || 0} · ♥ ${m.likes || 0} · ★ ${m.favorites || 0} · 🛍 ${m.soldQty || 0} vend.`, 'mk-prod-metrics-line'));
+          }
+          if (!hasShipDims(pr)) {
+            b.append(make('small', '⚠ Sem medidas/peso para cotação no Melhor Envio', 'mk-prod-warn'));
+          }
+        } else {
+          b.append(make('small', `Disponível: ${ps.stock} em estoque${(pr.variations || []).length ? ` · ${pr.variations.length} opções` : ''}`));
+        }
+        if (pr.commissionPct > 0) b.append(make('small', `Comissão divulgadores: ${pr.commissionPct}% (${pr.commissionStatus})`));
+
+        const acts = make('div', undefined, 'mk-card-acts');
+        if (canManage) {
+          const prevB = button('Visualizar', () => openOwnerProductPreviewDialog(pg, pr, onReload), acts);
+          prevB.className = 'opy-primary cx-mini-btn';
+          const editB = button('Editar', () => openStoreProductDialog(pg, onReload, pr), acts);
+          editB.className = 'preview-secondary cx-mini-btn';
+          const toggleB = button(ps.paused ? 'Reativar' : 'Pausar', async () => {
+            toggleB.disabled = true;
+            try {
+              const res = await change({ action: 'market_product_stock', productId: pr.id, available: ps.paused });
+              toast(ps.paused
+                ? (res.product?.inStorefront ? 'Produto reativado na vitrine!' : 'Produto reativado (reponha o estoque para aparecer na vitrine).')
+                : 'Produto pausado — saiu da vitrine pública.');
+              await onReload();
+            } catch (err) { showError(err.message); toggleB.disabled = false; }
+          }, acts);
+          toggleB.className = 'preview-secondary cx-mini-btn';
+          const copyB = button('Link', async () => {
+            const url = `${location.origin}/mercado/?produto=${encodeURIComponent(pr.id)}`;
+            try { await navigator.clipboard.writeText(url); toast('Link do produto copiado!'); } catch { toast(url); }
+          }, acts);
+          copyB.className = 'preview-secondary cx-mini-btn'; copyB.title = 'Copiar link direto do produto';
+          const dupB = button('Duplicar', async () => {
+            dupB.disabled = true;
+            try {
+              await change({ action: 'market_product_duplicate', productId: pr.id });
+              toast('Produto duplicado como pausado para você revisar e publicar.');
+              await onReload();
+            } catch (err) { showError(err.message); dupB.disabled = false; }
+          }, acts);
+          dupB.className = 'preview-secondary cx-mini-btn';
+          const boostB = button('Impulsionar', async () => {
+            const days = prompt('Duração da campanha de impulsionamento em dias (3, 7, 14 ou 30):', '7');
+            if (!days) return;
+            try {
+              await change({ action: 'market_campaign_create', pageId: pg.id || pg.pageId, productId: pr.id, days: Number(days), budget: '50,00' });
+              toast('Campanha de impulsionamento enviada para aprovação do Gestor de Marketing.');
+              await onReload();
+            } catch (err) { showError(err.message); }
+          }, acts);
+          boostB.className = 'preview-secondary cx-mini-btn';
+          const delB = button('Excluir', async () => {
+            if (!confirm(`Excluir o produto "${pr.title}" permanentemente?`)) return;
+            delB.disabled = true;
+            try {
+              await change({ action: 'market_delete', id: pr.id });
+              toast('Produto excluído da loja.');
+              await onReload();
+            } catch (err) { showError(err.message); delB.disabled = false; }
+          }, acts);
+          delB.className = 'preview-secondary cx-mini-btn is-danger-txt';
+        } else {
+          const viewA = make('a', 'Ver produto', 'opy-primary cx-mini-btn'); viewA.href = '/mercado/?produto=' + encodeURIComponent(pr.id);
+          acts.append(viewA);
+        }
+        b.append(acts);
+        card.append(pic, b);
+        grid.append(card);
+      });
+      gridHost.append(grid);
+    };
+
+    if (canManage) {
+      const fWrap = make('div', undefined, 'mk-store-filterbar');
+      const sInp = make('input', undefined, 'mk-store-search');
+      sInp.type = 'search'; sInp.placeholder = 'Filtrar produtos da loja…';
+      sInp.oninput = () => { storeQuery = sInp.value; paintStoreGrid(); };
+      const chips = make('div', undefined, 'mk-store-chips');
+      const filterDefs = [
+        ['all', `Todos (${allProds.length})`],
+        ['active', `Na vitrine (${allProds.filter(p => prodState(p).inStorefront).length})`],
+        ['low', `Estoque baixo (${allProds.filter(p => prodState(p).lowStock).length})`],
+        ['out', `Esgotados (${allProds.filter(p => prodState(p).outOfStock).length})`],
+        ['paused', `Pausados (${allProds.filter(p => prodState(p).paused).length})`]
+      ];
+      const chipBtns = [];
+      filterDefs.forEach(([key, label]) => {
+        const cb = button(label, () => {
+          storeFilter = key;
+          chipBtns.forEach(x => x.setAttribute('aria-pressed', String(x.dataset.k === key)));
+          paintStoreGrid();
+        }, chips);
+        cb.dataset.k = key;
+        cb.className = 'pg-chip';
+        cb.setAttribute('aria-pressed', String(key === storeFilter));
+        chipBtns.push(cb);
+      });
+      fWrap.append(sInp, chips);
+      prodCard.append(fWrap);
+    }
+
+    paintStoreGrid();
+    prodCard.append(gridHost);
   }
   wrap.append(prodCard);
 
@@ -600,6 +807,256 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
   mountEl.replaceChildren(wrap);
 }
 
+// Modal de Pré-visualização completa do produto para o dono da loja (sem sair da Página) + ajuste rápido de estoque e histórico.
+function openOwnerProductPreviewDialog(pg, pr, onReload, opts = {}) {
+  const dlg = make('dialog', undefined, 'opy-dialog mk-dialog mk-dialog-wide mk-owner-preview-dlg');
+  const variations = Array.isArray(pr.variations) ? pr.variations : [];
+  let selectedVar = variations.length ? (variations.find(v => v.stock > 0) || variations[0]) : null;
+  let activeSlide = 0;
+
+  const totalStock = variations.length
+    ? variations.reduce((s, v) => s + Math.max(0, Number(v.stock) || 0), 0)
+    : (Number.isInteger(pr.stock) ? pr.stock : 0);
+  const paused = pr.available === false;
+  const suspended = !!pr.suspended;
+  const inStorefront = !suspended && !paused && totalStock > 0;
+
+  const head = make('div', undefined, 'pf-card-head');
+  head.append(make('h2', `Pré-visualização do produto · ${pg.name || pg.pageName || 'Minha Loja'}`));
+  const closeTop = button('✕', () => dlg.close(), head);
+  closeTop.className = 'cx-mini-btn'; closeTop.setAttribute('aria-label', 'Fechar pré-visualização');
+  dlg.append(head);
+
+  const bannerCls = suspended || totalStock <= 0 ? 'is-danger' : (paused ? 'is-warn' : 'is-ok');
+  const bannerTxt = suspended
+    ? '● Produto suspenso pela moderação — fora da vitrine.'
+    : (totalStock <= 0
+      ? '● Fora da vitrine pública — estoque zerado. Reponha abaixo para o produto voltar automaticamente ao Mercado.'
+      : (paused
+        ? '● Fora da vitrine pública — produto pausado manualmente. Clique em "Reativar" quando quiser voltar a vender.'
+        : `● Visível na vitrine do Mercado e na aba Loja (${totalStock} unidade(s) em estoque).`));
+  dlg.append(make('div', bannerTxt, 'mk-preview-status ' + bannerCls));
+
+  // Layout idêntico ao que o comprador vê (galeria + detalhes)
+  const layout = make('div', undefined, 'mk-detail-grid mk-owner-preview-grid');
+  const galCol = make('div', undefined, 'mk-detail-gallery');
+  const stage = make('div', undefined, 'mk-gal-stage');
+  const thumbs = make('div', undefined, 'mk-gal-thumbs');
+  galCol.append(stage, thumbs);
+
+  const infoCol = make('div', undefined, 'mk-detail-info');
+  infoCol.append(make('small', [pr.category, pr.location].filter(Boolean).join(' · '), 'mk-detail-cat'));
+  infoCol.append(make('h3', pr.title, 'mk-preview-title'));
+  const priceSlot = make('div');
+  const availSlot = make('div');
+  const varSlot = make('div', undefined, 'mk-var-picker-slot');
+  infoCol.append(priceSlot, availSlot, varSlot);
+
+  const getSlides = () => {
+    const slides = [];
+    const seen = new Set();
+    const imgs = [...(selectedVar?.images || []), ...(pr.images || []), ...(pr.image ? [pr.image] : [])];
+    for (const src of imgs) {
+      if (src && !seen.has(src)) { seen.add(src); slides.push({ kind: 'image', src }); }
+    }
+    if (pr.video?.url) slides.push({ kind: 'video', src: pr.video.url, poster: pr.video.coverUrl || '' });
+    return slides;
+  };
+
+  const paintGallery = () => {
+    const slides = getSlides();
+    if (activeSlide >= slides.length) activeSlide = 0;
+    stage.replaceChildren();
+    thumbs.replaceChildren();
+    if (!slides.length) {
+      stage.append(make('span', pr.title.slice(0, 1).toUpperCase(), 'mk-card-init'));
+      return;
+    }
+    const cur = slides[activeSlide];
+    if (cur.kind === 'video') {
+      const vEl = make('video', undefined, 'mk-gal-video');
+      vEl.src = cur.src; vEl.controls = true; vEl.playsInline = true;
+      if (cur.poster) vEl.poster = cur.poster;
+      stage.append(vEl);
+    } else {
+      const im = make('img', undefined, 'mk-gal-main');
+      im.src = cur.src; im.alt = pr.title;
+      stage.append(im);
+    }
+    if (slides.length > 1) {
+      const prevB = button('‹', () => { activeSlide = (activeSlide - 1 + slides.length) % slides.length; paintGallery(); }, stage);
+      prevB.className = 'mk-gal-nav is-prev';
+      const nextB = button('›', () => { activeSlide = (activeSlide + 1) % slides.length; paintGallery(); }, stage);
+      nextB.className = 'mk-gal-nav is-next';
+      slides.forEach((sl, i) => {
+        const tb = make('button', undefined, 'mk-gal-thumb' + (sl.kind === 'video' ? ' is-video' : ''));
+        tb.type = 'button'; tb.setAttribute('aria-current', String(i === activeSlide));
+        if (sl.kind === 'video') {
+          if (sl.poster) { const im = make('img'); im.src = sl.poster; im.alt = ''; tb.append(im); }
+          tb.append(make('span', '▶', 'mk-thumb-play'));
+        } else {
+          const im = make('img'); im.src = sl.src; im.alt = ''; tb.append(im);
+        }
+        tb.onclick = () => { activeSlide = i; paintGallery(); };
+        thumbs.append(tb);
+      });
+    }
+  };
+
+  const paintInfo = () => {
+    const varCents = selectedVar && selectedVar.priceCents > 0 ? selectedVar.priceCents : 0;
+    const curStock = selectedVar ? selectedVar.stock : totalStock;
+    priceSlot.replaceChildren(priceNode(pr, varCents));
+    availSlot.replaceChildren(make('p',
+      curStock > 0 && !paused
+        ? `Como o comprador vê: Disponível (${curStock} em estoque${selectedVar ? ` · ${selectedVar.label}` : ''})`
+        : `Como o comprador vê: Produto oculto da vitrine (${curStock <= 0 ? 'sem estoque' : 'pausado'})`,
+      'mk-avail ' + (curStock > 0 && !paused ? 'is-ok' : 'is-off')
+    ));
+    varSlot.replaceChildren();
+    if (variations.length) {
+      varSlot.append(make('strong', `Variações (${variations.length}):`, 'mk-var-title'));
+      const chips = make('div', undefined, 'mk-var-chips');
+      variations.forEach(v => {
+        const lbl = `${v.label}${v.priceCents > 0 ? ` · ${money(v.priceCents)}` : ''} (${v.stock} un.)`;
+        const vb = button(lbl, () => { selectedVar = v; activeSlide = 0; paintGallery(); paintInfo(); }, chips);
+        vb.className = 'pg-chip mk-var-chip' + (v.stock <= 0 ? ' is-out' : '');
+        vb.setAttribute('aria-pressed', String(selectedVar?.id === v.id));
+      });
+      varSlot.append(chips);
+    }
+  };
+
+  paintGallery();
+  paintInfo();
+
+  if (pr.description) {
+    const descB = make('div', undefined, 'mk-detail-desc');
+    descB.append(make('strong', 'Descrição:'), make('p', pr.description));
+    infoCol.append(descB);
+  }
+  if (pr.extraInfo) {
+    infoCol.append(make('p', `Informações adicionais: ${pr.extraInfo}`, 'set-desc'));
+  }
+  const sh = pr.shipping;
+  const shipSummary = sh?.isPhysical === false
+    ? 'Produto digital / retirada sem embalagem física'
+    : (sh && Number(sh.weight) > 0 && Number(sh.height) > 0 && Number(sh.width) > 0 && Number(sh.length) > 0
+      ? `Embalagem Melhor Envio: ${sh.weight} kg · ${sh.height}×${sh.width}×${sh.length} cm`
+      : '⚠ Embalagem sem peso/dimensões — edite o produto para habilitar o frete automático no Melhor Envio.');
+  infoCol.append(make('p', shipSummary, 'mk-preview-ship-note' + (shipSummary.startsWith('⚠') ? ' is-warn' : '')));
+
+  layout.append(galCol, infoCol);
+  dlg.append(layout);
+
+  // Painel de métricas do produto
+  if (pr.metrics) {
+    const m = pr.metrics;
+    const mBox = make('div', undefined, 'mk-store-kpis mk-preview-metrics');
+    [
+      [m.views || 0, 'Visualizações'],
+      [m.likes || 0, 'Curtidas'],
+      [m.favorites || 0, 'Favoritos'],
+      [m.soldQty || 0, 'Unidades vendidas'],
+      [money(m.revenueCents || 0), 'Faturamento']
+    ].forEach(([val, lbl]) => {
+      const k = make('div', undefined, 'mk-kpi-box');
+      k.append(make('strong', String(val)), make('span', lbl));
+      mBox.append(k);
+    });
+    dlg.append(mBox);
+  }
+
+  // Gestão rápida de estoque (simples ou por variação)
+  const stockBox = make('section', undefined, 'mk-preview-stock-box');
+  stockBox.append(make('h4', variations.length ? 'Ajuste rápido de estoque por variação' : 'Ajuste rápido de estoque'));
+  const buildStockRow = (label, curVal, varId = '') => {
+    const row = make('div', undefined, 'mk-preview-stock-row');
+    row.append(make('span', label, 'mk-psr-lbl'));
+    const inp = make('input', undefined, 'mk-qs-inp');
+    inp.type = 'number'; inp.min = '0'; inp.max = '99999'; inp.value = String(curVal);
+    const minus = button('−', () => { inp.value = String(Math.max(0, (Number(inp.value) || 0) - 1)); });
+    minus.className = 'mk-qs-btn';
+    const plus = button('+', () => { inp.value = String((Number(inp.value) || 0) + 1); });
+    plus.className = 'mk-qs-btn';
+    const saveB = button('Salvar estoque', async () => {
+      const nextVal = Math.max(0, Math.trunc(Number(inp.value) || 0));
+      saveB.disabled = true;
+      try {
+        const res = await change({ action: 'market_product_stock', productId: pr.id, ...(varId ? { variationId: varId } : {}), stock: nextVal });
+        toast(res.product?.stock === 0 ? 'Estoque zerado — produto saiu da vitrine.' : `Estoque atualizado (${res.product?.stock} total).`);
+        dlg.close();
+        await onReload();
+      } catch (err) { showError(err.message); saveB.disabled = false; }
+    });
+    saveB.className = 'opy-primary cx-mini-btn';
+    row.append(minus, inp, plus, saveB);
+    return row;
+  };
+  if (variations.length) {
+    variations.forEach(v => stockBox.append(buildStockRow(v.label, v.stock, v.id)));
+  } else {
+    stockBox.append(buildStockRow('Quantidade disponível', totalStock));
+  }
+  dlg.append(stockBox);
+
+  // Histórico recente de movimentação de estoque
+  if (Array.isArray(pr.stockHistory) && pr.stockHistory.length) {
+    const hBox = make('details', undefined, 'mk-stock-history');
+    hBox.append(make('summary', `Histórico de movimentações de estoque (${pr.stockHistory.length})`));
+    const ul = make('ul', undefined, 'mk-stock-history-list');
+    pr.stockHistory.forEach(ev => {
+      const sign = ev.delta > 0 ? `+${ev.delta}` : String(ev.delta);
+      const cls = ev.delta > 0 ? 'is-plus' : (ev.delta < 0 ? 'is-minus' : '');
+      const li = make('li');
+      const d = ev.at ? new Date(ev.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+      li.append(
+        make('span', sign, 'mk-sh-delta ' + cls),
+        make('span', `${ev.reason}${ev.variationLabel ? ` (${ev.variationLabel})` : ''} → Saldo: ${ev.after}`),
+        make('small', d)
+      );
+      ul.append(li);
+    });
+    hBox.append(ul);
+    dlg.append(hBox);
+  }
+
+  const acts = make('div', undefined, 'cx-dialog-acts mk-preview-footer');
+  if (inStorefront) {
+    const openPub = make('a', 'Abrir no Mercado ↗', 'preview-secondary');
+    openPub.href = '/mercado/?produto=' + encodeURIComponent(pr.id);
+    openPub.target = '_blank'; openPub.rel = 'noopener';
+    acts.append(openPub);
+  }
+  const copyB = button('Copiar link', async () => {
+    const url = `${location.origin}/mercado/?produto=${encodeURIComponent(pr.id)}`;
+    try { await navigator.clipboard.writeText(url); toast('Link do produto copiado!'); } catch { toast(url); }
+  }, acts);
+  copyB.className = 'preview-secondary';
+  const toggleB = button(paused ? 'Reativar na vitrine' : 'Pausar produto', async () => {
+    toggleB.disabled = true;
+    try {
+      await change({ action: 'market_product_stock', productId: pr.id, available: paused });
+      toast(paused ? 'Produto reativado!' : 'Produto pausado — saiu da vitrine.');
+      dlg.close();
+      await onReload();
+    } catch (err) { showError(err.message); toggleB.disabled = false; }
+  }, acts);
+  toggleB.className = 'preview-secondary';
+  const editB = button('Editar produto', () => { dlg.close(); openStoreProductDialog(pg, onReload, pr); }, acts);
+  editB.className = 'opy-primary';
+  const closeB = button('Fechar', () => dlg.close(), acts);
+  closeB.className = 'preview-secondary';
+  dlg.append(acts);
+
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  if (opts.focusStock) {
+    setTimeout(() => stockBox.scrollIntoView({ behavior: 'smooth', block: 'center' }), 40);
+  }
+}
+
 // Cadastro e edição completa de produto: Qualidade HD/Original (§1), Vídeo+Capa (§2), Variações (§5) e 10+5 fotos (§6).
 function openStoreProductDialog(pg, onReload, existing = null) {
   const dlg = make('dialog', undefined, 'opy-dialog mk-dialog mk-dialog-wide');
@@ -610,9 +1067,10 @@ function openStoreProductDialog(pg, onReload, existing = null) {
   const price = make('input'); price.required = true; price.maxLength = 30; price.placeholder = 'Ex.: 120,00'; price.value = existing?.priceCents ? (existing.priceCents / 100).toFixed(2).replace('.', ',') : (existing?.price || '');
   const promoPrice = make('input'); promoPrice.maxLength = 30; promoPrice.placeholder = 'Opcional (Ex.: 95,00)'; promoPrice.value = existing?.promoPriceCents ? (existing.promoPriceCents / 100).toFixed(2).replace('.', ',') : '';
   const stock = make('input'); stock.type = 'number'; stock.min = '0'; stock.value = String(existing?.stock ?? 10);
+  const lowAlert = make('input'); lowAlert.type = 'number'; lowAlert.min = '0'; lowAlert.max = '999'; lowAlert.value = String(existing?.lowStockThreshold ?? 2);
   const availWrap = make('label', undefined, 'mk-check-row');
   const availChk = make('input'); availChk.type = 'checkbox'; availChk.checked = existing ? existing.available !== false : true;
-  availWrap.append(availChk, make('span', 'Produto disponível para venda na vitrine'));
+  availWrap.append(availChk, make('span', 'Produto ativo na vitrine (ao chegar em 0 unidades, sai automaticamente até você repor)'));
   const comm = make('input'); comm.type = 'number'; comm.min = '0'; comm.max = '50'; comm.value = String(existing?.commissionPct ?? 0);
   const cat = make('select');
   for (const c of (hubData?.categories || ['Artesanato', 'Arte e grafismo', 'Alimentos', 'Moda e acessórios', 'Livros e música', 'Serviços', 'Outros'])) cat.append(new Option(c, c));
@@ -976,7 +1434,8 @@ function openStoreProductDialog(pg, onReload, existing = null) {
     f('Nome do produto *', title),
     f('Preço (R$) *', price),
     f('Preço promocional (R$) — opcional', promoPrice),
-    f('Estoque (somado automaticamente se houver variações)', stock),
+    f('Estoque (somado automaticamente se houver variações — ao chegar a 0 sai da vitrine)', stock),
+    f('Avisar no Maracá quando o estoque atingir (unidades)', lowAlert),
     availWrap,
     f('Comissão sugerida para divulgadores (%) — opcional', comm),
     f('Categoria', cat),
@@ -1029,6 +1488,7 @@ function openStoreProductDialog(pg, onReload, existing = null) {
         extraInfo: extraInfo.value,
         mediaQuality: qualitySel.value,
         stock: Number(stock.value) || 0,
+        lowStockThreshold: Math.max(0, Math.min(999, Math.trunc(Number(lowAlert.value) || 0))),
         commissionPct: Number(comm.value) || 0,
         category: cat.value,
         location: loc.value,
@@ -1335,13 +1795,26 @@ function openDirectCheckoutDialog({ product, variation = null, qty = 1, buyerPro
 }
 
 function renderProductDetailView(root, d, productId, reload) {
-  const p = (d.catalog || []).find(x => x.id === productId);
+  const ownMatch = (d.myStores || [])
+    .flatMap(s => (s.products || []).map(pr => ({
+      ...pr,
+      storeName: s.pageName,
+      storeHref: `/paginas/?p=${encodeURIComponent(s.pageId)}`,
+      pageId: s.pageId,
+      images: pr.images?.length ? pr.images : (pr.image ? [pr.image] : []),
+      effectivePriceCents: pr.promoPriceCents > 0 && (!pr.priceCents || pr.promoPriceCents < pr.priceCents) ? pr.promoPriceCents : pr.priceCents,
+      isOwnerPreview: true
+    })))
+    .find(x => x.id === productId);
+  const p = (d.catalog || []).find(x => x.id === productId) || ownMatch;
   if (!p) {
-    root.replaceChildren(emptyState('Produto não encontrado', 'Este produto pode ter sido removido ou estar indisponível.', [['Voltar à vitrine', () => { history.pushState(null, '', '/mercado/'); renderMarketPage(root); }]]));
+    root.replaceChildren(emptyState('Produto esgotado ou indisponível', 'Este produto saiu da vitrine porque esgotou ou foi pausado pela loja.', [['Voltar à vitrine', () => { history.pushState(null, '', '/mercado/'); renderMarketPage(root); }]]));
     return;
   }
 
-  trackMarketEvent('ProductView', { pageId: p.pageId, productId: p.id, detail: p.title, valueCents: p.effectivePriceCents || p.priceCents, tracking: p.storeTracking });
+  if (!p.isOwnerPreview) {
+    trackMarketEvent('ProductView', { pageId: p.pageId, productId: p.id, detail: p.title, valueCents: p.effectivePriceCents || p.priceCents, tracking: p.storeTracking });
+  }
 
   const variations = Array.isArray(p.variations) ? p.variations : [];
   let selectedVar = variations.length ? (variations.find(v => v.stock > 0) || variations[0]) : null;
@@ -1353,6 +1826,9 @@ function renderProductDetailView(root, d, productId, reload) {
     renderMarketPage(root);
   }, wrap);
   back.className = 'area-back';
+  if (p.isOwnerPreview) {
+    wrap.append(make('div', `Pré-visualização do lojista · Este produto está fora da vitrine pública (${p.stock <= 0 ? 'estoque zerado' : 'pausado'}). Reponha ou reative em Minha Loja.`, 'mk-preview-status is-warn'));
+  }
 
   const card = make('article', undefined, 'pf-card mk-detail-card');
   const layout = make('div', undefined, 'mk-detail-grid');
@@ -1804,12 +2280,16 @@ async function renderMarketPage(root) {
       const ul = make('ul', undefined, 'mk-order-list');
       d.cart.forEach(item => {
         const k = item.key || `${item.productId}::${item.variationId || ''}`;
-        const isChecked = selectedCartKeys.has(k);
+        const chosenVar = item.variationId ? (item.product.variations || []).find(v => v.id === item.variationId) : null;
+        const availStock = chosenVar ? Math.max(0, Number(chosenVar.stock || 0)) : Math.max(0, Number(item.product.stock || 0));
+        const itemAvailable = item.product.inStorefront !== false && item.product.available !== false && availStock >= item.qty;
+        if (!itemAvailable) selectedCartKeys.delete(k);
+        const isChecked = itemAvailable && selectedCartKeys.has(k);
         if (isChecked) { selectedTotal += item.lineCents || 0; selectedCount += 1; }
 
-        const li = make('li', undefined, 'mk-order-item mk-cart-row' + (isChecked ? ' is-selected' : ''));
+        const li = make('li', undefined, 'mk-order-item mk-cart-row' + (isChecked ? ' is-selected' : '') + (!itemAvailable ? ' is-off-vitrine' : ''));
         const chkWrap = make('label', undefined, 'mk-check-row');
-        const chk = make('input'); chk.type = 'checkbox'; chk.checked = isChecked;
+        const chk = make('input'); chk.type = 'checkbox'; chk.checked = isChecked; chk.disabled = !itemAvailable;
         chk.onchange = () => {
           if (chk.checked) selectedCartKeys.add(k);
           else selectedCartKeys.delete(k);
@@ -1817,28 +2297,36 @@ async function renderMarketPage(root) {
         };
         const titleTxt = `${item.product.title}${item.variationLabel ? ` (${item.variationLabel})` : ''} · ${item.product.storeName || item.product.sellerName}`;
         chkWrap.append(chk, make('strong', titleTxt));
-        li.append(chkWrap, make('span', `${item.qty}x ${item.unitFormatted || item.product.price} = ${item.lineFormatted}`));
+        li.append(chkWrap, make('span', itemAvailable
+          ? `${item.qty}x ${item.unitFormatted || item.product.price} = ${item.lineFormatted}`
+          : (availStock <= 0 ? 'Esgotado — saiu da loja' : `Estoque insuficiente (${availStock} disponível)`)));
 
         const row = make('div', undefined, 'mk-card-acts');
-        const minus = button('-', async () => { await change({ action: 'market_cart_set', productId: item.productId, ...(item.variationId ? { variationId: item.variationId } : {}), qty: item.qty - 1 }); await reload(); }, row); minus.className = 'cx-mini-btn';
-        const plus = button('+', async () => { try { await change({ action: 'market_cart_set', productId: item.productId, ...(item.variationId ? { variationId: item.variationId } : {}), qty: item.qty + 1 }); await reload(); } catch (err) { showError(err.message); } }, row); plus.className = 'cx-mini-btn';
-        // §9: Comprar apenas este item direto, mantendo os demais no carrinho!
-        const buyOnly = button('Comprar só este', () => {
-          const chosenVar = item.variationId ? (item.product.variations || []).find(v => v.id === item.variationId) : null;
-          openDirectCheckoutDialog({
-            product: item.product,
-            variation: chosenVar,
-            qty: item.qty,
-            buyerProfile: d.buyerProfile,
-            onSuccess: async () => {
-              // Remove apenas este item do carrinho após a compra individual e mantém todos os demais!
-              await change({ action: 'market_cart_set', productId: item.productId, ...(item.variationId ? { variationId: item.variationId } : {}), qty: 0 }).catch(() => {});
-              activeTab = 'pedidos';
-              await reload();
-            }
-          });
-        }, row);
-        buyOnly.className = 'preview-secondary cx-mini-btn';
+        if (itemAvailable) {
+          const minus = button('-', async () => { await change({ action: 'market_cart_set', productId: item.productId, ...(item.variationId ? { variationId: item.variationId } : {}), qty: item.qty - 1 }); await reload(); }, row); minus.className = 'cx-mini-btn';
+          const plus = button('+', async () => { try { await change({ action: 'market_cart_set', productId: item.productId, ...(item.variationId ? { variationId: item.variationId } : {}), qty: item.qty + 1 }); await reload(); } catch (err) { showError(err.message); } }, row); plus.className = 'cx-mini-btn';
+          // §9: Comprar apenas este item direto, mantendo os demais no carrinho!
+          const buyOnly = button('Comprar só este', () => {
+            openDirectCheckoutDialog({
+              product: item.product,
+              variation: chosenVar,
+              qty: item.qty,
+              buyerProfile: d.buyerProfile,
+              onSuccess: async () => {
+                await change({ action: 'market_cart_set', productId: item.productId, ...(item.variationId ? { variationId: item.variationId } : {}), qty: 0 }).catch(() => {});
+                activeTab = 'pedidos';
+                await reload();
+              }
+            });
+          }, row);
+          buyOnly.className = 'preview-secondary cx-mini-btn';
+        } else {
+          const rmBtn = button('Remover do carrinho', async () => {
+            await change({ action: 'market_cart_set', productId: item.productId, ...(item.variationId ? { variationId: item.variationId } : {}), qty: 0 });
+            await reload();
+          }, row);
+          rmBtn.className = 'preview-secondary cx-mini-btn';
+        }
         li.append(row);
         ul.append(li);
       });

@@ -797,7 +797,76 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
     wrap.append(ordCard);
   }
 
+  const canDeleteStore = canManage && (pg.role === 'owner' || !pg.role || S.state?.me?.role === 'admin');
+  if (canDeleteStore) {
+    const dangerCard = make('section', undefined, 'pf-card mk-danger-card');
+    const dHead = make('div', undefined, 'pf-card-head');
+    dHead.append(make('h3', 'Encerrar ou excluir loja'));
+    const delStoreBtn = button('Excluir loja', () => openDeleteStoreDialog(pg, onReload), dHead);
+    delStoreBtn.className = 'preview-secondary mk-btn-danger';
+    dangerCard.append(
+      dHead,
+      make('p', 'Remove os produtos desta loja do Mercado, desconecta o Melhor Envio vinculado e encerra o espaço comercial. Pedidos e registros financeiros já concluídos são preservados. Se houver pedidos em andamento, conclua ou cancele antes de excluir.', 'set-desc')
+    );
+    wrap.append(dangerCard);
+  }
+
   mountEl.replaceChildren(wrap);
+}
+
+function openDeleteStoreDialog(pg, onReload) {
+  const storeName = pg.name || pg.pageName || 'esta loja';
+  const dlg = make('dialog', undefined, 'opy-dialog mk-dialog');
+  const form = make('form', undefined, 'mk-form');
+  dlg.append(make('h2', `Excluir loja · ${storeName}`));
+  form.append(make('p', 'Esta ação remove todos os produtos cadastrados nesta loja, desconecta a conta Melhor Envio vinculada a ela e desativa o espaço comercial. O histórico de pedidos já concluídos e comprovantes financeiros permanece preservado.', 'set-desc'));
+
+  const delPageWrap = make('label', undefined, 'mk-check-row');
+  const delPageChk = make('input'); delPageChk.type = 'checkbox'; delPageChk.checked = false;
+  delPageWrap.append(delPageChk, make('span', 'Também excluir a Página inteira permanentemente (se desmarcado, a Página continua publicada sem a loja)'));
+  form.append(delPageWrap);
+
+  const confirmWrap = make('label', undefined, 'mk-check-row');
+  const confirmChk = make('input'); confirmChk.type = 'checkbox'; confirmChk.required = true;
+  confirmWrap.append(confirmChk, make('span', `Confirmo que desejo excluir a loja "${storeName}" e sei que não dá para desfazer`));
+  form.append(confirmWrap);
+
+  const acts = make('div', undefined, 'cx-dialog-acts');
+  const cancelBtn = button('Cancelar', () => dlg.close(), acts);
+  cancelBtn.className = 'preview-secondary';
+  const subBtn = make('button', 'Confirmar exclusão da loja', 'mk-btn-danger');
+  subBtn.type = 'submit';
+  acts.append(subBtn);
+  form.append(acts);
+
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (!confirmChk.checked) return;
+    subBtn.disabled = true;
+    try {
+      const res = await change({
+        action: 'market_store_delete',
+        pageId: pg.id || pg.pageId,
+        deletePage: !!delPageChk.checked
+      });
+      dlg.close();
+      toast(res.deletePage ? 'Loja e página excluídas com sucesso.' : 'Loja excluída com sucesso. Sua página foi mantida.');
+      if (res.deletePage) {
+        location.href = '/paginas/';
+      } else {
+        if (location.hash === '#loja') history.replaceState(null, '', location.pathname + location.search);
+        await onReload();
+      }
+    } catch (err) {
+      showError(err.message);
+      subBtn.disabled = false;
+    }
+  };
+
+  dlg.append(form);
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
 }
 
 // Modal de Pré-visualização completa do produto para o dono da loja (sem sair da Página) + ajuste rápido de estoque e histórico.

@@ -18,7 +18,8 @@ import {
   listAddressesForStoreIds,
   getSellerIntegrationSummary,
   getStoreShippingPreferences,
-  buildAdminStoreLogisticsSummary
+  buildAdminStoreLogisticsSummary,
+  disconnectSellerIntegration
 } from './shipping.mjs';
 import {
   effectiveStockOf,
@@ -103,7 +104,8 @@ export const marketStoreActions = [
   'market_affiliate_apply',
   'market_campaign_create',
   'market_product_stock',
-  'market_product_duplicate'
+  'market_product_duplicate',
+  'market_store_delete'
 ];
 
 export const marketUploadActions = ['market_store_doc_upload'];
@@ -111,6 +113,7 @@ export const marketUploadActions = ['market_store_doc_upload'];
 export const marketAdminActions = [
   'market_admin_store_review',
   'market_admin_store_decide',
+  'market_admin_store_delete',
   'market_admin_product_moderate',
   'market_admin_category_save',
   'market_admin_category_toggle',
@@ -181,6 +184,77 @@ export function isStoreCommerciallyApproved(page) {
 
 export function storeStatusOf(page) {
   return page?.store?.commercialStatus || 'nao_solicitada';
+}
+
+// Exclusão segura de loja: bloqueia se houver pedidos ativos (pago/em_separacao/enviado),
+// preserva histórico financeiro/logístico, remove produtos da loja, encerra campanhas e desconecta Melhor Envio.
+export function cleanupStoreDataOfPage(state, pg, actor, { reason = '', now = Date.now(), env = process.env } = {}) {
+  if (!pg) fail(404, 'Loja não encontrada.');
+  const activeOrders = (state.marketOrders || []).filter(
+    o => o.pageId === pg.id && ['pago', 'em_separacao', 'enviado'].includes(o.status)
+  );
+  if (activeOrders.length) {
+    fail(409, `Esta loja possui ${activeOrders.length} pedido(s) em andamento (pago, em separação ou enviado). Conclua ou cancele esses pedidos antes de excluir a loja.`);
+  }
+
+  const removedIds = [];
+  const toRemoveProds = (state.market || []).filter(m => m.pageId === pg.id);
+  const removedProdIds = new Set(toRemoveProds.map(m => m.id));
+  state.market = (state.market || []).filter(m => m.pageId !== pg.id);
+
+  // Coleta apenas mídias não referenciadas por nenhum outro produto restante
+  const stillUsed = new Set(
+    state.market.flatMap(l => [
+      ...(l.photos || []).map(p => p.id),
+      ...(l.variations || []).flatMap(v => (v.photos || []).map(p => p.id)),
+      l.video?.id,
+      l.video?.coverId
+    ].filter(Boolean))
+  );
+  const maybeRemove = id => { if (id && !stillUsed.has(id)) removedIds.push(id); };
+  for (const prod of toRemoveProds) {
+    for (const ph of (prod.photos || [])) maybeRemove(ph.id);
+    for (const v of (prod.variations || [])) for (const ph of (v.photos || [])) maybeRemove(ph.id);
+    maybeRemove(prod.video?.id);
+    maybeRemove(prod.video?.coverId);
+  }
+
+  // Remove produtos excluídos dos carrinhos
+  if (state.marketCarts && removedProdIds.size) {
+    for (const uid of Object.keys(state.marketCarts)) {
+      if (Array.isArray(state.marketCarts[uid])) {
+        state.marketCarts[uid] = state.marketCarts[uid].filter(ci => !removedProdIds.has(ci.productId));
+      }
+    }
+  }
+
+  // Encerra campanhas da loja sem apagar histórico
+  for (const cmp of (state.marketCampaigns || [])) {
+    if (cmp.pageId === pg.id && !['encerrada', 'recusada'].includes(cmp.status)) {
+      cmp.status = 'encerrada';
+      cmp.updatedAt = now;
+    }
+  }
+
+  // Remove documentos comerciais da loja
+  for (const doc of (pg.store?.documents || [])) {
+    if (doc.mediaId) removedIds.push(doc.mediaId);
+  }
+
+  // Desconecta integração individual do Melhor Envio desta loja (sem afetar outras lojas)
+  try {
+    const baseDir = localDataDir();
+    if (baseDir) {
+      disconnectSellerIntegration({ baseDir, state, actor, pageId: pg.id, env, now });
+    }
+  } catch {}
+
+  pg.shopEnabled = false;
+  delete pg.store;
+  pg.updatedAt = now;
+
+  appendMarketAudit(state, actor, 'store_deleted', pg.name, reason || `Loja excluída (${toRemoveProds.length} produto(s) removido(s))`, now);
+  return { removedIds, removedProducts: toRemoveProds.length };
 }
 
 function appendStoreHistory(store, actor, action, status, note = '', now = Date.now()) {
@@ -1064,6 +1138,26 @@ export function marketStoreAction(state, account, body, upload = null, env = pro
       return { campaign: cmp };
     }
 
+    case 'market_store_delete': {
+      const pid = String(body.pageId || '');
+      const pg = (state.pages || []).find(p => p.id === pid);
+      if (!pg) fail(404, 'Loja não encontrada.');
+      const isPlatformAdm = account.role === 'admin' || ['admin_master', 'admin'].includes(effectiveLevel(state, account));
+      if (pg.ownerId !== account.id && !isPlatformAdm) {
+        fail(403, 'Somente o proprietário da página ou um administrador pode excluir a loja.');
+      }
+      const deletePage = !!body.deletePage;
+      const reason = clean(body.reason || (deletePage ? 'Loja e página excluídas pelo proprietário' : 'Loja excluída pelo proprietário'), 300, false);
+      const res = cleanupStoreDataOfPage(state, pg, account, { reason, now });
+      if (deletePage) {
+        if (pg.avatarId) res.removedIds.push(pg.avatarId);
+        if (pg.coverId) res.removedIds.push(pg.coverId);
+        if (Array.isArray(state.chatGroups)) state.chatGroups = state.chatGroups.filter(g => g.pageId !== pg.id);
+        state.pages = (state.pages || []).filter(x => x !== pg);
+      }
+      return { deleted: true, deletePage, removedProducts: res.removedProducts, removedIds: res.removedIds };
+    }
+
     default:
       fail(400, 'Ação do Mercado desconhecida.');
   }
@@ -1166,6 +1260,22 @@ export function marketAdminAction(state, actor, body, env = process.env, now = D
         fail(400, 'Decisão comercial inválida.');
       }
       return {};
+    }
+
+    case 'market_admin_store_delete': {
+      requirePerm(state, actor, 'market_stores_approve', env, 'Você não tem permissão para excluir lojas.');
+      const pg = findPage();
+      const reason = clean(body.reason || '', 300, true, 'motivo da exclusão da loja');
+      const res = cleanupStoreDataOfPage(state, pg, actor, { reason, now, env });
+      pushMarketNotice(
+        state,
+        pg.ownerId,
+        'Loja excluída pela administração',
+        `O espaço comercial da loja "${pg.name}" foi excluído pela administração: ${reason}`,
+        `/paginas/?p=${encodeURIComponent(pg.id)}`,
+        now
+      );
+      return { deleted: true, removedProducts: res.removedProducts, removedIds: res.removedIds };
     }
 
     case 'market_admin_product_moderate': {

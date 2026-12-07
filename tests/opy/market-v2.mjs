@@ -325,3 +325,102 @@ test('Estoque automático: sai da vitrine ao zerar, estorna no cancelamento, pau
   const delRes = marketAction(st, { id: seller.id, role: 'member' }, { action: 'market_delete', id: copyProd.id });
   assert.equal(delRes.removedIds.length, 0, 'Excluir cópia não deve apagar mídia ainda usada pelo produto original');
 });
+
+test('Exclusão segura de loja: bloqueia com pedido em andamento, preserva histórico e suporta excluir só loja ou Página inteira', () => {
+  const st = makeState();
+  const seller = st.accounts[0];
+  const buyer = st.accounts[1];
+  const admin = st.accounts[2];
+
+  // Cria Loja 1 (excluir somente a loja, preservando a Página)
+  const { pageId: p1Id } = pageAction(st, seller, { action: 'page_create', name: 'Loja Temporária', category: 'Loja e empreendimento', shopEnabled: true });
+  opyPagesAdminAction(st, admin, { action: 'opy_page_approve', pageId: p1Id });
+  marketStoreAction(st, seller, { action: 'market_store_apply', pageId: p1Id, fullName: seller.name, city: 'Manaus', uf: 'AM', category: 'Artesanato', activityDescription: 'Arte indígena' });
+  marketAdminAction(st, admin, { action: 'market_admin_store_decide', pageId: p1Id, decision: 'aprovar' });
+
+  const prod1 = marketAction(st, { id: seller.id, role: 'member' }, {
+    action: 'market_save',
+    pageId: p1Id,
+    title: 'Colar de Tucumã',
+    description: 'Colar artesanal',
+    price: 'R$ 90,00',
+    priceCents: 9000,
+    stock: 5,
+    category: 'Artesanato'
+  }, [{ id: '70000000-0000-4000-8000-000000000001', kind: 'image', name: 'tucuma.jpg' }]);
+
+  // Cria campanha e coloca produto no carrinho do comprador
+  marketStoreAction(st, seller, { action: 'market_campaign_create', pageId: p1Id, productId: prod1.id, days: 7, budget: '50,00' });
+  marketStoreAction(st, buyer, { action: 'market_cart_set', productId: prod1.id, qty: 1 });
+
+  // Cria pedido e avança para "pago" (em andamento -> deve bloquear exclusão!)
+  const ordRes = marketStoreAction(st, buyer, {
+    action: 'market_order_create',
+    directItem: { productId: prod1.id, qty: 1 },
+    paymentMethod: 'combinar_loja',
+    buyerInfo: VALID_BUYER
+  });
+  const orderId = ordRes.orders[0].id;
+  marketStoreAction(st, seller, { action: 'market_order_status', orderId, status: 'pago' });
+
+  // 1) Comprador (não-proprietário) não pode excluir loja (403)
+  assert.throws(() => marketStoreAction(st, buyer, { action: 'market_store_delete', pageId: p1Id }), /proprietário da página ou um administrador/i);
+
+  // 2) Com pedido em andamento ("pago"), tanto exclusão de loja quanto exclusão da página e exclusão pela Maloca são bloqueadas (409)
+  assert.throws(() => marketStoreAction(st, seller, { action: 'market_store_delete', pageId: p1Id }), /pedido\(s\) em andamento/i);
+  assert.throws(() => pageAction(st, seller, { action: 'page_delete', pageId: p1Id }), /pedido\(s\) em andamento/i);
+  assert.throws(() => marketAdminAction(st, admin, { action: 'market_admin_store_delete', pageId: p1Id, reason: 'Teste bloqueio' }), /pedido\(s\) em andamento/i);
+
+  // 3) Após pedido concluído ("entregue"), proprietário pode excluir apenas a loja mantendo a Página institucional
+  marketStoreAction(st, seller, { action: 'market_order_status', orderId, status: 'entregue' });
+  const delOnlyStore = marketStoreAction(st, seller, { action: 'market_store_delete', pageId: p1Id, deletePage: false });
+  assert.equal(delOnlyStore.deleted, true);
+  assert.equal(delOnlyStore.deletePage, false);
+  assert.equal(delOnlyStore.removedProducts, 1);
+  assert.ok(delOnlyStore.removedIds.includes('70000000-0000-4000-8000-000000000001'));
+
+  const pg1 = st.pages.find(p => p.id === p1Id);
+  assert.ok(pg1, 'Página institucional deve ser preservada quando deletePage=false');
+  assert.equal(pg1.shopEnabled, false);
+  assert.equal(pg1.store, undefined);
+  assert.equal(st.market.filter(m => m.pageId === p1Id).length, 0, 'Produtos da loja devem ser removidos');
+  assert.equal(st.marketCarts[buyer.id].length, 0, 'Itens da loja excluída devem sair do carrinho');
+  assert.equal(st.marketOrders.length, 1, 'Histórico de pedidos deve ser preservado');
+  assert.equal(st.marketCampaigns.find(c => c.pageId === p1Id).status, 'encerrada', 'Campanhas da loja devem ser encerradas');
+  assert.ok(st.marketAudit.some(a => a.action === 'store_deleted'), 'Auditoria de exclusão deve ser registrada');
+
+  // 4) Loja 2: excluir loja + Página inteira (deletePage: true)
+  const { pageId: p2Id } = pageAction(st, seller, { action: 'page_create', name: 'Loja Completa Apagar', category: 'Loja e empreendimento', shopEnabled: true });
+  opyPagesAdminAction(st, admin, { action: 'opy_page_approve', pageId: p2Id });
+  marketStoreAction(st, seller, { action: 'market_store_apply', pageId: p2Id, fullName: seller.name, city: 'Manaus', uf: 'AM', category: 'Artesanato', activityDescription: 'Arte indígena' });
+  marketAdminAction(st, admin, { action: 'market_admin_store_decide', pageId: p2Id, decision: 'aprovar' });
+  marketAction(st, { id: seller.id, role: 'member' }, {
+    action: 'market_save', pageId: p2Id, title: 'Bracelete', description: 'Bracelete de miçanga', price: 'R$ 60,00', priceCents: 6000, stock: 3, category: 'Artesanato'
+  }, [{ id: '70000000-0000-4000-8000-000000000002', kind: 'image', name: 'brac.jpg' }]);
+
+  const delWithPage = marketStoreAction(st, seller, { action: 'market_store_delete', pageId: p2Id, deletePage: true });
+  assert.equal(delWithPage.deleted, true);
+  assert.equal(delWithPage.deletePage, true);
+  assert.equal(delWithPage.removedProducts, 1);
+  assert.equal(st.pages.some(p => p.id === p2Id), false, 'Página deve ser removida quando deletePage=true');
+  assert.equal(st.market.filter(m => m.pageId === p2Id).length, 0);
+
+  // 5) Loja 3: exclusão administrativa pela Maloca (exige motivo, preserva Página e notifica proprietário)
+  const { pageId: p3Id } = pageAction(st, seller, { action: 'page_create', name: 'Loja Maloca Remove', category: 'Loja e empreendimento', shopEnabled: true });
+  opyPagesAdminAction(st, admin, { action: 'opy_page_approve', pageId: p3Id });
+  marketStoreAction(st, seller, { action: 'market_store_apply', pageId: p3Id, fullName: seller.name, city: 'Manaus', uf: 'AM', category: 'Artesanato', activityDescription: 'Arte indígena' });
+  marketAdminAction(st, admin, { action: 'market_admin_store_decide', pageId: p3Id, decision: 'aprovar' });
+  marketAction(st, { id: seller.id, role: 'member' }, {
+    action: 'market_save', pageId: p3Id, title: 'Maracá', description: 'Maracá artesanal', price: 'R$ 120,00', priceCents: 12000, stock: 2, category: 'Artesanato'
+  }, [{ id: '70000000-0000-4000-8000-000000000003', kind: 'image', name: 'maraca.jpg' }]);
+
+  assert.throws(() => marketAdminAction(st, admin, { action: 'market_admin_store_delete', pageId: p3Id, reason: '' }), /motivo da exclusão da loja/i);
+  const admDel = marketAdminAction(st, admin, { action: 'market_admin_store_delete', pageId: p3Id, reason: 'Solicitação do lojista via suporte' });
+  assert.equal(admDel.deleted, true);
+  assert.equal(admDel.removedProducts, 1);
+  const pg3 = st.pages.find(p => p.id === p3Id);
+  assert.ok(pg3, 'Exclusão pela Maloca deve preservar a Página institucional');
+  assert.equal(pg3.shopEnabled, false);
+  assert.equal(pg3.store, undefined);
+  assert.ok(st.marketNotices.some(n => n.userId === seller.id && /excluída pela administração/i.test(n.title)), 'Proprietário deve ser notificado no Maracá');
+});

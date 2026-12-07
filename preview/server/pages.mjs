@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { activeTeamEntry, effectiveLevel } from './rbac.mjs';
 import { ensureOpyPagesConfig, activeCategoriesOf, pageStatusOf, isPagePublic, PAGE_STATUS_LABELS, pushPageNotice } from './opy-pages-admin.mjs';
-import { COMMERCIAL_STATUS_LABELS, DOC_TYPES, ORDER_STATUS_LABELS, RESPONSIBLE_TYPES, isStoreCommerciallyApproved, storeStatusOf } from './market-admin.mjs';
+import { COMMERCIAL_STATUS_LABELS, DOC_TYPES, ORDER_STATUS_LABELS, RESPONSIBLE_TYPES, isStoreCommerciallyApproved, storeStatusOf, cleanupStoreDataOfPage } from './market-admin.mjs';
 import { effectiveStockOf, isProductInStorefront, lowStockThresholdOf, buildProductMetricsMap } from './market-stock.mjs';
 import { readState, localDataDir } from './store.mjs';
 import {
@@ -672,6 +672,10 @@ export function pageAction(state, account, body, upload) {
     case 'page_delete': {
       const p = findAny();
       if (p.ownerId !== account.id && !isPlatformAdmin(state, account)) fail(403, 'Só quem criou a página pode apagá-la.');
+      if (p.shopEnabled || p.store) {
+        const cleaned = cleanupStoreDataOfPage(state, p, account, { reason: 'Página apagada pelo proprietário', now });
+        removedIds.push(...cleaned.removedIds);
+      }
       if (p.avatarId) removedIds.push(p.avatarId);
       if (p.coverId) removedIds.push(p.coverId);
       if (Array.isArray(state.chatGroups)) state.chatGroups = state.chatGroups.filter(g => g.pageId !== p.id);

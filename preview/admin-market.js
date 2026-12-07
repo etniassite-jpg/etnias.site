@@ -155,6 +155,15 @@ window.OpyAdminMarketView = function renderOpyAdminMarket(ctx) {
             if (r) act({ action: 'market_admin_store_decide', pageId: s.pageId, decision: 'reativar', reason: r.reason }, 'Autorização comercial reativada.');
           }));
         }
+        acts.append(btn('Excluir loja', async () => {
+          const r = await ask({
+            title: 'Excluir loja ' + s.pageName,
+            help: 'Remove todos os produtos desta loja, desconecta o Melhor Envio e encerra o espaço comercial (mantendo a Página institucional e o histórico de pedidos já concluídos). Bloqueado se houver pedidos em andamento.',
+            confirm: 'Excluir loja',
+            danger: true
+          });
+          if (r) act({ action: 'market_admin_store_delete', pageId: s.pageId, reason: r.reason }, 'Loja excluída com sucesso.');
+        }, 'is-danger-ghost'));
       }
       const meLog = s.logistics || null;
       const meBadge = !meLog

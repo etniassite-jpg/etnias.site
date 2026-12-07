@@ -571,7 +571,18 @@ window.OpyAdminPaymentsView = function ({ data, el, btn, pill, table, fmtDate, a
     const fRecDoc = mkField('CNPJ / Documento do recebedor (cifrado)', 'receiverDocument', pay.settings.receiver_document || '');
     const fExp = mkField('Prazo de vencimento da cobrança (horas)', 'expirationHours', pay.settings.expiration_hours || '48', 'number');
     g.append(fPixKey.l, fPixType, fRecName.l, fRecCity.l, fRecDoc.l, fExp.l);
-    const fInst = mkField('Instruções exibidas ao pagador na tela Pix', 'displayInstructions', pay.settings.display_instructions || '', 'textarea');
+
+    const bankHeading = el('h4', 'Conta Bancária Oficial (Transferência / TED / Doações e Coleta)', 'adm-subhead');
+    const bg = el('div', undefined, 'org-form-grid');
+    const fBankCode = mkField('Código do banco (COMPE/ISPB)', 'bankCode', pay.settings.bank_code || '', 'text', 'Ex.: 0260');
+    const fBankName = mkField('Instituição financeira / Banco', 'bankName', pay.settings.bank_name || '', 'text', 'Ex.: Nu Pagamentos S.A. - Instituição de Pagamento');
+    const fBankAgency = mkField('Agência', 'bankAgency', pay.settings.bank_agency || '', 'text', 'Ex.: 0001');
+    const fBankAccount = mkField('Conta (com dígito)', 'bankAccount', pay.settings.bank_account || '', 'text', 'Ex.: 800869156-0');
+    const fBankType = mkField('Tipo de conta', 'bankAccountType', pay.settings.bank_account_type || 'Conta de Pagamento / Corrente', 'text', 'Ex.: Conta de Pagamento / Corrente');
+    const fBankHolder = mkField('Favorecido / Titular da conta', 'bankHolderName', pay.settings.bank_holder_name || pay.settings.receiver_name || 'Etnias Tecnologia');
+    bg.append(fBankCode.l, fBankName.l, fBankAgency.l, fBankAccount.l, fBankType.l, fBankHolder.l);
+
+    const fInst = mkField('Instruções exibidas ao pagador na tela de pagamento', 'displayInstructions', pay.settings.display_instructions || '', 'textarea');
 
     let methods = { pix: true, transfer_manual: true };
     try { methods = JSON.parse(pay.settings.methods_enabled || '{}'); } catch {}
@@ -579,10 +590,10 @@ window.OpyAdminPaymentsView = function ({ data, el, btn, pill, table, fmtDate, a
     const ckPix = el('input'); ckPix.type = 'checkbox'; ckPix.checked = methods.pix !== false;
     const ckTr = el('input'); ckTr.type = 'checkbox'; ckTr.checked = methods.transfer_manual !== false;
     const lp1 = el('label', undefined, 'org-check'); lp1.append(ckPix, el('span', 'Pix central ativo'));
-    const lp2 = el('label', undefined, 'org-check'); lp2.append(ckTr, el('span', 'Transferência manual ativa'));
+    const lp2 = el('label', undefined, 'org-check'); lp2.append(ckTr, el('span', 'Transferência bancária / Conta bancária ativa'));
     mRow.append(lp1, lp2);
 
-    f.append(g, fInst.l, mRow);
+    f.append(g, bankHeading, bg, fInst.l, mRow);
     if (pay.perms.settings) {
       const saveBtn = el('button', 'Salvar configurações financeiras', 'adm-btn is-primary'); saveBtn.type = 'submit';
       f.onsubmit = e => {
@@ -594,6 +605,12 @@ window.OpyAdminPaymentsView = function ({ data, el, btn, pill, table, fmtDate, a
           receiverName: fRecName.i.value.trim(),
           receiverCity: fRecCity.i.value.trim(),
           receiverDocument: fRecDoc.i.value.trim(),
+          bankCode: fBankCode.i.value.trim(),
+          bankName: fBankName.i.value.trim(),
+          bankAgency: fBankAgency.i.value.trim(),
+          bankAccount: fBankAccount.i.value.trim(),
+          bankAccountType: fBankType.i.value.trim(),
+          bankHolderName: fBankHolder.i.value.trim(),
           expirationHours: Number(fExp.i.value) || 48,
           displayInstructions: fInst.i.value.trim(),
           methodsEnabled: { pix: ckPix.checked, transfer_manual: ckTr.checked }

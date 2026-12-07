@@ -4798,3 +4798,25 @@ body.opy-enabled #conexao-app .cx-radius-presets .cx-rad-chip{
 .mk-sh-delta.is-plus{background:rgba(0,132,61,.14);color:#00692f}
 .mk-sh-delta.is-minus{background:rgba(185,28,28,.14);color:#991b1b}
 .mk-preview-footer{margin-top:14px;flex-wrap:wrap}
+
+/* ===== FORMAS DE RECEBIMENTO (PIX CNPJ + CONTA BANCÁRIA) ===== */
+.pay-method-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.pay-key-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
+.pay-bank-box{display:grid;gap:10px;padding:14px;border:1px solid var(--color-border-subtle);border-radius:12px;background:var(--color-surface-subtle);margin:10px 0}
+.pay-bank-box h3{margin:0;font-size:15px;color:var(--color-text-primary)}
+.pay-bank-grid{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font-size:13.5px}
+.pay-bank-grid dt{font-weight:700;color:var(--opy-muted,#57534e)}
+.pay-bank-grid dd{margin:0;font-weight:600;color:var(--color-text-primary);word-break:break-word}
+.pay-doar-mount{margin:14px 0}
+.pay-doar-card{display:grid;gap:12px;padding:16px}
+.pay-doar-card h2{margin:0;font-size:19px}
+.pay-doar-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.pay-doar-box{display:grid;gap:8px;padding:14px;border:1px solid var(--color-border-subtle);border-radius:12px;background:var(--color-surface-subtle);align-content:start}
+.pay-doar-box h3{margin:0;font-size:15.5px;color:var(--color-terracotta-text,#963b1f)}
+.pay-doar-box p{margin:0;font-size:13.5px}
+.pay-doar-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.pay-quick-donate{display:grid;gap:8px;padding:12px;border:1px dashed var(--color-border-strong);border-radius:12px;background:var(--color-surface)}
+.pay-quick-donate h3{margin:0;font-size:14.5px}
+.pay-quick-donate-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pay-quick-donate-row input,.pay-quick-donate-row select{min-height:38px;padding:6px 10px;border:1px solid var(--color-border-strong);border-radius:8px;background:var(--color-surface);color:var(--color-text-primary);font:inherit}
+.pay-quick-donate-row input{width:130px}

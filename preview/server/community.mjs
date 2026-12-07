@@ -103,7 +103,7 @@ import { accountActions, accountAction, accountView, profileAccess, isBlockedPai
 import { communityActions, communityUploadActions, ensureCommunities, canViewCommunityContent, canPostInCommunity, projectCommunities, communityAction, communitiesPrepareUpload, communityMedia, communityStatsView, hasModPerm, isMemberSuspended, MOD_PERMISSION_GROUPS, MOD_PRESETS, syncCommunityChat } from './communities.mjs';
 import { ensureCommunitiesConfig, activeCommunityCategoriesOf } from './communities-admin.mjs';
 import { conexaoActions, conexaoUploadActions, conexaoAction, conexaoPrepareUpload, conexaoDiscoveryView, conexaoMedia, conexaoPrefsOf, profilePhotosOf, conexaoMaracaItems } from './conexao.mjs';
-import { paymentUserActions, createPayment, submitPaymentReceipt, cancelPayment, getPaymentById, userFinancialHistory, paymentsMaracaItems, parseCents } from './payments.mjs';
+import { paymentUserActions, createPayment, submitPaymentReceipt, cancelPayment, getPaymentById, userFinancialHistory, paymentsMaracaItems, publicReceivingMethodsView, parseCents } from './payments.mjs';
 import { shippingUserActions, shippingAdminActions, handleShippingUserAction, handleShippingAdminAction, buyerDeliveriesView, sellerDeliveriesView, shippingMaracaItems } from './shipping.mjs';
 
 const reactions = ['like', 'heart', 'laugh', 'wow', 'sad'];
@@ -921,7 +921,7 @@ export default async function handler(req, res) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         return res.end(JSON.stringify(await getRealtime().health()));
       }
-      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
+      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal', 'my_payments', 'my_deliveries', 'seller_deliveries', 'payment', 'payment_methods'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
         const view = path.searchParams.get('view');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         if (view === 'username_check') { if (!usernameCheckAllowed(me.id)) fail(429, 'Muitas verificações. Aguarde um minuto.'); const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ ...usernameCheck(state, acc, path.searchParams.get('u')), ...usernameInfo(acc, state) })); }
@@ -951,6 +951,7 @@ export default async function handler(req, res) {
           const acc = (state.accounts || []).find(a => a.id === me.id);
           return res.end(JSON.stringify(sellerDeliveriesView({ baseDir: localDataDir(), state, account: acc })));
         }
+        if (view === 'payment_methods') return res.end(JSON.stringify(publicReceivingMethodsView({ baseDir: localDataDir() })));
         if (view === 'payment') {
           const acc = (state.accounts || []).find(a => a.id === me.id);
           const isFin = hasPerm(state, acc, 'payments_view');

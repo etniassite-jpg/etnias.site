@@ -245,7 +245,8 @@
         <div class="col-grid-2">
           <label>Valor da contribuição (R$) *<input name="amount" type="number" min="${payInfo.minAmount || 5}" max="${payInfo.maxAmount || 50000}" step="1" value="50" required></label>
           <label>Forma de pagamento *<select name="method" required>
-            ${payInfo.pixEnabled ? '<option value="pix">PIX</option>' : ''}
+            ${payInfo.pixEnabled ? '<option value="pix">PIX (CNPJ · QR Code / Copia e Cola)</option>' : ''}
+            <option value="transfer_manual">Transferência bancária / TED (Conta bancária)</option>
             ${payInfo.creditCardEnabled ? '<option value="cartao">Cartão de crédito</option>' : ''}
           </select></label>
         </div>
@@ -357,7 +358,7 @@
 
       const acts = el('div', '', 'col-detail-actions');
       if (c.status === 'aprovada') {
-        const cb = el('button', 'Contribuir agora (PIX / Cartão)', 'opy-primary');
+        const cb = el('button', 'Contribuir agora (PIX / Conta bancária)', 'opy-primary');
         cb.type = 'button';
         cb.onclick = () => openContributeModal(c, d.paymentInfo, () => renderDetail(root, id));
         acts.append(cb);

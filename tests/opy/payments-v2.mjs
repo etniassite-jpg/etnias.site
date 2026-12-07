@@ -27,7 +27,8 @@ import {
   closeReconciliation,
   paymentsAdminView,
   userFinancialHistory,
-  paymentsMaracaItems
+  paymentsMaracaItems,
+  publicReceivingMethodsView
 } from '../../preview/server/payments.mjs';
 import { marketStoreAction } from '../../preview/server/market-admin.mjs';
 import { coletaAction } from '../../preview/server/coleta.mjs';
@@ -270,9 +271,43 @@ test('Etnias Pagamentos 2.0: Fluxo completo, partidas dobradas, 4-olhos, concili
     confirmPayment({ baseDir: tmpDir, state, actor: admin1, paymentId: mkRes.payments[0].id, bankReference: 'E2E-MK-1' });
     assert.equal(state.marketOrders.find(o => o.id === mkRes.orders[0].id).status, 'pago');
 
-    // 9b. Coleta
-    const colRes = coletaAction(state, buyer, { action: 'coleta_contribute', campaignId: 'col-1', amount: 100, method: 'pix' });
+    // 9b. Coleta (PIX CNPJ + Conta Bancária / TED)
+    savePaymentSettings({
+      baseDir: tmpDir,
+      state,
+      actor: admin1,
+      body: {
+        pixKey: '62.583.352/0001-74',
+        pixKeyType: 'cnpj',
+        receiverName: 'Etnias Tecnologia',
+        receiverCity: 'Brasilia',
+        receiverDocument: '62.583.352/0001-74',
+        bankCode: '0260',
+        bankName: 'Nu Pagamentos S.A. - Instituição de Pagamento',
+        bankAgency: '0001',
+        bankAccount: '800869156-0',
+        bankAccountType: 'Conta de Pagamento / Corrente',
+        bankHolderName: 'Etnias Tecnologia',
+        methodsEnabled: { pix: true, transfer_manual: true }
+      }
+    });
+    const recv = publicReceivingMethodsView({ baseDir: tmpDir });
+    assert.equal(recv.pix.configured, true);
+    assert.equal(recv.pix.pixKey, '62583352000174', 'Chave Pix CNPJ deve ser normalizada para 14 dígitos puros no EMVCo');
+    assert.equal(recv.pix.pixKeyDisplay, '62.583.352/0001-74');
+    assert.ok(recv.pix.payload.includes('62583352000174'));
+    assert.ok(recv.pix.qrDataUrl.startsWith('data:image/svg+xml'));
+    assert.equal(recv.bankTransfer.configured, true);
+    assert.equal(recv.bankTransfer.bankCode, '0260');
+    assert.equal(recv.bankTransfer.agency, '0001');
+    assert.equal(recv.bankTransfer.account, '800869156-0');
+
+    const colRes = coletaAction(state, buyer, { action: 'coleta_contribute', campaignId: 'col-1', amount: 100, method: 'transfer_manual' });
     assert.equal(colRes.status, 'pendente');
+    assert.equal(colRes.payment.paymentMethod, 'transfer_manual');
+    assert.equal(colRes.payment.bankTransfer.bankCode, '0260');
+    assert.equal(colRes.payment.bankTransfer.account, '800869156-0');
+    assert.equal(colRes.payment.pix.pixKey, '62583352000174');
     // Módulo Coleta NÃO pode confirmar pagamento por conta própria (§17.3)
     assert.throws(() => coletaAction(state, buyer, { action: 'coleta_confirm_payment', contributionId: colRes.contributionId }), /exclusiva do núcleo Etnias Pagamentos/i);
     confirmPayment({ baseDir: tmpDir, state, actor: admin1, paymentId: colRes.payment.id, bankReference: 'E2E-COL-1' });

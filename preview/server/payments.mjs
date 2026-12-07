@@ -232,10 +232,23 @@ function formatPaymentRow(db, row, { includePix = false, includeReceipts = false
     refundedAt: row.refunded_at || null
   };
   if (includePix) {
-    const pixKey = getSetting(db, 'pix_key', 'geral');
+    const pixKeyRaw = getSetting(db, 'pix_key', 'geral');
+    const pixKeyType = getSetting(db, 'pix_key_type', 'geral') || 'cnpj';
+    const pixKey = pixKeyType === 'cnpj' ? String(pixKeyRaw || '').replace(/\D/g, '') : String(pixKeyRaw || '').trim();
+    const pixKeyDisplay = pixKeyType === 'cnpj' && pixKey.length === 14
+      ? `${pixKey.slice(0, 2)}.${pixKey.slice(2, 5)}.${pixKey.slice(5, 8)}/${pixKey.slice(8, 12)}-${pixKey.slice(12)}`
+      : pixKey;
     const receiverName = getSetting(db, 'receiver_name', 'geral') || 'Etnias Tecnologia';
     const receiverCity = getSetting(db, 'receiver_city', 'geral') || 'Brasilia';
+    const receiverDocRaw = getSetting(db, 'receiver_document', 'geral') || (pixKeyType === 'cnpj' ? pixKey : '');
+    const docDigits = String(receiverDocRaw || '').replace(/\D/g, '');
+    const receiverDocDisplay = docDigits.length === 14
+      ? `${docDigits.slice(0, 2)}.${docDigits.slice(2, 5)}.${docDigits.slice(5, 8)}/${docDigits.slice(8, 12)}-${docDigits.slice(12)}`
+      : (receiverDocRaw || '');
     const instructions = getSetting(db, 'display_instructions', 'geral');
+    let methodsCfg = { pix: true, transfer_manual: true };
+    try { methodsCfg = { ...methodsCfg, ...JSON.parse(getSetting(db, 'methods_enabled', 'geral') || '{}') }; } catch {}
+
     let pixPayload = row.pix_payload || '';
     if (!pixPayload && pixKey) {
       const adapter = getPaymentProviderAdapter(getSetting(db, 'provider_mode', 'geral'));
@@ -249,14 +262,35 @@ function formatPaymentRow(db, row, { includePix = false, includeReceipts = false
       }).pixPayload;
     }
     out.pix = {
+      enabled: methodsCfg.pix !== false,
       configured: !!pixKey,
       pixKey: pixKey || '',
-      pixKeyType: getSetting(db, 'pix_key_type', 'geral') || 'cnpj',
+      pixKeyDisplay: pixKeyDisplay || '',
+      pixKeyType,
       receiverName,
       receiverCity,
+      receiverDocument: receiverDocDisplay,
       instructions,
       payload: pixPayload,
       qrDataUrl: pixPayload ? generateQrDataUrl(pixPayload) : ''
+    };
+    const bankCode = getSetting(db, 'bank_code', 'geral') || '';
+    const bankName = getSetting(db, 'bank_name', 'geral') || '';
+    const bankAgency = getSetting(db, 'bank_agency', 'geral') || '';
+    const bankAccount = getSetting(db, 'bank_account', 'geral') || '';
+    const bankAccountType = getSetting(db, 'bank_account_type', 'geral') || 'Conta de Pagamento / Corrente';
+    const bankHolderName = getSetting(db, 'bank_holder_name', 'geral') || receiverName;
+    out.bankTransfer = {
+      enabled: methodsCfg.transfer_manual !== false,
+      configured: !!(bankCode && bankAgency && bankAccount),
+      bankCode,
+      bankName,
+      agency: bankAgency,
+      account: bankAccount,
+      accountType: bankAccountType,
+      holderName: bankHolderName,
+      holderDocument: receiverDocDisplay,
+      instructions
     };
   }
   if (includeReceipts) {
@@ -338,6 +372,7 @@ export function createPayment({
   let methodsCfg = { pix: true, transfer_manual: true };
   try { methodsCfg = JSON.parse(getSetting(db, 'methods_enabled', 'geral') || '{}'); } catch {}
   if (method === 'pix' && methodsCfg.pix === false) fail(409, 'Pagamentos via Pix estão temporariamente desativados nas configurações.');
+  if (method === 'transfer_manual' && methodsCfg.transfer_manual === false) fail(409, 'Pagamentos via transferência bancária estão temporariamente desativados nas configurações.');
 
   // Regra comercial de comissão no momento da venda (§9 — nunca alterada retroativamente!)
   // Regra Etnias Entregas §7: o frete possui identificação separada dos produtos e das comissões.
@@ -358,7 +393,9 @@ export function createPayment({
   const id = randomUUID();
   const txCode = generateTransactionCode(now);
 
-  const pixKey = getSetting(db, 'pix_key', 'geral');
+  const pixKeyRaw = getSetting(db, 'pix_key', 'geral');
+  const pixKeyType = getSetting(db, 'pix_key_type', 'geral') || 'cnpj';
+  const pixKey = pixKeyType === 'cnpj' ? String(pixKeyRaw || '').replace(/\D/g, '') : String(pixKeyRaw || '').trim();
   const receiverName = getSetting(db, 'receiver_name', 'geral') || 'Etnias Tecnologia';
   const receiverCity = getSetting(db, 'receiver_city', 'geral') || 'Brasilia';
   const adapter = getPaymentProviderAdapter(getSetting(db, 'provider_mode', 'geral'));
@@ -1567,15 +1604,24 @@ export function savePaymentSettings({ baseDir, state, actor, body, ipAddress = '
 
   return withTx(db, () => {
     const before = readAllSettings(db, { revealSensitive: false });
-    if (body.pixKey !== undefined && String(body.pixKey).trim() !== '' && !String(body.pixKey).includes('•••')) {
-      setSetting(db, { settingName: 'pix_key', value: clean(String(body.pixKey), 140), module: 'geral', isSensitive: true, updatedBy: actor.id, now });
-    }
     if (body.pixKeyType !== undefined) setSetting(db, { settingName: 'pix_key_type', value: clean(String(body.pixKeyType), 30), module: 'geral', updatedBy: actor.id, now });
+    const effPixType = body.pixKeyType !== undefined ? clean(String(body.pixKeyType), 30) : (getSetting(db, 'pix_key_type', 'geral') || 'cnpj');
+    if (body.pixKey !== undefined && String(body.pixKey).trim() !== '' && !String(body.pixKey).includes('•••')) {
+      const cleanedPix = effPixType === 'cnpj' ? String(body.pixKey).replace(/\D/g, '') : clean(String(body.pixKey), 140);
+      if (effPixType === 'cnpj' && cleanedPix.length !== 14) fail(400, 'Informe os 14 dígitos do CNPJ para a chave Pix.');
+      setSetting(db, { settingName: 'pix_key', value: cleanedPix, module: 'geral', isSensitive: true, updatedBy: actor.id, now });
+    }
     if (body.receiverName !== undefined) setSetting(db, { settingName: 'receiver_name', value: clean(String(body.receiverName), 80, true, 'identificação do recebedor'), module: 'geral', updatedBy: actor.id, now });
     if (body.receiverCity !== undefined) setSetting(db, { settingName: 'receiver_city', value: clean(String(body.receiverCity), 40, true, 'cidade do recebedor'), module: 'geral', updatedBy: actor.id, now });
     if (body.receiverDocument !== undefined && !String(body.receiverDocument).includes('•••')) {
       setSetting(db, { settingName: 'receiver_document', value: clean(String(body.receiverDocument), 40), module: 'geral', isSensitive: true, updatedBy: actor.id, now });
     }
+    if (body.bankCode !== undefined) setSetting(db, { settingName: 'bank_code', value: clean(String(body.bankCode), 16), module: 'geral', updatedBy: actor.id, now });
+    if (body.bankName !== undefined) setSetting(db, { settingName: 'bank_name', value: clean(String(body.bankName), 120), module: 'geral', updatedBy: actor.id, now });
+    if (body.bankAgency !== undefined) setSetting(db, { settingName: 'bank_agency', value: clean(String(body.bankAgency), 24), module: 'geral', updatedBy: actor.id, now });
+    if (body.bankAccount !== undefined) setSetting(db, { settingName: 'bank_account', value: clean(String(body.bankAccount), 40), module: 'geral', updatedBy: actor.id, now });
+    if (body.bankAccountType !== undefined) setSetting(db, { settingName: 'bank_account_type', value: clean(String(body.bankAccountType), 60), module: 'geral', updatedBy: actor.id, now });
+    if (body.bankHolderName !== undefined) setSetting(db, { settingName: 'bank_holder_name', value: clean(String(body.bankHolderName), 100), module: 'geral', updatedBy: actor.id, now });
     if (body.displayInstructions !== undefined) setSetting(db, { settingName: 'display_instructions', value: clean(String(body.displayInstructions), 600), module: 'geral', updatedBy: actor.id, now });
     if (body.expirationHours !== undefined) {
       const h = Math.max(1, Math.min(720, Math.round(Number(body.expirationHours) || 48)));
@@ -1891,6 +1937,67 @@ export function handlePaymentAdminAction({ baseDir, state, actor, body, ipAddres
     default:
       fail(400, 'Ação financeira desconhecida.');
   }
+}
+
+export function publicReceivingMethodsView({ baseDir }) {
+  const { db } = getPaymentsDb(baseDir);
+  const pixKeyRaw = getSetting(db, 'pix_key', 'geral');
+  const pixKeyType = getSetting(db, 'pix_key_type', 'geral') || 'cnpj';
+  const pixKey = pixKeyType === 'cnpj' ? String(pixKeyRaw || '').replace(/\D/g, '') : String(pixKeyRaw || '').trim();
+  const pixKeyDisplay = pixKeyType === 'cnpj' && pixKey.length === 14
+    ? `${pixKey.slice(0, 2)}.${pixKey.slice(2, 5)}.${pixKey.slice(5, 8)}/${pixKey.slice(8, 12)}-${pixKey.slice(12)}`
+    : pixKey;
+  const receiverName = getSetting(db, 'receiver_name', 'geral') || 'Etnias Tecnologia';
+  const receiverCity = getSetting(db, 'receiver_city', 'geral') || 'Brasilia';
+  const receiverDocRaw = getSetting(db, 'receiver_document', 'geral') || (pixKeyType === 'cnpj' ? pixKey : '');
+  const docDigits = String(receiverDocRaw || '').replace(/\D/g, '');
+  const receiverDocDisplay = docDigits.length === 14
+    ? `${docDigits.slice(0, 2)}.${docDigits.slice(2, 5)}.${docDigits.slice(5, 8)}/${docDigits.slice(8, 12)}-${docDigits.slice(12)}`
+    : (receiverDocRaw || '');
+  const instructions = getSetting(db, 'display_instructions', 'geral') || '';
+  let methodsCfg = { pix: true, transfer_manual: true };
+  try { methodsCfg = { ...methodsCfg, ...JSON.parse(getSetting(db, 'methods_enabled', 'geral') || '{}') }; } catch {}
+  const bankCode = getSetting(db, 'bank_code', 'geral') || '';
+  const bankName = getSetting(db, 'bank_name', 'geral') || '';
+  const bankAgency = getSetting(db, 'bank_agency', 'geral') || '';
+  const bankAccount = getSetting(db, 'bank_account', 'geral') || '';
+  const bankAccountType = getSetting(db, 'bank_account_type', 'geral') || 'Conta de Pagamento / Corrente';
+  const bankHolderName = getSetting(db, 'bank_holder_name', 'geral') || receiverName;
+  const staticPayload = pixKey ? getPaymentProviderAdapter(getSetting(db, 'provider_mode', 'geral')).generateCharge({
+    pixKey,
+    receiverName,
+    receiverCity,
+    amountCents: 0,
+    transactionCode: 'ETNIASDOAR',
+    description: 'Doacao Etnias'
+  }).pixPayload : '';
+  return {
+    pix: {
+      enabled: methodsCfg.pix !== false,
+      configured: !!pixKey,
+      pixKey,
+      pixKeyDisplay,
+      pixKeyType,
+      receiverName,
+      receiverCity,
+      receiverDocument: receiverDocDisplay,
+      payload: staticPayload,
+      qrDataUrl: staticPayload ? generateQrDataUrl(staticPayload) : '',
+      instructions
+    },
+    bankTransfer: {
+      enabled: methodsCfg.transfer_manual !== false,
+      configured: !!(bankCode && bankAgency && bankAccount),
+      bankCode,
+      bankName,
+      agency: bankAgency,
+      account: bankAccount,
+      accountType: bankAccountType,
+      holderName: bankHolderName,
+      holderDocument: receiverDocDisplay,
+      instructions
+    }
+  };
 }
 
 // --- 13. Exportação CSV para prestação de contas (§12) ---

@@ -74,8 +74,12 @@ export function crc16Ccitt(payload) {
 }
 
 export function buildPixBrCode({ pixKey, receiverName, receiverCity, amountCents, txid, description = '' }) {
-  const key = String(pixKey || '').trim();
+  let key = String(pixKey || '').trim();
   if (!key) return '';
+  // Padrão BACEN EMVCo: chaves CNPJ/CPF devem ir apenas com dígitos (14 ou 11 dígitos)
+  if (/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/.test(key) || /^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(key)) {
+    key = key.replace(/\D/g, '');
+  }
   const name = asciiSafe(receiverName || 'ETNIAS TECNOLOGIA', 25) || 'ETNIAS TECNOLOGIA';
   const city = asciiSafe(receiverCity || 'BRASILIA', 15) || 'BRASILIA';
   const cleanTxid = String(txid || '***').replace(/[^A-Za-z0-9]/g, '').slice(0, 25) || '***';

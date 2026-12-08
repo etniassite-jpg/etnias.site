@@ -187,6 +187,7 @@ function renderMapaTab(host) {
     filterBar.append(b);
   }
 
+  const layersRow = el('div', undefined, 'gf-layer-row');
   const layersBar = el('div', undefined, 'gf-layer-bar');
   const mkLayer = (label, on, toggle) => {
     const b = btn((on ? '✓ ' : '') + label, () => { toggle(); render(); }, 'gf-layer-btn' + (on ? ' is-on' : ''));
@@ -196,10 +197,14 @@ function renderMapaTab(host) {
     mkLayer(`Terras indígenas (${(data.terras || []).length})`, showTerras, () => { showTerras = !showTerras; }),
     mkLayer(`Pontos (${(data.pontos || []).length})`, showPontos, () => { showPontos = !showPontos; }),
     mkLayer(`Trilhas (${(data.trilhas || []).length})`, showTrilhas, () => { showTrilhas = !showTrilhas; }),
-    mkLayer(`Vegetação (${(data.vegetacao || []).length})`, showVeg, () => { showVeg = !showVeg; }),
-    btn('🔥 Denunciar incêndio', () => openQuickFire(), 'gf-fire-btn gf-cta-inline'),
+    mkLayer(`Vegetação (${(data.vegetacao || []).length})`, showVeg, () => { showVeg = !showVeg; })
+  );
+  const actionsBar = el('div', undefined, 'gf-layer-actions');
+  actionsBar.append(
+    btn('🔥 Denunciar incêndio', () => openQuickFire(), 'gf-fire-btn'),
     btn('+ Outra denúncia', () => go('denunciar'), 'preview-secondary')
   );
+  layersRow.append(layersBar, actionsBar);
 
   // Grid principal: Planeta Brasil 3D / Mapa próprio + Lista ou Painel Rápido de Incêndio
   const grid = el('div', undefined, 'gf-map-grid');
@@ -472,7 +477,7 @@ function renderMapaTab(host) {
   };
   paintAside();
 
-  host.append(filterBar, layersBar, grid);
+  host.append(filterBar, layersRow, grid);
 }
 
 /* ==================== ABA 2: REGISTRAR DENÚNCIA ==================== */

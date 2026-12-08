@@ -8,6 +8,8 @@ const NS = 'http://www.w3.org/2000/svg';
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
 const RELIEF_URL = '/assets/guardiao-relief.webp?v=20261208v4';
+const WORLD_URL = '/assets/guardiao-world.webp?v=20261208v7';
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 const svgEl = (tag, attrs = {}) => {
   const e = document.createElementNS(NS, tag);
@@ -65,6 +67,32 @@ function decodeGeoPathToLatLng(d) {
     if (coords.length >= 3) rings.push(coords);
   }
   return rings;
+}
+
+// Carregador único compartilhado do mapa-múndi local para o efeito pontilhado (dither) 3D fora do Brasil
+let worldBufPromise = null;
+function loadWorldBuffer() {
+  if (worldBufPromise) return worldBufPromise;
+  worldBufPromise = new Promise(resolve => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth || 1440;
+        c.height = img.naturalHeight || 720;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        const id = ctx.getImageData(0, 0, c.width, c.height);
+        resolve({ w: c.width, h: c.height, data: id.data });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = WORLD_URL;
+  });
+  return worldBufPromise;
 }
 
 // Carregador único compartilhado do buffer de pixels HD da textura de florestas/relevo local (zero rede externa!)
@@ -290,6 +318,7 @@ function create(container, opts = {}) {
 
   let animRaf = 0;
   let reliefBuf = null;
+  let worldBuf = null;
   let sharpTimer = 0;
   let interacting = false;
 
@@ -373,11 +402,16 @@ function create(container, opts = {}) {
 
   const uid = 'gm' + Math.random().toString(36).slice(2, 8);
 
-  // Canvas offscreen para renderizar textura esférica HD real de florestas e relevos do Brasil (0.00px de desalinhamento!)
+  // Canvas offscreen para renderizar textura esférica HD do Brasil e o efeito pontilhado 3D do resto do mundo!
   const texCanvas = document.createElement('canvas');
   texCanvas.width = 520;
   texCanvas.height = Math.round(520 * (MAP_H / MAP_W));
   const texCtx = texCanvas.getContext('2d');
+
+  const worldCanvas = document.createElement('canvas');
+  worldCanvas.width = 520;
+  worldCanvas.height = Math.round(520 * (MAP_H / MAP_W));
+  const worldCtx = worldCanvas.getContext('2d');
 
   const svg = svgEl('svg', {
     class: 'opy-geomap-svg',
@@ -485,6 +519,8 @@ function create(container, opts = {}) {
   const gAtmoTop = svgEl('g', { class: 'gm-layer-atmo-top', 'pointer-events': 'none' });
   const gCompass = svgEl('g', { class: 'gm-layer-compass' });
 
+  // Imagem SVG do globo mundial pontilhado (dither) 3D para o resto do planeta ("aguardando atualizações")
+  const worldDitherImg = svgEl('image', { x: 0, y: 0, width: MAP_W, height: MAP_H, preserveAspectRatio: 'none', 'pointer-events': 'none' });
   // Imagem SVG sincronizada com a textura esférica HD do Brasil (recortada em brClip!)
   const planetTexImg = svgEl('image', { x: 0, y: 0, width: MAP_W, height: MAP_H, preserveAspectRatio: 'none', 'clip-path': `url(#${uid}-br-clip)`, 'pointer-events': 'none' });
   // Camada de blocos detalhados OpenStreetMap do Brasil (servidos via cache local do servidor, recortados em brClip!)
@@ -589,6 +625,10 @@ function create(container, opts = {}) {
   hoverPill.hidden = true;
   const pickBanner = el('div', '', 'opy-gm-pick-banner');
   pickBanner.hidden = true;
+  const worldWaitPill = el('button', '🌐 Território em espera (expansão em breve) · 🇧🇷 Voltar ao Brasil', 'opy-gm-world-wait');
+  worldWaitPill.type = 'button';
+  worldWaitPill.hidden = true;
+  worldWaitPill.onclick = () => resetView();
 
   // Barra superior
   const topBar = el('div', undefined, 'opy-gm-topbar');
@@ -673,7 +713,7 @@ function create(container, opts = {}) {
   natureBtn.onclick = () => {
     showNature = !showNature;
     natureBtn.setAttribute('aria-pressed', String(showNature));
-    gNature.style.display = showNature ? '' : 'none';
+    gNature.style.display = (showNature && (!isPlanet() || brazilFrontVisibility() > 0.08)) ? '' : 'none';
     if (isPlanet()) renderPlanetTexture(false);
   };
 
@@ -683,7 +723,7 @@ function create(container, opts = {}) {
   riversBtn.onclick = () => {
     showRivers = !showRivers;
     riversBtn.setAttribute('aria-pressed', String(showRivers));
-    gRivers.style.display = showRivers ? '' : 'none';
+    gRivers.style.display = (showRivers && (!isPlanet() || brazilFrontVisibility() > 0.08)) ? '' : 'none';
   };
 
   topBar.append(styleSel, jumpSel, osmBtn, natureBtn, riversBtn);
@@ -781,7 +821,111 @@ function create(container, opts = {}) {
   const badgeOut = el('span', '🌍 Planeta Brasil · Etnias Nativo', 'opy-gm-badge');
   footBar.append(coordOut, scaleOut, zoomOut, badgeOut);
 
-  container.append(svg, topBar, pickBanner, hoverPill, controls, popup, footBar);
+  container.append(svg, topBar, pickBanner, worldWaitPill, hoverPill, controls, popup, footBar);
+
+  function brazilFrontVisibility() {
+    const phi0 = globe.lat0 * DEG, lam0 = globe.lng0 * DEG;
+    const phiB = -14.2 * DEG, lamB = -53.2 * DEG;
+    return Math.sin(phi0) * Math.sin(phiB) + Math.cos(phi0) * Math.cos(phiB) * Math.cos(lamB - lam0);
+  }
+
+  // Renderiza o resto do planeta Terra em 3D com efeito pontilhado (dither) monocromático estilo gravura orbital!
+  function renderWorldDither(fast = false) {
+    if (!isPlanet() || !worldBuf) {
+      worldDitherImg.removeAttribute('href');
+      return;
+    }
+    // Quando o zoom está muito profundo dentro do Brasil (> 5.5x), o mapa detalhado do Brasil cobre a tela
+    if (globe.r > 2600 && brazilFrontVisibility() > 0.72) {
+      worldDitherImg.removeAttribute('href');
+      return;
+    }
+    const cw = fast ? 220 : 500;
+    const ch = Math.round(cw * (MAP_H / MAP_W));
+    if (worldCanvas.width !== cw || worldCanvas.height !== ch) {
+      worldCanvas.width = cw;
+      worldCanvas.height = ch;
+    }
+    const imgData = worldCtx.createImageData(cw, ch);
+    const dst = new Uint32Array(imgData.data.buffer);
+    const src = worldBuf.data;
+    const sw = worldBuf.w, sh = worldBuf.h;
+
+    const scaleX = MAP_W / cw, scaleY = MAP_H / ch;
+    const phi0 = globe.lat0 * DEG, lam0 = globe.lng0 * DEG;
+    const sinPhi0 = Math.sin(phi0), cosPhi0 = Math.cos(phi0);
+    const R = globe.r;
+
+    // Cores em formato little-endian ABGR para escrita direta no Uint32Array
+    const COL_BG    = 0xff090604; // preto profundo espacial/oceânico (#040609)
+    const COL_DOT   = 0xffe4dcd4; // prata-claro pontilhado nos continentes (#d4dce4)
+    const COL_RIM   = 0xffcfd8de; // prata atmosférica na borda do planeta
+    const COL_RIVER = 0xfff5d49c; // leve veio azul-gelo em rios/lagos no dither
+
+    const minPx = Math.max(0, Math.floor((GLOBE_CX - R) / scaleX) - 1);
+    const maxPx = Math.min(cw - 1, Math.ceil((GLOBE_CX + R) / scaleX) + 1);
+    const minPy = Math.max(0, Math.floor((GLOBE_CY - R) / scaleY) - 1);
+    const maxPy = Math.min(ch - 1, Math.ceil((GLOBE_CY + R) / scaleY) + 1);
+
+    for (let py = minPy; py <= maxPy; py++) {
+      const svgY = (py + 0.5) * scaleY;
+      const dy = (GLOBE_CY - svgY) / R;
+      const dy2 = dy * dy;
+      const rowOff = py * cw;
+      const by = (py & 3) << 2;
+      for (let px = minPx; px <= maxPx; px++) {
+        const svgX = (px + 0.5) * scaleX;
+        const dx = (svgX - GLOBE_CX) / R;
+        const rho2 = dx * dx + dy2;
+        if (rho2 >= 0.999) continue;
+
+        const rho = Math.sqrt(rho2);
+        const z = Math.sqrt(Math.max(0, 1 - rho2));
+        const c = Math.asin(rho);
+        const sinC = Math.sin(c), cosC = Math.cos(c);
+        const sinLat = Math.max(-0.9999, Math.min(0.9999, cosC * sinPhi0 + (rho > 1e-6 ? (dy * sinC * cosPhi0) / rho : 0)));
+        const lat = Math.asin(sinLat) * RAD;
+        let lng = (lam0 + Math.atan2(dx * sinC, rho * cosPhi0 * cosC - dy * sinPhi0 * sinC)) * RAD;
+        if (lng > 180) lng -= 360;
+        else if (lng < -180) lng += 360;
+
+        // Amostra equiretangular no mapa-múndi local
+        const sx = Math.min(sw - 1, Math.max(0, ((lng + 180) / 360 * sw) | 0));
+        const sy = Math.min(sh - 1, Math.max(0, ((90 - lat) / 180 * sh) | 0));
+        const si = (sy * sw + sx) << 2;
+        const r = src[si], g = src[si + 1], b = src[si + 2];
+
+        // Hash espacial determinístico + matriz Bayer 4x4 -> pontilhado orgânico estilo gravura!
+        let h = Math.imul(px + 17, 374761393) + Math.imul(py + 31, 668265263);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        const noise = ((h ^ (h >>> 16)) & 255) * 0.0039215686;
+        const bayer = BAYER4[by | (px & 3)] * 0.0625;
+        const thr = noise * 0.64 + bayer * 0.36;
+
+        const rim = Math.pow(1 - z, 2.35);
+        const isOcean = (b > r * 1.16 && b > g * 1.06 && r < 72 && g < 118);
+
+        if (isOcean) {
+          // Oceano escuro pontilhado adensando em direção à borda atmosférica do planeta (efeito Fresnel!)
+          const polarRing = (Math.abs(lat) > 74 && (Math.abs(Math.round(lat)) % 3 === 0)) ? 0.32 : 0;
+          const p = 0.055 + rim * 0.56 + polarRing;
+          dst[rowOff + px] = p > thr ? COL_RIM : COL_BG;
+        } else {
+          // Continentes fora do Brasil em pontilhado prateado (modo "aguardando atualizações")
+          const lum = (r * 0.299 + g * 0.587 + b * 0.114) * 0.0039215686;
+          const p = 0.44 + lum * 0.44 + rim * 0.18 - (1 - z) * 0.10;
+          if (p > thr) {
+            const icyVein = (b > r * 0.94 && g > 84 && lum < 0.55);
+            dst[rowOff + px] = icyVein ? COL_RIVER : COL_DOT;
+          } else {
+            dst[rowOff + px] = COL_BG;
+          }
+        }
+      }
+    }
+    worldCtx.putImageData(imgData, 0, 0);
+    worldDitherImg.setAttribute('href', worldCanvas.toDataURL('image/png'));
+  }
 
   // Renderização esférica 3D pixel-a-pixel da textura HD real de florestas e relevos do Brasil!
   function renderPlanetTexture(fast = false) {
@@ -864,14 +1008,21 @@ function create(container, opts = {}) {
     sharpTimer = setTimeout(() => {
       sharpTimer = 0;
       interacting = false;
-      if (isPlanet()) renderPlanetTexture(false);
+      if (isPlanet()) {
+        renderWorldDither(false);
+        renderPlanetTexture(false);
+      }
     }, 110);
   }
 
-  // Inicia carregamento imediato da textura HD local
+  // Inicia carregamento imediato da textura HD local e do mapa-múndi pontilhado
   loadReliefBuffer().then(buf => {
     reliefBuf = buf;
     if (buf && isPlanet() && container.isConnected) renderPlanetTexture(false);
+  });
+  loadWorldBuffer().then(buf => {
+    worldBuf = buf;
+    if (buf && isPlanet() && container.isConnected) renderWorldDither(false);
   });
 
   function updateScale() {
@@ -904,7 +1055,7 @@ function create(container, opts = {}) {
     gRivers.querySelectorAll('.gm-river-t2').forEach(n => { n.style.display = z >= 1.75 ? '' : 'none'; });
     gRivers.querySelectorAll('.gm-river-lbl').forEach(n => { n.style.display = (!hideDupCities && z >= 1.55) ? '' : 'none'; });
 
-    gNature.style.display = showNature ? '' : 'none';
+    gNature.style.display = (showNature && (!isPlanet() || brazilFrontVisibility() > 0.08)) ? '' : 'none';
     gNature.querySelectorAll('.gm-nat-item').forEach(n => {
       const minZ = Number(n.dataset.minZ || 1);
       n.style.display = z >= minZ ? '' : 'none';
@@ -964,15 +1115,21 @@ function create(container, opts = {}) {
     animRaf = requestAnimationFrame(step);
   }
 
-  function animateGlobe(target, duration = 340) {
+  function animateGlobe(target, duration = 360) {
     if (animRaf) cancelAnimationFrame(animRaf);
     const start = { ...globe };
+    let dLng = target.lng0 - start.lng0;
+    if (dLng > 180) dLng -= 360;
+    if (dLng < -180) dLng += 360;
     const t0 = performance.now();
     const step = now => {
       const p = Math.min(1, (now - t0) / duration);
       const ease = 1 - Math.pow(1 - p, 3);
       globe.lat0 = start.lat0 + (target.lat0 - start.lat0) * ease;
-      globe.lng0 = start.lng0 + (target.lng0 - start.lng0) * ease;
+      let lng = start.lng0 + dLng * ease;
+      if (lng > 180) lng -= 360;
+      if (lng < -180) lng += 360;
+      globe.lng0 = lng;
       globe.r = start.r + (target.r - start.r) * ease;
       redrawAll(p < 1);
       if (p < 1) animRaf = requestAnimationFrame(step);
@@ -1146,7 +1303,11 @@ function create(container, opts = {}) {
     const z = currentZoomX();
 
     if (isPlanet()) {
-      // 1. Espaço cósmico + estrelas
+      const brVis = brazilFrontVisibility();
+      const showBrazil = brVis > 0.08;
+      worldWaitPill.hidden = brVis > 0.35;
+
+      // 1. Espaço cósmico escuro + estrelas + halo atmosférico + globo pontilhado 3D do resto do mundo!
       gBg.append(svgEl('rect', { x: 0, y: 0, width: MAP_W, height: MAP_H, fill: `url(#${uid}-space)` }));
       for (const s of STARS) {
         gBg.append(svgEl('circle', {
@@ -1155,10 +1316,12 @@ function create(container, opts = {}) {
           class: s.twinkle ? 'gm-star-twinkle' : ''
         }));
       }
-      gBg.append(svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: (globe.r * 1.14).toFixed(1), fill: `url(#${uid}-atmo)` }));
-      gBg.append(svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: `url(#${uid}-globe-ocean)` }));
+      gBg.append(svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: (globe.r * 1.13).toFixed(1), fill: `url(#${uid}-atmo)` }));
+      gBg.append(svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: '#040609' }));
+      gRelief.append(worldDitherImg);
+      renderWorldDither(fast);
 
-      // 2. Grade orbital 3D adaptativa ao nível de zoom (subdivide para 5°, 1° e 0.25° no zoom profundo!)
+      // 2. Grade orbital 3D adaptativa ao nível de zoom (subdivide para 5°, 1° e 0.5° no zoom profundo!)
       const stepDeg = z > 35 ? 0.5 : z > 12 ? 1 : z > 4 ? 5 : 15;
       const halfSpan = Math.min(82, 95 / Math.max(1, z * 0.7));
       const latStart = Math.floor((globe.lat0 - halfSpan) / stepDeg) * stepDeg;
@@ -1169,13 +1332,13 @@ function create(container, opts = {}) {
 
       for (let lat = Math.max(-75, latStart); lat <= Math.min(75, latEnd); lat += stepDeg) {
         const pts = [];
-        for (let lng = Math.max(-130, lngStart); lng <= Math.min(20, lngEnd); lng += segStep) {
+        for (let lng = lngStart; lng <= lngEnd; lng += segStep) {
           const [x, y, vis] = proj(lat, lng);
           if (vis) pts.push(`${pts.length === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
         }
         if (pts.length > 1) gGrid.append(svgEl('path', { d: pts.join(' '), fill: 'none', class: Math.abs(lat) < 0.01 ? 'gm-globe-equator' : 'gm-globe-grid' }));
       }
-      for (let lng = Math.max(-130, lngStart); lng <= Math.min(20, lngEnd); lng += stepDeg) {
+      for (let lng = lngStart; lng <= lngEnd; lng += stepDeg) {
         const pts = [];
         for (let lat = Math.max(-75, latStart); lat <= Math.min(75, latEnd); lat += segStep) {
           const [x, y, vis] = proj(lat, lng);
@@ -1184,65 +1347,84 @@ function create(container, opts = {}) {
         if (pts.length > 1) gGrid.append(svgEl('path', { d: pts.join(' '), fill: 'none', class: 'gm-globe-grid' }));
       }
 
-      // 3. SOMENTE O BRASIL curvado em 3D + Textura HD real de Florestas & Relevo recortada no contorno exato do Brasil!
+      // 3. SOMENTE O BRASIL vivo e colorido em destaque sobre o planeta pontilhado!
       gStates.replaceChildren();
-      const allBrPaths = [];
-      const baseSilGroup = svgEl('g', { filter: `url(#${uid}-br-glow)` });
-      const borderGroup = svgEl('g');
-      const labelGroup = svgEl('g');
+      if (showBrazil) {
+        const allBrPaths = [];
+        const baseSilGroup = svgEl('g', { filter: `url(#${uid}-br-glow)` });
+        const borderGroup = svgEl('g');
+        const labelGroup = svgEl('g');
 
-      for (const st of BR_STATES) {
-        let d3 = '';
-        for (const ring of st.rings) d3 += buildRingPath(ring);
-        if (!d3) continue;
-        allBrPaths.push(d3);
+        for (const st of BR_STATES) {
+          let d3 = '';
+          for (const ring of st.rings) d3 += buildRingPath(ring);
+          if (!d3) continue;
+          allBrPaths.push(d3);
 
-        // Fundo de bioma (fallback instantâneo antes do HD terminar de carregar ou quando Relevo & Florestas está desligado)
-        baseSilGroup.append(svgEl('path', {
-          d: d3,
-          fill: BIOMAS[st.bioma]?.planet || '#1e6e43',
-          'pointer-events': 'none'
-        }));
+          baseSilGroup.append(svgEl('path', {
+            d: d3,
+            fill: BIOMAS[st.bioma]?.planet || '#1e6e43',
+            'pointer-events': 'none'
+          }));
 
-        // Fronteira estadual interativa sobre a textura HD de floresta/relevo
-        const path = svgEl('path', {
-          d: d3,
-          fill: 'rgba(255,255,255,0.01)',
-          stroke: 'rgba(220, 252, 231, 0.56)',
-          'stroke-width': z > 5 ? '1.3' : '0.95',
-          'vector-effect': 'non-scaling-stroke',
-          class: 'gm-state gm-state-planet'
-        });
-        const bioName = BIOMAS[st.bioma]?.nome || st.regiao;
-        path.addEventListener('pointerenter', () => {
-          hoverPill.textContent = `${st.nome} (${st.uf}) · ${bioName}`;
-          hoverPill.hidden = false;
-        });
-        path.addEventListener('pointerleave', () => { hoverPill.hidden = true; });
-        borderGroup.append(path);
+          const path = svgEl('path', {
+            d: d3,
+            fill: 'rgba(255,255,255,0.01)',
+            stroke: 'rgba(220, 252, 231, 0.56)',
+            'stroke-width': z > 5 ? '1.3' : '0.95',
+            'vector-effect': 'non-scaling-stroke',
+            class: 'gm-state gm-state-planet'
+          });
+          const bioName = BIOMAS[st.bioma]?.nome || st.regiao;
+          path.addEventListener('pointerenter', () => {
+            hoverPill.textContent = `${st.nome} (${st.uf}) · ${bioName}`;
+            hoverPill.hidden = false;
+          });
+          path.addEventListener('pointerleave', () => { hoverPill.hidden = true; });
+          borderGroup.append(path);
 
-        // Curvas topográficas/dossel sutis no zoom profundo (> 3.2x)
-        borderGroup.append(svgEl('path', { d: d3, fill: `url(#${uid}-topo)`, class: 'gm-topo-overlay', 'pointer-events': 'none' }));
+          borderGroup.append(svgEl('path', { d: d3, fill: `url(#${uid}-topo)`, class: 'gm-topo-overlay', 'pointer-events': 'none' }));
 
-        const [lx, ly, lvis] = proj(st.labelLL[0], st.labelLL[1]);
-        if (lvis) {
-          const lbl = svgEl('text', { x: lx.toFixed(1), y: ly.toFixed(1), class: 'gm-uf-label gm-uf-planet' });
-          lbl.textContent = st.uf;
-          labelGroup.append(lbl);
+          const [lx, ly, lvis] = proj(st.labelLL[0], st.labelLL[1]);
+          if (lvis) {
+            const lbl = svgEl('text', { x: lx.toFixed(1), y: ly.toFixed(1), class: 'gm-uf-label gm-uf-planet' });
+            lbl.textContent = st.uf;
+            labelGroup.append(lbl);
+          }
         }
+
+        brClipPath.setAttribute('d', allBrPaths.join(' '));
+        gStates.append(baseSilGroup, planetTexImg, gOsmTiles, borderGroup, labelGroup);
+        renderPlanetTexture(fast);
+        renderOsmTiles();
+      } else {
+        gOsmTiles.replaceChildren();
       }
 
-      brClipPath.setAttribute('d', allBrPaths.join(' '));
-      gStates.append(baseSilGroup, planetTexImg, gOsmTiles, borderGroup, labelGroup);
-      renderPlanetTexture(fast);
-      renderOsmTiles();
-
-      // 4. Sombreamento esférico 3D + brilho atmosférico
+      // 4. Borda atmosférica prateada-turquesa sobre o planeta
       gAtmoTop.append(
         svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: `url(#${uid}-shade)` }),
-        svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: 'none', stroke: 'rgba(56, 189, 248, 0.62)', 'stroke-width': '2.2' })
+        svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: 'none', stroke: 'rgba(186, 230, 253, 0.62)', 'stroke-width': '2.2' })
       );
+
+      // Esconde camadas brasileiras quando o Brasil gira para o lado oculto do planeta
+      const brDisp = showBrazil ? '' : 'none';
+      gRivers.style.display = showBrazil && showRivers ? '' : 'none';
+      gNature.style.display = showBrazil && showNature ? '' : 'none';
+      gTerras.style.display = brDisp;
+      gTrilhas.style.display = brDisp;
+      gPontos.style.display = brDisp;
+      gVeg.style.display = brDisp;
+      gDenuncias.style.display = brDisp;
+      gAuthor.style.display = brDisp;
     } else {
+      worldWaitPill.hidden = true;
+      gTerras.style.display = '';
+      gTrilhas.style.display = '';
+      gPontos.style.display = '';
+      gVeg.style.display = '';
+      gDenuncias.style.display = '';
+      gAuthor.style.display = '';
       // MODOS PLANOS (Brasil Detalhado OSM, Satélite/Relevo HD, Biomas, Político, Floresta Noturna)
       gBg.append(svgEl('rect', {
         x: -MAP_W, y: -MAP_H, width: MAP_W * 3, height: MAP_H * 3,
@@ -1340,7 +1522,7 @@ function create(container, opts = {}) {
       rlbl.textContent = rv.nome.replace(/^Rio /, '');
       gRivers.append(rlbl);
     }
-    gRivers.style.display = showRivers ? '' : 'none';
+    gRivers.style.display = (showRivers && (!isPlanet() || brazilFrontVisibility() > 0.08)) ? '' : 'none';
 
     // Camada de Relevos, Serras, Chapadas, Florestas e Parques Nacionais (clicável!)
     gNature.replaceChildren();
@@ -1727,9 +1909,13 @@ function create(container, opts = {}) {
       }
       if (moved) {
         if (isPlanet()) {
+          // Rotação livre 360° por todo o planeta Terra!
           const sens = (55 / globe.r);
-          globe.lng0 = Math.max(-76, Math.min(-30, dragStart.lng0 - dxPx * sens * 2.1));
-          globe.lat0 = Math.max(-35, Math.min(8, dragStart.lat0 + dyPx * sens * 2.1));
+          let nextLng = dragStart.lng0 - dxPx * sens * 2.1;
+          while (nextLng > 180) nextLng -= 360;
+          while (nextLng < -180) nextLng += 360;
+          globe.lng0 = nextLng;
+          globe.lat0 = Math.max(-72, Math.min(72, dragStart.lat0 + dyPx * sens * 2.1));
           interacting = true;
           redrawAll(true);
           scheduleSharpRender();

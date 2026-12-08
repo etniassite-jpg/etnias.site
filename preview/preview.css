@@ -4935,6 +4935,8 @@ body[data-preview-route=guardiao] main.content-container.container{max-width:142
 .gf-fire-submit{width:100%;min-height:42px;font-size:14px}
 .gf-fire-submit:disabled{opacity:.65;cursor:not-allowed}
 .opy-gm-pick-banner{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);z-index:14;padding:7px 14px;border-radius:999px;background:linear-gradient(135deg,rgba(234,88,12,.95),rgba(185,28,28,.95));color:#fff;font-size:12.5px;font-weight:700;white-space:nowrap;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 20px rgba(0,0,0,.38);pointer-events:none}
+.opy-gm-world-wait{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);z-index:13;padding:7px 14px;border-radius:999px;border:1px solid rgba(203,213,225,.42);background:rgba(10,16,24,.88);color:#e2e8f0;font:600 12px/1.25 Krub,system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 6px 20px rgba(0,0,0,.42);white-space:nowrap;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis}
+.opy-gm-world-wait:hover{background:rgba(20,58,38,.94);border-color:rgba(134,239,172,.6);color:#fff}
 .gf-quick-fire{display:grid;gap:10px;padding:14px;border-radius:14px;border:1px solid rgba(234,88,12,.38);background:var(--color-surface);box-shadow:0 8px 24px rgba(220,38,38,.09)}
 .gf-qf-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .gf-qf-head h3{margin:0;font-size:16px;color:#c2410c}

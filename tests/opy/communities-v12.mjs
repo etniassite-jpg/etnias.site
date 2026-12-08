@@ -345,4 +345,17 @@ opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_settings_save', m
 state.communitiesConfig.settings.maxPostsPerCommunity = 1;
 expectFail(() => canPostInCommunity(state, ownerAcc, lid, now), 409);
 
+// 9. Exclusão administrativa de comunidade/grupo (opy_comm_delete): exige permissão, motivo, limpa chat e desvincula posts
+expectFail(() => opyCommunitiesAdminAction(state, analystAcc, { action: 'opy_comm_delete', communityId: lid, reason: 'Sem permissão' }, env, now), 403);
+expectFail(() => opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_delete', communityId: lid, reason: '' }, env, now), 400);
+state.chatGroups ||= [];
+state.chatGroups.push({ id: 'cg-comm-1', communityId: lid, name: 'Chat do Grupo' });
+const delCommRes = opyCommunitiesAdminAction(state, superAcc, { action: 'opy_comm_delete', communityId: lid, reason: 'Grupo duplicado removido pela administração' }, env, now);
+assert.equal(delCommRes.deleted, true);
+assert.equal(state.communities.some(c => c.id === lid), false, 'Comunidade deve ser removida');
+assert.equal(state.chatGroups.some(g => g.communityId === lid), false, 'Chat do grupo deve ser removido');
+assert.equal(state.posts.find(p => p.id === 'post-cap-1').communityId, '', 'Posts devem ser desvinculados do grupo excluído');
+assert.ok(state.communityAudit.some(a => a.action === 'Comunidade excluída pela administração' && a.targetId === lid));
+assert.ok(state.communityNotices.some(n => n.userId === ownerAcc.id && /excluída pela administração/i.test(n.title)));
+
 console.log('OPY_COMMUNITIES_V12_ALL_TESTS_PASS');

@@ -188,6 +188,19 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     if (can('analyzeRequests') || can('view')) {
       acts.append(btn('Registrar parecer', () => run('opy_comm_analyst_note', `Parecer técnico para "${c.name}"`)));
     }
+    if (can('block')) {
+      acts.append(btn('Excluir comunidade', async () => {
+        const r = await ask({
+          title: `Excluir comunidade "${c.name}"`,
+          help: 'Remove permanentemente o grupo/comunidade e o chat vinculado. A justificativa fica registrada na auditoria e não dá para desfazer.',
+          confirm: 'Excluir permanentemente',
+          danger: true
+        });
+        if (!r) return;
+        d.close();
+        await act({ action: 'opy_comm_delete', communityId: c.id, reason: r.reason }, 'Comunidade excluída permanentemente.');
+      }, 'is-danger'));
+    }
     acts.append(btn('Fechar', () => d.close()));
     d.append(acts);
 
@@ -309,6 +322,19 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
         d.close();
         await act({ action: 'opy_comm_unblock', communityId: c.id, reason: r.reason || 'Desbloqueio administrativo' }, 'Comunidade desbloqueada.');
       }, 'is-primary'));
+    }
+    if (can('block')) {
+      acts.append(btn('Excluir comunidade', async () => {
+        const r = await ask({
+          title: `Excluir comunidade "${c.name}"`,
+          help: 'Remove permanentemente o grupo/comunidade e o chat vinculado. A justificativa fica registrada na auditoria e não dá para desfazer.',
+          confirm: 'Excluir permanentemente',
+          danger: true
+        });
+        if (!r) return;
+        d.close();
+        await act({ action: 'opy_comm_delete', communityId: c.id, reason: r.reason }, 'Comunidade excluída permanentemente.');
+      }, 'is-danger'));
     }
     acts.append(btn('Fechar', () => d.close()));
     d.append(acts);
@@ -470,6 +496,19 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
         if (c.avatar) { const im = el('img'); im.src = c.avatar; im.alt = ''; im.className = 'opy-comm-thumb'; nameCell.append(im); }
         const link = el('a', c.name + (c.featured ? ' ★' : '')); link.href = '/grupos/?c=' + encodeURIComponent(c.id);
         nameCell.append(link);
+        const acts = el('div', undefined, 'adm-actions');
+        acts.append(btn('Gerenciar', () => openManageModal(c), 'is-primary'));
+        if (can('block')) {
+          acts.append(btn('Excluir', async () => {
+            const r = await ask({
+              title: `Excluir comunidade "${c.name}"`,
+              help: 'Remove permanentemente o grupo/comunidade e o chat vinculado. A justificativa fica registrada na auditoria e não dá para desfazer.',
+              confirm: 'Excluir permanentemente',
+              danger: true
+            });
+            if (r) act({ action: 'opy_comm_delete', communityId: c.id, reason: r.reason }, 'Comunidade excluída permanentemente.');
+          }, 'is-danger-ghost'));
+        }
         return [
           nameCell,
           personLink(c.owner.name, c.owner.key),
@@ -477,7 +516,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
           `${c.membersCount} / ${c.postsCount} · ${fmtDay(c.createdAt)}`,
           c.visibility === 'private' ? 'Privada' : 'Pública',
           statusBadge(c),
-          btn('Gerenciar', () => openManageModal(c), 'is-primary')
+          acts
         ];
       })
     ));

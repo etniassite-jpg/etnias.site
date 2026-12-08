@@ -154,7 +154,7 @@ assert.ok(evArea.items.some(i => i.pageEvent && i.title === 'Feira Cultural na A
 
 // Produto cadastrado na loja da página aparece no Mercado com vínculo da página (após aprovação comercial v1.1 §7.1)
 marketAdminAction(state, superAcc, { action: 'market_admin_store_decide', pageId: created.pageId, decision: 'aprovar', reason: 'Autorização comercial aprovada para integração Loja → Mercado' }, env, now);
-marketAction(state, creatorAcc, { action: 'market_save', pageId: created.pageId, title: 'Cesto Arumã', description: 'Feito à mão', price: 'R$ 150', category: 'Artesanato', location: 'Manaus' }, []);
+marketAction(state, creatorAcc, { action: 'market_save', pageId: created.pageId, title: 'Cesto Arumã', description: 'Feito à mão', price: 'R$ 150', category: 'Artesanato', location: 'Manaus' }, [{ id: '80000000-0000-4000-8000-000000000001', kind: 'image', name: 'cesto.jpg' }]);
 const mkList = marketList(state, visitorAcc);
 assert.equal(mkList.length, 1);
 assert.equal(mkList[0].page?.id, created.pageId);
@@ -186,5 +186,23 @@ assert.equal(fullAdmin.level, 'superadmin');
 assert.equal(fullAdmin.opyPages.overview.approvedActive, 1);
 assert.equal(fullAdmin.opyPages.overview.rejected, 1);
 assert.ok(teamView(state, superAcc, env).members.length >= 3);
+
+// 5. Exclusão administrativa de página (opy_page_delete): exige motivo, bloqueia com pedido ativo e limpa produtos/eventos/chats
+state.marketOrders ||= [];
+state.marketOrders.push({ id: 'ord-ativo-1', pageId: created.pageId, buyerId: visitorAcc.id, sellerId: creatorAcc.id, status: 'pago', totalCents: 15000, createdAt: now });
+assert.throws(() => opyPagesAdminAction(state, superAcc, { action: 'opy_page_delete', pageId: created.pageId, reason: '' }, env, now), /justificativa da exclusão/i);
+assert.throws(() => opyPagesAdminAction(state, superAcc, { action: 'opy_page_delete', pageId: created.pageId, reason: 'Teste bloqueio pedido' }, env, now), /pedido\(s\) em andamento/i);
+state.marketOrders[0].status = 'entregue';
+state.chatGroups ||= [];
+state.chatGroups.push({ id: 'cg-page-1', pageId: created.pageId, name: 'Chat da Página' });
+const delPageRes = opyPagesAdminAction(state, superAcc, { action: 'opy_page_delete', pageId: created.pageId, reason: 'Encerramento administrativo' }, env, now);
+assert.equal(delPageRes.deleted, true);
+assert.equal(state.pages.some(p => p.id === created.pageId), false, 'Página deve ser removida');
+assert.equal(state.market.filter(m => m.pageId === created.pageId).length, 0, 'Produtos da loja da página devem ser removidos');
+assert.equal(state.chatGroups.some(g => g.pageId === created.pageId), false, 'Chat da página deve ser removido');
+assert.equal(allPageEvents(state, now).length, 0, 'Eventos da página devem ser removidos');
+assert.equal(state.marketOrders.length, 1, 'Histórico de pedidos deve permanecer intacto');
+assert.ok(state.adminLog.some(l => l.action === 'Página excluída pela administração' && l.pageId === created.pageId));
+assert.ok(state.pageNotices.some(n => n.userId === creatorAcc.id && n.kind === 'page_deleted'));
 
 console.log('OPY_PAGES_V12_ALL_TESTS_PASS');

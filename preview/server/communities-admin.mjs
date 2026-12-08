@@ -16,6 +16,7 @@ export const opyCommunitiesAdminActions = [
   'opy_comm_reactivate',
   'opy_comm_block',
   'opy_comm_unblock',
+  'opy_comm_delete',
   'opy_comm_feature',
   'opy_comm_admin_edit',
   'opy_comm_post_toggle_hide',
@@ -589,6 +590,40 @@ export function opyCommunitiesAdminAction(state, actor, body, env = process.env,
         pushCommunityNotice(state, ownerKey, `Comunidade desbloqueada: "${c.name}"`, 'O bloqueio administrativo desta comunidade foi removido.', `/grupos/?c=${encodeURIComponent(c.id)}`);
       }
       return {};
+    }
+
+    case 'opy_comm_delete': {
+      requirePerm(state, actor, 'communities_block', env, 'Você não tem permissão para excluir comunidades ou grupos.');
+      if (!reason) fail(400, 'Informe o motivo da exclusão da comunidade/grupo.');
+      const c = findComm();
+      const prev = communityStatusOf(c, now);
+      const removedIds = [];
+      if (c.avatarId) removedIds.push(c.avatarId);
+      if (c.coverId) removedIds.push(c.coverId);
+      if (Array.isArray(state.chatGroups)) state.chatGroups = state.chatGroups.filter(g => g.communityId !== c.id);
+      if (Array.isArray(state.posts)) {
+        for (const p of state.posts) {
+          if (p.communityId === c.id) {
+            p.communityId = '';
+            p.communityName = '';
+          }
+        }
+      }
+      for (const r of state.communityReports || []) {
+        if (r.communityId === c.id && !r.communityName) r.communityName = c.name;
+      }
+      state.communities = list.filter(x => x !== c);
+      recordCommunityAudit(state, actor, 'Comunidade excluída pela administração', c.id, c.name, 'excluida', reason, {
+        operationType: 'gerenciamento',
+        before: prev,
+        after: 'excluida',
+        result: 'Excluída permanentemente'
+      });
+      const ownerKey = c.createdBy || c.admins?.[0];
+      if (ownerKey && cfg.settings.notifyAdminMeasures !== false) {
+        pushCommunityNotice(state, ownerKey, `Comunidade excluída pela administração: "${c.name}"`, reason, '/grupos/');
+      }
+      return { deleted: true, communityId: c.id, removedIds };
     }
 
     case 'opy_comm_feature': {

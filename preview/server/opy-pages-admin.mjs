@@ -3,6 +3,10 @@
 // denúncias, advertências, suspensões com prazo, estatísticas gerais e configurações gerais.
 import { randomUUID } from 'node:crypto';
 import { activeTeamEntry, hasPerm, requirePerm, teamView } from './rbac.mjs';
+import { cleanupStoreDataOfPage } from './market-admin.mjs';
+import { deleteEventsOfPage } from './events.mjs';
+import { deleteJobsOfPage } from './jobs.mjs';
+import { deleteColetasOfPage } from './coleta.mjs';
 
 export const opyPagesAdminActions = [
   'opy_page_start_review',
@@ -15,6 +19,7 @@ export const opyPagesAdminActions = [
   'opy_page_suspend',
   'opy_page_unsuspend',
   'opy_page_admin_edit',
+  'opy_page_delete',
   'opy_cat_save',
   'opy_cat_toggle',
   'opy_theme_save',
@@ -474,6 +479,31 @@ export function opyPagesAdminAction(state, actor, body, env = process.env, now =
       recordPageHistory(p, actor, 'Dados administrativos atualizados', pageStatusOf(p), pageStatusOf(p), reason || `Categoria: ${p.category}`);
       appendAudit(state, actor, 'Página editada pela administração', p.name, reason || `${prevCat} → ${p.category}`, { pageId: p.id });
       return {};
+    }
+
+    case 'opy_page_delete': {
+      requirePerm(state, actor, 'pages_block', env, 'Você não tem permissão para excluir páginas.');
+      const p = findPage();
+      const reason = clean(body.reason, 500, true, 'a justificativa da exclusão');
+      const prev = pageStatusOf(p);
+      const removedIds = [];
+      if (p.shopEnabled || p.store) {
+        const cleaned = cleanupStoreDataOfPage(state, p, actor, { reason: `Página excluída pela administração: ${reason}`, now, env });
+        removedIds.push(...cleaned.removedIds);
+      }
+      if (p.avatarId) removedIds.push(p.avatarId);
+      if (p.coverId) removedIds.push(p.coverId);
+      if (Array.isArray(state.chatGroups)) state.chatGroups = state.chatGroups.filter(g => g.pageId !== p.id);
+      removedIds.push(...deleteEventsOfPage(state, p.id));
+      removedIds.push(...deleteJobsOfPage(state, p.id));
+      deleteColetasOfPage(state, p.id);
+      for (const r of state.pageReports || []) {
+        if (r.pageId === p.id && !r.pageName) r.pageName = p.name;
+      }
+      state.pages = pages.filter(x => x !== p);
+      appendAudit(state, actor, 'Página excluída pela administração', p.name, reason, { pageId: p.id, before: prev, after: 'excluida' });
+      pushPageNotice(state, p.ownerId, 'Sua página foi excluída pela administração', `A página "${p.name}" foi excluída pela equipe administrativa. Motivo: ${reason}`, '/paginas/', 'page_deleted');
+      return { deleted: true, pageId: p.id, removedIds };
     }
 
     case 'opy_cat_save': {

@@ -268,6 +268,17 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
         if (r) await act({ action: 'opy_page_analyst_note', pageId: p.id, note: r.reason }, 'Parecer registrado.');
       }));
     }
+    if (can('pages_block')) {
+      decRow.append(btn('Excluir página', async () => {
+        const r = await ask({
+          title: 'Excluir página "' + p.name + '"',
+          help: 'Remove permanentemente a página, eventos, vagas, coletas e eventual loja vinculada (se não houver pedidos em andamento). Esta ação não pode ser desfeita e exige justificativa.',
+          confirm: 'Excluir permanentemente',
+          danger: true
+        });
+        if (r) { await act({ action: 'opy_page_delete', pageId: p.id, reason: r.reason }, 'Página excluída permanentemente.'); selectedRequestId = ''; }
+      }, 'is-danger'));
+    }
     if (!decRow.children.length) decRow.append(el('p', 'Seu nível de acesso permite apenas consulta desta solicitação.', 'adm-muted'));
     decSec.append(decRow);
 
@@ -404,6 +415,15 @@ window.OpyAdminPagesView = function renderOpyPages(ctx) {
       else if (!p.blocked && can('pages_block')) acts.append(btn('Bloquear', async () => { const r = await ask({ title: 'Bloquear ' + p.name, help: 'Exige justificativa registrada no histórico.', confirm: 'Bloquear', danger: true }); if (r) act({ action: 'opy_page_block', pageId: p.id, reason: r.reason }, 'Página bloqueada.'); }, 'is-danger-ghost'));
       if (p.suspended && can('pages_unsuspend')) acts.append(btn('Reativar', async () => { const r = await ask({ title: 'Encerrar suspensão de ' + p.name, confirm: 'Reativar' }); if (r) act({ action: 'opy_page_unsuspend', pageId: p.id, reason: r.reason }, 'Suspensão encerrada.'); }));
       else if (!p.suspended && can('pages_suspend')) acts.append(btn('Suspender', async () => { const r = await ask({ title: 'Suspender ' + p.name, needDays: true, allowForever: true, confirm: 'Suspender', danger: true }); if (r) act({ action: 'opy_page_suspend', pageId: p.id, days: r.days, reason: r.reason }, 'Página suspensa.'); }, 'is-danger-ghost'));
+      if (can('pages_block')) acts.append(btn('Excluir', async () => {
+        const r = await ask({
+          title: 'Excluir página "' + p.name + '"',
+          help: 'Remove permanentemente a página, eventos, vagas, coletas e eventual loja vinculada (se não houver pedidos em andamento). Esta ação não pode ser desfeita e exige justificativa.',
+          confirm: 'Excluir permanentemente',
+          danger: true
+        });
+        if (r) act({ action: 'opy_page_delete', pageId: p.id, reason: r.reason }, 'Página excluída permanentemente.');
+      }, 'is-danger-ghost'));
       return [link, personLink(p.owner.name, p.owner.key), `${p.category}${p.theme ? ' · ' + p.theme : ''}`, fmtDay(p.createdAt), statusBadge(p), p.followers, p.viewsMonth, acts];
     })));
   }

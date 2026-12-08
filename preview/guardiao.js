@@ -197,30 +197,219 @@ function renderMapaTab(host) {
     mkLayer(`Pontos (${(data.pontos || []).length})`, showPontos, () => { showPontos = !showPontos; }),
     mkLayer(`Trilhas (${(data.trilhas || []).length})`, showTrilhas, () => { showTrilhas = !showTrilhas; }),
     mkLayer(`Vegetação (${(data.vegetacao || []).length})`, showVeg, () => { showVeg = !showVeg; }),
-    btn('+ Registrar denúncia', () => go('denunciar'), 'opy-primary gf-cta-inline')
+    btn('🔥 Denunciar incêndio', () => openQuickFire(), 'gf-fire-btn gf-cta-inline'),
+    btn('+ Outra denúncia', () => go('denunciar'), 'preview-secondary')
   );
 
-  // Grid principal: Mapa próprio + Lista lateral
+  // Grid principal: Planeta Brasil 3D / Mapa próprio + Lista ou Painel Rápido de Incêndio
   const grid = el('div', undefined, 'gf-map-grid');
   const mapCard = el('div', undefined, 'gf-map-stage');
   const aside = el('aside', undefined, 'gf-map-aside');
   grid.append(mapCard, aside);
 
+  let quickFireOpen = false;
+  let qfCoord = null;
+  let qfTipo = 'queimada';
+  let qfSeverity = 'Incêndio ativo';
+  let qfImages = [];
+  let qfBusy = false;
+
+  const closeQuickFire = () => {
+    quickFireOpen = false;
+    qfCoord = null;
+    qfImages = [];
+    mapApi?.stopQuickPick?.();
+    paintAside();
+  };
+
+  const openQuickFire = () => {
+    quickFireOpen = true;
+    qfTipo = 'queimada';
+    qfSeverity = 'Incêndio ativo';
+    mapApi?.startQuickPick?.(qfTipo, '🔥 Clique no Planeta Brasil para marcar o local do foco (ou use GPS)', ll => {
+      qfCoord = ll;
+      paintQuickFireCoord();
+    });
+    paintAside();
+    aside.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  };
+
+  let qfCoordEl = null;
+  const paintQuickFireCoord = () => {
+    if (!qfCoordEl) return;
+    qfCoordEl.textContent = qfCoord
+      ? `🔥 Local marcado: ${qfCoord.lat.toFixed(2)}°, ${qfCoord.lng.toFixed(2)}° (~1 km)`
+      : '👆 Clique no Planeta Brasil para marcar o foco ou use GPS';
+    qfCoordEl.classList.toggle('is-picked', !!qfCoord);
+  };
+
   let mapApi = null;
   if (window.OpyGeoMap) {
     mapApi = window.OpyGeoMap.create(mapCard, {
       mode: 'view',
-      onSelectDenuncia: d => { selectedDenunciaId = d.id; paintAside(); }
+      onSelectDenuncia: d => { selectedDenunciaId = d.id; if (!quickFireOpen) paintAside(); },
+      onQuickFire: () => openQuickFire()
     });
     mapApi.setData({ denuncias, terras, pontos, trilhas, vegetacao: vegs });
   }
 
-  const paintAside = () => {
+  const paintQuickFireForm = () => {
     aside.replaceChildren();
+    const box = el('form', undefined, 'gf-quick-fire');
+    const top = el('div', undefined, 'gf-qf-head');
+    top.append(
+      el('h3', '🔥 Alerta de Incêndio'),
+      btn('✕ Fechar', () => closeQuickFire(), 'preview-secondary cx-mini-btn')
+    );
+    box.append(
+      top,
+      el('p', 'Marque o ponto exato no Planeta Brasil ou capture seu GPS. Coordenadas são arredondadas (~1 km) para proteger a comunidade.', 'gf-meta')
+    );
+
+    // Passo 1: Localização
+    const locBox = el('div', undefined, 'gf-qf-loc');
+    qfCoordEl = el('div', '', 'gf-qf-coord');
+    paintQuickFireCoord();
+    const gpsBtn = btn('📍 Usar meu GPS agora', () => {
+      if (!navigator.geolocation) { toast('GPS não disponível neste dispositivo.', true); return; }
+      gpsBtn.disabled = true;
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          gpsBtn.disabled = false;
+          qfCoord = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          mapApi?.setPicked(qfCoord.lat, qfCoord.lng, qfTipo);
+          mapApi?.flyTo(qfCoord.lat, qfCoord.lng, 0.25);
+          paintQuickFireCoord();
+          toast('Localização GPS marcada no Planeta.');
+        },
+        () => { gpsBtn.disabled = false; toast('Não foi possível obter o GPS. Clique diretamente no Planeta.', true); },
+        { enableHighAccuracy: true, timeout: 12000 }
+      );
+    }, 'preview-secondary');
+    locBox.append(qfCoordEl, gpsBtn);
+    box.append(locBox);
+
+    // Passo 2: Intensidade do incêndio (quando Queimada) + seletor de tipo
+    const lTipo = el('label', 'Tipo de alerta', 'gf-field');
+    const sTipo = el('select');
+    for (const [k, meta] of Object.entries(data.tipos || {})) sTipo.append(new Option(`${meta.emoji} ${meta.label}`, k));
+    sTipo.value = qfTipo;
+    lTipo.append(sTipo);
+
+    const sevWrap = el('div', undefined, 'gf-qf-sev');
+    const sevBtns = [];
+    const paintSev = () => {
+      sevWrap.hidden = qfTipo !== 'queimada';
+      sevBtns.forEach(({ b, val }) => b.classList.toggle('is-on', qfSeverity === val));
+    };
+    [
+      ['Foco inicial', '🔥 Foco inicial'],
+      ['Incêndio ativo', '🔥🔥 Incêndio ativo'],
+      ['Grande proporção / fumaça densa', '🌋 Grande proporção']
+    ].forEach(([val, lbl]) => {
+      const b = btn(lbl, () => { qfSeverity = val; paintSev(); }, 'gf-sev-chip');
+      sevBtns.push({ b, val });
+      sevWrap.append(b);
+    });
+    paintSev();
+    sTipo.onchange = () => {
+      qfTipo = sTipo.value;
+      mapApi?.setPickTipo(qfTipo);
+      paintSev();
+    };
+    box.append(lTipo, sevWrap);
+
+    // Passo 3: Comunidade + Descrição + Fotos + Anonimato
+    const lCom = el('label', 'Território / Comunidade / Povo', 'gf-field');
+    const iCom = Object.assign(el('input'), { maxLength: 120, placeholder: 'Ex.: TI Xingu, Aldeia, Rio…' });
+    lCom.append(iCom);
+
+    const lDesc = el('label', 'O que está acontecendo? *', 'gf-field');
+    const tDesc = Object.assign(el('textarea'), { rows: 3, maxLength: 5000, required: true, placeholder: 'Ex.: Foco de fogo avançando perto da mata/igarapé, direção da fumaça…' });
+    lDesc.append(tDesc);
+
+    const lFoto = el('label', 'Foto do foco / fumaça (opcional, até 5)', 'gf-field');
+    const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true });
+    const fPrev = el('div', undefined, 'gf-thumbs');
+    const paintQFPreviews = () => {
+      fPrev.replaceChildren();
+      qfImages.forEach((imObj, idx) => {
+        const w = el('div', undefined, 'gf-thumb-edit');
+        const im = el('img'); im.src = imObj.data; im.alt = imObj.name;
+        const rm = btn('✕', () => { qfImages.splice(idx, 1); paintQFPreviews(); }, 'gf-thumb-rm');
+        w.append(im, rm); fPrev.append(w);
+      });
+    };
+    fInp.onchange = async () => {
+      const added = await readImageFiles(fInp.files, 5 - qfImages.length);
+      qfImages = [...qfImages, ...added].slice(0, 5);
+      fInp.value = '';
+      paintQFPreviews();
+    };
+    lFoto.append(fInp, fPrev);
+
+    const lAnon = el('label', undefined, 'mk-check-row');
+    const cAnon = Object.assign(el('input'), { type: 'checkbox', checked: true });
+    lAnon.append(cAnon, el('span', 'Enviar de forma anônima (recomendado)'));
+
+    const subBtn = el('button', '🚨 Enviar alerta de incêndio', 'gf-fire-submit');
+    subBtn.type = 'submit';
+    box.append(lCom, lDesc, lFoto, lAnon, subBtn);
+
+    box.onsubmit = async e => {
+      e.preventDefault();
+      if (qfBusy) return;
+      if (!qfCoord) { toast('Clique no Planeta Brasil ou use o GPS para marcar o local.', true); return; }
+      const rawDesc = tDesc.value.trim();
+      if (rawDesc.length < 10) { toast('Descreva o foco com pelo menos 10 caracteres.', true); return; }
+      const fullDesc = qfTipo === 'queimada' ? `[${qfSeverity}] ${rawDesc}` : rawDesc;
+      const payload = {
+        action: 'guardiao_denuncia_create',
+        tipo: qfTipo,
+        descricao: fullDesc,
+        cosmovisao: '',
+        comunidade: iCom.value.trim(),
+        data_ocorrencia: new Date().toISOString().slice(0, 10),
+        latitude: qfCoord.lat,
+        longitude: qfCoord.lng,
+        anonimo: cAnon.checked,
+        images: qfImages
+      };
+      if (!navigator.onLine) {
+        enqueueOffline('denuncia', payload, `Alerta ${qfTipo}: ${rawDesc.slice(0, 48)}`);
+        toast('Sem internet: alerta salvo na fila offline e será enviado ao reconectar.');
+        closeQuickFire();
+        return;
+      }
+      qfBusy = true;
+      subBtn.disabled = true;
+      subBtn.textContent = 'Enviando alerta…';
+      try {
+        const res = await apiPost(payload);
+        if (res?.guardiao) data = res.guardiao;
+        toast('Alerta de incêndio enviado para curadoria territorial!');
+        closeQuickFire();
+        render();
+      } catch (err) {
+        toast(err.message || 'Erro ao enviar alerta.', true);
+        subBtn.disabled = false;
+        subBtn.textContent = '🚨 Enviar alerta de incêndio';
+      } finally {
+        qfBusy = false;
+      }
+    };
+
+    aside.append(box);
+  };
+
+  const paintAside = () => {
+    if (quickFireOpen) { paintQuickFireForm(); return; }
+    aside.replaceChildren();
+    const fireCount = (data.denuncias || []).filter(d => d.tipo === 'queimada').length;
     const head = el('div', undefined, 'gf-aside-head');
     head.append(
-      el('h3', `Denúncias no mapa (${denuncias.length})`),
-      el('small', 'Coordenadas arredondadas (~1 km) para proteger comunidades.', 'set-desc')
+      el('h3', `Monitoramento vivo (${denuncias.length})`),
+      el('small', `${fireCount} foco(s) de queimada ativo(s) · Coordenadas arredondadas (~1 km).`, 'set-desc')
     );
     aside.append(head);
 
@@ -228,7 +417,8 @@ function renderMapaTab(host) {
       const empty = el('div', undefined, 'gf-empty-box');
       empty.append(
         el('p', 'Nenhuma denúncia publicada para os filtros atuais.'),
-        btn('Registrar primeira denúncia', () => go('denunciar'), 'opy-primary')
+        btn('🔥 Denunciar foco de incêndio no Planeta', () => openQuickFire(), 'gf-fire-btn'),
+        btn('+ Outra denúncia territorial', () => go('denunciar'), 'preview-secondary')
       );
       aside.append(empty);
     } else {
@@ -271,10 +461,11 @@ function renderMapaTab(host) {
       aside.append(mySec);
     }
 
-    // Legenda de Terras Indígenas
+    // Legenda Orbital & Territorial
     const leg = el('div', undefined, 'gf-legend');
     leg.append(
-      el('strong', 'Legenda Territorial'),
+      el('strong', 'Legenda Orbital & Territorial'),
+      el('div', '🔥 Brasa pulsante: Foco de queimada  ·  📍 Farol: Denúncia territorial', 'gf-meta'),
       el('div', '● Verde: Terra Demarcada  ·  ● Amarelo: Homologada  ·  ◌ Vermelho: Não demarcada', 'gf-meta')
     );
     aside.append(leg);

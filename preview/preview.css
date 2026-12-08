@@ -4902,17 +4902,50 @@ body[data-preview-route=guardiao] main.content-container.container{max-width:142
 .gf-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
 .gf-map-box{display:grid;gap:8px}
 
-/* Motor OpyGeoMap v2 (Cartografia Vetorial Real + Relevo Satélite Local + Animações Vivas) */
-@keyframes gmPulse{0%{transform:scale(.68);opacity:.55}70%{transform:scale(1.65);opacity:.08}100%{transform:scale(1.85);opacity:0}}
+/* Motor OpyGeoMap v3 (Planeta Brasil 3D + Cartografia Real + Focos Térmicos Incandescentes) */
+@keyframes gmPulse{0%{transform:scale(.68);opacity:.58}70%{transform:scale(1.68);opacity:.08}100%{transform:scale(1.9);opacity:0}}
+@keyframes gmFireWave{0%{transform:scale(.55);opacity:.9}75%{transform:scale(1.95);opacity:.15}100%{transform:scale(2.2);opacity:0}}
+@keyframes gmFireCore{0%,100%{transform:scale(1);filter:brightness(1)}50%{transform:scale(1.16);filter:brightness(1.25)}}
+@keyframes gmTwinkle{0%,100%{opacity:.85}50%{opacity:.22}}
 @keyframes gmDash{to{stroke-dashoffset:-32}}
 @keyframes gmPopIn{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
 
-.opy-geomap-wrap{position:relative;width:100%;height:100%;background:#0f5c94;user-select:none;touch-action:none;overflow:hidden}
+.opy-geomap-wrap{position:relative;width:100%;height:100%;background:#040b16;user-select:none;touch-action:none;overflow:hidden}
+.opy-geomap-wrap[data-map-theme=planeta]{background:#030812}
+.opy-geomap-wrap[data-map-theme=relevo]{background:#0f5c94}
 .opy-geomap-wrap[data-map-theme=territorial]{background:#9bc8e0}
 .opy-geomap-wrap[data-map-theme=politico]{background:#a8d2e8}
 .opy-geomap-wrap[data-map-theme=noturno]{background:#06131f}
+.opy-geomap-wrap.is-quick-pick .opy-geomap-svg{cursor:crosshair}
 .opy-geomap-svg{width:100%;height:100%;display:block;cursor:grab}
 .opy-geomap-svg:active{cursor:grabbing}
+.gm-star-twinkle{animation:gmTwinkle 3.4s ease-in-out infinite}
+.gm-globe-grid{stroke:rgba(125,211,252,.13);stroke-width:.75;vector-effect:non-scaling-stroke;pointer-events:none}
+.gm-globe-equator{stroke:rgba(56,189,248,.28);stroke-width:1;stroke-dasharray:5 5;vector-effect:non-scaling-stroke;pointer-events:none}
+.gm-state-planet:hover{filter:brightness(1.2);stroke:#a7f3d0;stroke-width:1.6}
+.gm-uf-planet{fill:rgba(240,253,244,.88)!important;stroke:rgba(4,24,18,.86)!important;stroke-width:2.5px!important}
+.gm-fire-aura{pointer-events:none}
+.gm-fire-wave{transform-box:fill-box;transform-origin:center;animation:gmFireWave 1.8s cubic-bezier(.16,1,.3,1) infinite;pointer-events:none}
+.gm-fire-core{transform-box:fill-box;transform-origin:center;animation:gmFireCore 1.1s ease-in-out infinite}
+.gm-fire-badge{font-size:12px;pointer-events:none;filter:drop-shadow(0 2px 4px rgba(0,0,0,.65))}
+.opy-gm-fire-cta,.gf-fire-btn,.gf-fire-submit{border:0;border-radius:11px;padding:7px 13px;background:linear-gradient(135deg,#ea580c 0%,#dc2626 100%);color:#fff;font:700 12.5px/1.2 Krub,system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 16px rgba(220,38,38,.36);transition:transform .12s,filter .15s}
+.opy-gm-fire-cta:hover,.gf-fire-btn:hover,.gf-fire-submit:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.gf-fire-btn{padding:8px 14px;font-size:13px}
+.gf-fire-submit{width:100%;min-height:42px;font-size:14px}
+.gf-fire-submit:disabled{opacity:.65;cursor:not-allowed}
+.opy-gm-pick-banner{position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:14;padding:7px 14px;border-radius:999px;background:linear-gradient(135deg,rgba(234,88,12,.94),rgba(185,28,28,.94));color:#fff;font-size:12.5px;font-weight:700;white-space:nowrap;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none}
+.gf-quick-fire{display:grid;gap:10px;padding:14px;border-radius:14px;border:1px solid rgba(234,88,12,.38);background:var(--color-surface);box-shadow:0 8px 24px rgba(220,38,38,.09)}
+.gf-qf-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.gf-qf-head h3{margin:0;font-size:16px;color:#c2410c}
+:root[data-theme=dark] .gf-qf-head h3{color:#fb923c}
+.gf-qf-loc{display:grid;gap:6px}
+.gf-qf-coord{padding:8px 10px;border-radius:10px;background:rgba(234,88,12,.1);border:1px dashed rgba(234,88,12,.45);font-size:12.5px;font-weight:700;color:#9a3412}
+:root[data-theme=dark] .gf-qf-coord{color:#fed7aa}
+.gf-qf-coord.is-picked{background:rgba(22,163,74,.12);border-style:solid;border-color:rgba(22,163,74,.5);color:#166534}
+:root[data-theme=dark] .gf-qf-coord.is-picked{color:#bbf7d0}
+.gf-qf-sev{display:flex;flex-wrap:wrap;gap:6px}
+.gf-sev-chip{flex:1 1 auto;padding:6px 9px;border-radius:999px;border:1px solid var(--color-border-strong);background:var(--color-surface-subtle);color:var(--color-text-primary);font:600 12px/1.2 Krub,system-ui,sans-serif;cursor:pointer}
+.gf-sev-chip.is-on{background:#ea580c;color:#fff;border-color:#ea580c}
 .gm-relief-day{opacity:.98;filter:saturate(1.06) contrast(1.03)}
 .gm-relief-night{opacity:.62;filter:brightness(.44) contrast(1.24) saturate(1.18) hue-rotate(-8deg)}
 .gm-grid-line{stroke:rgba(255,255,255,.16);stroke-width:.75;stroke-dasharray:4 4;vector-effect:non-scaling-stroke;pointer-events:none}
@@ -4929,15 +4962,20 @@ body[data-preview-route=guardiao] main.content-container.container{max-width:142
 .gm-river{fill:none;stroke:#2493d4;stroke-opacity:.82;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .opy-geomap-wrap[data-map-theme=relevo] .gm-river{stroke:#38bdf8;stroke-opacity:.78}
 .opy-geomap-wrap[data-map-theme=relevo] .gm-river-glow{stroke:rgba(14,165,233,.32)}
-.opy-geomap-wrap[data-map-theme=noturno] .gm-river{stroke:#38bdf8;stroke-opacity:.85}
-.opy-geomap-wrap[data-map-theme=noturno] .gm-river-glow{stroke:rgba(56,189,248,.34)}
+.opy-geomap-wrap[data-map-theme=planeta] .gm-river,
+.opy-geomap-wrap[data-map-theme=noturno] .gm-river{stroke:#38bdf8;stroke-opacity:.88}
+.opy-geomap-wrap[data-map-theme=planeta] .gm-river-glow,
+.opy-geomap-wrap[data-map-theme=noturno] .gm-river-glow{stroke:rgba(56,189,248,.38)}
 .gm-river-lbl{font-size:7.5px;font-weight:700;font-style:italic;fill:#0369a1;paint-order:stroke;stroke:rgba(255,255,255,.85);stroke-width:2px;text-anchor:middle;pointer-events:none}
+.opy-geomap-wrap[data-map-theme=planeta] .gm-river-lbl,
 .opy-geomap-wrap[data-map-theme=relevo] .gm-river-lbl,
 .opy-geomap-wrap[data-map-theme=noturno] .gm-river-lbl{fill:#bae6fd;stroke:rgba(6,24,38,.85)}
 .gm-city-dot{fill:#1c1917;stroke:#fff;stroke-width:1}
 .gm-city-label{font-size:8.5px;font-weight:700;fill:#1c1917;paint-order:stroke;stroke:rgba(255,255,255,.88);stroke-width:2px;pointer-events:none}
+.opy-geomap-wrap[data-map-theme=planeta] .gm-city-dot,
 .opy-geomap-wrap[data-map-theme=relevo] .gm-city-dot,
 .opy-geomap-wrap[data-map-theme=noturno] .gm-city-dot{fill:#fef08a;stroke:#0f172a}
+.opy-geomap-wrap[data-map-theme=planeta] .gm-city-label,
 .opy-geomap-wrap[data-map-theme=relevo] .gm-city-label,
 .opy-geomap-wrap[data-map-theme=noturno] .gm-city-label{fill:#f8fafc;stroke:rgba(7,19,30,.88)}
 .gm-compass{pointer-events:none;transition:opacity .25s}

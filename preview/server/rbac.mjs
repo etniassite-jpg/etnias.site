@@ -376,15 +376,36 @@ function sanitizeOverrides(raw, actorEntry) {
 
 export function teamView(state, viewer, env = process.env) {
   const accounts = state.accounts || [];
+  const adminTeam = state.adminTeam || {};
+  const envSet = new Set(envAdmins(env));
+  const logsByActor = new Map();
+  for (const l of state.adminLog || []) {
+    if (!l?.by) continue;
+    let arr = logsByActor.get(l.by);
+    if (!arr) { arr = []; logsByActor.set(l.by, arr); }
+    arr.push(l);
+  }
   const members = [];
+  const candidates = [];
   for (const acc of accounts) {
+    const uname = String(acc.username || '').toLowerCase();
+    const isTeamCandidate = !!adminTeam[acc.id] || acc.role === 'admin' || acc.role === 'moderator' || (uname && envSet.has(uname));
+    if (!isTeamCandidate) {
+      if (candidates.length < 120) {
+        candidates.push({ id: acc.id, userKey: `id:${acc.id}`, name: acc.name, username: acc.username || '' });
+      }
+      continue;
+    }
     const entry = teamEntryOf(state, acc, env);
-    if (!entry) continue;
+    if (!entry) {
+      if (candidates.length < 120) {
+        candidates.push({ id: acc.id, userKey: `id:${acc.id}`, name: acc.name, username: acc.username || '' });
+      }
+      continue;
+    }
     const enabledCount = Object.values(entry.perms).filter(Boolean).length;
-    const history = (state.adminLog || [])
-      .filter(l => l.by === `id:${acc.id}`)
-      .slice(-30)
-      .reverse();
+    const rawHist = logsByActor.get(`id:${acc.id}`) || [];
+    const history = rawHist.slice(-30).reverse();
     members.push({
       accountId: acc.id,
       userKey: `id:${acc.id}`,
@@ -411,18 +432,15 @@ export function teamView(state, viewer, env = process.env) {
     });
   }
   members.sort((a, b) => levelRank(b.level) - levelRank(a.level) || a.name.localeCompare(b.name, 'pt-BR'));
-  const candidates = accounts
-    .filter(a => !teamEntryOf(state, a, env))
-    .slice(0, 120)
-    .map(a => ({ id: a.id, userKey: `id:${a.id}`, name: a.name, username: a.username || '' }));
+  const viewerEntry = activeTeamEntry(state, viewer, env);
   return {
     levels: ADMIN_LEVELS,
     permissionGroups: ADMIN_PERMISSION_GROUPS,
     presets: LEVEL_PRESETS,
     members,
     candidates,
-    viewerLevel: effectiveLevel(state, viewer, env),
-    viewerPerms: effectivePerms(state, viewer, env)
+    viewerLevel: viewerEntry?.level || '',
+    viewerPerms: viewerEntry ? viewerEntry.perms : Object.fromEntries(ALL_PERMISSIONS.map(p => [p, false]))
   };
 }
 

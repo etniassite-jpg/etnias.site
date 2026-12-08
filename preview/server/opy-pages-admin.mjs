@@ -156,8 +156,7 @@ function appendAudit(state, actor, action, target, reason = '', extra = {}) {
 const accountById = (state, id) => (state.accounts || []).find(a => a.id === id);
 const avatarUrl = id => id ? `/api/media?id=${id}` : '';
 
-function ownerInfo(state, ownerId) {
-  const a = accountById(state, ownerId);
+function ownerInfoFromAccount(a) {
   if (!a) return { key: '', name: 'Conta removida', username: '', avatar: '', createdAt: 0, email: '', phone: '' };
   return {
     key: `id:${a.id}`,
@@ -180,13 +179,11 @@ function viewsSum(page, days, now = Date.now()) {
   return total;
 }
 
-function fullPageAdminCard(state, p, now) {
+function fullPageAdminCard(p, now, idx) {
   const status = pageStatusOf(p);
-  const posts = (state.posts || []).filter(x => x.pageId === p.id);
-  const interactions = posts.reduce((acc, post) =>
-    acc + Object.values(post.reactions || {}).filter(Boolean).length + (post.comments || []).length + (post.shares || 0), 0);
-  const products = (state.market || []).filter(m => m.pageId === p.id).length;
-  const openReports = (state.pageReports || []).filter(r => r.pageId === p.id && !['arquivada', 'suspensa'].includes(r.status)).length;
+  const postsStats = idx.postsByPage.get(p.id) || { count: 0, interactions: 0 };
+  const products = idx.productsByPage.get(p.id) || 0;
+  const openReports = idx.openReportsByPage.get(p.id) || 0;
   const suspendedActive = !!(p.suspended && (!p.suspended.until || p.suspended.until > now));
   return {
     id: p.id,
@@ -217,10 +214,10 @@ function fullPageAdminCard(state, p, now) {
     submittedAt: p.submittedAt || p.createdAt || 0,
     approvedAt: p.approvedAt || 0,
     approvedBy: p.approvedBy || '',
-    owner: ownerInfo(state, p.ownerId),
+    owner: ownerInfoFromAccount(idx.accountsById.get(p.ownerId)),
     followers: (p.followers || []).length,
-    postsCount: posts.length,
-    interactions,
+    postsCount: postsStats.count,
+    interactions: postsStats.interactions,
     eventsCount: (p.events || []).length,
     productsCount: products,
     viewsDay: viewsSum(p, 1, now),
@@ -238,17 +235,40 @@ function fullPageAdminCard(state, p, now) {
   };
 }
 
-export function opyPagesAdminView(state, viewer, env = process.env, now = Date.now()) {
+export function opyPagesAdminView(state, viewer, env = process.env, now = Date.now(), sharedTeam = null) {
   const entry = activeTeamEntry(state, viewer, env);
   if (!entry) fail(403, 'Acesso restrito à equipe administrativa.');
   const cfg = ensureOpyPagesConfig(state);
   const rawPages = state.pages || [];
-  const pages = rawPages.map(p => fullPageAdminCard(state, p, now));
+  const accountsById = new Map((state.accounts || []).map(a => [a.id, a]));
+  const pagesById = new Map(rawPages.map(p => [p.id, p]));
+  const postsByPage = new Map();
+  for (const post of state.posts || []) {
+    if (!post.pageId) continue;
+    let st = postsByPage.get(post.pageId);
+    if (!st) { st = { count: 0, interactions: 0 }; postsByPage.set(post.pageId, st); }
+    st.count += 1;
+    let rCnt = 0;
+    if (post.reactions) for (const v of Object.values(post.reactions)) if (v) rCnt++;
+    st.interactions += rCnt + (post.comments || []).length + (post.shares || 0);
+  }
+  const productsByPage = new Map();
+  for (const m of state.market || []) {
+    if (m.pageId) productsByPage.set(m.pageId, (productsByPage.get(m.pageId) || 0) + 1);
+  }
   const reportsRaw = state.pageReports || [];
+  const openReportsByPage = new Map();
+  for (const r of reportsRaw) {
+    if (!['arquivada', 'suspensa'].includes(r.status)) {
+      openReportsByPage.set(r.pageId, (openReportsByPage.get(r.pageId) || 0) + 1);
+    }
+  }
+  const idx = { accountsById, postsByPage, productsByPage, openReportsByPage };
+  const pages = rawPages.map(p => fullPageAdminCard(p, now, idx));
 
   const reports = reportsRaw.slice().sort((a, b) => b.createdAt - a.createdAt).map(r => {
-    const pg = rawPages.find(p => p.id === r.pageId);
-    const rep = accountById(state, r.reporterId);
+    const pg = pagesById.get(r.pageId);
+    const rep = accountsById.get(r.reporterId);
     return {
       id: r.id,
       pageId: r.pageId,
@@ -294,11 +314,13 @@ export function opyPagesAdminView(state, viewer, env = process.env, now = Date.n
   const topCategories = [...catCounts.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
   const topAccessed = pages.slice().sort((a, b) => b.viewsMonth - a.viewsMonth || b.followers - a.followers).slice(0, 10)
     .map(p => ({ id: p.id, name: p.name, category: p.category, viewsMonth: p.viewsMonth, followers: p.followers, postsCount: p.postsCount, interactions: p.interactions }));
-  const evolution14d = Array.from({ length: 14 }, (_, i) => {
-    const start = new Date(now - (13 - i) * DAY); start.setHours(0, 0, 0, 0);
-    const end = start.getTime() + DAY;
-    return { day: start.getTime(), count: pages.filter(p => p.createdAt >= start.getTime() && p.createdAt < end).length };
-  });
+  const startDay0 = new Date(now - 13 * DAY); startDay0.setHours(0, 0, 0, 0);
+  const baseMs = startDay0.getTime();
+  const evolution14d = Array.from({ length: 14 }, (_, i) => ({ day: baseMs + i * DAY, count: 0 }));
+  for (const p of pages) {
+    const bi = Math.floor((p.createdAt - baseMs) / DAY);
+    if (bi >= 0 && bi < 14) evolution14d[bi].count += 1;
+  }
   const totalPosts = pages.reduce((n, p) => n + p.postsCount, 0);
   const totalInteractions = pages.reduce((n, p) => n + p.interactions, 0);
   const activeCount = pages.filter(p => p.status === 'aprovada' && !p.suspended && !p.blocked && (p.postsCount > 0 || p.viewsMonth > 0 || p.eventsCount > 0)).length;
@@ -328,7 +350,7 @@ export function opyPagesAdminView(state, viewer, env = process.env, now = Date.n
       topAccessed,
       evolution14d
     },
-    team: teamView(state, viewer, env),
+    team: sharedTeam || teamView(state, viewer, env),
     audit,
     settings: cfg.settings
   };

@@ -275,15 +275,16 @@ export function recordCommunityAudit(state, actor, action, targetId, targetName,
   if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
 }
 
-const accountByKey = (state, key) => {
+const accountByKey = (state, key, accountsById = null) => {
   const id = String(key || '').replace(/^id:/, '');
+  if (accountsById) return accountsById.get(id);
   return (state.accounts || []).find(a => a.id === id);
 };
 const avatarUrl = id => id ? `/api/media?id=${id}` : '';
 
-function ownerInfo(state, c) {
+function ownerInfo(state, c, accountsById = null) {
   const ownerKey = c?.createdBy || c?.admins?.[0] || '';
-  const a = accountByKey(state, ownerKey);
+  const a = accountByKey(state, ownerKey, accountsById);
   if (!a) return { key: ownerKey, id: '', name: 'Equipe Etnias', username: '', avatar: '', bio: '', affiliation: '' };
   return {
     key: `id:${a.id}`,
@@ -296,18 +297,21 @@ function ownerInfo(state, c) {
   };
 }
 
-function mapAdminCommunity(state, c, now = Date.now()) {
-  const posts = (state.posts || []).filter(p => p.communityId === c.id);
+function mapAdminCommunity(state, c, now = Date.now(), idx = null) {
+  const posts = idx ? (idx.postsByComm.get(c.id) || []) : (state.posts || []).filter(p => p.communityId === c.id);
   const postsCount = posts.length;
-  const allReports = (state.communityReports || []).filter(r => r.communityId === c.id);
+  const allReports = idx ? (idx.reportsByComm.get(c.id) || []) : (state.communityReports || []).filter(r => r.communityId === c.id);
   const openReports = allReports.filter(r => !['arquivada', 'suspensa', 'resolvida'].includes(r.status)).length;
   const totalViews = Object.values(c.views || {}).reduce((s, n) => s + Number(n || 0), 0);
   const status = communityStatusOf(c, now);
   const suspendedActive = isCommunitySuspendedActive(c, now) ? c.suspended : null;
   const ownerKey = c.createdBy || c.admins?.[0] || '';
-  const membersList = (c.members || []).slice(0, 60).map(k => {
-    const a = accountByKey(state, k);
-    const role = k === ownerKey ? 'Responsável' : (c.admins || []).includes(k) ? 'Administrador' : (c.moderators || []).includes(k) ? 'Moderador' : 'Participante';
+  const adminsSet = new Set(c.admins || []);
+  const modsSet = new Set(c.moderators || []);
+  const accountsById = idx?.accountsById || null;
+  const membersList = (c.members || []).slice(0, 30).map(k => {
+    const a = accountByKey(state, k, accountsById);
+    const role = k === ownerKey ? 'Responsável' : adminsSet.has(k) ? 'Administrador' : modsSet.has(k) ? 'Moderador' : 'Participante';
     return {
       key: k,
       name: a?.name || 'Participante',
@@ -316,11 +320,11 @@ function mapAdminCommunity(state, c, now = Date.now()) {
       joinedAt: c.memberJoinedAt?.[k] || c.createdAt || 0
     };
   });
-  const recentPosts = posts.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 15).map(p => ({
+  const recentPosts = posts.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 10).map(p => ({
     id: p.id,
     author: p.author || 'Participante',
     authorKey: p.authorId ? `id:${p.authorId}` : '',
-    text: (p.text || 'Publicação com mídia').slice(0, 220),
+    text: (p.text || 'Publicação com mídia').slice(0, 180),
     createdAt: p.createdAt || 0,
     hidden: !!p.communityHidden,
     visibility: p.communityVisibility || 'public'
@@ -350,12 +354,12 @@ function mapAdminCommunity(state, c, now = Date.now()) {
     rejectedReason: c.rejectedReason || '',
     blocked: c.blocked || null,
     suspended: suspendedActive,
-    suspensionHistory: (c.suspensionHistory || []).slice().reverse(),
+    suspensionHistory: (c.suspensionHistory || []).slice(-10).reverse(),
     createdAt: c.createdAt || 0,
     submittedAt: c.submittedAt || c.createdAt || 0,
     approvedAt: c.approvedAt || 0,
     approvedBy: c.approvedBy || '',
-    owner: ownerInfo(state, c),
+    owner: ownerInfo(state, c, accountsById),
     membersCount: (c.members || []).length,
     membersList,
     postsCount,
@@ -366,7 +370,7 @@ function mapAdminCommunity(state, c, now = Date.now()) {
     warningsCount: (c.warnings || []).length,
     warnings: (c.warnings || []).slice(-10).reverse(),
     adminMeasures: (c.adminMeasures || []).slice(-10).reverse(),
-    adminHistory: (c.adminHistory || []).slice().reverse()
+    adminHistory: (c.adminHistory || []).slice(-15).reverse()
   };
 }
 
@@ -1086,23 +1090,45 @@ function buildPeriodStats(state, list, mapped, rawReports, periodKey, now) {
     series,
     categoriesDistribution: [...byCat.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
     themesDistribution: [...byTheme.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 12),
-    topByMembers: [...mapped].sort((a, b) => b.membersCount - a.membersCount).slice(0, 6),
-    topByPosts: [...mapped].sort((a, b) => b.postsCount - a.postsCount).slice(0, 6),
-    topByViews: [...mapped].sort((a, b) => b.totalViews - a.totalViews).slice(0, 6)
+    topByMembers: [...mapped].sort((a, b) => b.membersCount - a.membersCount).slice(0, 6).map(x => ({ id: x.id, name: x.name, category: x.category, membersCount: x.membersCount, postsCount: x.postsCount, totalViews: x.totalViews })),
+    topByPosts: [...mapped].sort((a, b) => b.postsCount - a.postsCount).slice(0, 6).map(x => ({ id: x.id, name: x.name, category: x.category, membersCount: x.membersCount, postsCount: x.postsCount, totalViews: x.totalViews })),
+    topByViews: [...mapped].sort((a, b) => b.totalViews - a.totalViews).slice(0, 6).map(x => ({ id: x.id, name: x.name, category: x.category, membersCount: x.membersCount, postsCount: x.postsCount, totalViews: x.totalViews }))
   };
 }
 
-export function opyCommunitiesAdminView(state, viewer, env = process.env, now = Date.now()) {
+export function opyCommunitiesAdminView(state, viewer, env = process.env, now = Date.now(), sharedTeam = null) {
   const cfg = ensureCommunitiesConfig(state);
   const list = state.communities || [];
   const canView = hasPerm(state, viewer, 'communities_view', env);
-  const mapped = canView ? list.map(c => mapAdminCommunity(state, c, now)).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0)) : [];
+  const accountsById = new Map((state.accounts || []).map(a => [a.id, a]));
+  const rawReports = state.communityReports || [];
+  const postsByComm = new Map();
+  const postsById = new Map();
+  const commPostsAll = [];
+  for (const p of state.posts || []) {
+    if (p.communityId) {
+      commPostsAll.push(p);
+      let arr = postsByComm.get(p.communityId);
+      if (!arr) { arr = []; postsByComm.set(p.communityId, arr); }
+      arr.push(p);
+    }
+    if (rawReports.length) postsById.set(p.id, p);
+  }
+  const reportsByComm = new Map();
+  for (const r of rawReports) {
+    let arr = reportsByComm.get(r.communityId);
+    if (!arr) { arr = []; reportsByComm.set(r.communityId, arr); }
+    arr.push(r);
+  }
+  const idx = { accountsById, postsByComm, reportsByComm };
+  const mapped = canView ? list.map(c => mapAdminCommunity(state, c, now, idx)).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0)) : [];
 
   const pendingStatuses = new Set(['aguardando_aprovacao', 'em_analise', 'correcao_solicitada']);
-  // §16.3: permite consultar fila pendente e solicitações anteriores (aprovadas/recusadas).
+  // §16.3: permite consultar fila pendente e solicitações anteriores (sem duplicar membersList/recentPosts no JSON).
   const requests = mapped
     .filter(c => pendingStatuses.has(c.status) || c.submittedAt || c.approvedAt || c.rejectedReason)
-    .sort((a, b) => Number(pendingStatuses.has(b.status)) - Number(pendingStatuses.has(a.status)) || (b.submittedAt || 0) - (a.submittedAt || 0));
+    .sort((a, b) => Number(pendingStatuses.has(b.status)) - Number(pendingStatuses.has(a.status)) || (b.submittedAt || 0) - (a.submittedAt || 0))
+    .map(({ membersList: _ml, recentPosts: _rp, ...rest }) => rest);
 
   const suspensions = mapped.filter(c => c.suspended || c.blocked || (c.suspensionHistory && c.suspensionHistory.length));
 
@@ -1133,11 +1159,8 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
   const creators = [...creatorMap.values()].sort((a, b) => b.communitiesCount - a.communitiesCount || b.totalMembers - a.totalMembers);
 
   const commById = new Map(list.map(c => [c.id, c]));
-  const rawReports = state.communityReports || [];
   const reportedPostIds = new Set(rawReports.map(r => r.postId).filter(Boolean));
-  const posts = canView ? (state.posts || [])
-    .filter(p => p.communityId)
-    .slice()
+  const posts = canView ? commPostsAll
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
     .slice(0, 100)
     .map(p => ({
@@ -1156,18 +1179,18 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
     })) : [];
 
   const reports = canView ? rawReports.slice().reverse().map(r => {
-    const c = list.find(x => x.id === r.communityId);
-    const repAcc = accountByKey(state, r.authorKey);
-    const relatedRaw = r.postId ? (state.posts || []).find(p => p.id === r.postId) : null;
+    const c = commById.get(r.communityId);
+    const repAcc = accountByKey(state, r.authorKey, accountsById);
+    const relatedRaw = r.postId ? postsById.get(r.postId) : null;
     return {
       id: r.id,
       communityId: r.communityId,
-      communityName: c?.name || 'Comunidade removida',
+      communityName: c?.name || r.communityName || 'Comunidade removida',
       communityStatus: c ? communityStatusOf(c, now) : 'removida',
       communitySuspended: isCommunitySuspendedActive(c, now),
       communityBlocked: !!c?.blocked,
-      owner: c ? ownerInfo(state, c) : { key: '', name: '—', username: '' },
-      communityReportsCount: rawReports.filter(x => x.communityId === r.communityId).length,
+      owner: c ? ownerInfo(state, c, accountsById) : { key: '', name: '—', username: '' },
+      communityReportsCount: (reportsByComm.get(r.communityId) || []).length,
       communityWarningsCount: (c?.warnings || []).length,
       postId: r.postId || '',
       relatedPost: relatedRaw ? {
@@ -1199,7 +1222,7 @@ export function opyCommunitiesAdminView(state, viewer, env = process.env, now = 
     all: buildPeriodStats(state, list, mapped, rawReports, 'all', now)
   } : {};
 
-  const teamData = (hasPerm(state, viewer, 'team_view', env) || canView) ? teamView(state, viewer, env) : null;
+  const teamData = (hasPerm(state, viewer, 'team_view', env) || canView) ? (sharedTeam || teamView(state, viewer, env)) : null;
   const communitiesGroup = ADMIN_PERMISSION_GROUPS.find(g => g.id === 'communities') || null;
 
   // §16.10: preserva registros de auditoria mesmo após revogação de permissões.

@@ -261,7 +261,7 @@ window.OpyAdminCommunitiesView = function renderOpyCommunitiesAdmin(ctx) {
     }
 
     if (c.membersList?.length) {
-      d.append(el('h4', `Participantes (${c.membersCount}${c.membersCount > c.membersList.length ? ', exibindo 60' : ''})`));
+      d.append(el('h4', `Participantes (${c.membersCount}${c.membersCount > c.membersList.length ? `, exibindo ${c.membersList.length}` : ''})`));
       const ul = el('ul', undefined, 'adm-log');
       c.membersList.forEach(m => {
         const li = el('li');

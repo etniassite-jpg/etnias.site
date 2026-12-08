@@ -1,11 +1,13 @@
 import { randomUUID, randomBytes } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadavg, totalmem, freemem, cpus } from 'node:os';
 import { ownMediaIds, orphanMediaIds } from './post-media.mjs';
 import { hashPassword } from './session.mjs';
 import { decidePlanRequest, decideVerification, adminQueues, plansOpen, testPayments } from './planos.mjs';
 import { decideBoost, boostQueue } from './impulsos.mjs';
 import { brandingActions, adminBrandingView, brandingAction } from './auth-branding.mjs';
-import { rbacActions, rbacAction, activeTeamEntry, effectiveLevel, effectivePerms, touchAdminAccess, isEnvAdmin } from './rbac.mjs';
+import { rbacActions, rbacAction, activeTeamEntry, effectiveLevel, effectivePerms, touchAdminAccess, isEnvAdmin, teamView } from './rbac.mjs';
 import { opyPagesAdminActions, opyPagesAdminAction, opyPagesAdminView } from './opy-pages-admin.mjs';
 import { opyBlogsAdminActions, opyBlogsAdminAction, opyBlogsAdminView } from './blogs-admin.mjs';
 import { opyCommunitiesAdminActions, opyCommunitiesAdminAction, opyCommunitiesAdminView } from './communities-admin.mjs';
@@ -60,36 +62,56 @@ export function log(state, actor, action, target, reason = '', extra = {}) {
 const accountByKey = (state, key) => (state.accounts || []).find(a => keyOf(a) === key);
 const between = (t, from, to) => t >= from && t < to;
 
-function alertsOf(state) {
-  const nameOf = key => accountByKey(state, key)?.name || String(key || '').replace(/^(id|name):/, '') || 'Desconhecido';
+function stateSizeKb(state) {
+  const dir = localDataDir();
+  if (dir) {
+    for (const fname of ['community.sqlite', 'community.json']) {
+      try {
+        const st = statSync(join(dir, fname));
+        if (st?.size > 0) return Math.round(st.size / 1024);
+      } catch {}
+    }
+  }
+  return Math.round(((state.accounts?.length || 0) * 0.5) + ((state.posts?.length || 0) * 1.1) + ((state.dms?.length || 0) * 0.4));
+}
+
+function alertsOf(state, preIdx = null) {
+  const accountsByKey = preIdx?.accountsByKey || new Map((state.accounts || []).map(a => [keyOf(a), a]));
+  const nameOf = key => accountsByKey.get(key)?.name || String(key || '').replace(/^(id|name):/, '') || 'Desconhecido';
+  const dmsById = (state.chatReports?.length) ? new Map((state.dms || []).map(m => [m.id, m])) : null;
+  const commsById = (state.communityReports?.length) ? new Map((state.communities || []).map(c => [c.id, c])) : null;
+  const needPosts = !!(state.communityReports?.length || state.postReports?.length);
+  const postsById = needPosts ? new Map((state.posts || []).map(p => [p.id, p])) : null;
   const out = [];
   for (const r of state.chatReports || []) {
-    const m = (state.dms || []).find(x => x.id === r.messageId);
+    const m = dmsById.get(r.messageId);
     out.push({ id: 'chat:' + r.id, kind: 'Mensagem denunciada', severity: 'alta', at: r.createdAt, reason: r.reason, reporter: nameOf(r.authorKey),
       targetKey: m?.fromKey || '', targetName: m ? nameOf(m.fromKey) : 'Mensagem apagada', excerpt: m && !m.deleted ? (m.text || 'Anexo').slice(0, 280) : 'Mensagem já apagada' });
   }
   for (const r of state.communityReports || []) {
-    const c = (state.communities || []).find(x => x.id === r.communityId);
-    const p = r.postId && (state.posts || []).find(x => x.id === r.postId);
+    const c = commsById.get(r.communityId);
+    const p = r.postId ? postsById.get(r.postId) : null;
     out.push({ id: 'community:' + r.id, kind: p ? 'Publicação denunciada em comunidade' : 'Comunidade denunciada', severity: 'alta', at: r.createdAt, reason: r.reason, reporter: nameOf(r.authorKey),
       targetKey: p ? `id:${p.authorId}` : '', targetName: p ? p.author : (c?.name || 'Comunidade'), postId: p?.id || '', community: c?.name || '', excerpt: p ? (p.text || 'Publicação com mídia').slice(0, 280) : '' });
   }
   for (const r of state.postReports || []) {
-    const p = (state.posts || []).find(x => x.id === r.postId);
+    const p = postsById.get(r.postId);
     out.push({ id: 'post:' + r.id, kind: r.commentId ? 'Comentário denunciado' : 'Publicação denunciada', severity: 'alta', at: r.createdAt, reason: r.reason, reporter: nameOf(r.authorKey), targetKey: r.targetKey, targetName: nameOf(r.targetKey), postId: p && !r.commentId ? p.id : '', excerpt: r.excerpt || '' });
   }
   for (const r of state.storyReports || []) out.push({ id: 'story:' + r.id, kind: 'Story denunciado', severity: 'alta', at: r.createdAt, reason: r.reason, reporter: nameOf(r.authorKey), targetKey: r.targetKey, targetName: nameOf(r.targetKey), excerpt: r.excerpt || '' });
   // Sinais automáticos: pessoas bloqueadas ou recusadas por várias outras costumam indicar assédio.
-  const blockedBy = new Map();
-  for (const [who, list] of Object.entries(state.chatBlocks || {})) for (const k of list || []) blockedBy.set(k, [...(blockedBy.get(k) || []), who]);
-  for (const [k, list] of blockedBy) if (list.length >= 3) out.push({ id: 'blocks:' + k + ':' + list.length, kind: `Bloqueios de ${list.length} pessoas`, severity: 'média', at: Date.now(), reason: 'Sinal automático', reporter: 'Sistema', targetKey: k, targetName: nameOf(k), excerpt: '' });
+  const blockedByCount = new Map();
+  for (const list of Object.values(state.chatBlocks || {})) {
+    for (const k of list || []) blockedByCount.set(k, (blockedByCount.get(k) || 0) + 1);
+  }
+  for (const [k, cnt] of blockedByCount) if (cnt >= 3) out.push({ id: 'blocks:' + k + ':' + cnt, kind: `Bloqueios de ${cnt} pessoas`, severity: 'média', at: Date.now(), reason: 'Sinal automático', reporter: 'Sistema', targetKey: k, targetName: nameOf(k), excerpt: '' });
   const declined = new Map();
   for (const [pair, c] of Object.entries(state.chatConsent || {})) if (c?.status === 'declined') { const other = pair.split('|').find(k => k !== c.by); if (other) declined.set(other, (declined.get(other) || 0) + 1); }
   for (const [k, n] of declined) if (n >= 3) out.push({ id: 'declined:' + k + ':' + n, kind: `Solicitações recusadas por ${n} pessoas`, severity: 'média', at: Date.now(), reason: 'Sinal automático', reporter: 'Sistema', targetKey: k, targetName: nameOf(k), excerpt: '' });
   // Pedidos de exclusão de conta (LGPD): a remoção definitiva é feita pela equipe depois do prazo, não automaticamente.
   for (const a of state.accounts || []) if (a.deletionRequestedAt) out.push({ id: 'deletion:' + a.id + ':' + a.deletionRequestedAt, kind: 'Pedido de exclusão de conta', severity: 'média', at: a.deletionRequestedAt, reason: 'A pessoa pediu a exclusão. Prazo de 30 dias para desistir entrando de novo.', reporter: 'Sistema', targetKey: 'id:' + a.id, targetName: a.name, excerpt: '' });
   const res = state.adminResolutions || {};
-  return out.map(a => ({ ...a, status: res[a.id]?.status || 'aberto', resolvedBy: res[a.id]?.byName || '', resolvedAt: res[a.id]?.at || 0, targetSuspended: isSuspended(accountByKey(state, a.targetKey)) }))
+  return out.map(a => ({ ...a, status: res[a.id]?.status || 'aberto', resolvedBy: res[a.id]?.byName || '', resolvedAt: res[a.id]?.at || 0, targetSuspended: isSuspended(accountsByKey.get(a.targetKey)) }))
     .sort((a, b) => Number(a.status !== 'aberto') - Number(b.status !== 'aberto') || (a.severity === b.severity ? b.at - a.at : a.severity === 'alta' ? -1 : 1));
 }
 
@@ -101,61 +123,174 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     fail(403, 'Esta área é só para quem integra a equipe administrativa ou de moderação da rede.');
   }
   const perms = effectivePerms(state, viewer, env);
+  const envSet = new Set(envAdmins(env));
   const accounts = state.accounts || [], posts = state.posts || [], dms = state.dms || [];
-  const comments = posts.flatMap(p => (p.comments || []).map(c => ({ ...c, postId: p.id })));
-  const msgs = dms.filter(m => !m.call), calls = dms.filter(m => m.call);
-  const range = (list, field, from, to) => list.filter(x => between(x[field] || 0, from, to)).length;
-  const kpi = (list, field) => ({ now: range(list, field, now - 7 * DAY, now + 1), before: range(list, field, now - 14 * DAY, now - 7 * DAY) });
-  const activeKeys = (from, to = now + 1) => new Set([
-    ...posts.filter(p => between(p.createdAt, from, to) && p.authorId).map(p => 'id:' + p.authorId),
-    ...posts.filter(p => between(p.updatedAt || p.createdAt, from, to)).flatMap(p => Object.entries(p.reactions || {}).filter(([, v]) => Boolean(v)).map(([k]) => k)),
-    ...comments.filter(c => between(c.createdAt, from, to)).map(c => c.authorKey),
-    ...msgs.filter(m => between(m.createdAt, from, to)).map(m => m.fromKey),
-    ...msgs.filter(m => between(m.createdAt, from, to)).flatMap(m => Object.entries(m.reactions || {}).filter(([, v]) => Boolean(v)).map(([k]) => k)),
-    ...(state.stories || []).filter(s => between(s.createdAt || 0, from, to) && s.authorId).map(s => 'id:' + s.authorId)
-  ]);
-  const newPosts = posts.filter(p => p.origin !== 'legacy');
-  const belonging = { indigena: accounts.filter(a => a.belonging === 'indigena').length, naoIndigena: accounts.filter(a => a.belonging === 'nao_indigena').length };
-  belonging.semInfo = accounts.length - belonging.indigena - belonging.naoIndigena;
-  const povoCount = new Map(); for (const a of accounts) if (a.belonging === 'indigena' && a.povo) povoCount.set(a.povo, (povoCount.get(a.povo) || 0) + 1);
+
+  // Pré-indexação O(N) em passagem única: evita laços O(accounts × posts) que levavam ~11s em produção.
+  const t7 = now - 7 * DAY, t14 = now - 14 * DAY, t30 = now - 30 * DAY, t60 = now - 60 * DAY, tEnd = now + 1;
+  const endDay = new Date(now); endDay.setHours(24, 0, 0, 0);
+  const seriesStart = endDay.getTime() - 30 * DAY;
+  const seriesDays = Array.from({ length: 30 }, (_, i) => seriesStart + i * DAY);
+  const seriesMembers = new Array(30).fill(0);
+  const seriesPosts = new Array(30).fill(0);
+  const seriesMsgs = new Array(30).fill(0);
+
+  const act7 = new Set(), actPrev7 = new Set(), act30 = new Set(), actPrev30 = new Set();
+  const markActive = (k, ts) => {
+    if (!k || !ts) return;
+    if (ts >= t7 && ts < tEnd) act7.add(k);
+    else if (ts >= t14 && ts < t7) actPrev7.add(k);
+    if (ts >= t30 && ts < tEnd) act30.add(k);
+    else if (ts >= t60 && ts < t30) actPrev30.add(k);
+  };
+
+  const accountsByKey = new Map();
+  const mediaSet = new Set();
+  let indigena = 0, naoIndigena = 0, mem7 = 0, memPrev7 = 0, new30d = 0;
+  const povoCount = new Map();
+  for (const a of accounts) {
+    accountsByKey.set(keyOf(a), a);
+    if (a.avatarId) mediaSet.add(a.avatarId);
+    if (a.coverId) mediaSet.add(a.coverId);
+    if (a.belonging === 'indigena') {
+      indigena++;
+      if (a.povo) povoCount.set(a.povo, (povoCount.get(a.povo) || 0) + 1);
+    } else if (a.belonging === 'nao_indigena') naoIndigena++;
+    const ts = a.createdAt || 0;
+    if (ts >= t7 && ts < tEnd) mem7++;
+    else if (ts >= t14 && ts < t7) memPrev7++;
+    if (ts >= t30 && ts < tEnd) new30d++;
+    const bi = Math.floor((ts - seriesStart) / DAY);
+    if (bi >= 0 && bi < 30) seriesMembers[bi]++;
+  }
+  const belonging = { indigena, naoIndigena, semInfo: accounts.length - indigena - naoIndigena };
   const povos = [...povoCount.entries()].sort((x, y) => y[1] - x[1]).slice(0, 15).map(([name, n]) => ({ name, count: n }));
+
+  const postsCountByAuthor = new Map();
+  const postsCountByComm = new Map();
+  const lastActByKey = new Map();
+  const bumpLast = (k, ts) => { if (k && ts > (lastActByKey.get(k) || 0)) lastActByKey.set(k, ts); };
+
+  const newPosts = [];
+  let post7 = 0, postPrev7 = 0, commentsTotal = 0, cmt7 = 0, cmtPrev7 = 0;
+  for (const p of posts) {
+    for (const mid of ownMediaIds(p)) if (mid) mediaSet.add(mid);
+    if (p.authorId) {
+      postsCountByAuthor.set(p.authorId, (postsCountByAuthor.get(p.authorId) || 0) + 1);
+      const ak = 'id:' + p.authorId;
+      bumpLast(ak, p.createdAt || 0);
+      markActive(ak, p.createdAt || 0);
+    }
+    if (p.communityId) postsCountByComm.set(p.communityId, (postsCountByComm.get(p.communityId) || 0) + 1);
+    if (p.reactions) {
+      const rTs = p.updatedAt || p.createdAt || 0;
+      if (rTs >= t60 && rTs < tEnd) {
+        for (const [rk, rv] of Object.entries(p.reactions)) if (rv) markActive(rk, rTs);
+      }
+    }
+    if (p.comments) {
+      for (const c of p.comments) {
+        commentsTotal++;
+        const ct = c.createdAt || 0;
+        if (ct >= t7 && ct < tEnd) cmt7++;
+        else if (ct >= t14 && ct < t7) cmtPrev7++;
+        bumpLast(c.authorKey, ct);
+        markActive(c.authorKey, ct);
+      }
+    }
+    if (p.origin !== 'legacy') {
+      newPosts.push(p);
+      const pt = p.createdAt || 0;
+      if (pt >= t7 && pt < tEnd) post7++;
+      else if (pt >= t14 && pt < t7) postPrev7++;
+      const bi = Math.floor((pt - seriesStart) / DAY);
+      if (bi >= 0 && bi < 30) seriesPosts[bi]++;
+    }
+  }
+
+  let msgsTotal = 0, msg7 = 0, msgPrev7 = 0, callsTotal = 0, call7 = 0, callPrev7 = 0, callsSecs = 0;
+  for (const m of dms) {
+    if (m.media?.id) mediaSet.add(m.media.id);
+    const mt = m.createdAt || 0;
+    if (m.call) {
+      callsTotal++;
+      callsSecs += m.call.duration || 0;
+      if (mt >= t7 && mt < tEnd) call7++;
+      else if (mt >= t14 && mt < t7) callPrev7++;
+    } else {
+      msgsTotal++;
+      if (mt >= t7 && mt < tEnd) msg7++;
+      else if (mt >= t14 && mt < t7) msgPrev7++;
+      bumpLast(m.fromKey, mt);
+      markActive(m.fromKey, mt);
+      if (m.reactions && mt >= t60 && mt < tEnd) {
+        for (const [rk, rv] of Object.entries(m.reactions)) if (rv) markActive(rk, mt);
+      }
+      const bi = Math.floor((mt - seriesStart) / DAY);
+      if (bi >= 0 && bi < 30) seriesMsgs[bi]++;
+    }
+  }
+
+  let activeStories = 0;
+  for (const s of state.stories || []) {
+    if (s.expiresAt > now) activeStories++;
+    if (s.authorId) markActive('id:' + s.authorId, s.createdAt || 0);
+  }
+
   const kpis = {
     belonging, povos,
-    members: { total: accounts.length, ...kpi(accounts, 'createdAt') },
-    active: { now: activeKeys(now - 7 * DAY).size, before: activeKeys(now - 14 * DAY, now - 7 * DAY).size },
-    posts: { total: newPosts.length, ...kpi(newPosts, 'createdAt') },
-    comments: { total: comments.length, ...kpi(comments, 'createdAt') },
-    messages: { total: msgs.length, ...kpi(msgs, 'createdAt') },
-    calls: { total: calls.length, ...kpi(calls, 'createdAt'), minutes: Math.round(calls.reduce((s, m) => s + (m.call?.duration || 0), 0) / 60) },
+    members: { total: accounts.length, now: mem7, before: memPrev7 },
+    active: { now: act7.size, before: actPrev7.size },
+    posts: { total: newPosts.length, now: post7, before: postPrev7 },
+    comments: { total: commentsTotal, now: cmt7, before: cmtPrev7 },
+    messages: { total: msgsTotal, now: msg7, before: msgPrev7 },
+    calls: { total: callsTotal, now: call7, before: callPrev7, minutes: Math.round(callsSecs / 60) },
     communities: { total: (state.communities || []).length, members: (state.communities || []).reduce((s, c) => s + (c.members?.length || 0), 0) },
-    stories: { active: (state.stories || []).filter(s => s.expiresAt > now).length }
+    stories: { active: activeStories }
   };
-  const end = new Date(now); end.setHours(24, 0, 0, 0);
-  const days = [...Array(30)].map((_, i) => { const to = end.getTime() - (29 - i) * DAY; return { from: to - DAY, to }; });
-  const series = {
-    days: days.map(d => d.from),
-    members: days.map(d => range(accounts, 'createdAt', d.from, d.to)),
-    posts: days.map(d => range(newPosts, 'createdAt', d.from, d.to)),
-    messages: days.map(d => range(msgs, 'createdAt', d.from, d.to))
-  };
-  const alerts = alertsOf(state);
-  const reportsAgainst = k => alerts.filter(a => a.targetKey === k && a.reporter !== 'Sistema').length;
-  const blockedCount = k => Object.values(state.chatBlocks || {}).filter(l => (l || []).includes(k)).length;
-  const lastActivity = k => Math.max(0, ...posts.filter(p => 'id:' + p.authorId === k).map(p => p.createdAt), ...comments.filter(c => c.authorKey === k).map(c => c.createdAt), ...msgs.filter(m => m.fromKey === k).map(m => m.createdAt));
+  const series = { days: seriesDays, members: seriesMembers, posts: seriesPosts, messages: seriesMsgs };
+  const alerts = alertsOf(state, { accountsByKey });
+
+  const reportsByKey = new Map();
+  const reportedPosts = new Set();
+  for (const a of alerts) {
+    if (a.reporter !== 'Sistema' && a.targetKey) reportsByKey.set(a.targetKey, (reportsByKey.get(a.targetKey) || 0) + 1);
+    if (a.postId) reportedPosts.add(a.postId);
+  }
+  const blockedByKey = new Map();
+  for (const list of Object.values(state.chatBlocks || {})) {
+    for (const k of list || []) blockedByKey.set(k, (blockedByKey.get(k) || 0) + 1);
+  }
+
   const q = String(params.get('q') || '').trim().toLocaleLowerCase('pt-BR');
-  const people = accounts.filter(a => !q || (a.name + ' ' + (a.username || '')).toLocaleLowerCase('pt-BR').includes(q))
-    .map(a => ({ key: keyOf(a), name: a.name, username: a.username || '', createdAt: a.createdAt || 0, role: roleOf(a, env), envAdmin: envAdmins(env).includes(String(a.username || '').toLowerCase()),
+  const peopleCandidates = [];
+  for (const a of accounts) {
+    if (q && !(a.name + ' ' + (a.username || '')).toLocaleLowerCase('pt-BR').includes(q)) continue;
+    const k = keyOf(a);
+    const uname = String(a.username || '').toLowerCase();
+    const isEnv = !!uname && envSet.has(uname);
+    peopleCandidates.push({
+      key: k, name: a.name, username: a.username || '', createdAt: a.createdAt || 0,
+      role: isEnv ? 'admin' : (['admin', 'moderator'].includes(a.role) ? a.role : ''),
+      envAdmin: isEnv,
       suspension: isSuspended(a, now) ? { until: a.suspension.until || 0, reason: a.suspension.reason } : null,
       verified: !!a.verified, deactivated: !!a.deactivatedAt, deletionRequestedAt: a.deletionRequestedAt || 0,
-      posts: posts.filter(p => p.authorId === a.id).length, reports: reportsAgainst(keyOf(a)), blockedBy: blockedCount(keyOf(a)), lastActivity: lastActivity(keyOf(a)) }))
-    .sort((a, b) => b.reports - a.reports || b.lastActivity - a.lastActivity).slice(0, 60);
-  const reportedPosts = new Set(alerts.filter(a => a.postId).map(a => a.postId));
+      posts: postsCountByAuthor.get(a.id) || 0,
+      reports: reportsByKey.get(k) || 0,
+      blockedBy: blockedByKey.get(k) || 0,
+      lastActivity: lastActByKey.get(k) || 0
+    });
+  }
+  const people = peopleCandidates.sort((a, b) => b.reports - a.reports || b.lastActivity - a.lastActivity).slice(0, 60);
+
   // "Somente eu" fica fora da moderação, a não ser que tenha sido denunciada.
   const content = newPosts.filter(p => !['private', 'friends'].includes(p.audience) || reportedPosts.has(p.id))
     .sort((a, b) => Number(reportedPosts.has(b.id)) - Number(reportedPosts.has(a.id)) || b.createdAt - a.createdAt).slice(0, 40)
     .map(p => ({ id: p.id, author: p.author, authorKey: 'id:' + p.authorId, text: (p.text || '').slice(0, 400), createdAt: p.createdAt, community: p.communityName || '', media: p.media?.kind || p.file?.kind || '', comments: (p.comments || []).length, reported: reportedPosts.has(p.id) }));
+  const commReportsCount = new Map();
+  for (const r of state.communityReports || []) commReportsCount.set(r.communityId, (commReportsCount.get(r.communityId) || 0) + 1);
   const communities = (state.communities || []).map(c => ({ id: c.id, name: c.name, category: c.category, visibility: c.visibility, members: c.members?.length || 0, pending: (c.pendingRequests || []).length,
-    posts: posts.filter(p => p.communityId === c.id).length, reports: (state.communityReports || []).filter(r => r.communityId === c.id).length, suspended: c.suspended ? { reason: c.suspended.reason, at: c.suspended.at } : null }));
+    posts: postsCountByComm.get(c.id) || 0, reports: commReportsCount.get(c.id) || 0, suspended: c.suspended ? { reason: c.suspended.reason, at: c.suspended.at } : null }));
   const pages = (state.pages || []).map(p => ({ id: p.id, name: p.name, category: p.category, followers: (p.followers || []).length, events: (p.events || []).length, suspended: p.suspended ? { reason: p.suspended.reason, at: p.suspended.at } : null }));
   const announcements = (state.announcements || []).slice().sort((a, b) => b.createdAt - a.createdAt).map(a => ({ ...a, active: !a.endedAt && (!a.until || a.until > now) }));
   const totalMem = totalmem() || 1;
@@ -167,17 +302,18 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     accounts: accounts.length,
     posts: posts.length,
     messages: dms.length,
-    media: new Set([...posts.flatMap(ownMediaIds), ...dms.map(m => m.media?.id), ...accounts.flatMap(a => [a.avatarId, a.coverId])].filter(Boolean)).size,
-    dataKb: Math.round(JSON.stringify(state).length / 1024),
+    media: mediaSet.size,
+    dataKb: stateSizeKb(state),
     uptimeSeconds: Math.round(process.uptime?.() || 0),
     memUsedPct,
     heapMb,
     cpuLoadPct,
     monitored: true
   };
-  const opyPages = opyPagesAdminView(state, viewer, env, now);
+  const sharedTeam = teamView(state, viewer, env);
+  const opyPages = opyPagesAdminView(state, viewer, env, now, sharedTeam);
   const opyBlogs = opyBlogsAdminView(state, viewer, env, now);
-  const opyCommunities = opyCommunitiesAdminView(state, viewer, env, now);
+  const opyCommunities = opyCommunitiesAdminView(state, viewer, env, now, sharedTeam);
   const marketAdmin = marketAdminView(state, viewer, env, now);
   const momentosAdmin = momentosAdminView(state, viewer, env, now);
   const eventsAdmin = eventsAdminView(state, viewer, env, now);
@@ -195,8 +331,8 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     };
   }
   Object.assign(kpis, {
-    active30d: { now: activeKeys(now - 30 * DAY).size, before: activeKeys(now - 60 * DAY, now - 30 * DAY).size },
-    new30d: range(accounts, 'createdAt', now - 30 * DAY, now + 1),
+    active30d: { now: act30.size, before: actPrev30.size },
+    new30d,
     pagesTotal: opyPages?.overview?.totalPages ?? (state.pages || []).length,
     blogsTotal: opyBlogs?.overview?.totalBlogs ?? (state.opyBlogs || []).length,
     articlesTotal: opyBlogs?.overview?.totalArticles ?? 0,

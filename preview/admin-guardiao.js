@@ -227,7 +227,7 @@
         const dm = DEMARC_META[sSt.value] || DEMARC_META.demarcada;
         polyMap = window.OpyGeoMap.create(mapEl, {
           mode: 'polygon',
-          theme: 'territorial',
+          theme: 'relevo',
           polygonPts: coords,
           polygonColor: dm.color,
           polygonDashed: dm.dashed,

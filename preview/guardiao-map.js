@@ -984,11 +984,12 @@ function create(container, opts = {}) {
   const coordOut = el('span', 'Brasil · -14.20°, -53.20°', 'opy-gm-coords');
   const scaleOut = el('span', '', 'opy-gm-scale');
   const zoomOut = el('span', '🔍 1.0×', 'opy-gm-scale');
-  const badgeOut = el('span', '🌍 Planeta Brasil · © OpenStreetMap', 'opy-gm-badge');
-  footBar.append(coordOut, scaleOut, zoomOut, badgeOut);
+  footBar.append(coordOut, scaleOut, zoomOut);
 
+  const viewport = el('div', undefined, 'opy-gm-viewport');
   stageBox.append(bgCanvas, svg);
-  container.append(stageBox, topBar, ...(container._resBox ? [container._resBox] : []), pickBanner, worldWaitPill, hoverPill, controls, popup, footBar);
+  viewport.append(stageBox, ...(container._resBox ? [container._resBox] : []), pickBanner, worldWaitPill, hoverPill, controls, popup, footBar);
+  container.append(topBar, viewport);
 
   function scheduleRedraw(fast = false) {
     pendingFast = pendingFast || fast;
@@ -1033,9 +1034,6 @@ function create(container, opts = {}) {
     const niceKm = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].find(n => n >= kmBar) || 2000;
     scaleOut.textContent = niceKm >= 1 ? `━ ${niceKm} km` : `━ ${Math.round(niceKm * 1000)} m`;
     zoomOut.textContent = `🔍 ${z >= 10 ? z.toFixed(0) : z.toFixed(1)}×`;
-    badgeOut.textContent = osmActive()
-      ? (isPlanet() ? '🌍 Planeta Brasil · © OpenStreetMap' : '🗺️ Brasil · © OpenStreetMap')
-      : (isPlanet() ? '🌍 Planeta Brasil · Etnias' : 'Mapa Etnias');
     osmBtn.hidden = !isPlanet();
   }
 

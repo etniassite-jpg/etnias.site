@@ -159,7 +159,7 @@ function project(state, me, m, idxCtx = null) {
     mentions: mentionsOut,
     createdAt: m.createdAt, editedAt: m.editedAt || null, deleted: !!m.deleted,
     media: !m.deleted && m.media ? { url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name, ...(m.media.width ? { width: m.media.width } : {}), ...(m.media.height ? { height: m.media.height } : {}), ...(m.media.orientation ? { orientation: m.media.orientation } : {}), ...(m.media.kind === 'video' && m.media.id && transcoding(m.media.id) ? { processing: true } : {}) } : null,
-    sticker: !m.deleted && m.sticker ? { id: m.sticker.id, name: m.sticker.name, url: m.sticker.assetUrl || (m.sticker.id ? stickerById(state, m.sticker.id)?.assetUrl : '') || (m.sticker.mediaId ? `/api/media?id=${m.sticker.mediaId}` : '') } : null,
+    sticker: !m.deleted && m.sticker ? { id: m.sticker.id, name: m.sticker.name, url: (m.sticker.id ? stickerById(state, m.sticker.id)?.assetUrl : '') || m.sticker.assetUrl || (m.sticker.mediaId ? `/api/media?id=${m.sticker.mediaId}` : '') } : null,
     reply: m.replyTo ? { text: reply && !reply.deleted ? reply.text.slice(0,160) : 'Mensagem apagada', name: reply?.fromName || '' } : null,
     reactions: m.deleted ? {} : Object.fromEntries(reactions.map(r => [r, Object.values(m.reactions || {}).filter(v => v === r).length]).filter(([,n])=>n)),
     reaction: m.deleted ? '' : m.reactions?.[mine] || '', call: m.call ? { kind: m.call.kind, status: m.call.status, duration: m.call.duration } : null };

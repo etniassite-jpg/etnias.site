@@ -17,13 +17,14 @@ const MAX_STICKERS_PER_PACK = 60;
 const STICKER_CATEGORIES = [...EMOJI_CATEGORIES, 'Celebridades indígenas', 'Política', 'Atualidades', 'Zé Monge', 'Outros'];
 const RESERVED = new Set(['admin', 'administrador', 'administrator', 'root', 'etnias', 'etnia', 'opy', 'suporte', 'support', 'moderacao', 'moderador', 'api', 'www', 'sistema', 'system', 'ajuda', 'help', 'contato', 'oficial', 'equipe', 'null', 'undefined', 'entrar', 'sair', 'perfil', 'conta', 'configuracoes', 'grupos', 'paginas', 'chat', 'iara', 'etnia', 'staff', 'security', 'seguranca']);
 export const BUILTIN_REACTIONS = [['like', 'Maracá'], ['heart', 'Amei'], ['laugh', 'Haha'], ['wow', 'Surpresa'], ['sad', 'Triste']];
+export const EMOGISMO_VER = '20261207v2';
 export const EMOGISMO_ITEMS = Array.from({ length: 36 }, (_, i) => {
   const num = String(i + 1).padStart(2, '0');
   return {
     id: `etnia_${num}`,
     stickerId: `emogismo_${num}`,
     label: `Etnia ${num}`,
-    assetUrl: `/assets/opy/icons/emogismo/etnia-${num}.png`
+    assetUrl: `/assets/opy/icons/emogismo/etnia-${num}.png?v=${EMOGISMO_VER}`
   };
 });
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
@@ -59,10 +60,17 @@ export function reactionConfig(state) {
       }
       for (const em of EMOGISMO_ITEMS) {
         const existing = state.reactionConfig.find(r => r.id === em.id);
-        if (existing) existing.active = true;
+        if (existing) { existing.active = true; if (!existing.mediaId) existing.assetUrl = em.assetUrl; }
         else state.reactionConfig.push({ id: em.id, label: em.label, builtin: true, active: true, order: state.reactionConfig.length, assetUrl: em.assetUrl });
       }
       state.emogismoMigrated = true;
+    } else {
+      for (const em of EMOGISMO_ITEMS) {
+        const existing = state.reactionConfig.find(r => r.id === em.id);
+        if (existing && existing.builtin && !existing.mediaId && existing.assetUrl !== em.assetUrl) {
+          existing.assetUrl = em.assetUrl;
+        }
+      }
     }
   }
   return state.reactionConfig;

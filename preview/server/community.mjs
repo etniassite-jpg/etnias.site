@@ -92,6 +92,15 @@ import {
   coletaMaracaItems,
   searchColeta
 } from './coleta.mjs';
+import {
+  guardiaoActions,
+  guardiaoUploadActions,
+  guardiaoAction,
+  guardiaoPrepareUpload,
+  guardiaoView,
+  guardiaoMedia,
+  guardiaoMaracaItems
+} from './guardiao.mjs';
 import { blogActions, blogUploadActions, blogAction, blogsPrepareUpload, blogsHomeView, blogDetailView, articleDetailView, myBlogView, blogMedia, authorBlogForProfile, searchBlogs } from './blogs.mjs';
 import { isPagePublic } from './opy-pages-admin.mjs';
 import { orgPublicView } from './organization.mjs';
@@ -537,6 +546,7 @@ function notificationItems(state, me, ctx) {
   for (const en of eventsMaracaItems(state, me)) items.push(en);
   for (const jn of jobsMaracaItems(state, me)) items.push(jn);
   for (const coln of coletaMaracaItems(state, me)) items.push(coln);
+  for (const gn of guardiaoMaracaItems(state, me.id)) items.push(gn);
   for (const payn of paymentsMaracaItems(state, me)) items.push(payn);
   for (const shn of shippingMaracaItems(state, me)) items.push(shn);
   for (const cn of state.communityNotices || []) {
@@ -937,6 +947,7 @@ export default async function handler(req, res) {
         if (view === 'coletas') return res.end(JSON.stringify(coletaHomeView(state, me, path.searchParams)));
         if (view === 'coleta') return res.end(JSON.stringify(coletaDetailView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'coleta_portal') return res.end(JSON.stringify(coletaPortalView(state, me)));
+        if (view === 'guardiao') return res.end(JSON.stringify(guardiaoView(state, account)));
         if (view === 'pages') return res.end(JSON.stringify(pagesList(state, me, path.searchParams)));
         if (view === 'page') return res.end(JSON.stringify(pageView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'blogs') return res.end(JSON.stringify(blogsHomeView(state, me, path.searchParams)));
@@ -996,7 +1007,7 @@ export default async function handler(req, res) {
           res.setHeader('Cache-Control', 'no-store');
           if (!jobDoc && !coletaDoc) transact(s => { marketDocMedia(s, (s.accounts || []).find(a => a.id === account?.id), id); }).catch(() => {});
         }
-        const named = docMedia || ((extrasMedia(state, id)) || soundMedia(state, id) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc));
+        const named = docMedia || ((extrasMedia(state, id)) || soundMedia(state, id) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || guardiaoMedia(state, account, id) || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         // Nunca disponibiliza vídeo parcialmente processado (Seção 11): responde 202 enquanto o worker otimiza.
         const proc = await mediaProcessingState(localDataDir(), id);
@@ -1382,7 +1393,7 @@ export default async function handler(req, res) {
       }
       return res.end(JSON.stringify({ ok: true, ...result }));
     }
-    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
+    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
       if (!['public', 'friends', 'private'].includes(body.audience)) fail(400, 'Escolha quem pode ver a publicação.');
@@ -1431,6 +1442,7 @@ export default async function handler(req, res) {
     if (eventUploadActions.includes(body.action)) upload = await eventsPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (jobUploadActions.includes(body.action)) upload = await jobsPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (coletaUploadActions.includes(body.action)) upload = await coletaPrepareUpload(body, signedIn, { mediaInput, saveMedia });
+    if (guardiaoUploadActions.includes(body.action)) upload = await guardiaoPrepareUpload(body, { mediaInput, saveMedia });
     if (extrasUploadActions.includes(body.action)) upload = await extrasPrepareUpload(body, signedIn, { mediaInput, saveMedia });
     if (soundUploadActions.includes(body.action) && body.media) upload = await soundsPrepareUpload(body, { mediaInput, saveMedia });
     if (body.action === 'comment' && body.media) {
@@ -1542,7 +1554,7 @@ export default async function handler(req, res) {
     const rotateActions = ['contact_update'];
     const rotatedSession = rotateActions.includes(body.action) ? await createSession(signedIn.id, secret) : null;
     if (rotatedSession) stampSession(rotatedSession.session, req.headers['user-agent']);
-    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, gcallResult = null, chatResult = null, etniaRt = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, blogResult = null, communityResult = null, conexaoResult = null, paymentResult = null, planResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
+    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, gcallResult = null, chatResult = null, etniaRt = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, guardiaoResult = null, blogResult = null, communityResult = null, conexaoResult = null, paymentResult = null, planResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
     const idOf = key => /^id:/.test(key || '') ? key.slice(3) : null;
     const { data } = await transact(state => {
       removedIds = [];
@@ -1564,6 +1576,7 @@ export default async function handler(req, res) {
       if (eventActions.includes(body.action)) { eventResult = eventAction(state, currentAccount, body, upload); if (eventResult?.removedIds) removedIds.push(...eventResult.removedIds); return; }
       if (jobActions.includes(body.action)) { jobResult = jobAction(state, currentAccount, body, upload); if (jobResult?.removedIds) removedIds.push(...jobResult.removedIds); return; }
       if (coletaActions.includes(body.action)) { coletaResult = coletaAction(state, currentAccount, body, upload); if (coletaResult?.removedIds) removedIds.push(...coletaResult.removedIds); return; }
+      if (guardiaoActions.includes(body.action)) { guardiaoResult = guardiaoAction(state, currentAccount, body, upload); if (guardiaoResult?.removedIds) removedIds.push(...guardiaoResult.removedIds); return; }
       if (blogActions.includes(body.action)) { blogResult = blogAction(state, currentAccount, body, upload); if (blogResult?.removedIds) removedIds.push(...blogResult.removedIds); return; }
       if (conexaoActions.includes(body.action)) { conexaoResult = conexaoAction(state, currentAccount, body, upload); if (conexaoResult?.removedIds) removedIds.push(...conexaoResult.removedIds); activeMe = member(currentAccount); return; }
       if (extrasActions.includes(body.action)) { const r = extrasAction(state, currentAccount, body, upload); if (r.removedIds) removedIds.push(...r.removedIds); activeMe = member(currentAccount); return; }
@@ -2066,6 +2079,7 @@ export default async function handler(req, res) {
     if (eventResult && eventActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...eventResult }));
     if (jobResult && jobActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...jobResult }));
     if (coletaResult && coletaActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...coletaResult }));
+    if (guardiaoResult && guardiaoActions.includes(body.action)) return res.end(JSON.stringify({ ok: true, ...guardiaoResult }));
     if (blogResult && blogActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...blogResult }));
     const CONEXAO_FAST_ACTIONS = new Set([
       'conexao_like',
@@ -2088,7 +2102,13 @@ export default async function handler(req, res) {
     if (i18nActions.includes(body.action) && body.action !== 'set_locale') return res.end(JSON.stringify(i18nView(data, data.accounts.find(a => a.id === activeMe.id))));
     if (paymentResult && paymentUserActions.includes(body.action)) return res.end(JSON.stringify({ ok: true, ...paymentResult, myPayments: userFinancialHistory({ baseDir: localDataDir(), userId: activeMe.id }) }));
     // A senha provisória só existe nesta resposta: não fica no estado nem no registro.
-    if (adminActions.includes(body.action)) return res.end(JSON.stringify({ ...adminView(data, data.accounts.find(a => a.id === activeMe.id), new URL(req.url, 'http://local').searchParams), ...(adminResult?.temporaryPassword ? { temporaryPassword: adminResult.temporaryPassword } : {}), ...(adminResult?.backup ? { backup: adminResult.backup } : {}) }));
+    if (adminActions.includes(body.action)) {
+      const reqParams = new URL(req.url, 'http://local').searchParams;
+      if (reqParams.get('view') === 'guardiao' && adminResult?.guardiao) {
+        return res.end(JSON.stringify({ ok: true, ...adminResult }));
+      }
+      return res.end(JSON.stringify({ ...adminView(data, data.accounts.find(a => a.id === activeMe.id), reqParams), ...(adminResult?.temporaryPassword ? { temporaryPassword: adminResult.temporaryPassword } : {}), ...(adminResult?.backup ? { backup: adminResult.backup } : {}) }));
+    }
     if (marketActions.includes(body.action)) return res.end(JSON.stringify(areaView(data, activeMe, new URLSearchParams({ type: 'mercado', id: marketResult.id }))));
     if (saberesActions.includes(body.action)) return res.end(JSON.stringify(saberesView(data, activeMe, new URLSearchParams({ id: saberResult.id }))));
     if (callActions.includes(body.action)) return res.end(JSON.stringify(callsView(data, activeMe, new URLSearchParams({ id: callResult?.callId || '' }))));

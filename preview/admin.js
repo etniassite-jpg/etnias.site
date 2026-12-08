@@ -9,7 +9,7 @@ const fmtDay = t => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2
 const rel = t => { if (!t) return 'sem atividade'; const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`; };
 let data = null, tab = location.hash.replace('#', '') || 'visao', query = '', busy = false;
 let dashRange = '7d', dashMetric = 'members', drawerOpen = false, pendingCat = 'todas';
-const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['pagamentos', 'Etnias Pagamentos'], ['entregas', 'Etnias Entregas'], ['organizacao', 'Organização Etnias'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['coleta', 'OPY Coleta'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['sons', 'Sons e Áudios'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
+const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['pagamentos', 'Etnias Pagamentos'], ['entregas', 'Etnias Entregas'], ['organizacao', 'Organização Etnias'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['coleta', 'OPY Coleta'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['guardiao', 'Guardião da Floresta'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['sons', 'Sons e Áudios'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
 const tabMeta = {
   visao: { icon: '📊', label: 'Visão geral' },
   pendencias: { icon: '🔔', label: 'Central de pendências' },
@@ -24,6 +24,7 @@ const tabMeta = {
   coleta: { icon: '🤝', label: 'OPY Coleta' },
   mercado: { icon: '🛍️', label: 'Mercado' },
   momentos: { icon: '🎬', label: 'MOMENTOS' },
+  guardiao: { icon: '🛡️', label: 'Guardião da Floresta' },
   decisoes: { icon: '⚖️', label: 'Decisões' },
   alertas: { icon: '🚨', label: 'Alertas' },
   pessoas: { icon: '👥', label: 'Pessoas' },
@@ -38,7 +39,7 @@ const tabMeta = {
 };
 const navGroups = [
   { id: 'principal', title: 'Principal', items: ['visao', 'pendencias', 'pagamentos', 'entregas', 'organizacao'] },
-  { id: 'ecossistema', title: 'Ecossistema Opy', items: ['opy-paginas', 'opy-blogs', 'comunidades', 'eventos', 'empregos', 'coleta', 'mercado', 'momentos'] },
+  { id: 'ecossistema', title: 'Ecossistema Opy', items: ['opy-paginas', 'opy-blogs', 'comunidades', 'eventos', 'empregos', 'coleta', 'mercado', 'momentos', 'guardiao'] },
   { id: 'moderacao', title: 'Moderação & Pessoas', items: ['decisoes', 'alertas', 'pessoas', 'conteudo', 'comunicados', 'registro'] },
   { id: 'sistema', title: 'Identidade & Sistema', items: ['midia', 'sons', 'branding', 'traducoes', 'desenvolvimento'] }
 ];
@@ -367,7 +368,8 @@ const views = {
       ['OPY Comunidades', ps.communities || 0, 'comunidades', (ps.communities || 0) > 0 ? 'is-warn' : 'is-ok'],
       ['MOMENTOS (denúncias)', ps.momentos || 0, 'momentos', (ps.momentos || 0) > 0 ? 'is-warn' : 'is-ok'],
       ['Mercado (lojas/comissões)', ps.market || 0, 'mercado', (ps.market || 0) > 0 ? 'is-warn' : 'is-ok'],
-      ['Decisões (selos/planos)', (ps.verifications || 0) + (ps.plans || 0) + (ps.boosts || 0), 'decisoes', ((ps.verifications || 0) + (ps.plans || 0) + (ps.boosts || 0)) > 0 ? 'is-warn' : 'is-ok']
+      ['Decisões (selos/planos)', (ps.verifications || 0) + (ps.plans || 0) + (ps.boosts || 0), 'decisoes', ((ps.verifications || 0) + (ps.plans || 0) + (ps.boosts || 0)) > 0 ? 'is-warn' : 'is-ok'],
+      ['Guardião da Floresta', ps.guardiao || 0, 'guardiao', (ps.guardiao || 0) > 0 ? 'is-warn' : 'is-ok']
     ];
     const pList = el('ul', undefined, 'adm-pending-list');
     queueRows.forEach(([qLbl, qNum, qTab, qCls]) => {
@@ -429,6 +431,7 @@ const views = {
 
     const items = [
       { cat: 'seguranca', title: 'Alertas e denúncias abertas', desc: 'Denúncias de publicações, usuários ou bloqueios múltiplos.', count: ps.alerts || 0, tab: 'alertas', cta: 'Abrir Alertas' },
+      { cat: 'seguranca', title: 'Guardião da Floresta', desc: 'Denúncias territoriais aguardando moderação e publicação no mapa vivo.', count: ps.guardiao || 0, tab: 'guardiao', cta: 'Abrir Guardião' },
       { cat: 'seguranca', title: 'Selos de verificação e pedidos', desc: 'Solicitações de verificação de identidade e contas especiais.', count: ps.verifications || 0, tab: 'decisoes', cta: 'Abrir Decisões' },
       { cat: 'conteudo', title: 'OPY Páginas pendentes', desc: 'Novas páginas e denúncias aguardando análise editorial.', count: ps.pages || 0, tab: 'opy-paginas', cta: 'Abrir OPY Páginas' },
       { cat: 'conteudo', title: 'OPY Blogs & Artigos', desc: 'Blogs, artigos e revisões pendentes de publicação.', count: ps.blogs || 0, tab: 'opy-blogs', cta: 'Abrir OPY Blogs' },
@@ -1101,6 +1104,10 @@ views.entregas = function () {
   if (typeof window.OpyAdminShippingView !== 'function') return el('p', 'Carregando Etnias Entregas…', 'adm-muted');
   return window.OpyAdminShippingView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
 };
+views.guardiao = function () {
+  if (typeof window.OpyAdminGuardiaoView !== 'function') return el('p', 'Carregando Guardião da Floresta…', 'adm-muted');
+  return window.OpyAdminGuardiaoView({ data, el, btn, pill, table, fmtDate, ask, act, toast, render });
+};
 function go(next) { tab = next; drawerOpen = false; history.replaceState(null, '', '#' + next); render(); root.querySelector('.adm-main')?.focus(); }
 function render() {
   if (!data) return;
@@ -1125,11 +1132,12 @@ function render() {
     : id === 'momentos' ? (data.momentosAdmin?.overview?.reportedMoments || 0)
     : id === 'pagamentos' ? (data.pendingSummary?.payments || 0)
     : id === 'entregas' ? (data.pendingSummary?.shipping || 0)
+    : id === 'guardiao' ? (data.pendingSummary?.guardiao || 0)
     : id === 'mercado' ? mkPending : 0;
   const visibleIds = new Set(
     (translatorOnly ? tabs.filter(x => x[0] === 'traducoes')
       : marketOnly ? tabs.filter(x => x[0] === 'mercado')
-      : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding) && (x[0] !== 'mercado' || data.marketAdmin) && (x[0] !== 'momentos' || data.momentosAdmin) && (x[0] !== 'eventos' || data.eventsAdmin) && (x[0] !== 'empregos' || data.jobsAdmin) && (x[0] !== 'coleta' || data.coletaAdmin) && (x[0] !== 'organizacao' || data.organization) && (x[0] !== 'sons' || data.soundsAdmin) && (x[0] !== 'pagamentos' || data.paymentsAdmin) && (x[0] !== 'entregas' || data.shippingAdmin))
+      : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding) && (x[0] !== 'mercado' || data.marketAdmin) && (x[0] !== 'momentos' || data.momentosAdmin) && (x[0] !== 'eventos' || data.eventsAdmin) && (x[0] !== 'empregos' || data.jobsAdmin) && (x[0] !== 'coleta' || data.coletaAdmin) && (x[0] !== 'organizacao' || data.organization) && (x[0] !== 'sons' || data.soundsAdmin) && (x[0] !== 'pagamentos' || data.paymentsAdmin) && (x[0] !== 'entregas' || data.shippingAdmin) && (x[0] !== 'guardiao' || data.guardiaoAdmin))
     ).map(x => x[0])
   );
 
@@ -1211,5 +1219,5 @@ function render() {
 const tabFromHash = () => { const next = location.hash.replace('#', '') || 'visao'; if (translatorOnly) return 'traducoes'; if (data?.level === 'marketing_manager' && !data?.perms?.pages_view && !data?.perms?.team_view) return 'mercado'; if (next === 'desenvolvimento' && !data?.development) return 'visao'; if (next === 'branding' && !data?.branding) return 'visao'; return views[next] ? next : 'visao'; };
 window.addEventListener('hashchange', () => { tab = tabFromHash(); render(); });
 // Não recarrega enquanto alguém digita (comunicado, busca, tradução, personalização, OPY Páginas, OPY Blogs, Comunidades, Mercado, MOMENTOS): o redesenho apagaria o texto.
-load(); setInterval(() => { if (!document.hidden && !document.querySelector('.adm-dialog[open]') && tab !== 'pessoas' && tab !== 'traducoes' && tab !== 'comunicados' && tab !== 'branding' && tab !== 'opy-paginas' && tab !== 'opy-blogs' && tab !== 'comunidades' && tab !== 'mercado' && tab !== 'momentos' && tab !== 'pagamentos' && tab !== 'entregas' && !root.contains(document.activeElement)) load(); }, 60000);
+load(); setInterval(() => { if (!document.hidden && !document.querySelector('.adm-dialog[open]') && tab !== 'pessoas' && tab !== 'traducoes' && tab !== 'comunicados' && tab !== 'branding' && tab !== 'opy-paginas' && tab !== 'opy-blogs' && tab !== 'comunidades' && tab !== 'mercado' && tab !== 'momentos' && tab !== 'pagamentos' && tab !== 'entregas' && tab !== 'guardiao' && !root.contains(document.activeElement)) load(); }, 60000);
 })();

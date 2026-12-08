@@ -803,7 +803,7 @@ function renderStoreTab(pg, mountEl, hooks = {}) {
     const dHead = make('div', undefined, 'pf-card-head');
     dHead.append(make('h3', 'Encerrar ou excluir loja'));
     const delStoreBtn = button('Excluir loja', () => openDeleteStoreDialog(pg, onReload), dHead);
-    delStoreBtn.className = 'preview-secondary mk-btn-danger';
+    delStoreBtn.className = 'mk-btn-danger';
     dangerCard.append(
       dHead,
       make('p', 'Remove os produtos desta loja do Mercado, desconecta o Melhor Envio vinculado e encerra o espaço comercial. Pedidos e registros financeiros já concluídos são preservados. Se houver pedidos em andamento, conclua ou cancele antes de excluir.', 'set-desc')

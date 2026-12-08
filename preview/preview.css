@@ -5103,8 +5103,17 @@ html:not([data-theme="dark"]) .gf-shell .preview-secondary:hover{background:rgba
   .gf-layer-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:4px;padding-bottom:2px}
   .gf-layer-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}
   .gf-layer-actions .gf-fire-btn,.gf-layer-actions .preview-secondary{width:100%;height:34px!important;min-height:34px!important;padding:0 10px;font-size:12px}
+  .gf-layer-actions .gf-full-btn{grid-column:1 / -1}
   .gf-chip,.gf-layer-btn{min-height:28px;height:28px;padding:0 9px;font-size:11.5px;border-radius:6px}
 }
+/* Modo Tela Inteira (computador e celular) */
+html.gm-full-lock,html.gm-full-lock body{overflow:hidden!important}
+.gf-map-grid.is-gm-full,.gf-map-stage.is-gm-full,.opy-geomap-wrap.is-gm-full{position:fixed!important;inset:0!important;z-index:2500!important;width:100vw!important;height:100dvh!important;max-width:none!important;margin:0!important;padding:0!important;background:#030812!important;display:grid!important;grid-template-columns:minmax(0,1fr)!important;border-radius:0!important;border:0!important}
+.gf-map-grid.is-gm-full>.gf-map-aside{display:none!important}
+.gf-map-grid.is-gm-full>.gf-map-stage{width:100%!important;height:100dvh!important;min-height:0!important;border-radius:0!important;border:0!important;box-shadow:none!important}
+.is-gm-full .opy-gm-topbar{padding-top:max(7px,env(safe-area-inset-top,0px));padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
+.is-gm-full .opy-gm-foot{bottom:max(12px,env(safe-area-inset-bottom,0px))}
+.opy-gm-ctrl[aria-pressed=true]{background:#00843D;color:#fff;border-color:#00843D}
 @media(max-width:680px){
   .gf-map-stage{height:min(76vh,590px);min-height:460px;border-radius:12px}
   .opy-gm-topbar{padding:6px 8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:5px}

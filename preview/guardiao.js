@@ -200,9 +200,11 @@ function renderMapaTab(host) {
     mkLayer(`Vegetação (${(data.vegetacao || []).length})`, showVeg, () => { showVeg = !showVeg; })
   );
   const actionsBar = el('div', undefined, 'gf-layer-actions');
+  const fullBtn = btn('⛶ Tela inteira', () => mapApi?.toggleFullscreen?.(), 'preview-secondary gf-full-btn');
   actionsBar.append(
     btn('🔥 Denunciar incêndio', () => openQuickFire(), 'gf-fire-btn'),
-    btn('+ Outra denúncia', () => go('denunciar'), 'preview-secondary')
+    btn('+ Outra denúncia', () => go('denunciar'), 'preview-secondary'),
+    fullBtn
   );
   layersRow.append(layersBar, actionsBar);
 
@@ -228,6 +230,7 @@ function renderMapaTab(host) {
   };
 
   const openQuickFire = () => {
+    if (mapApi?.isFullscreen?.()) mapApi.setFullscreen(false);
     quickFireOpen = true;
     qfTipo = 'queimada';
     qfSeverity = 'Incêndio ativo';
@@ -252,6 +255,8 @@ function renderMapaTab(host) {
   if (window.OpyGeoMap) {
     mapApi = window.OpyGeoMap.create(mapCard, {
       mode: 'view',
+      fullscreenTarget: grid,
+      onFullscreenChange: on => { fullBtn.textContent = on ? '✕ Sair da tela inteira' : '⛶ Tela inteira'; },
       onSelectDenuncia: d => { selectedDenunciaId = d.id; if (!quickFireOpen) paintAside(); },
       onQuickFire: () => openQuickFire()
     });

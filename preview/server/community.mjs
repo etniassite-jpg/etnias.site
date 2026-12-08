@@ -594,7 +594,8 @@ function searchView(state, me, params) {
   const counts = socialCounts(state, me);
   const q = plain(params.get('q')).slice(0, 80);
   const exclude = params.get('excludeCommunity') ? new Set((state.communities || []).find(c => c.id === params.get('excludeCommunity'))?.members || []) : null;
-  const people = q || exclude ? (state.accounts || []).filter(a => !isSuspended(a) && !isInactive(state, a.id) && !isBlockedPair(state, ctx.myKey, `id:${a.id}`) && accountMatches(a, q) && !(exclude && exclude.has(`id:${a.id}`)))
+  const allowEmpty = params.get('mentions') === '1';
+  const people = q || exclude || allowEmpty ? (state.accounts || []).filter(a => !isSuspended(a) && !isInactive(state, a.id) && !isBlockedPair(state, ctx.myKey, `id:${a.id}`) && (!q || accountMatches(a, q)) && !(exclude && exclude.has(`id:${a.id}`)))
     .sort((a, b) => (counts.followers.get(`id:${b.id}`) || 0) - (counts.followers.get(`id:${a.id}`) || 0)).slice(0, 20).map(a => personFor(state, me, ctx, `id:${a.id}`, counts)).filter(Boolean) : [];
   const posts = q ? postsPage(state, me, new URLSearchParams({ q, limit: '30' }), ctx) : { posts: [], hasMore: false };
   const blogHits = q ? searchBlogs(state, me.id, q) : { blogs: [], articles: [] };

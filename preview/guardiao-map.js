@@ -960,6 +960,39 @@ function create(container, opts = {}) {
   }
 
   // Controles grandes (44×44 px para toque confortável com as pontas dos dedos!)
+  let fsBtn = null;
+  const fsTarget = opts.fullscreenTarget || container;
+  let fsOn = false;
+  const isFs = () => fsOn;
+  const paintFsBtn = () => {
+    if (!fsBtn) return;
+    fsBtn.textContent = fsOn ? '✕' : '⛶';
+    const t = fsOn ? 'Sair da tela inteira' : 'Tela inteira';
+    fsBtn.title = t; fsBtn.setAttribute('aria-label', t);
+    fsBtn.setAttribute('aria-pressed', String(fsOn));
+  };
+  function setFullscreen(on) {
+    if (on === fsOn) return;
+    fsOn = on;
+    fsTarget.classList.toggle('is-gm-full', on);
+    document.documentElement.classList.toggle('gm-full-lock', on);
+    paintFsBtn();
+    opts.onFullscreenChange?.(on);
+    if (on) {
+      // Tela inteira nativa quando o aparelho permite (Android/computador); no iPhone fica a tela inteira por CSS
+      if (fsTarget.requestFullscreen && !document.fullscreenElement) fsTarget.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    } else if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+    requestAnimationFrame(() => { lastOsmSig = ''; redrawAll(false); });
+  }
+  function toggleFullscreen() { setFullscreen(!fsOn); }
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && fsOn) setFullscreen(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && fsOn && !document.fullscreenElement) setFullscreen(false);
+  });
   const controls = el('div', undefined, 'opy-gm-controls');
   const mkCtrl = (txt, title, fn) => {
     const b = el('button', txt, 'opy-gm-ctrl');
@@ -974,10 +1007,8 @@ function create(container, opts = {}) {
     mkCtrl('📍', 'Minha localização (GPS)', () => locateUser())
   );
   if (baseMode === 'view') {
-    controls.append(mkCtrl('⛶', 'Tela cheia', () => {
-      if (document.fullscreenElement === container) document.exitFullscreen?.();
-      else container.requestFullscreen?.().catch(() => {});
-    }));
+    fsBtn = mkCtrl('⛶', 'Tela inteira', () => toggleFullscreen());
+    controls.append(fsBtn);
   }
 
   const footBar = el('div', undefined, 'opy-gm-foot');
@@ -1920,7 +1951,7 @@ function create(container, opts = {}) {
     },
     undoPolygonPoint() { polygonPts = polygonPts.slice(0, -1); drawAuthorLayer(); opts.onPolygonChange?.(polygonPts.slice()); },
     clearPolygon() { polygonPts = []; drawAuthorLayer(); opts.onPolygonChange?.([]); },
-    flyTo, fitCoords, resetView, locateUser
+    flyTo, fitCoords, resetView, locateUser, toggleFullscreen, setFullscreen, isFullscreen: isFs
   };
 }
 

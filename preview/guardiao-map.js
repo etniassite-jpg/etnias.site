@@ -895,31 +895,24 @@ function create(container, opts = {}) {
         const si = (sy * sw + sx) << 2;
         const r = src[si], g = src[si + 1], b = src[si + 2];
 
-        // Hash espacial determinístico + matriz Bayer 4x4 -> pontilhado orgânico estilo gravura!
-        let h = Math.imul(px + 17, 374761393) + Math.imul(py + 31, 668265263);
-        h = Math.imul(h ^ (h >>> 13), 1274126177);
-        const noise = ((h ^ (h >>> 16)) & 255) * 0.0039215686;
-        const bayer = BAYER4[by | (px & 3)] * 0.0625;
-        const thr = noise * 0.64 + bayer * 0.36;
-
-        const rim = Math.pow(1 - z, 2.35);
+        const rim = Math.pow(1 - z, 2.4);
+        const shade = 0.54 + 0.46 * z;
         const isOcean = (b > r * 1.16 && b > g * 1.06 && r < 72 && g < 118);
 
         if (isOcean) {
-          // Oceano escuro pontilhado adensando em direção à borda atmosférica do planeta (efeito Fresnel!)
-          const polarRing = (Math.abs(lat) > 74 && (Math.abs(Math.round(lat)) % 3 === 0)) ? 0.32 : 0;
-          const p = 0.055 + rim * 0.56 + polarRing;
-          dst[rowOff + px] = p > thr ? COL_RIM : COL_BG;
+          // Oceano escuro liso e limpo com leve brilho atmosférico na borda da esfera (sem pontinhos!)
+          const or = Math.min(255, (8 * shade + rim * 26) | 0);
+          const og = Math.min(255, (26 * shade + rim * 50) | 0);
+          const ob = Math.min(255, (46 * shade + rim * 68) | 0);
+          dst[rowOff + px] = (255 << 24) | (ob << 16) | (og << 8) | or;
         } else {
-          // Continentes fora do Brasil em pontilhado prateado (modo "aguardando atualizações")
-          const lum = (r * 0.299 + g * 0.587 + b * 0.114) * 0.0039215686;
-          const p = 0.44 + lum * 0.44 + rim * 0.18 - (1 - z) * 0.10;
-          if (p > thr) {
-            const icyVein = (b > r * 0.94 && g > 84 && lum < 0.55);
-            dst[rowOff + px] = icyVein ? COL_RIVER : COL_DOT;
-          } else {
-            dst[rowOff + px] = COL_BG;
-          }
+          // Continentes fora do Brasil lisos e suavemente apagados (cinza-azulado discreto com relevo natural)
+          const lum = r * 0.299 + g * 0.587 + b * 0.114;
+          const base = (38 + lum * 0.30) * shade;
+          const lr = Math.min(255, (base * 0.88 + r * 0.08) | 0);
+          const lg = Math.min(255, (base * 0.96 + g * 0.10) | 0);
+          const lb = Math.min(255, (base * 1.06 + b * 0.11 + rim * 22) | 0);
+          dst[rowOff + px] = (255 << 24) | (lb << 16) | (lg << 8) | lr;
         }
       }
     }
@@ -1307,17 +1300,10 @@ function create(container, opts = {}) {
       const showBrazil = brVis > 0.08;
       worldWaitPill.hidden = brVis > 0.35;
 
-      // 1. Espaço cósmico escuro + estrelas + halo atmosférico + globo pontilhado 3D do resto do mundo!
+      // 1. Espaço escuro limpo (sem pontinhos espalhados) + halo atmosférico + globo 3D suave do resto do mundo
       gBg.append(svgEl('rect', { x: 0, y: 0, width: MAP_W, height: MAP_H, fill: `url(#${uid}-space)` }));
-      for (const s of STARS) {
-        gBg.append(svgEl('circle', {
-          cx: s.x.toFixed(1), cy: s.y.toFixed(1), r: s.r.toFixed(2),
-          fill: '#e0f2fe', 'fill-opacity': s.twinkle ? '0.85' : '0.45',
-          class: s.twinkle ? 'gm-star-twinkle' : ''
-        }));
-      }
       gBg.append(svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: (globe.r * 1.13).toFixed(1), fill: `url(#${uid}-atmo)` }));
-      gBg.append(svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: '#040609' }));
+      gBg.append(svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: '#061524' }));
       gRelief.append(worldDitherImg);
       renderWorldDither(fast);
 

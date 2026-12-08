@@ -931,7 +931,7 @@ export default async function handler(req, res) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         return res.end(JSON.stringify(await getRealtime().health()));
       }
-      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal', 'my_payments', 'my_deliveries', 'seller_deliveries', 'payment', 'payment_methods'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
+      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal', 'guardiao', 'my_payments', 'my_deliveries', 'seller_deliveries', 'payment', 'payment_methods'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
         const view = path.searchParams.get('view');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         if (view === 'username_check') { if (!usernameCheckAllowed(me.id)) fail(429, 'Muitas verificações. Aguarde um minuto.'); const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ ...usernameCheck(state, acc, path.searchParams.get('u')), ...usernameInfo(acc, state) })); }

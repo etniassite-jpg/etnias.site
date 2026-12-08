@@ -692,7 +692,7 @@ function create(container, opts = {}) {
     gOsmTiles.replaceChildren(frag);
   }
 
-  // Renderização ultra-leve DIRETA no <canvas> (ZERO toDataURL, ZERO emendas OSM, 60 FPS no celular!)
+  // Renderização ultra-leve DIRETA no <canvas> em tela cheia (preenche 100% do palco em retrato e paisagem, 0 cortes no zoom!)
   const canvasImgCache = new Map();
   function renderGlobeCanvas(fast = false) {
     if (!isPlanet()) {
@@ -700,9 +700,14 @@ function create(container, opts = {}) {
       return;
     }
     bgCanvas.hidden = false;
-    // Fast drag: 125px (~0.8 ms -> 60 FPS); parado em visão orbital: 500px (OSM Brasil nítido e exato!); parado em zoom alto (SVG OSM ativo): 250px
-    const cw = fast ? 125 : (globe.r < GLOBE_OSM_TILE_MIN_R ? 500 : 250);
-    const ch = Math.round(cw * (MAP_H / MAP_W));
+    const rect = stageBox.getBoundingClientRect();
+    const boxW = rect.width > 20 ? rect.width : MAP_W;
+    const boxH = rect.height > 20 ? rect.height : MAP_H;
+    const maxDim = Math.max(boxW, boxH);
+    // Fast drag: 135px (~0.8 ms -> 60 FPS); parado em visão orbital: 500px; parado em zoom alto (SVG OSM ativo): 260px
+    const baseSide = fast ? 135 : (globe.r < GLOBE_OSM_TILE_MIN_R ? 500 : 260);
+    const cw = Math.max(80, Math.round(baseSide * (boxW / maxDim)));
+    const ch = Math.max(80, Math.round(baseSide * (boxH / maxDim)));
     if (bgCanvas.width !== cw || bgCanvas.height !== ch) {
       bgCanvas.width = cw;
       bgCanvas.height = ch;
@@ -710,6 +715,7 @@ function create(container, opts = {}) {
     const ck = `${cw}x${ch}`;
     let imgData = canvasImgCache.get(ck);
     if (!imgData) {
+      if (canvasImgCache.size > 6) canvasImgCache.clear();
       imgData = bgCtx.createImageData(cw, ch);
       canvasImgCache.set(ck, imgData);
     }
@@ -719,15 +725,23 @@ function create(container, opts = {}) {
     const wb = worldBuf;
     // Dentro do contorno exato do Brasil (IBGE): usa mosaico OSM reprojetado pixel a pixel (se OSM ligado) ou Relevo HD
     const brSrc = showOsm ? (osmBaseBuf?.u32 ? osmBaseBuf : reliefBuf) : (showNature ? reliefBuf : null);
-    const scaleX = MAP_W / cw, scaleY = MAP_H / ch;
+    // Mapeamento matemático idêntico ao preserveAspectRatio="xMidYMid meet" do <svg> -> alinhamento 0.00px em qualquer tela!
+    const svgScale = Math.min(boxW / MAP_W, boxH / MAP_H);
+    const offX = (boxW - MAP_W * svgScale) / 2;
+    const offY = (boxH - MAP_H * svgScale) / 2;
+    const stepSvgX = boxW / (cw * svgScale);
+    const stepSvgY = boxH / (ch * svgScale);
+    const startSvgX = (0.5 * (boxW / cw) - offX) / svgScale;
+    const startSvgY = (0.5 * (boxH / ch) - offY) / svgScale;
+
     const phi0 = globe.lat0 * DEG, lam0 = globe.lng0 * DEG;
     const sinPhi0 = Math.sin(phi0), cosPhi0 = Math.cos(phi0);
     const R = globe.r;
 
-    const minPx = Math.max(0, Math.floor((GLOBE_CX - R) / scaleX) - 1);
-    const maxPx = Math.min(cw - 1, Math.ceil((GLOBE_CX + R) / scaleX) + 1);
-    const minPy = Math.max(0, Math.floor((GLOBE_CY - R) / scaleY) - 1);
-    const maxPy = Math.min(ch - 1, Math.ceil((GLOBE_CY + R) / scaleY) + 1);
+    const minPx = Math.max(0, Math.floor((GLOBE_CX - R - startSvgX) / stepSvgX) - 1);
+    const maxPx = Math.min(cw - 1, Math.ceil((GLOBE_CX + R - startSvgX) / stepSvgX) + 1);
+    const minPy = Math.max(0, Math.floor((GLOBE_CY - R - startSvgY) / stepSvgY) - 1);
+    const maxPy = Math.min(ch - 1, Math.ceil((GLOBE_CY + R - startSvgY) / stepSvgY) + 1);
 
     const wW = wb ? wb.w : 0, wH = wb ? wb.h : 0;
     const lutR = wb?.lutR, lutG = wb?.lutG, lutB = wb?.lutB;
@@ -736,12 +750,12 @@ function create(container, opts = {}) {
     const invMySpan = 1 / MY_SPAN;
 
     for (let py = minPy; py <= maxPy; py++) {
-      const svgY = (py + 0.5) * scaleY;
+      const svgY = startSvgY + py * stepSvgY;
       const dy = (GLOBE_CY - svgY) / R;
       const dy2 = dy * dy;
       const rowOff = py * cw;
       for (let px = minPx; px <= maxPx; px++) {
-        const svgX = (px + 0.5) * scaleX;
+        const svgX = startSvgX + px * stepSvgX;
         const dx = (svgX - GLOBE_CX) / R;
         const rho2 = dx * dx + dy2;
         if (rho2 >= 0.999) continue;
@@ -1517,7 +1531,11 @@ function create(container, opts = {}) {
       globe.r = start.r + (target.r - start.r) * ease;
       redrawAll(p < 1);
       if (p < 1) animRaf = requestAnimationFrame(step);
-      else { animRaf = 0; coordOut.textContent = `${globe.lat0.toFixed(2)}°, ${globe.lng0.toFixed(2)}°`; }
+      else {
+        animRaf = 0;
+        const isDefault = Math.abs(globe.lat0 + 14.2) < 0.05 && Math.abs(globe.lng0 + 53.2) < 0.05 && globe.r <= GLOBE_R_BASE + 5;
+        coordOut.textContent = isDefault ? 'Brasil · -14.20°, -53.20°' : `${globe.lat0.toFixed(2)}°, ${globe.lng0.toFixed(2)}°`;
+      }
     };
     animRaf = requestAnimationFrame(step);
   }
@@ -1859,6 +1877,16 @@ function create(container, opts = {}) {
   drawCompass();
   fillJump();
   redrawAll(false);
+  if (typeof ResizeObserver === 'function') {
+    let lastRw = 0, lastRh = 0;
+    const ro = new ResizeObserver(entries => {
+      const r = entries[0]?.contentRect;
+      if (!r || (Math.abs(r.width - lastRw) < 4 && Math.abs(r.height - lastRh) < 4)) return;
+      lastRw = r.width; lastRh = r.height;
+      if (isPlanet()) scheduleRedraw(false);
+    });
+    ro.observe(stageBox);
+  }
 
   return {
     setData(next) {

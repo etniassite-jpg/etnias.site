@@ -4918,7 +4918,7 @@ body[data-preview-route=guardiao] main.content-container.container{max-width:142
 .opy-geomap-wrap[data-map-theme=politico]{background:#a8d2e8}
 .opy-geomap-wrap[data-map-theme=noturno]{background:#06131f}
 .opy-gm-stage-box{position:relative;width:100%;height:100%}
-.opy-gm-canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;display:block}
+.opy-gm-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block}
 .opy-geomap-wrap.is-quick-pick .opy-geomap-svg{cursor:crosshair}
 .opy-geomap-svg{position:relative;z-index:1;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
 .opy-geomap-svg:active{cursor:grabbing}

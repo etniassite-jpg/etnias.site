@@ -4933,7 +4933,7 @@ body[data-preview-route=guardiao] main.content-container.container{max-width:142
 .gf-fire-btn{padding:8px 14px;font-size:13px}
 .gf-fire-submit{width:100%;min-height:42px;font-size:14px}
 .gf-fire-submit:disabled{opacity:.65;cursor:not-allowed}
-.opy-gm-pick-banner{position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:14;padding:7px 14px;border-radius:999px;background:linear-gradient(135deg,rgba(234,88,12,.94),rgba(185,28,28,.94));color:#fff;font-size:12.5px;font-weight:700;white-space:nowrap;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none}
+.opy-gm-pick-banner{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);z-index:14;padding:7px 14px;border-radius:999px;background:linear-gradient(135deg,rgba(234,88,12,.95),rgba(185,28,28,.95));color:#fff;font-size:12.5px;font-weight:700;white-space:nowrap;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 20px rgba(0,0,0,.38);pointer-events:none}
 .gf-quick-fire{display:grid;gap:10px;padding:14px;border-radius:14px;border:1px solid rgba(234,88,12,.38);background:var(--color-surface);box-shadow:0 8px 24px rgba(220,38,38,.09)}
 .gf-qf-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .gf-qf-head h3{margin:0;font-size:16px;color:#c2410c}
@@ -5001,6 +5001,19 @@ body[data-preview-route=guardiao] main.content-container.container{max-width:142
 .gm-terra-txt{font-size:8.6px;font-weight:700;fill:#fff;pointer-events:none}
 .gm-pin-emoji{font-size:11px;pointer-events:none}
 .gm-vertex-txt{font-size:8px;font-weight:800;fill:#fff;pointer-events:none}
+.gm-nat-item{cursor:pointer}
+.gm-nat-item:hover .gm-pin-inner{filter:brightness(1.18) drop-shadow(0 2px 6px rgba(0,0,0,.45))}
+.gm-nat-em{font-size:9px;pointer-events:none}
+.gm-nat-lbl{font-size:8.2px;font-weight:700;pointer-events:none;font-family:Krub,system-ui,sans-serif;paint-order:stroke;stroke-linejoin:round;stroke-width:2.4px}
+.gm-nat-lbl-relevo{fill:#fef08a;stroke:rgba(28,18,6,.88)}
+.gm-nat-lbl-floresta{font-size:9px;font-style:italic;letter-spacing:.03em;fill:#d1fae5;stroke:rgba(4,28,18,.88)}
+.gm-nat-lbl-parque{fill:#bbf7d0;stroke:rgba(5,32,20,.9)}
+.opy-geomap-wrap[data-map-theme=territorial] .gm-nat-lbl-relevo,
+.opy-geomap-wrap[data-map-theme=politico] .gm-nat-lbl-relevo{fill:#713f12;stroke:rgba(255,255,255,.9)}
+.opy-geomap-wrap[data-map-theme=territorial] .gm-nat-lbl-floresta,
+.opy-geomap-wrap[data-map-theme=politico] .gm-nat-lbl-floresta{fill:#14532d;stroke:rgba(255,255,255,.88)}
+.opy-geomap-wrap[data-map-theme=territorial] .gm-nat-lbl-parque,
+.opy-geomap-wrap[data-map-theme=politico] .gm-nat-lbl-parque{fill:#166534;stroke:rgba(255,255,255,.9)}
 
 .opy-gm-topbar{position:absolute;top:12px;left:12px;z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:calc(100% - 64px)}
 .opy-gm-sel,.opy-gm-chip,.opy-gm-search{padding:7px 11px;border-radius:11px;border:1px solid rgba(255,255,255,.45);background:rgba(255,255,255,.88);color:#14231a;font:600 12.5px/1.2 Krub,system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 14px rgba(0,0,0,.16);transition:background .15s,box-shadow .15s}

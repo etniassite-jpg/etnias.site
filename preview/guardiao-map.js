@@ -1,6 +1,6 @@
-/* OpyGeoMap v4 — Motor de Mapa Territorial Próprio do Etnias.site
-   Planeta Brasil 3D com textura HD real de florestas e relevos recortada sobre a esfera + Zoom profundo até 100× (escala 200 m)
-   + Serras, Chapadas, Picos, Florestas, Parques Nacionais, 26 Rios e 42 Pólos Regionais. 100% nativo e local. */
+/* OpyGeoMap v5 — Motor de Mapa Territorial Ultra-Leve do Etnias.site
+   Otimizado para 60 FPS no celular/app (toque com as pontas dos dedos + pinça real centrada nos dedos)
+   <canvas> direto para o globo 3D (zero toDataURL), rAF throttling, zero filtros pesados, OSM Brasil em cache local. */
 (() => {
 'use strict';
 
@@ -9,7 +9,6 @@ const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
 const RELIEF_URL = '/assets/guardiao-relief.webp?v=20261208v4';
 const WORLD_URL = '/assets/guardiao-world.webp?v=20261208v7';
-const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 const svgEl = (tag, attrs = {}) => {
   const e = document.createElementNS(NS, tag);
@@ -23,7 +22,6 @@ const el = (tag, text, cls) => {
   return e;
 };
 
-// Projeção Web Mercator exata sincronizada com window.OPY_BR_GEO e guardiao-relief.webp
 const GEO = window.OPY_BR_GEO || null;
 const MIN_LNG = GEO?.bounds?.lngMin ?? -74.5;
 const MAX_LNG = GEO?.bounds?.lngMax ?? -32.0;
@@ -69,7 +67,125 @@ function decodeGeoPathToLatLng(d) {
   return rings;
 }
 
-// Carregador único compartilhado do mapa-múndi local para o efeito pontilhado (dither) 3D fora do Brasil
+// Pré-constrói a máscara oficial do Brasil (IBGE 27 UFs) em Web Mercator (500×506 -> 0.00px de vazamento de oceano!)
+const MASK_W = 500, MASK_H = Math.round(500 * (MAP_H / MAP_W));
+let brMask = null;
+function ensureBrMask() {
+  if (brMask) return brMask;
+  try {
+    const c = document.createElement('canvas');
+    c.width = MASK_W; c.height = MASK_H;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.scale(MASK_W / MAP_W, MASK_H / MAP_H);
+    ctx.fillStyle = '#ffffff';
+    for (const st of GEO?.states || []) {
+      if (st.d) ctx.fill(new Path2D(st.d));
+    }
+    const d = ctx.getImageData(0, 0, MASK_W, MASK_H).data;
+    brMask = new Uint8Array(MASK_W * MASK_H);
+    for (let i = 3, p = 0; p < brMask.length; i += 4, p++) {
+      if (d[i] > 128) brMask[p] = 1;
+    }
+  } catch {
+    brMask = new Uint8Array(MASK_W * MASK_H);
+  }
+  return brMask;
+}
+
+function tileTouchesBrazil(latN, latS, lngW, lngE) {
+  if (latN < LAT_MIN - 0.1 || latS > LAT_MAX + 0.1 || lngE < MIN_LNG - 0.1 || lngW > MAX_LNG + 0.1) return false;
+  const mask = ensureBrMask();
+  const x0 = Math.max(0, Math.floor(((lngW - MIN_LNG) / LNG_SPAN) * MASK_W) - 2);
+  const x1 = Math.min(MASK_W - 1, Math.ceil(((lngE - MIN_LNG) / LNG_SPAN) * MASK_W) + 2);
+  const y0 = Math.max(0, Math.floor(((MAX_MY - mercY(latN)) / MY_SPAN) * MASK_H) - 2);
+  const y1 = Math.min(MASK_H - 1, Math.ceil(((MAX_MY - mercY(latS)) / MY_SPAN) * MASK_H) + 2);
+  if (x1 < x0 || y1 < y0) return false;
+  const stepX = Math.max(1, ((x1 - x0) / 14) | 0);
+  const stepY = Math.max(1, ((y1 - y0) / 14) | 0);
+  for (let y = y0; y <= y1; y += stepY) {
+    const row = y * MASK_W;
+    for (let x = x0; x <= x1; x += stepX) {
+      if (mask[row + x]) return true;
+    }
+  }
+  const cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1;
+  return !!mask[cy * MASK_W + cx];
+}
+
+// Pré-monta mosaico Web Mercator OSM z=5 só do Brasil (reprojetado pixel a pixel no globo 3D -> ZERO emendas, ZERO distorção!)
+let osmOverviewState = null;
+const osmOverviewListeners = new Set();
+function subscribeOsmOverview(fn) {
+  osmOverviewListeners.add(fn);
+  if (osmOverviewState?.u32) fn(osmOverviewState);
+  if (osmOverviewState) return () => osmOverviewListeners.delete(fn);
+
+  const OW = 750, OH = Math.round(750 * (MAP_H / MAP_W));
+  const c = document.createElement('canvas');
+  c.width = OW; c.height = OH;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#e7eedd';
+  ctx.fillRect(0, 0, OW, OH);
+  osmOverviewState = { w: OW, h: OH, u32: null, loaded: 0 };
+
+  let notifyRaf = 0;
+  const emit = () => {
+    if (notifyRaf) return;
+    notifyRaf = requestAnimationFrame(() => {
+      notifyRaf = 0;
+      try {
+        osmOverviewState.u32 = new Uint32Array(ctx.getImageData(0, 0, OW, OH).data.buffer);
+        osmOverviewListeners.forEach(cb => { try { cb(osmOverviewState); } catch {} });
+      } catch {}
+    });
+  };
+
+  // Preenche o fundo inicial com relevo local para nunca haver espaços vazios enquanto tiles z=5 carregam
+  const baseImg = new Image();
+  baseImg.decoding = 'async';
+  baseImg.onload = () => {
+    if (osmOverviewState.loaded === 0) {
+      ctx.drawImage(baseImg, 0, 0, OW, OH);
+      emit();
+    }
+  };
+  baseImg.src = RELIEF_URL;
+
+  const z = 5, nPow = 32;
+  const xStart = Math.max(0, Math.floor(((MIN_LNG + 180) / 360) * nPow));
+  const xEnd = Math.min(nPow - 1, Math.floor(((MAX_LNG + 180) / 360) * nPow));
+  const yStart = Math.max(0, Math.floor(((1 - Math.log(Math.tan(LAT_MAX * DEG) + 1 / Math.cos(LAT_MAX * DEG)) / Math.PI) / 2) * nPow));
+  const yEnd = Math.min(nPow - 1, Math.floor(((1 - Math.log(Math.tan(LAT_MIN * DEG) + 1 / Math.cos(LAT_MIN * DEG)) / Math.PI) / 2) * nPow));
+
+  for (let tx = xStart; tx <= xEnd; tx++) {
+    const lngW = (tx / nPow) * 360 - 180;
+    const lngE = ((tx + 1) / nPow) * 360 - 180;
+    for (let ty = yStart; ty <= yEnd; ty++) {
+      const n0 = Math.PI - (2 * Math.PI * ty) / nPow;
+      const n1 = Math.PI - (2 * Math.PI * (ty + 1)) / nPow;
+      const latN = Math.atan(0.5 * (Math.exp(n0) - Math.exp(-n0))) * RAD;
+      const latS = Math.atan(0.5 * (Math.exp(n1) - Math.exp(-n1))) * RAD;
+      if (!tileTouchesBrazil(latN, latS, lngW, lngE)) continue;
+
+      const dx0 = ((lngW - MIN_LNG) / LNG_SPAN) * OW;
+      const dx1 = ((lngE - MIN_LNG) / LNG_SPAN) * OW;
+      const dy0 = ((MAX_MY - mercY(latN)) / MY_SPAN) * OH;
+      const dy1 = ((MAX_MY - mercY(latS)) / MY_SPAN) * OH;
+
+      const tile = new Image();
+      tile.decoding = 'async';
+      tile.onload = () => {
+        ctx.drawImage(tile, dx0, dy0, dx1 - dx0 + 0.5, dy1 - dy0 + 0.5);
+        osmOverviewState.loaded++;
+        emit();
+      };
+      tile.src = `/api/community?view=map_tile&z=${z}&x=${tx}&y=${ty}`;
+    }
+  }
+  return () => osmOverviewListeners.delete(fn);
+}
+
+// Pré-decodifica buffers leves em memória (carregados 1 única vez por sessão!)
 let worldBufPromise = null;
 function loadWorldBuffer() {
   if (worldBufPromise) return worldBufPromise;
@@ -78,16 +194,31 @@ function loadWorldBuffer() {
     img.decoding = 'async';
     img.onload = () => {
       try {
+        const w = 720, h = 360; // compacto e ultra-rápido para mobile (2× menos memória e super suave!)
         const c = document.createElement('canvas');
-        c.width = img.naturalWidth || 1440;
-        c.height = img.naturalHeight || 720;
+        c.width = w; c.height = h;
         const ctx = c.getContext('2d', { willReadFrequently: true });
-        ctx.drawImage(img, 0, 0, c.width, c.height);
-        const id = ctx.getImageData(0, 0, c.width, c.height);
-        resolve({ w: c.width, h: c.height, data: id.data });
-      } catch {
-        resolve(null);
-      }
+        ctx.drawImage(img, 0, 0, w, h);
+        const src = ctx.getImageData(0, 0, w, h).data;
+        // Pré-calcula cor RGB já suavizada (oceano escuro + continentes meio apagados) -> 0 math pesada no loop 3D!
+        const lutR = new Uint8Array(w * h);
+        const lutG = new Uint8Array(w * h);
+        const lutB = new Uint8Array(w * h);
+        for (let i = 0, p = 0; p < w * h; i += 4, p++) {
+          const r = src[i], g = src[i + 1], b = src[i + 2];
+          const isOcean = (b > r * 1.16 && b > g * 1.06 && r < 72 && g < 118);
+          if (isOcean) {
+            lutR[p] = 10; lutG[p] = 30; lutB[p] = 52;
+          } else {
+            const lum = r * 0.299 + g * 0.587 + b * 0.114;
+            const base = 42 + lum * 0.34;
+            lutR[p] = Math.min(255, (base * 0.88 + r * 0.08) | 0);
+            lutG[p] = Math.min(255, (base * 0.96 + g * 0.10) | 0);
+            lutB[p] = Math.min(255, (base * 1.06 + b * 0.10) | 0);
+          }
+        }
+        resolve({ w, h, lutR, lutG, lutB });
+      } catch { resolve(null); }
     };
     img.onerror = () => resolve(null);
     img.src = WORLD_URL;
@@ -95,7 +226,6 @@ function loadWorldBuffer() {
   return worldBufPromise;
 }
 
-// Carregador único compartilhado do buffer de pixels HD da textura de florestas/relevo local (zero rede externa!)
 let reliefBufPromise = null;
 function loadReliefBuffer() {
   if (reliefBufPromise) return reliefBufPromise;
@@ -104,16 +234,14 @@ function loadReliefBuffer() {
     img.decoding = 'async';
     img.onload = () => {
       try {
+        const w = 900, h = Math.round(900 * (MAP_H / MAP_W));
         const c = document.createElement('canvas');
-        c.width = img.naturalWidth || 1600;
-        c.height = img.naturalHeight || 1619;
+        c.width = w; c.height = h;
         const ctx = c.getContext('2d', { willReadFrequently: true });
-        ctx.drawImage(img, 0, 0, c.width, c.height);
-        const id = ctx.getImageData(0, 0, c.width, c.height);
-        resolve({ w: c.width, h: c.height, data: id.data, u32: new Uint32Array(id.data.buffer) });
-      } catch {
-        resolve(null);
-      }
+        ctx.drawImage(img, 0, 0, w, h);
+        const id = ctx.getImageData(0, 0, w, h);
+        resolve({ w, h, u32: new Uint32Array(id.data.buffer) });
+      } catch { resolve(null); }
     };
     img.onerror = () => resolve(null);
     img.src = RELIEF_URL;
@@ -134,121 +262,64 @@ const REGIAO_FILL = {
   'Norte': '#a9d3a0', 'Nordeste': '#e9c89d', 'Centro-Oeste': '#dfd8a7', 'Sudeste': '#c7d2e8', 'Sul': '#b8d7cf'
 };
 
-// 26 Rios e Afluentes brasileiros (tier 1 = grandes rios sempre visíveis; tier 2 = afluentes revelados no zoom)
+// Rios principais (usados apenas nos modos sem OSM; quando OSM está ativo, os rios reais de alta precisão do OSM aparecem sem linhas sobrepostas!)
 const BR_RIVERS = [
-  { nome: 'Rio Amazonas', tier: 1, w: 3.1, pts: [[-3.8, -70.1], [-3.4, -67.8], [-3.8, -64.7], [-3.2, -60.0], [-2.5, -56.7], [-2.0, -54.7], [-1.5, -52.5], [-0.4, -50.2], [0.2, -49.1]] },
-  { nome: 'Rio Negro', tier: 1, w: 2.3, pts: [[1.9, -67.0], [0.0, -67.1], [-0.5, -64.8], [-1.5, -62.4], [-2.7, -60.8], [-3.1, -60.0]] },
-  { nome: 'Rio Branco', tier: 1, w: 1.6, pts: [[3.4, -60.5], [2.8, -60.7], [1.4, -61.2], [-0.5, -61.8], [-1.4, -61.9]] },
-  { nome: 'Rio Madeira', tier: 1, w: 2.3, pts: [[-10.4, -65.4], [-8.8, -63.9], [-7.5, -63.0], [-5.8, -61.3], [-4.4, -59.6], [-3.4, -58.8]] },
-  { nome: 'Rio Tapajós', tier: 1, w: 2.1, pts: [[-11.0, -57.5], [-8.8, -57.4], [-6.2, -57.5], [-4.3, -55.9], [-2.4, -54.7]] },
-  { nome: 'Rio Xingu', tier: 1, w: 2.1, pts: [[-13.2, -53.4], [-10.8, -53.0], [-8.2, -52.7], [-5.5, -52.6], [-3.2, -52.2], [-1.7, -51.9]] },
-  { nome: 'Rio Tocantins', tier: 1, w: 2.0, pts: [[-14.5, -48.5], [-11.5, -48.5], [-8.5, -48.1], [-5.5, -49.1], [-3.8, -49.6], [-1.7, -49.2]] },
-  { nome: 'Rio Araguaia', tier: 1, w: 1.8, pts: [[-17.2, -53.2], [-14.0, -51.0], [-11.0, -50.6], [-8.0, -49.3], [-5.4, -48.7]] },
-  { nome: 'Rio São Francisco', tier: 1, w: 2.0, pts: [[-20.1, -46.4], [-17.2, -44.9], [-14.2, -43.7], [-11.0, -43.1], [-9.4, -40.5], [-9.4, -38.2], [-10.5, -36.4]] },
-  { nome: 'Rio Paraná', tier: 1, w: 2.2, pts: [[-20.1, -51.0], [-21.5, -51.9], [-22.7, -53.1], [-24.1, -54.3], [-25.5, -54.6]] },
-  { nome: 'Rio Paraguai', tier: 1, w: 1.8, pts: [[-15.2, -57.5], [-17.6, -57.5], [-19.0, -57.6], [-20.8, -57.9], [-22.1, -58.0]] },
-  { nome: 'Rio Uruguai', tier: 1, w: 1.5, pts: [[-27.2, -51.8], [-27.4, -53.9], [-28.6, -56.0], [-30.2, -57.6]] },
-  // Afluentes e bacias regionais (revelados a partir de zoom 1.8x)
-  { nome: 'Rio Purus', tier: 2, w: 1.6, pts: [[-9.2, -70.6], [-8.7, -67.4], [-7.3, -64.8], [-5.6, -63.2], [-3.9, -61.5]] },
-  { nome: 'Rio Juruá', tier: 2, w: 1.6, pts: [[-8.9, -72.8], [-7.6, -72.7], [-6.6, -69.9], [-4.9, -66.9], [-2.7, -65.8]] },
-  { nome: 'Rio Japurá', tier: 2, w: 1.5, pts: [[-1.4, -69.4], [-1.8, -67.3], [-2.3, -65.8], [-3.1, -64.8]] },
-  { nome: 'Rio Trombetas', tier: 2, w: 1.4, pts: [[1.1, -56.6], [-0.4, -56.9], [-1.5, -56.1], [-1.9, -55.6]] },
-  { nome: 'Rio Jari', tier: 2, w: 1.3, pts: [[1.8, -54.2], [0.4, -53.2], [-0.9, -52.5], [-1.5, -51.9]] },
-  { nome: 'Rio Guaporé', tier: 2, w: 1.4, pts: [[-14.8, -59.9], [-13.5, -61.2], [-12.5, -63.5], [-11.9, -65.0]] },
-  { nome: 'Rio Juruena', tier: 2, w: 1.4, pts: [[-13.8, -59.1], [-11.5, -58.6], [-9.2, -58.4], [-7.3, -58.1]] },
-  { nome: 'Rio Teles Pires', tier: 2, w: 1.4, pts: [[-14.4, -55.2], [-11.8, -55.6], [-9.6, -56.7], [-7.3, -58.1]] },
-  { nome: 'Rio Iriri', tier: 2, w: 1.4, pts: [[-9.4, -54.5], [-7.3, -54.2], [-5.2, -53.9], [-3.8, -52.6]] },
-  { nome: 'Rio Parnaíba', tier: 2, w: 1.5, pts: [[-9.8, -45.8], [-7.5, -44.2], [-5.1, -42.8], [-2.8, -41.8]] },
-  { nome: 'Rio Doce', tier: 2, w: 1.3, pts: [[-20.3, -43.1], [-19.5, -42.5], [-18.9, -41.9], [-19.6, -39.8]] },
-  { nome: 'Rio Paraíba do Sul', tier: 2, w: 1.3, pts: [[-23.3, -45.9], [-22.5, -44.1], [-21.8, -42.1], [-21.6, -41.0]] },
-  { nome: 'Rio Tietê', tier: 2, w: 1.3, pts: [[-23.5, -46.6], [-22.8, -48.1], [-21.5, -49.9], [-20.7, -51.6]] },
-  { nome: 'Rio Iguaçu', tier: 2, w: 1.4, pts: [[-25.5, -49.3], [-26.1, -51.1], [-25.6, -53.1], [-25.6, -54.6]] }
+  { nome: 'Rio Amazonas', w: 2.6, pts: [[-3.8, -70.1], [-3.4, -67.8], [-3.8, -64.7], [-3.2, -60.0], [-2.5, -56.7], [-2.0, -54.7], [-1.5, -52.5], [-0.4, -50.2], [0.2, -49.1]] },
+  { nome: 'Rio Negro', w: 1.9, pts: [[1.9, -67.0], [0.0, -67.1], [-0.5, -64.8], [-1.5, -62.4], [-2.7, -60.8], [-3.1, -60.0]] },
+  { nome: 'Rio Madeira', w: 1.9, pts: [[-10.4, -65.4], [-8.8, -63.9], [-7.5, -63.0], [-5.8, -61.3], [-4.4, -59.6], [-3.4, -58.8]] },
+  { nome: 'Rio Tapajós', w: 1.8, pts: [[-11.0, -57.5], [-8.8, -57.4], [-6.2, -57.5], [-4.3, -55.9], [-2.4, -54.7]] },
+  { nome: 'Rio Xingu', w: 1.8, pts: [[-13.2, -53.4], [-10.8, -53.0], [-8.2, -52.7], [-5.5, -52.6], [-3.2, -52.2], [-1.7, -51.9]] },
+  { nome: 'Rio Tocantins', w: 1.7, pts: [[-14.5, -48.5], [-11.5, -48.5], [-8.5, -48.1], [-5.5, -49.1], [-3.8, -49.6], [-1.7, -49.2]] },
+  { nome: 'Rio Araguaia', w: 1.5, pts: [[-17.2, -53.2], [-14.0, -51.0], [-11.0, -50.6], [-8.0, -49.3], [-5.4, -48.7]] },
+  { nome: 'Rio São Francisco', w: 1.7, pts: [[-20.1, -46.4], [-17.2, -44.9], [-14.2, -43.7], [-11.0, -43.1], [-9.4, -40.5], [-9.4, -38.2], [-10.5, -36.4]] },
+  { nome: 'Rio Paraná', w: 1.9, pts: [[-20.1, -51.0], [-21.5, -51.9], [-22.7, -53.1], [-24.1, -54.3], [-25.5, -54.6]] },
+  { nome: 'Rio Paraguai', w: 1.5, pts: [[-15.2, -57.5], [-17.6, -57.5], [-19.0, -57.6], [-20.8, -57.9], [-22.1, -58.0]] }
 ];
 
-// Relevos, Serras, Chapadas, Picos, Florestas e Parques Nacionais do Brasil (camada 🏔️ Relevo & Florestas!)
 const BR_NATURE = [
-  // Picos, Serras e Chapadas (relevo)
-  { kind: 'relevo', minZ: 1.15, emoji: '⛰️', nome: 'Pico da Neblina', sub: '2.995 m · Ponto mais alto do Brasil (AM)', lat: 0.807, lng: -66.004 },
-  { kind: 'relevo', minZ: 1.25, emoji: '⛰️', nome: 'Monte Roraima', sub: '2.810 m · Tepui sagrado (RR)', lat: 5.143, lng: -60.763 },
-  { kind: 'relevo', minZ: 1.5,  emoji: '⛰️', nome: 'Serra do Tumucumaque', sub: 'Relevo do Escudo das Guianas (AP/PA)', lat: 2.10, lng: -54.60 },
-  { kind: 'relevo', minZ: 1.5,  emoji: '⛰️', nome: 'Serra dos Carajás', sub: 'Planalto amazônico e floresta (PA)', lat: -6.06, lng: -50.18 },
-  { kind: 'relevo', minZ: 1.6,  emoji: '⛰️', nome: 'Serra do Cachimbo', sub: 'Divisor Tapajós–Xingu (PA/MT)', lat: -9.35, lng: -54.95 },
-  { kind: 'relevo', minZ: 1.5,  emoji: '⛰️', nome: 'Chapada dos Parecis', sub: 'Nascentes amazônicas (MT/RO)', lat: -13.60, lng: -58.80 },
-  { kind: 'relevo', minZ: 1.6,  emoji: '⛰️', nome: 'Chapada dos Guimarães', sub: 'Paredões e cerrado (MT)', lat: -15.46, lng: -55.75 },
-  { kind: 'relevo', minZ: 1.5,  emoji: '⛰️', nome: 'Chapada dos Veadeiros', sub: '1.676 m · Berço das águas do Cerrado (GO)', lat: -14.10, lng: -47.70 },
-  { kind: 'relevo', minZ: 1.4,  emoji: '⛰️', nome: 'Chapada Diamantina', sub: '2.033 m · Pico do Barbado (BA)', lat: -12.90, lng: -41.40 },
-  { kind: 'relevo', minZ: 1.6,  emoji: '⛰️', nome: 'Serra do Espinhaço', sub: 'Cordilheira central (MG/BA)', lat: -18.25, lng: -43.60 },
-  { kind: 'relevo', minZ: 1.4,  emoji: '⛰️', nome: 'Serra da Mantiqueira', sub: '2.798 m · Pedra da Mina (MG/SP/RJ)', lat: -22.42, lng: -44.84 },
-  { kind: 'relevo', minZ: 1.4,  emoji: '⛰️', nome: 'Serra do Mar', sub: 'Escarpas de Mata Atlântica (SP/PR/RJ)', lat: -23.95, lng: -46.90 },
-  { kind: 'relevo', minZ: 1.6,  emoji: '⛰️', nome: 'Serra da Capivara', sub: 'Sítios rupestres ancestrais (PI)', lat: -8.67, lng: -42.55 },
-  { kind: 'relevo', minZ: 1.6,  emoji: '⛰️', nome: 'Planalto da Borborema', sub: 'Relevo nordestino (PB/PE/RN)', lat: -7.60, lng: -36.50 },
-  // Grandes Florestas e Ecossistemas
-  { kind: 'floresta', minZ: 1.0,  emoji: '🌳', nome: 'Floresta Amazônica', sub: 'Maior floresta tropical do planeta', lat: -4.20, lng: -63.40 },
-  { kind: 'floresta', minZ: 1.45, emoji: '🌳', nome: 'Amazônia Ocidental', sub: 'Dossel denso dos rios Juruá e Javari', lat: -6.40, lng: -70.60 },
-  { kind: 'floresta', minZ: 1.45, emoji: '🌳', nome: 'Floresta do Tapajós', sub: 'Floresta ombrófila densa (PA)', lat: -3.20, lng: -55.05 },
-  { kind: 'floresta', minZ: 1.15, emoji: '🌿', nome: 'Pantanal', sub: 'Maior planície alagável do mundo (MT/MS)', lat: -17.90, lng: -56.90 },
-  { kind: 'floresta', minZ: 1.15, emoji: '🌾', nome: 'Cerrado Central', sub: 'Savana biodiversa e berço de bacias', lat: -13.90, lng: -49.90 },
-  { kind: 'floresta', minZ: 1.2,  emoji: '🌵', nome: 'Caatinga', sub: 'Bioma exclusivamente brasileiro', lat: -9.50, lng: -40.80 },
-  { kind: 'floresta', minZ: 1.25, emoji: '🌴', nome: 'Mata Atlântica', sub: 'Floresta costeira de alta biodiversidade', lat: -16.80, lng: -39.50 },
-  { kind: 'floresta', minZ: 1.25, emoji: '🌱', nome: 'Pampa', sub: 'Campos sulinos nativos (RS)', lat: -30.50, lng: -54.80 },
-  { kind: 'floresta', minZ: 1.5,  emoji: '🏝️', nome: 'Ilha de Marajó', sub: 'Arquipélago flúvio-marinho (PA)', lat: -0.95, lng: -49.60 },
-  { kind: 'floresta', minZ: 1.5,  emoji: '🏝️', nome: 'Ilha do Bananal', sub: 'Maior ilha fluvial do mundo (TO)', lat: -11.35, lng: -50.25 },
-  // Parques Nacionais e Unidades de Conservação
-  { kind: 'parque', minZ: 2.0, emoji: '🌲', nome: 'PN Montanhas do Tumucumaque', sub: '3,8 milhões ha de floresta protegida (AP)', lat: 1.65, lng: -53.20 },
-  { kind: 'parque', minZ: 2.0, emoji: '🌲', nome: 'PN do Jaú', sub: '2,3 milhões ha · Patrimônio Natural (AM)', lat: -2.15, lng: -62.60 },
-  { kind: 'parque', minZ: 2.0, emoji: '🌲', nome: 'PN da Amazônia', sub: 'Floresta densa no médio Tapajós (PA)', lat: -4.55, lng: -56.85 },
-  { kind: 'parque', minZ: 2.0, emoji: '🌲', nome: 'PN da Serra do Divisor', sub: 'Biodiversidade da fronteira acreana (AC)', lat: -8.35, lng: -73.45 },
-  { kind: 'parque', minZ: 2.0, emoji: '🌲', nome: 'PN Campos Amazônicos', sub: 'Transição Amazônia–Cerrado (AM/MT/RO)', lat: -8.50, lng: -61.55 },
-  { kind: 'parque', minZ: 2.0, emoji: '🌲', nome: 'PN Serra da Canastra', sub: 'Nascente do Rio São Francisco (MG)', lat: -20.25, lng: -46.55 },
-  { kind: 'parque', minZ: 2.0, emoji: '🌲', nome: 'PN Lençóis Maranhenses', sub: 'Dunas e lagoas costeiras (MA)', lat: -2.52, lng: -43.12 },
-  { kind: 'parque', minZ: 2.0, emoji: '🌲', nome: 'PN do Iguaçu', sub: 'Cataratas e Mata Atlântica (PR)', lat: -25.60, lng: -54.15 }
+  { kind: 'relevo', minZ: 1.8, emoji: '⛰️', nome: 'Pico da Neblina', sub: '2.995 m · Ponto mais alto do Brasil (AM)', lat: 0.807, lng: -66.004 },
+  { kind: 'relevo', minZ: 1.8, emoji: '⛰️', nome: 'Monte Roraima', sub: '2.810 m · Tepui sagrado (RR)', lat: 5.143, lng: -60.763 },
+  { kind: 'relevo', minZ: 2.2, emoji: '⛰️', nome: 'Serra dos Carajás', sub: 'Planalto amazônico e floresta (PA)', lat: -6.06, lng: -50.18 },
+  { kind: 'relevo', minZ: 2.2, emoji: '⛰️', nome: 'Chapada dos Veadeiros', sub: '1.676 m · Berço das águas do Cerrado (GO)', lat: -14.10, lng: -47.70 },
+  { kind: 'relevo', minZ: 2.0, emoji: '⛰️', nome: 'Chapada Diamantina', sub: '2.033 m · Pico do Barbado (BA)', lat: -12.90, lng: -41.40 },
+  { kind: 'relevo', minZ: 2.0, emoji: '⛰️', nome: 'Serra da Mantiqueira', sub: '2.798 m · Pedra da Mina (MG/SP/RJ)', lat: -22.42, lng: -44.84 },
+  { kind: 'relevo', minZ: 2.0, emoji: '⛰️', nome: 'Serra do Mar', sub: 'Escarpas de Mata Atlântica (SP/PR/RJ)', lat: -23.95, lng: -46.90 },
+  { kind: 'floresta', minZ: 1.4, emoji: '🌳', nome: 'Floresta Amazônica', sub: 'Maior floresta tropical do planeta', lat: -4.20, lng: -63.40 },
+  { kind: 'floresta', minZ: 1.6, emoji: '🌿', nome: 'Pantanal', sub: 'Maior planície alagável do mundo (MT/MS)', lat: -17.90, lng: -56.90 },
+  { kind: 'floresta', minZ: 1.6, emoji: '🌾', nome: 'Cerrado Central', sub: 'Savana biodiversa e berço de bacias', lat: -13.90, lng: -49.90 },
+  { kind: 'floresta', minZ: 1.6, emoji: '🌵', nome: 'Caatinga', sub: 'Bioma exclusivamente brasileiro', lat: -9.50, lng: -40.80 },
+  { kind: 'parque', minZ: 2.6, emoji: '🌲', nome: 'PN Montanhas do Tumucumaque', sub: '3,8 milhões ha de floresta protegida (AP)', lat: 1.65, lng: -53.20 },
+  { kind: 'parque', minZ: 2.6, emoji: '🌲', nome: 'PN do Jaú', sub: '2,3 milhões ha · Patrimônio Natural (AM)', lat: -2.15, lng: -62.60 },
+  { kind: 'parque', minZ: 2.6, emoji: '🌲', nome: 'PN da Amazônia', sub: 'Floresta densa no médio Tapajós (PA)', lat: -4.55, lng: -56.85 },
+  { kind: 'parque', minZ: 2.6, emoji: '🌲', nome: 'PN do Iguaçu', sub: 'Cataratas e Mata Atlântica (PR)', lat: -25.60, lng: -54.15 }
 ];
 
-// 42 Cidades e Pólos Regionais/Amazônicos (tier 1 = capitais; tier 2 = pólos regionais no zoom médio/profundo)
 const BR_CITIES = [
-  { nome: 'Manaus', tier: 1, lat: -3.119, lng: -60.021 },
-  { nome: 'Boa Vista', tier: 1, lat: 2.823, lng: -60.675 },
-  { nome: 'Macapá', tier: 1, lat: 0.034, lng: -51.066 },
-  { nome: 'Belém', tier: 1, lat: -1.455, lng: -48.490 },
-  { nome: 'Rio Branco', tier: 1, lat: -9.974, lng: -67.809 },
-  { nome: 'Porto Velho', tier: 1, lat: -8.761, lng: -63.903 },
-  { nome: 'Palmas', tier: 1, lat: -10.184, lng: -48.333 },
-  { nome: 'São Luís', tier: 1, lat: -2.530, lng: -44.306 },
-  { nome: 'Teresina', tier: 1, lat: -5.089, lng: -42.801 },
-  { nome: 'Fortaleza', tier: 1, lat: -3.731, lng: -38.526 },
-  { nome: 'Natal', tier: 1, lat: -5.794, lng: -35.211 },
-  { nome: 'Recife', tier: 1, lat: -8.047, lng: -34.877 },
-  { nome: 'Salvador', tier: 1, lat: -12.971, lng: -38.501 },
-  { nome: 'Brasília', tier: 1, lat: -15.793, lng: -47.882 },
-  { nome: 'Goiânia', tier: 1, lat: -16.686, lng: -49.264 },
-  { nome: 'Cuiabá', tier: 1, lat: -15.601, lng: -56.097 },
-  { nome: 'Campo Grande', tier: 1, lat: -20.469, lng: -54.620 },
-  { nome: 'Belo Horizonte', tier: 1, lat: -19.916, lng: -43.934 },
-  { nome: 'Vitória', tier: 1, lat: -20.315, lng: -40.312 },
-  { nome: 'Rio de Janeiro', tier: 1, lat: -22.906, lng: -43.172 },
-  { nome: 'São Paulo', tier: 1, lat: -23.550, lng: -46.633 },
-  { nome: 'Curitiba', tier: 1, lat: -25.428, lng: -49.273 },
-  { nome: 'Florianópolis', tier: 1, lat: -27.595, lng: -48.548 },
-  { nome: 'Porto Alegre', tier: 1, lat: -30.034, lng: -51.217 },
-  // Pólos amazônicos, pantaneiros e regionais (tier 2)
-  { nome: 'São Gabriel da Cachoeira', tier: 2, lat: -0.130, lng: -67.089 },
-  { nome: 'Tabatinga', tier: 2, lat: -4.252, lng: -69.938 },
-  { nome: 'Tefé', tier: 2, lat: -3.354, lng: -64.711 },
-  { nome: 'Lábrea', tier: 2, lat: -7.258, lng: -64.797 },
-  { nome: 'Humaitá', tier: 2, lat: -7.506, lng: -63.020 },
-  { nome: 'Cruzeiro do Sul', tier: 2, lat: -7.631, lng: -72.670 },
-  { nome: 'Santarém', tier: 2, lat: -2.443, lng: -54.708 },
-  { nome: 'Itaituba', tier: 2, lat: -4.276, lng: -55.983 },
-  { nome: 'Altamira', tier: 2, lat: -3.203, lng: -52.206 },
-  { nome: 'São Félix do Xingu', tier: 2, lat: -6.644, lng: -51.995 },
-  { nome: 'Marabá', tier: 2, lat: -5.368, lng: -49.117 },
-  { nome: 'Imperatriz', tier: 2, lat: -5.526, lng: -47.491 },
-  { nome: 'Alta Floresta', tier: 2, lat: -9.875, lng: -56.086 },
-  { nome: 'Sinop', tier: 2, lat: -11.864, lng: -55.502 },
-  { nome: 'Barra do Garças', tier: 2, lat: -15.890, lng: -52.256 },
-  { nome: 'Corumbá', tier: 2, lat: -19.009, lng: -57.653 },
-  { nome: 'Dourados', tier: 2, lat: -22.221, lng: -54.805 },
-  { nome: 'Porto Seguro', tier: 2, lat: -16.449, lng: -39.064 }
+  { nome: 'Manaus', lat: -3.119, lng: -60.021 },
+  { nome: 'Boa Vista', lat: 2.823, lng: -60.675 },
+  { nome: 'Belém', lat: -1.455, lng: -48.490 },
+  { nome: 'Santarém', lat: -2.443, lng: -54.708 },
+  { nome: 'Altamira', lat: -3.203, lng: -52.206 },
+  { nome: 'Rio Branco', lat: -9.974, lng: -67.809 },
+  { nome: 'Porto Velho', lat: -8.761, lng: -63.903 },
+  { nome: 'São Luís', lat: -2.530, lng: -44.306 },
+  { nome: 'Fortaleza', lat: -3.731, lng: -38.526 },
+  { nome: 'Recife', lat: -8.047, lng: -34.877 },
+  { nome: 'Salvador', lat: -12.971, lng: -38.501 },
+  { nome: 'Brasília', lat: -15.793, lng: -47.882 },
+  { nome: 'Cuiabá', lat: -15.601, lng: -56.097 },
+  { nome: 'Campo Grande', lat: -20.469, lng: -54.620 },
+  { nome: 'Belo Horizonte', lat: -19.916, lng: -43.934 },
+  { nome: 'Rio de Janeiro', lat: -22.906, lng: -43.172 },
+  { nome: 'São Paulo', lat: -23.550, lng: -46.633 },
+  { nome: 'Curitiba', lat: -25.428, lng: -49.273 },
+  { nome: 'Porto Alegre', lat: -30.034, lng: -51.217 },
+  { nome: 'São Gabriel da Cachoeira', lat: -0.130, lng: -67.089 },
+  { nome: 'Tabatinga', lat: -4.252, lng: -69.938 },
+  { nome: 'Itaituba', lat: -4.276, lng: -55.983 },
+  { nome: 'São Félix do Xingu', lat: -6.644, lng: -51.995 },
+  { nome: 'Dourados', lat: -22.221, lng: -54.805 },
+  { nome: 'Corumbá', lat: -19.009, lng: -57.653 }
 ];
 
 const TIPO_COLORS = {
@@ -282,18 +353,6 @@ const BR_STATES = (GEO?.states?.length ? GEO.states : []).map(st => {
   return { ...st, rings: decodeGeoPathToLatLng(st.d), labelLL: [lbl.lat, lbl.lng] };
 });
 
-const STARS = Array.from({ length: 130 }, (_, i) => {
-  const s1 = Math.sin(i * 12.9898) * 43758.5453;
-  const s2 = Math.sin(i * 78.233 + 1.3) * 24634.6345;
-  const s3 = Math.sin(i * 39.425 + 4.1) * 19532.1234;
-  return {
-    x: (s1 - Math.floor(s1)) * MAP_W,
-    y: (s2 - Math.floor(s2)) * MAP_H,
-    r: 0.5 + (s3 - Math.floor(s3)) * 1.35,
-    twinkle: (i % 5) === 0
-  };
-});
-
 function create(container, opts = {}) {
   const baseMode = opts.mode || 'view';
   let quickPickCb = null;
@@ -301,26 +360,30 @@ function create(container, opts = {}) {
 
   let theme = opts.theme || (baseMode === 'view' ? 'planeta' : 'relevo');
   let showRivers = opts.showRivers !== false;
-  let showNature = opts.showNature !== false; // Relevos, Florestas, Serras e Parques ligados por padrão!
-  let showOsm = opts.showOsm !== false; // Detalhes do mapa OpenStreetMap recortados ao Brasil (via cache local do servidor)
+  let showNature = opts.showNature !== false;
+  let showOsm = opts.showOsm !== false;
 
-  // Zoom profundo até nível de ruas/aldeias (z=15/16)!
+  // Câmera plana (Web Mercator)
   let vb = { x: 0, y: 0, w: MAP_W, h: MAP_H };
-  const minW = 0.5;
-  const maxW = MAP_W * 1.12;
+  const minW = 0.5, maxW = MAP_W * 1.12;
 
+  // Câmera 3D Planeta Brasil (zoom suave de 1× até 250× / z=15!)
   const GLOBE_CX = MAP_W / 2;
   const GLOBE_CY = MAP_H / 2;
   const GLOBE_R_BASE = 455;
-  const GLOBE_R_MIN = 350;
-  const GLOBE_R_MAX = 240000; // até z=15 (~50 m / ruas e aldeias no Planeta Brasil 3D!)
+  const GLOBE_R_MIN = 340;
+  const GLOBE_R_MAX = 220000;
   let globe = { lat0: -14.2, lng0: -53.2, r: GLOBE_R_BASE };
 
   let animRaf = 0;
-  let reliefBuf = null;
-  let worldBuf = null;
+  let pendingRaf = 0;
+  let pendingFast = false;
   let sharpTimer = 0;
-  let interacting = false;
+  let worldBuf = null;
+  let reliefBuf = null;
+  let osmBaseBuf = null;
+  const brMaskBuf = ensureBrMask();
+  const SMALL_UFS = new Set(['DF', 'SE', 'AL', 'PB', 'RN', 'PE', 'ES', 'RJ']);
 
   let data = { denuncias: [], terras: [], pontos: [], trilhas: [], vegetacao: [] };
   let picked = opts.picked || null;
@@ -331,7 +394,14 @@ function create(container, opts = {}) {
 
   const isPlanet = () => theme === 'planeta';
   const activeMode = () => (quickPickCb ? 'pick' : baseMode);
+  const osmActive = () => theme === 'osm' || (isPlanet() && showOsm);
   const currentZoomX = () => isPlanet() ? (globe.r / GLOBE_R_BASE) : (MAP_W / vb.w);
+
+  function brazilFrontVisibility() {
+    const phi0 = globe.lat0 * DEG, lam0 = globe.lng0 * DEG;
+    const phiB = -14.2 * DEG, lamB = -53.2 * DEG;
+    return Math.sin(phi0) * Math.sin(phiB) + Math.cos(phi0) * Math.cos(phiB) * Math.cos(lamB - lam0);
+  }
 
   function proj(lat, lng) {
     if (!isPlanet()) return projectFlat(lat, lng);
@@ -357,7 +427,9 @@ function create(container, opts = {}) {
     const phi0 = globe.lat0 * DEG, lam0 = globe.lng0 * DEG;
     const sinPhi0 = Math.sin(phi0), cosPhi0 = Math.cos(phi0);
     const lat = Math.asin(Math.max(-1, Math.min(1, cosC * sinPhi0 + (rho > 1e-6 ? (dy * sinC * cosPhi0) / rho : 0)))) * RAD;
-    const lng = (lam0 + Math.atan2(dx * sinC, rho * cosPhi0 * cosC - dy * sinPhi0 * sinC)) * RAD;
+    let lng = (lam0 + Math.atan2(dx * sinC, rho * cosPhi0 * cosC - dy * sinPhi0 * sinC)) * RAD;
+    if (lng > 180) lng -= 360;
+    else if (lng < -180) lng += 360;
     return { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) };
   }
 
@@ -370,7 +442,6 @@ function create(container, opts = {}) {
     }
     return d + 'Z';
   }
-
   function buildLinePath(coords) {
     if (!coords || coords.length < 2) return '';
     let d = '';
@@ -380,7 +451,6 @@ function create(container, opts = {}) {
     }
     return d;
   }
-
   function buildSmoothPath(coords) {
     if (!coords || coords.length < 2) return '';
     const pts = coords.map(([la, ln]) => proj(la, ln));
@@ -402,16 +472,13 @@ function create(container, opts = {}) {
 
   const uid = 'gm' + Math.random().toString(36).slice(2, 8);
 
-  // Canvas offscreen para renderizar textura esférica HD do Brasil e o efeito pontilhado 3D do resto do mundo!
-  const texCanvas = document.createElement('canvas');
-  texCanvas.width = 520;
-  texCanvas.height = Math.round(520 * (MAP_H / MAP_W));
-  const texCtx = texCanvas.getContext('2d');
-
-  const worldCanvas = document.createElement('canvas');
-  worldCanvas.width = 520;
-  worldCanvas.height = Math.round(520 * (MAP_H / MAP_W));
-  const worldCtx = worldCanvas.getContext('2d');
+  // <canvas> DIRETO atrás do <svg> alinhado via CSS object-fit:contain (zero toDataURL, zero ResizeObserver, zero inline styles!)
+  const stageBox = el('div', undefined, 'opy-gm-stage-box');
+  const bgCanvas = document.createElement('canvas');
+  bgCanvas.className = 'opy-gm-canvas';
+  bgCanvas.width = 500;
+  bgCanvas.height = Math.round(500 * (MAP_H / MAP_W));
+  const bgCtx = bgCanvas.getContext('2d', { alpha: true });
 
   const svg = svgEl('svg', {
     class: 'opy-geomap-svg',
@@ -422,90 +489,51 @@ function create(container, opts = {}) {
   });
 
   const defs = svgEl('defs');
-
-  const spaceGrad = svgEl('radialGradient', { id: `${uid}-space`, cx: '50%', cy: '50%', r: '65%' });
-  spaceGrad.append(
-    svgEl('stop', { offset: '0%', 'stop-color': '#0b1e36' }),
-    svgEl('stop', { offset: '58%', 'stop-color': '#050d1a' }),
-    svgEl('stop', { offset: '100%', 'stop-color': '#02050b' })
-  );
-  const globeOcean = svgEl('radialGradient', { id: `${uid}-globe-ocean`, cx: '36%', cy: '32%', r: '68%' });
-  globeOcean.append(
-    svgEl('stop', { offset: '0%', 'stop-color': '#10446e' }),
-    svgEl('stop', { offset: '48%', 'stop-color': '#082746' }),
-    svgEl('stop', { offset: '84%', 'stop-color': '#041428' }),
-    svgEl('stop', { offset: '100%', 'stop-color': '#020914' })
-  );
   const atmoHalo = svgEl('radialGradient', { id: `${uid}-atmo`, cx: '50%', cy: '50%', r: '50%' });
   atmoHalo.append(
-    svgEl('stop', { offset: '78%', 'stop-color': '#38bdf8', 'stop-opacity': '0' }),
-    svgEl('stop', { offset: '90%', 'stop-color': '#22d3ee', 'stop-opacity': '0.35' }),
-    svgEl('stop', { offset: '96%', 'stop-color': '#34d399', 'stop-opacity': '0.26' }),
+    svgEl('stop', { offset: '82%', 'stop-color': '#38bdf8', 'stop-opacity': '0' }),
+    svgEl('stop', { offset: '92%', 'stop-color': '#22d3ee', 'stop-opacity': '0.32' }),
+    svgEl('stop', { offset: '97%', 'stop-color': '#34d399', 'stop-opacity': '0.20' }),
     svgEl('stop', { offset: '100%', 'stop-color': '#38bdf8', 'stop-opacity': '0' })
-  );
-  const globeShade = svgEl('radialGradient', { id: `${uid}-shade`, cx: '35%', cy: '30%', r: '68%' });
-  globeShade.append(
-    svgEl('stop', { offset: '0%', 'stop-color': '#ffffff', 'stop-opacity': '0.10' }),
-    svgEl('stop', { offset: '58%', 'stop-color': '#000000', 'stop-opacity': '0' }),
-    svgEl('stop', { offset: '86%', 'stop-color': '#020a14', 'stop-opacity': '0.32' }),
-    svgEl('stop', { offset: '100%', 'stop-color': '#01050c', 'stop-opacity': '0.70' })
   );
   const fireGrad = svgEl('radialGradient', { id: `${uid}-fire-glow`, cx: '50%', cy: '50%', r: '50%' });
   fireGrad.append(
     svgEl('stop', { offset: '0%', 'stop-color': '#fffbeb', 'stop-opacity': '0.98' }),
-    svgEl('stop', { offset: '26%', 'stop-color': '#facc15', 'stop-opacity': '0.92' }),
-    svgEl('stop', { offset: '56%', 'stop-color': '#f97316', 'stop-opacity': '0.58' }),
-    svgEl('stop', { offset: '82%', 'stop-color': '#dc2626', 'stop-opacity': '0.22' }),
+    svgEl('stop', { offset: '28%', 'stop-color': '#facc15', 'stop-opacity': '0.90' }),
+    svgEl('stop', { offset: '58%', 'stop-color': '#f97316', 'stop-opacity': '0.56' }),
     svgEl('stop', { offset: '100%', 'stop-color': '#dc2626', 'stop-opacity': '0' })
   );
-  // Padrão vetorial sutil de dossel florestal + curvas de nível que aparece no zoom profundo!
-  const topoPat = svgEl('pattern', { id: `${uid}-topo`, width: '28', height: '28', patternUnits: 'userSpaceOnUse' });
-  topoPat.append(
-    svgEl('path', { d: 'M0,14 Q7,8 14,14 T28,14', fill: 'none', stroke: '#ecfdf5', 'stroke-width': '0.5', 'stroke-opacity': '0.14' }),
-    svgEl('circle', { cx: '6', cy: '6', r: '1.2', fill: '#064e3b', 'fill-opacity': '0.14' }),
-    svgEl('circle', { cx: '20', cy: '21', r: '1.4', fill: '#064e3b', 'fill-opacity': '0.12' }),
-    svgEl('circle', { cx: '22', cy: '7', r: '0.9', fill: '#a7f3d0', 'fill-opacity': '0.10' })
-  );
-  const globeClip = svgEl('clipPath', { id: `${uid}-globe-clip` });
-  const globeClipCircle = svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r });
-  globeClip.append(globeClipCircle);
-
-  // Recorte dinâmico do contorno exato do Brasil no Planeta 3D (para mostrar SOMENTE o Brasil com relevo/florestas reais!)
-  const brClip = svgEl('clipPath', { id: `${uid}-br-clip` });
-  const brClipPath = svgEl('path', { d: '' });
-  brClip.append(brClipPath);
-
   const oceanGrad = svgEl('radialGradient', { id: `${uid}-ocean`, cx: '58%', cy: '45%', r: '72%' });
   oceanGrad.append(
     svgEl('stop', { offset: '0%', 'stop-color': '#cde7f3' }),
-    svgEl('stop', { offset: '55%', 'stop-color': '#a8d1e7' }),
-    svgEl('stop', { offset: '100%', 'stop-color': '#7fb4d2' })
+    svgEl('stop', { offset: '100%', 'stop-color': '#88bad6' })
   );
   const nightOcean = svgEl('radialGradient', { id: `${uid}-ocean-night`, cx: '55%', cy: '45%', r: '75%' });
   nightOcean.append(
     svgEl('stop', { offset: '0%', 'stop-color': '#0b2235' }),
-    svgEl('stop', { offset: '60%', 'stop-color': '#071725' }),
     svgEl('stop', { offset: '100%', 'stop-color': '#040e18' })
   );
-  const landShadow = svgEl('filter', { id: `${uid}-shadow`, x: '-6%', y: '-6%', width: '112%', height: '112%' });
-  landShadow.append(svgEl('feDropShadow', { dx: '0', dy: '4', stdDeviation: '7', 'flood-color': '#092438', 'flood-opacity': '0.26' }));
-  const brGlow = svgEl('filter', { id: `${uid}-br-glow`, x: '-10%', y: '-10%', width: '120%', height: '120%' });
-  brGlow.append(svgEl('feDropShadow', { dx: '0', dy: '0', stdDeviation: '6', 'flood-color': '#34d399', 'flood-opacity': '0.45' }));
-  const canopyPat = svgEl('pattern', { id: `${uid}-canopy`, width: '16', height: '16', patternUnits: 'userSpaceOnUse' });
-  canopyPat.append(
-    svgEl('circle', { cx: '4', cy: '4', r: '1.1', fill: '#174d2c', 'fill-opacity': '0.09' }),
-    svgEl('circle', { cx: '12', cy: '10', r: '1.3', fill: '#174d2c', 'fill-opacity': '0.07' })
-  );
 
-  defs.append(spaceGrad, globeOcean, atmoHalo, globeShade, fireGrad, topoPat, globeClip, brClip, oceanGrad, nightOcean, landShadow, brGlow, canopyPat);
+  const globeClip = svgEl('clipPath', { id: `${uid}-globe-clip` });
+  const globeClipCircle = svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r });
+  globeClip.append(globeClipCircle);
+
+  const brClip = svgEl('clipPath', { id: `${uid}-br-clip` });
+  const brClipPath = svgEl('path', { d: '' });
+  brClip.append(brClipPath);
+
+  defs.append(atmoHalo, fireGrad, oceanGrad, nightOcean, globeClip, brClip);
   svg.append(defs);
 
-  // Camadas ordenadas
+  // Camadas ordenadas (SEM filtros pesados feDropShadow durante pan/zoom!)
   const gBg = svgEl('g', { class: 'gm-layer-bg' });
   const gWorld = svgEl('g', { class: 'gm-layer-world' });
   const gRelief = svgEl('g', { class: 'gm-layer-relief' });
   const gGrid = svgEl('g', { class: 'gm-layer-grid' });
   const gStates = svgEl('g', { class: 'gm-layer-states' });
+  const gOsmTiles = svgEl('g', { class: 'gm-layer-osm', 'clip-path': `url(#${uid}-br-clip)`, 'pointer-events': 'none' });
+  const gBorders = svgEl('g', { class: 'gm-layer-borders' });
+  const gUfLabels = svgEl('g', { class: 'gm-layer-uf-labels', 'pointer-events': 'none' });
   const gRivers = svgEl('g', { class: 'gm-layer-rivers' });
   const gNature = svgEl('g', { class: 'gm-layer-nature' });
   const gCities = svgEl('g', { class: 'gm-layer-cities' });
@@ -519,15 +547,35 @@ function create(container, opts = {}) {
   const gAtmoTop = svgEl('g', { class: 'gm-layer-atmo-top', 'pointer-events': 'none' });
   const gCompass = svgEl('g', { class: 'gm-layer-compass' });
 
-  // Imagem SVG do globo mundial pontilhado (dither) 3D para o resto do planeta ("aguardando atualizações")
-  const worldDitherImg = svgEl('image', { x: 0, y: 0, width: MAP_W, height: MAP_H, preserveAspectRatio: 'none', 'pointer-events': 'none' });
-  // Imagem SVG sincronizada com a textura esférica HD do Brasil (recortada em brClip!)
-  const planetTexImg = svgEl('image', { x: 0, y: 0, width: MAP_W, height: MAP_H, preserveAspectRatio: 'none', 'clip-path': `url(#${uid}-br-clip)`, 'pointer-events': 'none' });
-  // Camada de blocos detalhados OpenStreetMap do Brasil (servidos via cache local do servidor, recortados em brClip!)
-  const gOsmTiles = svgEl('g', { class: 'gm-layer-osm', 'clip-path': `url(#${uid}-br-clip)`, 'pointer-events': 'none' });
-  const osmTileCache = new Map();
-  const osmActive = () => theme === 'osm' || (isPlanet() && showOsm);
+  gStates.append(gOsmTiles, gBorders, gUfLabels);
+  gWorld.append(gRelief, gGrid, gStates, gRivers, gNature, gCities, gTerras, gTrilhas, gPontos, gVeg, gDenuncias, gAuthor, gGps);
+  svg.append(gBg, gWorld, gAtmoTop, gCompass);
 
+  // Pré-cria os 27 <path> e 27 <text> dos estados UMA ÚNICA VEZ e apenas atualiza atributos `d`/`x`/`y` (zero GC!)
+  const stateNodes = BR_STATES.map(st => {
+    const p = svgEl('path', { class: 'gm-state', 'vector-effect': 'non-scaling-stroke' });
+    const bioName = BIOMAS[st.bioma]?.nome || st.regiao;
+    p.addEventListener('pointerenter', () => {
+      if (window.matchMedia?.('(pointer:fine)')?.matches) {
+        hoverPill.textContent = `${st.nome} (${st.uf}) · ${bioName}`;
+        hoverPill.hidden = false;
+      }
+    });
+    p.addEventListener('pointerleave', () => { hoverPill.hidden = true; });
+    const lbl = svgEl('text', { class: 'gm-uf-label' });
+    lbl.textContent = st.uf;
+    gBorders.append(p);
+    gUfLabels.append(lbl);
+    return { st, p, lbl };
+  });
+
+  // Halo e borda do planeta pré-criados (zero recriação!)
+  const planetHaloCircle = svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: (globe.r * 1.13).toFixed(1), fill: `url(#${uid}-atmo)` });
+  const planetRimCircle = svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: 'none', stroke: 'rgba(125, 211, 252, 0.56)', 'stroke-width': '2' });
+
+  // Cache de tiles OSM
+  const osmTileCache = new Map();
+  let lastOsmSig = '';
   function lng2tileX(lng, z) { return Math.floor(((lng + 180) / 360) * Math.pow(2, z)); }
   function lat2tileY(lat, z) {
     const r = lat * DEG;
@@ -539,14 +587,17 @@ function create(container, opts = {}) {
     return Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))) * RAD;
   }
 
-  function renderOsmTiles() {
-    if (!osmActive()) {
-      gOsmTiles.replaceChildren();
+  const GLOBE_OSM_TILE_MIN_R = 1050; // abaixo de ~2.3× o OSM Brasil é reprojetado pixel a pixel na esfera (0 emendas, 0 vazamento!); acima entra tileset z=6..15 com matriz afim exata!
+
+  function renderOsmTiles(fast = false) {
+    if (!osmActive() || (isPlanet() && (brazilFrontVisibility() <= 0.08 || globe.r < GLOBE_OSM_TILE_MIN_R))) {
+      if (lastOsmSig) { gOsmTiles.replaceChildren(); lastOsmSig = ''; }
       return;
     }
     let tz, visLatN, visLatS, visLngW, visLngE;
     if (isPlanet()) {
-      tz = Math.max(4, Math.min(15, Math.round(Math.log2((2 * Math.PI * globe.r) / 256)) + 1));
+      tz = Math.max(6, Math.min(15, Math.round(Math.log2((2 * Math.PI * globe.r) / 256)) + 1));
+      if (fast && tz > 7) tz--; // durante movimento rápido dos dedos usa 1 nível abaixo -> menos blocos e resposta instantânea!
       const span = Math.min(48, (MAP_W * 0.56 / globe.r) * RAD * 1.25);
       visLatN = Math.min(LAT_MAX, globe.lat0 + span);
       visLatS = Math.max(LAT_MIN, globe.lat0 - span);
@@ -564,20 +615,24 @@ function create(container, opts = {}) {
       visLngE = Math.min(MAX_LNG, se.lng);
     }
     if (visLatN <= visLatS || visLngE <= visLngW) {
-      gOsmTiles.replaceChildren();
-      return;
+      gOsmTiles.replaceChildren(); lastOsmSig = ''; return;
     }
 
     let x0, x1, y0, y1;
+    const minTz = isPlanet() ? 6 : 4;
     while (true) {
       const maxI = Math.pow(2, tz) - 1;
       x0 = Math.max(0, Math.min(maxI, lng2tileX(visLngW, tz)));
       x1 = Math.max(0, Math.min(maxI, lng2tileX(visLngE, tz)));
       y0 = Math.max(0, Math.min(maxI, lat2tileY(visLatN, tz)));
       y1 = Math.max(0, Math.min(maxI, lat2tileY(visLatS, tz)));
-      if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 48 || tz <= 4) break;
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 32 || tz <= minTz) break;
       tz--;
     }
+
+    const sig = `${theme}:${tz}:${x0}:${x1}:${y0}:${y1}:${isPlanet() ? `${globe.lat0.toFixed(3)},${globe.lng0.toFixed(3)},${globe.r.toFixed(0)}` : 'flat'}`;
+    if (sig === lastOsmSig) return;
+    lastOsmSig = sig;
 
     const frag = document.createDocumentFragment();
     for (let tx = x0; tx <= x1; tx++) {
@@ -586,12 +641,8 @@ function create(container, opts = {}) {
       for (let ty = y0; ty <= y1; ty++) {
         const latN = tile2lat(ty, tz);
         const latS = tile2lat(ty + 1, tz);
-        const [px0, py0, v0] = proj(latN, lngW);
-        const [px1, py1, v1] = proj(latS, lngE);
-        if (isPlanet() && v0 === false && v1 === false) continue;
-        const w = px1 - px0;
-        const h = py1 - py0;
-        if (w <= 0.5 || h <= 0.5) continue;
+        if (!tileTouchesBrazil(latN, latS, lngW, lngE)) continue;
+
         const key = `${tz}/${tx}/${ty}`;
         let img = osmTileCache.get(key);
         if (!img) {
@@ -601,51 +652,184 @@ function create(container, opts = {}) {
             class: 'gm-osm-tile'
           });
           osmTileCache.set(key, img);
-          if (osmTileCache.size > 180) {
-            const firstKey = osmTileCache.keys().next().value;
-            osmTileCache.delete(firstKey);
-          }
+          if (osmTileCache.size > 160) osmTileCache.delete(osmTileCache.keys().next().value);
         }
-        img.setAttribute('x', px0.toFixed(1));
-        img.setAttribute('y', py0.toFixed(1));
-        img.setAttribute('width', (w + 0.65).toFixed(1));
-        img.setAttribute('height', (h + 0.65).toFixed(1));
+
+        if (isPlanet()) {
+          const [x00, y00, v00] = proj(latN, lngW);
+          const [x10, y10, v10] = proj(latN, lngE);
+          const [x01, y01, v01] = proj(latS, lngW);
+          if (!v00 && !v10 && !v01) continue;
+          const dxX = x10 - x00, dxY = y10 - y00;
+          const dyX = x01 - x00, dyY = y01 - y00;
+          if (Math.hypot(dxX, dxY) < 1 || Math.hypot(dyX, dyY) < 1) continue;
+          // Matriz afim exata em resolução nativa 256×256 + sobreposição de 0.6% -> ZERO fendas entre blocos!
+          const a = (dxX * 1.006) / 256;
+          const b = (dxY * 1.006) / 256;
+          const c = (dyX * 1.006) / 256;
+          const d = (dyY * 1.006) / 256;
+          const e = x00 - dxX * 0.003 - dyX * 0.003;
+          const f = y00 - dxY * 0.003 - dyY * 0.003;
+          img.setAttribute('x', '0');
+          img.setAttribute('y', '0');
+          img.setAttribute('width', '256');
+          img.setAttribute('height', '256');
+          img.setAttribute('transform', `matrix(${a.toFixed(4)} ${b.toFixed(4)} ${c.toFixed(4)} ${d.toFixed(4)} ${e.toFixed(2)} ${f.toFixed(2)})`);
+        } else {
+          const [px0, py0] = projectFlat(latN, lngW);
+          const [px1, py1] = projectFlat(latS, lngE);
+          const w = px1 - px0, h = py1 - py0;
+          if (w <= 0.5 || h <= 0.5) continue;
+          img.removeAttribute('transform');
+          img.setAttribute('x', px0.toFixed(1));
+          img.setAttribute('y', py0.toFixed(1));
+          img.setAttribute('width', (w + 0.8).toFixed(1));
+          img.setAttribute('height', (h + 0.8).toFixed(1));
+        }
         frag.append(img);
       }
     }
     gOsmTiles.replaceChildren(frag);
   }
 
-  gWorld.append(gRelief, gGrid, gStates, gRivers, gNature, gCities, gTerras, gTrilhas, gPontos, gVeg, gDenuncias, gAuthor, gGps);
-  svg.append(gBg, gWorld, gAtmoTop, gCompass);
+  // Renderização ultra-leve DIRETA no <canvas> (ZERO toDataURL, ZERO emendas OSM, 60 FPS no celular!)
+  const canvasImgCache = new Map();
+  function renderGlobeCanvas(fast = false) {
+    if (!isPlanet()) {
+      bgCanvas.hidden = true;
+      return;
+    }
+    bgCanvas.hidden = false;
+    // Fast drag: 125px (~0.8 ms -> 60 FPS); parado em visão orbital: 500px (OSM Brasil nítido e exato!); parado em zoom alto (SVG OSM ativo): 250px
+    const cw = fast ? 125 : (globe.r < GLOBE_OSM_TILE_MIN_R ? 500 : 250);
+    const ch = Math.round(cw * (MAP_H / MAP_W));
+    if (bgCanvas.width !== cw || bgCanvas.height !== ch) {
+      bgCanvas.width = cw;
+      bgCanvas.height = ch;
+    }
+    const ck = `${cw}x${ch}`;
+    let imgData = canvasImgCache.get(ck);
+    if (!imgData) {
+      imgData = bgCtx.createImageData(cw, ch);
+      canvasImgCache.set(ck, imgData);
+    }
+    const dst = new Uint32Array(imgData.data.buffer);
+    dst.fill(0);
 
+    const wb = worldBuf;
+    // Dentro do contorno exato do Brasil (IBGE): usa mosaico OSM reprojetado pixel a pixel (se OSM ligado) ou Relevo HD
+    const brSrc = showOsm ? (osmBaseBuf?.u32 ? osmBaseBuf : reliefBuf) : (showNature ? reliefBuf : null);
+    const scaleX = MAP_W / cw, scaleY = MAP_H / ch;
+    const phi0 = globe.lat0 * DEG, lam0 = globe.lng0 * DEG;
+    const sinPhi0 = Math.sin(phi0), cosPhi0 = Math.cos(phi0);
+    const R = globe.r;
+
+    const minPx = Math.max(0, Math.floor((GLOBE_CX - R) / scaleX) - 1);
+    const maxPx = Math.min(cw - 1, Math.ceil((GLOBE_CX + R) / scaleX) + 1);
+    const minPy = Math.max(0, Math.floor((GLOBE_CY - R) / scaleY) - 1);
+    const maxPy = Math.min(ch - 1, Math.ceil((GLOBE_CY + R) / scaleY) + 1);
+
+    const wW = wb ? wb.w : 0, wH = wb ? wb.h : 0;
+    const lutR = wb?.lutR, lutG = wb?.lutG, lutB = wb?.lutB;
+    const bW = brSrc ? brSrc.w : 0, bH = brSrc ? brSrc.h : 0, bU32 = brSrc?.u32;
+    const invLngSpan = 1 / LNG_SPAN;
+    const invMySpan = 1 / MY_SPAN;
+
+    for (let py = minPy; py <= maxPy; py++) {
+      const svgY = (py + 0.5) * scaleY;
+      const dy = (GLOBE_CY - svgY) / R;
+      const dy2 = dy * dy;
+      const rowOff = py * cw;
+      for (let px = minPx; px <= maxPx; px++) {
+        const svgX = (px + 0.5) * scaleX;
+        const dx = (svgX - GLOBE_CX) / R;
+        const rho2 = dx * dx + dy2;
+        if (rho2 >= 0.999) continue;
+
+        const z = Math.sqrt(1 - rho2);
+        const rim = (1 - z) * (1 - z);
+        const shade = 0.52 + 0.48 * z;
+
+        if (!wb && !bU32) {
+          const or = (10 * shade + rim * 24) | 0;
+          const og = (30 * shade + rim * 48) | 0;
+          const ob = (52 * shade + rim * 64) | 0;
+          dst[rowOff + px] = (255 << 24) | (ob << 16) | (og << 8) | or;
+          continue;
+        }
+
+        const rho = Math.sqrt(rho2);
+        const c = Math.asin(rho);
+        const sinC = Math.sin(c), cosC = Math.cos(c);
+        const sinLat = Math.max(-0.9999, Math.min(0.9999, cosC * sinPhi0 + (rho > 1e-6 ? (dy * sinC * cosPhi0) / rho : 0)));
+        const lat = Math.asin(sinLat) * RAD;
+        let lng = (lam0 + Math.atan2(dx * sinC, rho * cosPhi0 * cosC - dy * sinPhi0 * sinC)) * RAD;
+        if (lng > 180) lng -= 360;
+        else if (lng < -180) lng += 360;
+
+        // Somente pixels ESTRITAMENTE dentro dos 27 estados oficiais do Brasil recebem OSM/Relevo vivo!
+        if (bU32 && lat <= LAT_MAX && lat >= LAT_MIN && lng >= MIN_LNG && lng <= MAX_LNG) {
+          const u = (lng - MIN_LNG) * invLngSpan;
+          const rmy = Math.log(Math.tan(Math.PI / 4 + (lat * DEG) * 0.5));
+          const v = (MAX_MY - rmy) * invMySpan;
+          const mx = (u * (MASK_W - 1)) | 0;
+          const my = (v * (MASK_H - 1)) | 0;
+          if (mx >= 0 && mx < MASK_W && my >= 0 && my < MASK_H && brMaskBuf[my * MASK_W + mx]) {
+            const bsx = Math.min(bW - 1, Math.max(0, (u * (bW - 1)) | 0));
+            const bsy = Math.min(bH - 1, Math.max(0, (v * (bH - 1)) | 0));
+            const px32 = bU32[bsy * bW + bsx];
+            const sBr = 0.85 + 0.15 * z;
+            const brR = ((px32 & 255) * sBr) | 0;
+            const brG = (((px32 >> 8) & 255) * sBr) | 0;
+            const brB = (((px32 >> 16) & 255) * sBr) | 0;
+            dst[rowOff + px] = (255 << 24) | (brB << 16) | (brG << 8) | brR;
+            continue;
+          }
+        }
+
+        if (wb) {
+          const sx = Math.min(wW - 1, Math.max(0, ((lng + 180) * 0.0027777778 * wW) | 0));
+          const sy = Math.min(wH - 1, Math.max(0, ((90 - lat) * 0.0055555556 * wH) | 0));
+          const idx = sy * wW + sx;
+          const rr = Math.min(255, (lutR[idx] * shade + rim * 22) | 0);
+          const gg = Math.min(255, (lutG[idx] * shade + rim * 40) | 0);
+          const bb = Math.min(255, (lutB[idx] * shade + rim * 54) | 0);
+          dst[rowOff + px] = (255 << 24) | (bb << 16) | (gg << 8) | rr;
+        }
+      }
+    }
+    bgCtx.putImageData(imgData, 0, 0);
+  }
+
+  // UI flutuante
   const popup = el('div', undefined, 'opy-gm-popup');
   popup.hidden = true;
   const hoverPill = el('div', '', 'opy-gm-hover');
   hoverPill.hidden = true;
   const pickBanner = el('div', '', 'opy-gm-pick-banner');
   pickBanner.hidden = true;
-  const worldWaitPill = el('button', '🌐 Território em espera (expansão em breve) · 🇧🇷 Voltar ao Brasil', 'opy-gm-world-wait');
+  const worldWaitPill = el('button', '🌐 Território em espera · 🇧🇷 Voltar ao Brasil', 'opy-gm-world-wait');
   worldWaitPill.type = 'button';
   worldWaitPill.hidden = true;
   worldWaitPill.onclick = () => resetView();
 
-  // Barra superior
+  // Barra superior compacta (leve no mobile!)
   const topBar = el('div', undefined, 'opy-gm-topbar');
   const styleSel = el('select', undefined, 'opy-gm-sel');
   styleSel.setAttribute('aria-label', 'Estilo do mapa');
   [
     ['planeta', '🌍 Planeta Brasil'],
-    ['osm', '🗺️ Brasil Detalhado (OSM)'],
-    ['relevo', '🛰️ Satélite / Relevo'],
+    ['osm', '🗺️ Brasil (OSM)'],
+    ['relevo', '🛰️ Satélite'],
     ['territorial', '🌿 Biomas'],
     ['politico', '🗺️ Político'],
-    ['noturno', '🌙 Floresta Noturna']
+    ['noturno', '🌙 Noturno']
   ].forEach(([v, l]) => styleSel.append(new Option(l, v)));
   styleSel.value = theme;
   styleSel.onchange = () => {
     theme = styleSel.value;
     container.dataset.mapTheme = theme;
+    lastOsmSig = '';
     if (isPlanet()) {
       globe = { lat0: -14.2, lng0: -53.2, r: GLOBE_R_BASE };
       svg.setAttribute('viewBox', `0 0 ${MAP_W} ${MAP_H}`);
@@ -656,7 +840,7 @@ function create(container, opts = {}) {
   };
 
   const jumpSel = el('select', undefined, 'opy-gm-sel');
-  jumpSel.setAttribute('aria-label', 'Ir para estado, relevo, floresta, rio ou território');
+  jumpSel.setAttribute('aria-label', 'Ir para estado, território ou serra');
   const fillJump = () => {
     jumpSel.replaceChildren(new Option('Ir para…', ''));
     if (data.terras?.length) {
@@ -665,18 +849,14 @@ function create(container, opts = {}) {
       data.terras.forEach(t => ogT.append(new Option(`⚑ ${t.nome}`, `ti:${t.id}`)));
       jumpSel.append(ogT);
     }
-    const ogN = document.createElement('optgroup');
-    ogN.label = 'Florestas, Serras & Parques';
-    BR_NATURE.forEach((n, idx) => ogN.append(new Option(`${n.emoji} ${n.nome}`, `nat:${idx}`)));
-    jumpSel.append(ogN);
     const ogS = document.createElement('optgroup');
     ogS.label = 'Estados (UF)';
     BR_STATES.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).forEach(s => ogS.append(new Option(`${s.uf} · ${s.nome}`, `uf:${s.uf}`)));
     jumpSel.append(ogS);
-    const ogR = document.createElement('optgroup');
-    ogR.label = 'Rios principais';
-    BR_RIVERS.slice(0, 12).forEach((r, idx) => ogR.append(new Option(`〰 ${r.nome}`, `rv:${idx}`)));
-    jumpSel.append(ogR);
+    const ogN = document.createElement('optgroup');
+    ogN.label = 'Florestas, Serras & Parques';
+    BR_NATURE.forEach((n, idx) => ogN.append(new Option(`${n.emoji} ${n.nome}`, `nat:${idx}`)));
+    jumpSel.append(ogN);
   };
   jumpSel.onchange = () => {
     const val = jumpSel.value;
@@ -690,50 +870,29 @@ function create(container, opts = {}) {
     } else if (val.startsWith('uf:')) {
       const st = BR_STATES.find(x => x.uf === val.slice(3));
       if (st) focusState(st);
-    } else if (val.startsWith('rv:')) {
-      const rv = BR_RIVERS[Number(val.slice(3))];
-      if (rv?.pts?.length) fitCoords(rv.pts, 1.45);
     }
     jumpSel.value = '';
   };
 
-  const osmBtn = el('button', '🗺️ Detalhes OSM', 'opy-gm-chip');
+  const osmBtn = el('button', '🗺️ OSM', 'opy-gm-chip');
   osmBtn.type = 'button';
   osmBtn.setAttribute('aria-pressed', String(showOsm));
-  osmBtn.title = 'Alternar mapa detalhado OpenStreetMap (estradas, cidades, rios, aldeias) dentro do Planeta Brasil';
+  osmBtn.title = 'Alternar mapa detalhado OpenStreetMap dentro do Planeta Brasil';
   osmBtn.onclick = () => {
     showOsm = !showOsm;
     osmBtn.setAttribute('aria-pressed', String(showOsm));
+    lastOsmSig = '';
     redrawAll(false);
   };
 
-  const natureBtn = el('button', '🏔️ Relevo & Florestas', 'opy-gm-chip');
-  natureBtn.type = 'button';
-  natureBtn.setAttribute('aria-pressed', String(showNature));
-  natureBtn.onclick = () => {
-    showNature = !showNature;
-    natureBtn.setAttribute('aria-pressed', String(showNature));
-    gNature.style.display = (showNature && (!isPlanet() || brazilFrontVisibility() > 0.08)) ? '' : 'none';
-    if (isPlanet()) renderPlanetTexture(false);
-  };
-
-  const riversBtn = el('button', '〰 Rios', 'opy-gm-chip');
-  riversBtn.type = 'button';
-  riversBtn.setAttribute('aria-pressed', String(showRivers));
-  riversBtn.onclick = () => {
-    showRivers = !showRivers;
-    riversBtn.setAttribute('aria-pressed', String(showRivers));
-    gRivers.style.display = (showRivers && (!isPlanet() || brazilFrontVisibility() > 0.08)) ? '' : 'none';
-  };
-
-  topBar.append(styleSel, jumpSel, osmBtn, natureBtn, riversBtn);
+  topBar.append(styleSel, jumpSel, osmBtn);
 
   if (baseMode === 'view') {
     const searchWrap = el('div', undefined, 'opy-gm-search-wrap');
     const searchInp = el('input', undefined, 'opy-gm-search');
     searchInp.type = 'search';
-    searchInp.placeholder = 'Buscar TI, serra, floresta, cidade…';
-    searchInp.setAttribute('aria-label', 'Buscar Terra Indígena, floresta, serra, rio ou cidade no mapa');
+    searchInp.placeholder = 'Buscar TI, cidade ou UF…';
+    searchInp.setAttribute('aria-label', 'Buscar Terra Indígena, cidade, floresta ou estado');
     const resBox = el('div', undefined, 'opy-gm-search-res');
     resBox.hidden = true;
     const closeRes = () => { resBox.hidden = true; resBox.replaceChildren(); };
@@ -746,53 +905,47 @@ function create(container, opts = {}) {
           hits.push({ label: `⚑ ${t.nome}`, sub: `Povo ${t.povo}`, run: () => { fitCoords(t.coordenadas, 2.0); openTerraPopup(t); } });
         }
       }
-      for (const n of BR_NATURE) {
-        if (`${n.nome} ${n.sub}`.toLowerCase().includes(q)) {
-          hits.push({ label: `${n.emoji} ${n.nome}`, sub: n.sub, run: () => { flyTo(n.lat, n.lng, 0.14); openNaturePopup(n); } });
-        }
-      }
       for (const st of BR_STATES) {
-        if (`${st.uf} ${st.nome} ${BIOMAS[st.bioma]?.nome || ''}`.toLowerCase().includes(q)) {
+        if (`${st.uf} ${st.nome}`.toLowerCase().includes(q)) {
           hits.push({ label: `${st.uf} · ${st.nome}`, sub: BIOMAS[st.bioma]?.nome || st.regiao, run: () => focusState(st) });
         }
       }
       for (const ct of BR_CITIES) {
         if (ct.nome.toLowerCase().includes(q)) {
-          hits.push({ label: `• ${ct.nome}`, sub: 'Cidade / pólo regional', run: () => flyTo(ct.lat, ct.lng, 0.10) });
+          hits.push({ label: `• ${ct.nome}`, sub: 'Cidade', run: () => flyTo(ct.lat, ct.lng, 0.08) });
         }
       }
-      for (const rv of BR_RIVERS) {
-        if (rv.nome.toLowerCase().includes(q)) {
-          hits.push({ label: `〰 ${rv.nome}`, sub: 'Bacia hidrográfica', run: () => fitCoords(rv.pts, 1.45) });
+      for (const n of BR_NATURE) {
+        if (`${n.nome} ${n.sub}`.toLowerCase().includes(q)) {
+          hits.push({ label: `${n.emoji} ${n.nome}`, sub: n.sub, run: () => { flyTo(n.lat, n.lng, 0.14); openNaturePopup(n); } });
         }
       }
       resBox.replaceChildren();
-      if (!hits.length) {
-        resBox.append(el('div', 'Nenhum território encontrado', 'opy-gm-sr-empty'));
-      } else {
-        hits.slice(0, 8).forEach(h => {
-          const b = el('button', undefined, 'opy-gm-sr-item');
-          b.type = 'button';
-          b.append(el('strong', h.label), el('small', h.sub));
-          b.onclick = () => { h.run(); searchInp.value = ''; closeRes(); };
-          resBox.append(b);
-        });
-      }
+      if (!hits.length) resBox.append(el('div', 'Nenhum local encontrado', 'opy-gm-sr-empty'));
+      else hits.slice(0, 7).forEach(h => {
+        const b = el('button', undefined, 'opy-gm-sr-item');
+        b.type = 'button';
+        b.append(el('strong', h.label), el('small', h.sub));
+        b.onclick = () => { h.run(); searchInp.value = ''; closeRes(); };
+        resBox.append(b);
+      });
       resBox.hidden = false;
     };
     searchInp.onblur = () => setTimeout(closeRes, 180);
-    searchWrap.append(searchInp, resBox);
+    searchWrap.append(searchInp);
     topBar.append(searchWrap);
+    container._resBox = resBox;
 
     if (typeof opts.onQuickFire === 'function') {
-      const fireCta = el('button', '🔥 Denunciar incêndio', 'opy-gm-fire-cta');
+      const fireCta = el('button', '🔥 Incêndio', 'opy-gm-fire-cta');
       fireCta.type = 'button';
+      fireCta.title = 'Denunciar foco de incêndio no Planeta Brasil';
       fireCta.onclick = () => opts.onQuickFire();
       topBar.append(fireCta);
     }
   }
 
-  // Controles laterais (zoom profundo + / - mais ágeis!)
+  // Controles grandes (44×44 px para toque confortável com as pontas dos dedos!)
   const controls = el('div', undefined, 'opy-gm-controls');
   const mkCtrl = (txt, title, fn) => {
     const b = el('button', txt, 'opy-gm-ctrl');
@@ -801,8 +954,8 @@ function create(container, opts = {}) {
     return b;
   };
   controls.append(
-    mkCtrl('+', 'Aproximar (zoom profundo até 100×)', () => zoomBy(0.62)),
-    mkCtrl('−', 'Afastar', () => zoomBy(1.6)),
+    mkCtrl('+', 'Aproximar zoom', () => zoomBySmooth(0.55)),
+    mkCtrl('−', 'Afastar zoom', () => zoomBySmooth(1.8)),
     mkCtrl('◎', 'Centralizar Brasil', () => resetView()),
     mkCtrl('📍', 'Minha localização (GPS)', () => locateUser())
   );
@@ -813,209 +966,50 @@ function create(container, opts = {}) {
     }));
   }
 
-  // Rodapé com coordenadas + escala métrica/km + nível de zoom + selo soberano
   const footBar = el('div', undefined, 'opy-gm-foot');
   const coordOut = el('span', 'Brasil · -14.20°, -53.20°', 'opy-gm-coords');
   const scaleOut = el('span', '', 'opy-gm-scale');
   const zoomOut = el('span', '🔍 1.0×', 'opy-gm-scale');
-  const badgeOut = el('span', '🌍 Planeta Brasil · Etnias Nativo', 'opy-gm-badge');
+  const badgeOut = el('span', '🌍 Planeta Brasil · © OpenStreetMap', 'opy-gm-badge');
   footBar.append(coordOut, scaleOut, zoomOut, badgeOut);
 
-  container.append(svg, topBar, pickBanner, worldWaitPill, hoverPill, controls, popup, footBar);
+  stageBox.append(bgCanvas, svg);
+  container.append(stageBox, topBar, ...(container._resBox ? [container._resBox] : []), pickBanner, worldWaitPill, hoverPill, controls, popup, footBar);
 
-  function brazilFrontVisibility() {
-    const phi0 = globe.lat0 * DEG, lam0 = globe.lng0 * DEG;
-    const phiB = -14.2 * DEG, lamB = -53.2 * DEG;
-    return Math.sin(phi0) * Math.sin(phiB) + Math.cos(phi0) * Math.cos(phiB) * Math.cos(lamB - lam0);
-  }
-
-  // Renderiza o resto do planeta Terra em 3D com efeito pontilhado (dither) monocromático estilo gravura orbital!
-  function renderWorldDither(fast = false) {
-    if (!isPlanet() || !worldBuf) {
-      worldDitherImg.removeAttribute('href');
-      return;
-    }
-    // Quando o zoom está muito profundo dentro do Brasil (> 5.5x), o mapa detalhado do Brasil cobre a tela
-    if (globe.r > 2600 && brazilFrontVisibility() > 0.72) {
-      worldDitherImg.removeAttribute('href');
-      return;
-    }
-    const cw = fast ? 220 : 500;
-    const ch = Math.round(cw * (MAP_H / MAP_W));
-    if (worldCanvas.width !== cw || worldCanvas.height !== ch) {
-      worldCanvas.width = cw;
-      worldCanvas.height = ch;
-    }
-    const imgData = worldCtx.createImageData(cw, ch);
-    const dst = new Uint32Array(imgData.data.buffer);
-    const src = worldBuf.data;
-    const sw = worldBuf.w, sh = worldBuf.h;
-
-    const scaleX = MAP_W / cw, scaleY = MAP_H / ch;
-    const phi0 = globe.lat0 * DEG, lam0 = globe.lng0 * DEG;
-    const sinPhi0 = Math.sin(phi0), cosPhi0 = Math.cos(phi0);
-    const R = globe.r;
-
-    // Cores em formato little-endian ABGR para escrita direta no Uint32Array
-    const COL_BG    = 0xff090604; // preto profundo espacial/oceânico (#040609)
-    const COL_DOT   = 0xffe4dcd4; // prata-claro pontilhado nos continentes (#d4dce4)
-    const COL_RIM   = 0xffcfd8de; // prata atmosférica na borda do planeta
-    const COL_RIVER = 0xfff5d49c; // leve veio azul-gelo em rios/lagos no dither
-
-    const minPx = Math.max(0, Math.floor((GLOBE_CX - R) / scaleX) - 1);
-    const maxPx = Math.min(cw - 1, Math.ceil((GLOBE_CX + R) / scaleX) + 1);
-    const minPy = Math.max(0, Math.floor((GLOBE_CY - R) / scaleY) - 1);
-    const maxPy = Math.min(ch - 1, Math.ceil((GLOBE_CY + R) / scaleY) + 1);
-
-    for (let py = minPy; py <= maxPy; py++) {
-      const svgY = (py + 0.5) * scaleY;
-      const dy = (GLOBE_CY - svgY) / R;
-      const dy2 = dy * dy;
-      const rowOff = py * cw;
-      const by = (py & 3) << 2;
-      for (let px = minPx; px <= maxPx; px++) {
-        const svgX = (px + 0.5) * scaleX;
-        const dx = (svgX - GLOBE_CX) / R;
-        const rho2 = dx * dx + dy2;
-        if (rho2 >= 0.999) continue;
-
-        const rho = Math.sqrt(rho2);
-        const z = Math.sqrt(Math.max(0, 1 - rho2));
-        const c = Math.asin(rho);
-        const sinC = Math.sin(c), cosC = Math.cos(c);
-        const sinLat = Math.max(-0.9999, Math.min(0.9999, cosC * sinPhi0 + (rho > 1e-6 ? (dy * sinC * cosPhi0) / rho : 0)));
-        const lat = Math.asin(sinLat) * RAD;
-        let lng = (lam0 + Math.atan2(dx * sinC, rho * cosPhi0 * cosC - dy * sinPhi0 * sinC)) * RAD;
-        if (lng > 180) lng -= 360;
-        else if (lng < -180) lng += 360;
-
-        // Amostra equiretangular no mapa-múndi local
-        const sx = Math.min(sw - 1, Math.max(0, ((lng + 180) / 360 * sw) | 0));
-        const sy = Math.min(sh - 1, Math.max(0, ((90 - lat) / 180 * sh) | 0));
-        const si = (sy * sw + sx) << 2;
-        const r = src[si], g = src[si + 1], b = src[si + 2];
-
-        const rim = Math.pow(1 - z, 2.4);
-        const shade = 0.54 + 0.46 * z;
-        const isOcean = (b > r * 1.16 && b > g * 1.06 && r < 72 && g < 118);
-
-        if (isOcean) {
-          // Oceano escuro liso e limpo com leve brilho atmosférico na borda da esfera (sem pontinhos!)
-          const or = Math.min(255, (8 * shade + rim * 26) | 0);
-          const og = Math.min(255, (26 * shade + rim * 50) | 0);
-          const ob = Math.min(255, (46 * shade + rim * 68) | 0);
-          dst[rowOff + px] = (255 << 24) | (ob << 16) | (og << 8) | or;
-        } else {
-          // Continentes fora do Brasil lisos e suavemente apagados (cinza-azulado discreto com relevo natural)
-          const lum = r * 0.299 + g * 0.587 + b * 0.114;
-          const base = (38 + lum * 0.30) * shade;
-          const lr = Math.min(255, (base * 0.88 + r * 0.08) | 0);
-          const lg = Math.min(255, (base * 0.96 + g * 0.10) | 0);
-          const lb = Math.min(255, (base * 1.06 + b * 0.11 + rim * 22) | 0);
-          dst[rowOff + px] = (255 << 24) | (lb << 16) | (lg << 8) | lr;
-        }
-      }
-    }
-    worldCtx.putImageData(imgData, 0, 0);
-    worldDitherImg.setAttribute('href', worldCanvas.toDataURL('image/png'));
-  }
-
-  // Renderização esférica 3D pixel-a-pixel da textura HD real de florestas e relevos do Brasil!
-  function renderPlanetTexture(fast = false) {
-    if (!isPlanet() || !showNature || !reliefBuf || showOsm) {
-      planetTexImg.removeAttribute('href');
-      return;
-    }
-    // Resolução adaptativa: ultra-rápida (200px = ~1.5ms) durante arraste/zoom, nítida (520px) ao parar!
-    const cw = fast ? 200 : 520;
-    const ch = Math.round(cw * (MAP_H / MAP_W));
-    if (texCanvas.width !== cw || texCanvas.height !== ch) {
-      texCanvas.width = cw;
-      texCanvas.height = ch;
-    }
-    const imgData = texCtx.createImageData(cw, ch);
-    const dst = new Uint32Array(imgData.data.buffer);
-    const srcU32 = reliefBuf.u32;
-    const sw = reliefBuf.w, sh = reliefBuf.h;
-
-    const scaleX = MAP_W / cw, scaleY = MAP_H / ch;
-    const phi0 = globe.lat0 * DEG, lam0 = globe.lng0 * DEG;
-    const sinPhi0 = Math.sin(phi0), cosPhi0 = Math.cos(phi0);
-    const R = globe.r;
-
-    // Calcula bounding box projetado do Brasil para processar SOMENTE pixels onde o Brasil existe (3× mais rápido!)
-    let bMinX = cw, bMaxX = 0, bMinY = ch, bMaxY = 0;
-    const corners = [
-      [LAT_MAX, MIN_LNG], [LAT_MAX, MAX_LNG], [LAT_MIN, MIN_LNG], [LAT_MIN, MAX_LNG],
-      [-5, -74], [-5, -34], [-20, -60], [-33, -53], [5, -60]
-    ];
-    for (const [la, ln] of corners) {
-      const [px, py] = proj(la, ln);
-      const cxp = px / scaleX, cyp = py / scaleY;
-      if (cxp < bMinX) bMinX = cxp;
-      if (cxp > bMaxX) bMaxX = cxp;
-      if (cyp < bMinY) bMinY = cyp;
-      if (cyp > bMaxY) bMaxY = cyp;
-    }
-    const xStart = Math.max(0, Math.floor(bMinX) - 2);
-    const xEnd = Math.min(cw - 1, Math.ceil(bMaxX) + 2);
-    const yStart = Math.max(0, Math.floor(bMinY) - 2);
-    const yEnd = Math.min(ch - 1, Math.ceil(bMaxY) + 2);
-
-    const invLngSpan = (sw - 1) / LNG_SPAN;
-    const invMySpan = (sh - 1) / MY_SPAN;
-
-    for (let py = yStart; py <= yEnd; py++) {
-      const svgY = (py + 0.5) * scaleY;
-      const dy = (GLOBE_CY - svgY) / R;
-      const dy2 = dy * dy;
-      const rowOff = py * cw;
-      for (let px = xStart; px <= xEnd; px++) {
-        const svgX = (px + 0.5) * scaleX;
-        const dx = (svgX - GLOBE_CX) / R;
-        const rho2 = dx * dx + dy2;
-        if (rho2 >= 0.999) continue;
-        const rho = Math.sqrt(rho2);
-        const c = Math.asin(rho);
-        const sinC = Math.sin(c), cosC = Math.cos(c);
-        const sinLat = Math.max(-0.9999, Math.min(0.9999, cosC * sinPhi0 + (rho > 1e-6 ? (dy * sinC * cosPhi0) / rho : 0)));
-        const lat = Math.asin(sinLat) * RAD;
-        if (lat > LAT_MAX || lat < LAT_MIN) continue;
-        const lng = (lam0 + Math.atan2(dx * sinC, rho * cosPhi0 * cosC - dy * sinPhi0 * sinC)) * RAD;
-        if (lng < MIN_LNG || lng > MAX_LNG) continue;
-
-        const sx = ((lng - MIN_LNG) * invLngSpan) | 0;
-        const my = Math.log(Math.tan(Math.PI / 4 + (lat * DEG) / 2));
-        const sy = ((MAX_MY - my) * invMySpan) | 0;
-        if (sx >= 0 && sx < sw && sy >= 0 && sy < sh) {
-          dst[rowOff + px] = srcU32[sy * sw + sx];
-        }
-      }
-    }
-    texCtx.putImageData(imgData, 0, 0);
-    planetTexImg.setAttribute('href', texCanvas.toDataURL('image/png'));
+  function scheduleRedraw(fast = false) {
+    pendingFast = pendingFast || fast;
+    if (pendingRaf) return;
+    pendingRaf = requestAnimationFrame(() => {
+      pendingRaf = 0;
+      const isFast = pendingFast;
+      pendingFast = false;
+      redrawAll(isFast);
+    });
   }
 
   function scheduleSharpRender() {
     if (sharpTimer) clearTimeout(sharpTimer);
     sharpTimer = setTimeout(() => {
       sharpTimer = 0;
-      interacting = false;
       if (isPlanet()) {
-        renderWorldDither(false);
-        renderPlanetTexture(false);
+        renderGlobeCanvas(false);
+        renderOsmTiles(false);
       }
-    }, 110);
+    }, 120);
   }
 
-  // Inicia carregamento imediato da textura HD local e do mapa-múndi pontilhado
-  loadReliefBuffer().then(buf => {
-    reliefBuf = buf;
-    if (buf && isPlanet() && container.isConnected) renderPlanetTexture(false);
-  });
+  // Carregamento assíncrono em segundo plano das texturas locais + mosaico OSM Brasil z=5
   loadWorldBuffer().then(buf => {
     worldBuf = buf;
-    if (buf && isPlanet() && container.isConnected) renderWorldDither(false);
+    if (buf && isPlanet() && container.isConnected) renderGlobeCanvas(false);
+  });
+  loadReliefBuffer().then(buf => {
+    reliefBuf = buf;
+    if (buf && isPlanet() && container.isConnected) renderGlobeCanvas(false);
+  });
+  subscribeOsmOverview(buf => {
+    osmBaseBuf = buf;
+    if (buf?.u32 && isPlanet() && showOsm && container.isConnected) renderGlobeCanvas(false);
   });
 
   function updateScale() {
@@ -1027,7 +1021,7 @@ function create(container, opts = {}) {
     zoomOut.textContent = `🔍 ${z >= 10 ? z.toFixed(0) : z.toFixed(1)}×`;
     badgeOut.textContent = osmActive()
       ? (isPlanet() ? '🌍 Planeta Brasil · © OpenStreetMap' : '🗺️ Brasil · © OpenStreetMap')
-      : (isPlanet() ? '🌍 Planeta Brasil · Etnias Nativo' : 'Mapa Territorial Etnias · Nativo');
+      : (isPlanet() ? '🌍 Planeta Brasil · Etnias' : 'Mapa Etnias');
     osmBtn.hidden = !isPlanet();
   }
 
@@ -1035,30 +1029,38 @@ function create(container, opts = {}) {
     const z = currentZoomX();
     const k = 1 / Math.max(1, z);
     const pinScale = isPlanet()
-      ? Math.max(0.72, Math.min(1.12, Math.pow(z, 0.08)))
+      ? Math.max(0.76, Math.min(1.12, Math.pow(z, 0.08)))
       : Math.max(0.04, Math.min(1.05, Math.pow(k, 0.82)));
     svg.style.setProperty('--gm-k', String(k));
     svg.style.setProperty('--gm-pin-s', String(pinScale));
 
-    // Quando OSM está ativo no zoom >= 2x, o próprio mapa OSM já exibe cidades e nomes locais nítidos
-    const hideDupCities = osmActive() && z >= 2.0;
-    gCities.style.display = (!hideDupCities && z >= 1.45) ? '' : 'none';
-    gCities.querySelectorAll('.gm-city-t2').forEach(n => { n.style.display = z >= 2.6 ? '' : 'none'; });
+    const brOn = !isPlanet() || brazilFrontVisibility() > 0.08;
+    const osmOn = osmActive();
 
-    gRivers.querySelectorAll('.gm-river-t2').forEach(n => { n.style.display = z >= 1.75 ? '' : 'none'; });
-    gRivers.querySelectorAll('.gm-river-lbl').forEach(n => { n.style.display = (!hideDupCities && z >= 1.55) ? '' : 'none'; });
-
-    gNature.style.display = (showNature && (!isPlanet() || brazilFrontVisibility() > 0.08)) ? '' : 'none';
-    gNature.querySelectorAll('.gm-nat-item').forEach(n => {
-      const minZ = Number(n.dataset.minZ || 1);
-      n.style.display = z >= minZ ? '' : 'none';
+    // Sem linhas azuis artificiais por cima dos rios reais do OpenStreetMap!
+    gRivers.style.display = (brOn && showRivers && !osmOn) ? '' : 'none';
+    // Sem nomes de cidades ou siglas de UF colidindo em cima do OpenStreetMap (OSM já desenha limpo!)
+    gCities.style.display = (brOn && !osmOn && z >= 1.6) ? '' : 'none';
+    gUfLabels.style.display = (brOn && !osmOn) ? '' : 'none';
+    if (brOn && !osmOn) {
+      for (const item of stateNodes) {
+        if (SMALL_UFS.has(item.st.uf)) {
+          item.lbl.style.display = z >= 1.75 ? '' : 'none';
+        }
+      }
+    }
+    // Relevos/florestas aparecem limpos a partir do zoom médio
+    gNature.style.display = (brOn && showNature && z >= 1.6) ? '' : 'none';
+    if (brOn && showNature && z >= 1.6) {
+      gNature.querySelectorAll('.gm-nat-item').forEach(n => {
+        n.style.display = z >= Number(n.dataset.minZ || 1.6) ? '' : 'none';
+      });
+    }
+    // Placas das Terras Indígenas: no zoom 1.0x ficam compactas (só o ponto + polígono) para não poluir o Brasil; a partir de 2.0x mostram o nome completo!
+    gTerras.querySelectorAll('.gm-terra-pill').forEach(n => {
+      n.style.display = z >= 2.0 ? '' : 'none';
     });
-
-    gStates.querySelectorAll('.gm-topo-overlay').forEach(n => {
-      n.style.opacity = (!osmActive() && z >= 3.2) ? '0.65' : '0';
-    });
-
-    gCompass.style.opacity = z < 2.2 ? '0.92' : '0.28';
+    gCompass.style.opacity = z < 2.2 ? '0.88' : '0.25';
   }
 
   function updateFlatViewBox() {
@@ -1068,9 +1070,398 @@ function create(container, opts = {}) {
     vb.x = Math.max(-padX, Math.min(MAP_W - vb.w + padX, vb.x));
     vb.y = Math.max(-padY, Math.min(MAP_H - vb.h + padY, vb.y));
     svg.setAttribute('viewBox', `${vb.x.toFixed(2)} ${vb.y.toFixed(2)} ${vb.w.toFixed(2)} ${vb.h.toFixed(2)}`);
-    if (theme === 'osm') renderOsmTiles();
+    if (theme === 'osm') renderOsmTiles(false);
     updateScale();
     updateDynamicSizes();
+  }
+
+  function drawBase(fast = false) {
+    const z = currentZoomX();
+    if (isPlanet()) {
+      const brVis = brazilFrontVisibility();
+      const showBrazil = brVis > 0.08;
+      worldWaitPill.hidden = brVis > 0.35;
+
+      // Fundo mínimo: só halo + aro (a esfera inteira está no <canvas> atrás!)
+      if (gBg.firstChild !== planetHaloCircle) gBg.replaceChildren(planetHaloCircle);
+      planetHaloCircle.setAttribute('r', (globe.r * 1.13).toFixed(1));
+      if (gAtmoTop.firstChild !== planetRimCircle) gAtmoTop.replaceChildren(planetRimCircle);
+      planetRimCircle.setAttribute('r', globe.r.toFixed(1));
+      gRelief.replaceChildren();
+      gGrid.replaceChildren(); // grade leve apenas quando não está arrastando
+      if (!fast && z < 4) {
+        for (let lat = -60; lat <= 60; lat += 30) {
+          const pts = [];
+          for (let lng = globe.lng0 - 80; lng <= globe.lng0 + 80; lng += 8) {
+            const [x, y, vis] = proj(lat, lng);
+            if (vis) pts.push(`${pts.length === 0 ? 'M' : 'L'}${x.toFixed(0)},${y.toFixed(0)}`);
+          }
+          if (pts.length > 1) gGrid.append(svgEl('path', { d: pts.join(' '), fill: 'none', class: lat === 0 ? 'gm-globe-equator' : 'gm-globe-grid' }));
+        }
+      }
+
+      renderGlobeCanvas(fast);
+
+      if (showBrazil) {
+        gStates.style.display = '';
+        const allBrPaths = [];
+        for (const item of stateNodes) {
+          let d3 = '';
+          for (const ring of item.st.rings) d3 += buildRingPath(ring);
+          if (!d3) continue;
+          allBrPaths.push(d3);
+          item.p.setAttribute('d', d3);
+          item.p.setAttribute('fill', showOsm ? 'rgba(255,255,255,0.01)' : (BIOMAS[item.st.bioma]?.planet || '#1e6e43'));
+          item.p.setAttribute('fill-opacity', showOsm ? '0.01' : (reliefBuf && showNature ? '0.02' : '0.88'));
+          item.p.setAttribute('stroke', showOsm ? 'rgba(24,72,46,0.42)' : 'rgba(220,252,231,0.52)');
+          item.p.setAttribute('stroke-width', z > 5 ? '1.2' : '0.85');
+          const [lx, ly, lvis] = proj(item.st.labelLL[0], item.st.labelLL[1]);
+          item.lbl.style.display = lvis ? '' : 'none';
+          if (lvis) { item.lbl.setAttribute('x', lx.toFixed(1)); item.lbl.setAttribute('y', ly.toFixed(1)); }
+        }
+        brClipPath.setAttribute('d', allBrPaths.join(' '));
+        renderOsmTiles(fast);
+      } else {
+        gStates.style.display = 'none';
+        if (lastOsmSig) { gOsmTiles.replaceChildren(); lastOsmSig = ''; }
+      }
+
+      const brDisp = showBrazil ? '' : 'none';
+      gTerras.style.display = brDisp;
+      gTrilhas.style.display = brDisp;
+      gPontos.style.display = brDisp;
+      gVeg.style.display = brDisp;
+      gDenuncias.style.display = brDisp;
+      gAuthor.style.display = brDisp;
+    } else {
+      bgCanvas.hidden = true;
+      worldWaitPill.hidden = true;
+      gStates.style.display = '';
+      gTerras.style.display = '';
+      gTrilhas.style.display = '';
+      gPontos.style.display = '';
+      gVeg.style.display = '';
+      gDenuncias.style.display = '';
+      gAuthor.style.display = '';
+      gAtmoTop.replaceChildren();
+
+      gBg.replaceChildren(svgEl('rect', {
+        x: -MAP_W, y: -MAP_H, width: MAP_W * 3, height: MAP_H * 3,
+        fill: theme === 'noturno' ? `url(#${uid}-ocean-night)` : (theme === 'relevo' ? '#0f5c94' : `url(#${uid}-ocean)`)
+      }));
+      gRelief.replaceChildren();
+      if (theme === 'relevo' || theme === 'noturno') {
+        gRelief.append(svgEl('image', {
+          href: RELIEF_URL, x: 0, y: 0, width: MAP_W, height: MAP_H,
+          preserveAspectRatio: 'none', class: theme === 'noturno' ? 'gm-relief-night' : 'gm-relief-day'
+        }));
+      }
+      gGrid.replaceChildren();
+
+      if (theme === 'osm') brClipPath.setAttribute('d', BR_STATES.map(s => s.d).join(' '));
+      for (const item of stateNodes) {
+        const st = item.st;
+        item.p.setAttribute('d', st.d);
+        const fill = theme === 'relevo' || theme === 'osm'
+          ? 'rgba(255,255,255,0.01)'
+          : theme === 'noturno' ? 'rgba(13,48,34,0.44)'
+          : theme === 'politico' ? (REGIAO_FILL[st.regiao] || '#d5dec7')
+          : (BIOMAS[st.bioma]?.fill || '#c8d6b2');
+        const stroke = theme === 'relevo' ? 'rgba(255,255,255,0.52)'
+          : theme === 'osm' ? 'rgba(24,72,46,0.42)'
+          : theme === 'noturno' ? 'rgba(90,210,155,0.36)' : '#5c6b57';
+        item.p.setAttribute('fill', fill);
+        item.p.setAttribute('fill-opacity', '1');
+        item.p.setAttribute('stroke', stroke);
+        item.p.setAttribute('stroke-width', theme === 'relevo' || theme === 'osm' ? '0.9' : '1.1');
+        item.lbl.style.display = '';
+        item.lbl.setAttribute('x', (st.label?.[0] ?? 500).toFixed(1));
+        item.lbl.setAttribute('y', (st.label?.[1] ?? 500).toFixed(1));
+      }
+      if (theme === 'osm') renderOsmTiles(false);
+      else if (lastOsmSig) { gOsmTiles.replaceChildren(); lastOsmSig = ''; }
+    }
+
+    // Rios (só desenhados se modo sem OSM -> evita linhas azuis cruzando rios reais do OSM!)
+    if (!osmActive() && showRivers && (!isPlanet() || brazilFrontVisibility() > 0.08)) {
+      gRivers.replaceChildren();
+      for (const rv of BR_RIVERS) {
+        gRivers.append(svgEl('path', { d: buildSmoothPath(rv.pts), class: 'gm-river', 'stroke-width': String(rv.w), 'vector-effect': 'non-scaling-stroke' }));
+      }
+    } else if (gRivers.childNodes.length) {
+      gRivers.replaceChildren();
+    }
+
+    // Relevos/Florestas/Parques (só atualiza quando visível -> 0 trabalho no zoom 1.0x!)
+    if (showNature && z >= 1.6 && (!isPlanet() || brazilFrontVisibility() > 0.08)) {
+      gNature.replaceChildren();
+      for (const n of BR_NATURE) {
+        if (z < n.minZ) continue;
+        const [x, y, vis] = proj(n.lat, n.lng);
+        if (isPlanet() && vis === false) continue;
+        const grp = svgEl('g', { class: `gm-pin-scaled gm-nat-item gm-nat-${n.kind} gm-interactive`, transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
+        grp.dataset.minZ = String(n.minZ);
+        const inner = svgEl('g', { class: 'gm-pin-inner' });
+        const em = svgEl('text', { x: 0, y: 0, 'text-anchor': 'middle', class: 'gm-nat-em' });
+        em.textContent = n.emoji;
+        const t = svgEl('text', { x: 0, y: 11, 'text-anchor': 'middle', class: `gm-nat-lbl gm-nat-lbl-${n.kind}` });
+        t.textContent = n.nome;
+        inner.append(em, t);
+        grp.append(inner);
+        grp.addEventListener('click', e => { if (!moved) { e.stopPropagation(); openNaturePopup(n); } });
+        gNature.append(grp);
+      }
+    } else if (gNature.childNodes.length) {
+      gNature.replaceChildren();
+    }
+
+    // Cidades (só nos modos sem OSM!)
+    if (!osmActive() && z >= 1.6 && (!isPlanet() || brazilFrontVisibility() > 0.08)) {
+      gCities.replaceChildren();
+      for (const ct of BR_CITIES) {
+        const [x, y, vis] = proj(ct.lat, ct.lng);
+        if (isPlanet() && vis === false) continue;
+        const grp = svgEl('g', { class: 'gm-pin-scaled gm-city', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
+        const inner = svgEl('g', { class: 'gm-pin-inner' });
+        inner.append(svgEl('circle', { r: 2.5, class: 'gm-city-dot' }));
+        const t = svgEl('text', { x: 5, y: 2.5, class: 'gm-city-label' });
+        t.textContent = ct.nome;
+        inner.append(t);
+        grp.append(inner);
+        gCities.append(grp);
+      }
+    } else if (gCities.childNodes.length) {
+      gCities.replaceChildren();
+    }
+  }
+
+  function drawCompass() {
+    gCompass.replaceChildren();
+    const g = svgEl('g', { transform: 'translate(924,910)', class: 'gm-compass' });
+    g.append(
+      svgEl('circle', { r: 22, class: 'gm-compass-ring' }),
+      svgEl('polygon', { points: '0,-18 4.2,-3.5 0,-7 -4.2,-3.5', class: 'gm-compass-n' }),
+      svgEl('polygon', { points: '0,18 4.2,3.5 0,7 -4.2,3.5', class: 'gm-compass-s' }),
+      svgEl('circle', { r: 2, class: 'gm-compass-dot' })
+    );
+    const nTxt = svgEl('text', { x: 0, y: -25, 'text-anchor': 'middle', class: 'gm-compass-lbl' });
+    nTxt.textContent = 'N';
+    g.append(nTxt);
+    gCompass.append(g);
+  }
+
+  function drawData() {
+    if (isPlanet() && brazilFrontVisibility() <= 0.08) return;
+
+    // 1. Terras Indígenas (limpas no zoom 1.0x; nome completo aparece ao aproximar >= 2.0x ou ao tocar!)
+    gTerras.replaceChildren();
+    for (const t of data.terras || []) {
+      if (!Array.isArray(t.coordenadas) || t.coordenadas.length < 3) continue;
+      const stKey = t.status_demarcacao || (t.demarcada ? 'demarcada' : 'nao_demarcada');
+      const meta = STATUS_TERRA[stKey] || STATUS_TERRA.nao_demarcada;
+      const d = buildRingPath(t.coordenadas);
+      const poly = svgEl('path', {
+        d, fill: meta.color, 'fill-opacity': '0.26',
+        stroke: meta.color, 'stroke-width': '2',
+        'vector-effect': 'non-scaling-stroke',
+        ...(meta.dashed ? { 'stroke-dasharray': '6 4' } : {}),
+        class: 'gm-terra-poly gm-interactive'
+      });
+      const onTerraClick = e => { if (!moved) { e.stopPropagation(); openTerraPopup(t); } };
+      poly.addEventListener('click', onTerraClick);
+      gTerras.append(poly);
+
+      const [cx, cy] = proj(...centroid(t.coordenadas));
+      const marker = svgEl('g', { class: 'gm-pin-scaled gm-terra-sign gm-interactive', transform: `translate(${cx.toFixed(1)},${cy.toFixed(1)})` });
+      const inner = svgEl('g', { class: 'gm-pin-inner' });
+      // Ponto limpo sempre visível + placa com nome que aparece no zoom >= 2.0x (sem embolar no 1.0x!)
+      inner.append(svgEl('circle', { cx: 0, cy: 0, r: 5.5, fill: meta.color, stroke: '#fff', 'stroke-width': 1.8 }));
+      const pillGrp = svgEl('g', { class: 'gm-terra-pill' });
+      const labelStr = `${meta.emoji} ${t.nome.slice(0, 18)}`;
+      const pillW = Math.min(134, Math.max(70, labelStr.length * 5.6 + 14));
+      pillGrp.append(
+        svgEl('rect', { x: -pillW / 2, y: -26, width: pillW, height: 17, rx: 6, fill: meta.color, stroke: '#fff', 'stroke-width': 1.2 })
+      );
+      const txt = svgEl('text', { x: 0, y: -14.5, 'text-anchor': 'middle', class: 'gm-terra-txt' });
+      txt.textContent = labelStr;
+      pillGrp.append(txt);
+      inner.append(pillGrp);
+      marker.append(inner);
+      marker.addEventListener('click', onTerraClick);
+      gTerras.append(marker);
+    }
+
+    // 2. Trilhas GPS
+    gTrilhas.replaceChildren();
+    for (const tr of data.trilhas || []) {
+      const pts = (tr.pontos || []).map(p => [p.lat, p.lng]);
+      if (pts.length < 2) continue;
+      const line = svgEl('path', {
+        d: buildSmoothPath(pts), fill: 'none', stroke: '#10b981', 'stroke-width': 3.2,
+        'stroke-linecap': 'round', 'stroke-dasharray': '10 6', 'vector-effect': 'non-scaling-stroke',
+        class: 'gm-trilha gm-trilha-anim gm-interactive'
+      });
+      line.addEventListener('click', e => {
+        if (moved) return; e.stopPropagation();
+        showPopup(pts[0][0], pts[0][1], body => {
+          body.append(el('strong', `🥾 ${tr.nome}`), el('div', `${fmtDist(tr.distancia_m)} · ${pts.length} pontos GPS`, 'gm-pop-sub'));
+          if (tr.descricao) body.append(el('p', tr.descricao, 'gm-pop-desc'));
+        });
+      });
+      gTrilhas.append(line);
+    }
+
+    // 3. Pontos de Interesse
+    gPontos.replaceChildren();
+    for (const p of data.pontos || []) {
+      const [x, y] = proj(p.latitude, p.longitude);
+      const grp = svgEl('g', { class: 'gm-pin-scaled gm-ponto-pin gm-interactive', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
+      const inner = svgEl('g', { class: 'gm-pin-inner' });
+      inner.append(svgEl('circle', { r: 9, fill: '#d4a63a', stroke: '#fff', 'stroke-width': 2 }));
+      const em = svgEl('text', { x: 0, y: 3.5, 'text-anchor': 'middle', class: 'gm-pin-emoji' });
+      em.textContent = p.categoriaEmoji || '📍';
+      inner.append(em);
+      grp.append(inner);
+      grp.addEventListener('click', e => {
+        if (moved) return; e.stopPropagation();
+        showPopup(p.latitude, p.longitude, body => {
+          body.append(el('strong', `${p.categoriaEmoji || '📍'} ${p.nome}`), el('div', p.categoriaLabel || p.categoria, 'gm-pop-sub'));
+          if (p.descricao) body.append(el('p', p.descricao, 'gm-pop-desc'));
+        });
+      });
+      gPontos.append(grp);
+    }
+
+    // 4. Vegetação e Árvores
+    gVeg.replaceChildren();
+    for (const v of data.vegetacao || []) {
+      const [x, y] = proj(v.latitude, v.longitude);
+      const grp = svgEl('g', { class: 'gm-pin-scaled gm-veg-pin gm-interactive', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
+      const inner = svgEl('g', { class: 'gm-pin-inner' });
+      inner.append(svgEl('circle', { r: 9, fill: v.tipo === 'arvore' ? '#15803d' : '#4d8b31', stroke: '#fff', 'stroke-width': 1.8 }));
+      const em = svgEl('text', { x: 0, y: 3.5, 'text-anchor': 'middle', class: 'gm-pin-emoji' });
+      em.textContent = v.tipo === 'arvore' ? '🌳' : '🌿';
+      inner.append(em);
+      grp.append(inner);
+      grp.addEventListener('click', e => {
+        if (moved) return; e.stopPropagation();
+        opts.onSelectVegetacao?.(v);
+        showPopup(v.latitude, v.longitude, body => {
+          body.append(el('strong', `${v.tipo === 'arvore' ? '🌳' : '🌿'} ${v.nome}`), el('div', v.especie || 'Vegetação', 'gm-pop-sub'));
+          if (v.descricao) body.append(el('p', v.descricao.slice(0, 160), 'gm-pop-desc'));
+        });
+      });
+      gVeg.append(grp);
+    }
+
+    // 5. Denúncias & Queimadas incandescentes
+    gDenuncias.replaceChildren();
+    for (const d of data.denuncias || []) {
+      const [x, y] = proj(d.latitude, d.longitude);
+      const color = TIPO_COLORS[d.tipo] || '#ef4444';
+      const emoji = d.tipoEmoji || TIPO_EMOJI[d.tipo] || '⚠';
+      const isFire = d.tipo === 'queimada';
+      const grp = svgEl('g', { class: `gm-pin-scaled gm-den-pin gm-interactive${isFire ? ' is-fire' : ''}`, transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
+      const inner = svgEl('g', { class: 'gm-pin-inner' });
+      if (isFire) {
+        inner.append(
+          svgEl('circle', { cx: 0, cy: 0, r: 24, fill: `url(#${uid}-fire-glow)`, class: 'gm-fire-aura' }),
+          svgEl('circle', { cx: 0, cy: 0, r: 14, fill: 'none', stroke: '#fb923c', 'stroke-width': 2, class: 'gm-fire-wave' }),
+          svgEl('circle', { cx: 0, cy: 0, r: 8.5, fill: '#ff5a1f', stroke: '#fef08a', 'stroke-width': 2, class: 'gm-fire-core' }),
+          svgEl('circle', { cx: 0, cy: 0, r: 3.5, fill: '#fffbeb' })
+        );
+      } else {
+        inner.append(
+          svgEl('circle', { cx: 0, cy: 0, r: 14, fill: color, class: 'gm-pulse-ring' }),
+          svgEl('circle', { cx: 0, cy: 0, r: 9.5, fill: color, stroke: '#fff', 'stroke-width': 2 })
+        );
+        const em = svgEl('text', { x: 0, y: 3.8, 'text-anchor': 'middle', class: 'gm-pin-emoji' });
+        em.textContent = emoji;
+        inner.append(em);
+      }
+      grp.append(inner);
+      grp.addEventListener('click', e => {
+        if (moved) return; e.stopPropagation();
+        opts.onSelectDenuncia?.(d);
+        showPopup(d.latitude, d.longitude, body => {
+          body.append(
+            el('strong', `${emoji} ${d.tipoLabel || d.tipo}`),
+            el('div', `${d.data_ocorrencia ? d.data_ocorrencia.split('-').reverse().join('/') : ''}${d.comunidade ? ` · ${d.comunidade}` : ''}${d.status === 'verificado' ? ' · ✓ Verificada' : ''}`, 'gm-pop-sub'),
+            el('p', d.descricao.slice(0, 220) + (d.descricao.length > 220 ? '…' : ''), 'gm-pop-desc')
+          );
+          if (d.cosmovisao) body.append(el('p', `“${d.cosmovisao.slice(0, 140)}”`, 'gm-pop-cosmo'));
+          if (d.imagens?.length) {
+            const imgs = el('div', undefined, 'gm-pop-imgs');
+            d.imagens.slice(0, 3).forEach(u => { const im = el('img'); im.src = u; im.alt = 'Registro'; imgs.append(im); });
+            body.append(imgs);
+          }
+        });
+      });
+      gDenuncias.append(grp);
+    }
+
+    drawAuthorLayer();
+    drawGps();
+  }
+
+  function drawAuthorLayer() {
+    gAuthor.replaceChildren();
+    if (activeMode() === 'pick' && picked) {
+      const [x, y] = proj(picked.lat, picked.lng);
+      const isFire = (picked.tipo || quickPickTipo) === 'queimada';
+      const color = TIPO_COLORS[picked.tipo] || '#ff5a1f';
+      const grp = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
+      const inner = svgEl('g', { class: 'gm-pin-inner' });
+      if (isFire) {
+        inner.append(
+          svgEl('circle', { cx: 0, cy: 0, r: 26, fill: `url(#${uid}-fire-glow)`, class: 'gm-fire-aura' }),
+          svgEl('circle', { cx: 0, cy: 0, r: 16, fill: 'none', stroke: '#fde047', 'stroke-width': 2.2, class: 'gm-fire-wave' }),
+          svgEl('circle', { cx: 0, cy: 0, r: 9.5, fill: '#ff5a1f', stroke: '#fff', 'stroke-width': 2 }),
+          svgEl('circle', { cx: 0, cy: 0, r: 3.8, fill: '#fffbeb' })
+        );
+      } else {
+        inner.append(
+          svgEl('circle', { cx: 0, cy: 0, r: 15, fill: color, class: 'gm-pulse-ring' }),
+          svgEl('circle', { cx: 0, cy: 0, r: 9, fill: color, stroke: '#fff', 'stroke-width': 2 })
+        );
+      }
+      grp.append(inner);
+      gAuthor.append(grp);
+    }
+    if (baseMode === 'polygon' && polygonPts.length) {
+      if (polygonPts.length >= 3) {
+        const d = buildRingPath(polygonPts);
+        gAuthor.append(svgEl('path', { d, fill: polygonColor, 'fill-opacity': '0.32', stroke: '#fff', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke' }));
+        gAuthor.append(svgEl('path', { d, fill: 'none', stroke: polygonColor, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', ...(polygonDashed ? { 'stroke-dasharray': '6 4' } : {}) }));
+      } else if (polygonPts.length === 2) {
+        gAuthor.append(svgEl('path', { d: buildLinePath(polygonPts), fill: 'none', stroke: polygonColor, 'stroke-width': 2.2, 'vector-effect': 'non-scaling-stroke' }));
+      }
+      polygonPts.forEach(([la, ln], i) => {
+        const [x, y] = proj(la, ln);
+        const grp = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
+        const inner = svgEl('g', { class: 'gm-pin-inner' });
+        inner.append(svgEl('circle', { r: 7.5, fill: polygonColor, stroke: '#fff', 'stroke-width': 2 }));
+        const t = svgEl('text', { x: 0, y: 3, 'text-anchor': 'middle', class: 'gm-vertex-txt' });
+        t.textContent = String(i + 1);
+        inner.append(t);
+        grp.append(inner);
+        gAuthor.append(grp);
+      });
+    }
+  }
+
+  function drawGps() {
+    gGps.replaceChildren();
+    if (!userGps) return;
+    const [x, y] = proj(userGps.lat, userGps.lng);
+    const grp = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
+    const inner = svgEl('g', { class: 'gm-pin-inner' });
+    inner.append(
+      svgEl('circle', { r: 15, fill: '#38bdf8', class: 'gm-pulse-ring' }),
+      svgEl('circle', { r: 6.5, fill: '#0284c7', stroke: '#fff', 'stroke-width': 2.2 })
+    );
+    grp.append(inner);
+    gGps.append(grp);
   }
 
   function redrawAll(fast = false) {
@@ -1090,7 +1481,7 @@ function create(container, opts = {}) {
     }
   }
 
-  function animateFlat(target, duration = 260) {
+  function animateFlat(target, duration = 220) {
     if (animRaf) cancelAnimationFrame(animRaf);
     const start = { ...vb };
     const t0 = performance.now();
@@ -1108,7 +1499,7 @@ function create(container, opts = {}) {
     animRaf = requestAnimationFrame(step);
   }
 
-  function animateGlobe(target, duration = 360) {
+  function animateGlobe(target, duration = 260) {
     if (animRaf) cancelAnimationFrame(animRaf);
     const start = { ...globe };
     let dLng = target.lng0 - start.lng0;
@@ -1126,20 +1517,43 @@ function create(container, opts = {}) {
       globe.r = start.r + (target.r - start.r) * ease;
       redrawAll(p < 1);
       if (p < 1) animRaf = requestAnimationFrame(step);
-      else animRaf = 0;
+      else { animRaf = 0; coordOut.textContent = `${globe.lat0.toFixed(2)}°, ${globe.lng0.toFixed(2)}°`; }
     };
     animRaf = requestAnimationFrame(step);
   }
 
-  function zoomBy(factor, cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2) {
+  function zoomBySmooth(factor) {
+    if (isPlanet()) {
+      animateGlobe({ lat0: globe.lat0, lng0: globe.lng0, r: Math.max(GLOBE_R_MIN, Math.min(GLOBE_R_MAX, globe.r / factor)) }, 200);
+      return;
+    }
+    const nextW = Math.max(minW, Math.min(maxW, vb.w * factor));
+    const ratio = nextW / vb.w;
+    const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2;
+    animateFlat({ x: cx - (cx - vb.x) * ratio, y: cy - (cy - vb.y) * ratio, w: nextW, h: nextW * (MAP_H / MAP_W) }, 200);
+  }
+
+  function zoomInstant(factor, focusSvgX, focusSvgY) {
     if (animRaf) { cancelAnimationFrame(animRaf); animRaf = 0; }
     if (isPlanet()) {
+      // Mantém o ponto geográfico sob os dedos/cursor parado ao dar zoom (sensação nativa de Google Maps!)
+      const before = (focusSvgX != null && focusSvgY != null) ? unproj(focusSvgX, focusSvgY) : null;
       globe.r = Math.max(GLOBE_R_MIN, Math.min(GLOBE_R_MAX, globe.r / factor));
-      interacting = true;
-      redrawAll(true);
+      if (before) {
+        const after = unproj(focusSvgX, focusSvgY);
+        if (after) {
+          globe.lat0 = Math.max(-72, Math.min(72, globe.lat0 + (before.lat - after.lat)));
+          let nLng = globe.lng0 + (before.lng - after.lng);
+          if (nLng > 180) nLng -= 360; else if (nLng < -180) nLng += 360;
+          globe.lng0 = nLng;
+        }
+      }
+      scheduleRedraw(true);
       scheduleSharpRender();
       return;
     }
+    const cx = focusSvgX ?? (vb.x + vb.w / 2);
+    const cy = focusSvgY ?? (vb.y + vb.h / 2);
     const nextW = Math.max(minW, Math.min(maxW, vb.w * factor));
     const ratio = nextW / vb.w;
     vb.x = cx - (cx - vb.x) * ratio;
@@ -1149,6 +1563,7 @@ function create(container, opts = {}) {
   }
 
   function resetView() {
+    coordOut.textContent = 'Brasil · -14.20°, -53.20°';
     if (isPlanet()) { animateGlobe({ lat0: -14.2, lng0: -53.2, r: GLOBE_R_BASE }); return; }
     animateFlat({ x: 0, y: 0, w: MAP_W, h: MAP_H });
   }
@@ -1156,7 +1571,7 @@ function create(container, opts = {}) {
   function focusState(st) {
     if (isPlanet()) {
       const [la, ln] = st.labelLL || [-14.2, -53.2];
-      animateGlobe({ lat0: la, lng0: ln, r: 1650 });
+      animateGlobe({ lat0: la, lng0: ln, r: 1750 });
       return;
     }
     if (st.bbox) fitBbox(st.bbox, 1.35);
@@ -1164,11 +1579,10 @@ function create(container, opts = {}) {
 
   function fitBbox(bbox, padFactor = 1.4) {
     const [minX, minY, maxX, maxY] = bbox;
-    const spanX = Math.max(12, (maxX - minX) * padFactor);
-    const spanY = Math.max(12, (maxY - minY) * padFactor);
+    const spanX = Math.max(10, (maxX - minX) * padFactor);
+    const spanY = Math.max(10, (maxY - minY) * padFactor);
     const targetW = Math.max(minW, Math.min(maxW, Math.max(spanX, spanY * (MAP_W / MAP_H))));
-    const targetH = targetW * (MAP_H / MAP_W);
-    animateFlat({ x: (minX + maxX) / 2 - targetW / 2, y: (minY + maxY) / 2 - targetH / 2, w: targetW, h: targetH });
+    animateFlat({ x: (minX + maxX) / 2 - targetW / 2, y: (minY + maxY) / 2 - (targetW * MAP_H / MAP_W) / 2, w: targetW, h: targetW * (MAP_H / MAP_W) });
   }
 
   function fitCoords(coords, padFactor = 1.8) {
@@ -1179,8 +1593,8 @@ function create(container, opts = {}) {
         if (la < minLa) minLa = la; if (la > maxLa) maxLa = la;
         if (ln < minLn) minLn = ln; if (ln > maxLn) maxLn = ln;
       }
-      const span = Math.max(0.6, Math.max(maxLa - minLa, maxLn - minLn) * padFactor);
-      const targetR = Math.max(620, Math.min(GLOBE_R_MAX, (MAP_W * 0.42) / Math.sin(Math.min(1.2, (span * DEG) / 2))));
+      const span = Math.max(0.4, Math.max(maxLa - minLa, maxLn - minLn) * padFactor);
+      const targetR = Math.max(680, Math.min(GLOBE_R_MAX, (MAP_W * 0.42) / Math.sin(Math.min(1.2, (span * DEG) / 2))));
       animateGlobe({ lat0: (minLa + maxLa) / 2, lng0: (minLn + maxLn) / 2, r: targetR });
       return;
     }
@@ -1193,16 +1607,15 @@ function create(container, opts = {}) {
     fitBbox([minX, minY, maxX, maxY], padFactor);
   }
 
-  function flyTo(lat, lng, zoomFactor = 0.16) {
+  function flyTo(lat, lng, zoomFactor = 0.14) {
     if (isPlanet()) {
-      const targetR = Math.max(950, Math.min(GLOBE_R_MAX, GLOBE_R_BASE / Math.max(0.015, zoomFactor)));
+      const targetR = Math.max(1100, Math.min(GLOBE_R_MAX, GLOBE_R_BASE / Math.max(0.008, zoomFactor)));
       animateGlobe({ lat0: lat, lng0: lng, r: targetR });
       return;
     }
     const [x, y] = projectFlat(lat, lng);
     const targetW = Math.max(minW, Math.min(maxW, MAP_W * zoomFactor));
-    const targetH = targetW * (MAP_H / MAP_W);
-    animateFlat({ x: x - targetW / 2, y: y - targetH / 2, w: targetW, h: targetH });
+    animateFlat({ x: x - targetW / 2, y: y - (targetW * MAP_H / MAP_W) / 2, w: targetW, h: targetW * (MAP_H / MAP_W) });
   }
 
   function clientToSvg(clientX, clientY) {
@@ -1222,8 +1635,7 @@ function create(container, opts = {}) {
   function showPopup(lat, lng, buildFn) {
     popup.replaceChildren();
     const close = el('button', '✕', 'opy-gm-pop-close');
-    close.type = 'button';
-    close.setAttribute('aria-label', 'Fechar');
+    close.type = 'button'; close.setAttribute('aria-label', 'Fechar');
     close.onclick = () => { popup.hidden = true; };
     const body = el('div', undefined, 'opy-gm-pop-body');
     buildFn(body);
@@ -1253,561 +1665,13 @@ function create(container, opts = {}) {
   }
 
   function openNaturePopup(n) {
-    const kindLbl = n.kind === 'relevo' ? 'Relevo / Serra / Pico' : n.kind === 'parque' ? 'Parque Nacional / UC' : 'Floresta / Bioma';
     showPopup(n.lat, n.lng, body => {
-      body.append(
-        el('strong', `${n.emoji} ${n.nome}`),
-        el('div', kindLbl, 'gm-pop-sub'),
-        el('p', n.sub, 'gm-pop-desc')
-      );
-      const row = el('div', undefined, 'gm-pop-actions');
+      body.append(el('strong', `${n.emoji} ${n.nome}`), el('p', n.sub, 'gm-pop-desc'));
       const zb = el('button', '🔍 Aproximar região', 'preview-secondary cx-mini-btn');
       zb.type = 'button';
       zb.onclick = () => flyTo(n.lat, n.lng, 0.08);
-      row.append(zb);
-      body.append(row);
+      body.append(zb);
     });
-  }
-
-  function drawCompass() {
-    gCompass.replaceChildren();
-    const gx = 924, gy = 910;
-    const g = svgEl('g', { transform: `translate(${gx},${gy})`, class: 'gm-compass' });
-    g.append(
-      svgEl('circle', { r: 25, class: 'gm-compass-ring' }),
-      svgEl('circle', { r: 18, class: 'gm-compass-inner' }),
-      svgEl('polygon', { points: '0,-21 4.8,-4 0,-8 -4.8,-4', class: 'gm-compass-n' }),
-      svgEl('polygon', { points: '0,21 4.8,4 0,8 -4.8,4', class: 'gm-compass-s' }),
-      svgEl('polygon', { points: '21,0 4,4.8 8,0 4,-4.8', class: 'gm-compass-s' }),
-      svgEl('polygon', { points: '-21,0 -4,4.8 -8,0 -4,-4.8', class: 'gm-compass-s' }),
-      svgEl('circle', { r: 2.3, class: 'gm-compass-dot' })
-    );
-    const nTxt = svgEl('text', { x: 0, y: -28, 'text-anchor': 'middle', class: 'gm-compass-lbl' });
-    nTxt.textContent = 'N';
-    g.append(nTxt);
-    gCompass.append(g);
-  }
-
-  function drawBase(fast = false) {
-    gBg.replaceChildren();
-    gRelief.replaceChildren();
-    gGrid.replaceChildren();
-    gAtmoTop.replaceChildren();
-    const z = currentZoomX();
-
-    if (isPlanet()) {
-      const brVis = brazilFrontVisibility();
-      const showBrazil = brVis > 0.08;
-      worldWaitPill.hidden = brVis > 0.35;
-
-      // 1. Espaço escuro limpo (sem pontinhos espalhados) + halo atmosférico + globo 3D suave do resto do mundo
-      gBg.append(svgEl('rect', { x: 0, y: 0, width: MAP_W, height: MAP_H, fill: `url(#${uid}-space)` }));
-      gBg.append(svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: (globe.r * 1.13).toFixed(1), fill: `url(#${uid}-atmo)` }));
-      gBg.append(svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: '#061524' }));
-      gRelief.append(worldDitherImg);
-      renderWorldDither(fast);
-
-      // 2. Grade orbital 3D adaptativa ao nível de zoom (subdivide para 5°, 1° e 0.5° no zoom profundo!)
-      const stepDeg = z > 35 ? 0.5 : z > 12 ? 1 : z > 4 ? 5 : 15;
-      const halfSpan = Math.min(82, 95 / Math.max(1, z * 0.7));
-      const latStart = Math.floor((globe.lat0 - halfSpan) / stepDeg) * stepDeg;
-      const latEnd = Math.ceil((globe.lat0 + halfSpan) / stepDeg) * stepDeg;
-      const lngStart = Math.floor((globe.lng0 - halfSpan) / stepDeg) * stepDeg;
-      const lngEnd = Math.ceil((globe.lng0 + halfSpan) / stepDeg) * stepDeg;
-      const segStep = Math.max(0.25, stepDeg / 3);
-
-      for (let lat = Math.max(-75, latStart); lat <= Math.min(75, latEnd); lat += stepDeg) {
-        const pts = [];
-        for (let lng = lngStart; lng <= lngEnd; lng += segStep) {
-          const [x, y, vis] = proj(lat, lng);
-          if (vis) pts.push(`${pts.length === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
-        }
-        if (pts.length > 1) gGrid.append(svgEl('path', { d: pts.join(' '), fill: 'none', class: Math.abs(lat) < 0.01 ? 'gm-globe-equator' : 'gm-globe-grid' }));
-      }
-      for (let lng = lngStart; lng <= lngEnd; lng += stepDeg) {
-        const pts = [];
-        for (let lat = Math.max(-75, latStart); lat <= Math.min(75, latEnd); lat += segStep) {
-          const [x, y, vis] = proj(lat, lng);
-          if (vis) pts.push(`${pts.length === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
-        }
-        if (pts.length > 1) gGrid.append(svgEl('path', { d: pts.join(' '), fill: 'none', class: 'gm-globe-grid' }));
-      }
-
-      // 3. SOMENTE O BRASIL vivo e colorido em destaque sobre o planeta pontilhado!
-      gStates.replaceChildren();
-      if (showBrazil) {
-        const allBrPaths = [];
-        const baseSilGroup = svgEl('g', { filter: `url(#${uid}-br-glow)` });
-        const borderGroup = svgEl('g');
-        const labelGroup = svgEl('g');
-
-        for (const st of BR_STATES) {
-          let d3 = '';
-          for (const ring of st.rings) d3 += buildRingPath(ring);
-          if (!d3) continue;
-          allBrPaths.push(d3);
-
-          baseSilGroup.append(svgEl('path', {
-            d: d3,
-            fill: BIOMAS[st.bioma]?.planet || '#1e6e43',
-            'pointer-events': 'none'
-          }));
-
-          const path = svgEl('path', {
-            d: d3,
-            fill: 'rgba(255,255,255,0.01)',
-            stroke: 'rgba(220, 252, 231, 0.56)',
-            'stroke-width': z > 5 ? '1.3' : '0.95',
-            'vector-effect': 'non-scaling-stroke',
-            class: 'gm-state gm-state-planet'
-          });
-          const bioName = BIOMAS[st.bioma]?.nome || st.regiao;
-          path.addEventListener('pointerenter', () => {
-            hoverPill.textContent = `${st.nome} (${st.uf}) · ${bioName}`;
-            hoverPill.hidden = false;
-          });
-          path.addEventListener('pointerleave', () => { hoverPill.hidden = true; });
-          borderGroup.append(path);
-
-          borderGroup.append(svgEl('path', { d: d3, fill: `url(#${uid}-topo)`, class: 'gm-topo-overlay', 'pointer-events': 'none' }));
-
-          const [lx, ly, lvis] = proj(st.labelLL[0], st.labelLL[1]);
-          if (lvis) {
-            const lbl = svgEl('text', { x: lx.toFixed(1), y: ly.toFixed(1), class: 'gm-uf-label gm-uf-planet' });
-            lbl.textContent = st.uf;
-            labelGroup.append(lbl);
-          }
-        }
-
-        brClipPath.setAttribute('d', allBrPaths.join(' '));
-        gStates.append(baseSilGroup, planetTexImg, gOsmTiles, borderGroup, labelGroup);
-        renderPlanetTexture(fast);
-        renderOsmTiles();
-      } else {
-        gOsmTiles.replaceChildren();
-      }
-
-      // 4. Borda atmosférica prateada-turquesa sobre o planeta
-      gAtmoTop.append(
-        svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: `url(#${uid}-shade)` }),
-        svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: 'none', stroke: 'rgba(186, 230, 253, 0.62)', 'stroke-width': '2.2' })
-      );
-
-      // Esconde camadas brasileiras quando o Brasil gira para o lado oculto do planeta
-      const brDisp = showBrazil ? '' : 'none';
-      gRivers.style.display = showBrazil && showRivers ? '' : 'none';
-      gNature.style.display = showBrazil && showNature ? '' : 'none';
-      gTerras.style.display = brDisp;
-      gTrilhas.style.display = brDisp;
-      gPontos.style.display = brDisp;
-      gVeg.style.display = brDisp;
-      gDenuncias.style.display = brDisp;
-      gAuthor.style.display = brDisp;
-    } else {
-      worldWaitPill.hidden = true;
-      gTerras.style.display = '';
-      gTrilhas.style.display = '';
-      gPontos.style.display = '';
-      gVeg.style.display = '';
-      gDenuncias.style.display = '';
-      gAuthor.style.display = '';
-      // MODOS PLANOS (Brasil Detalhado OSM, Satélite/Relevo HD, Biomas, Político, Floresta Noturna)
-      gBg.append(svgEl('rect', {
-        x: -MAP_W, y: -MAP_H, width: MAP_W * 3, height: MAP_H * 3,
-        fill: theme === 'noturno' ? `url(#${uid}-ocean-night)` : (theme === 'relevo' ? '#0f5c94' : `url(#${uid}-ocean)`)
-      }));
-
-      if (theme === 'relevo' || theme === 'noturno') {
-        gRelief.append(svgEl('image', {
-          href: RELIEF_URL,
-          x: 0, y: 0, width: MAP_W, height: MAP_H,
-          preserveAspectRatio: 'none',
-          class: theme === 'noturno' ? 'gm-relief-night' : 'gm-relief-day'
-        }));
-      }
-
-      const step = z > 10 ? 1 : 5;
-      for (let lng = -74; lng <= -33; lng += step) {
-        const [x] = projectFlat(0, lng);
-        gGrid.append(svgEl('line', { x1: x, y1: 0, x2: x, y2: MAP_H, class: 'gm-grid-line' }));
-      }
-      for (let lat = 5; lat >= -34; lat -= step) {
-        const [, y] = projectFlat(lat, -55);
-        gGrid.append(svgEl('line', { x1: 0, y1: y, x2: MAP_W, y2: y, class: 'gm-grid-line' }));
-      }
-
-      gStates.replaceChildren();
-      const stateGroup = svgEl('g', {
-        ...(theme === 'territorial' || theme === 'politico' || theme === 'osm' ? { filter: `url(#${uid}-shadow)` } : {})
-      });
-      const labelGroup = svgEl('g');
-
-      if (theme === 'osm') {
-        brClipPath.setAttribute('d', BR_STATES.map(s => s.d).join(' '));
-      }
-
-      for (const st of BR_STATES) {
-        const fill = theme === 'relevo' || theme === 'osm'
-          ? 'rgba(255,255,255,0.02)'
-          : theme === 'noturno'
-            ? 'rgba(13, 48, 34, 0.44)'
-            : theme === 'politico'
-              ? (REGIAO_FILL[st.regiao] || '#d5dec7')
-              : (BIOMAS[st.bioma]?.fill || '#c8d6b2');
-        const stroke = theme === 'relevo'
-          ? 'rgba(255,255,255,0.52)'
-          : theme === 'osm'
-            ? 'rgba(24,72,46,0.45)'
-            : theme === 'noturno'
-              ? 'rgba(90, 210, 155, 0.36)'
-              : '#5c6b57';
-
-        const path = svgEl('path', {
-          d: st.d, fill, stroke,
-          'stroke-width': theme === 'relevo' || theme === 'osm' ? '0.9' : '1.1',
-          'vector-effect': 'non-scaling-stroke',
-          class: 'gm-state'
-        });
-        const bioName = BIOMAS[st.bioma]?.nome || st.regiao;
-        path.addEventListener('pointerenter', () => {
-          hoverPill.textContent = `${st.nome} (${st.uf}) · ${bioName}`;
-          hoverPill.hidden = false;
-        });
-        path.addEventListener('pointerleave', () => { hoverPill.hidden = true; });
-        stateGroup.append(path);
-        if (theme === 'territorial') stateGroup.append(svgEl('path', { d: st.d, fill: `url(#${uid}-canopy)`, 'pointer-events': 'none' }));
-        stateGroup.append(svgEl('path', { d: st.d, fill: `url(#${uid}-topo)`, class: 'gm-topo-overlay', 'pointer-events': 'none' }));
-
-        const [cx, cy] = st.label || [500, 500];
-        const lbl = svgEl('text', { x: cx.toFixed(1), y: cy.toFixed(1), class: 'gm-uf-label' });
-        lbl.textContent = st.uf;
-        labelGroup.append(lbl);
-      }
-      if (theme === 'osm') {
-        gStates.append(gOsmTiles, stateGroup, labelGroup);
-        renderOsmTiles();
-      } else {
-        gOsmTiles.replaceChildren();
-        gStates.append(stateGroup, labelGroup);
-      }
-    }
-
-    // 26 Rios e Afluentes brasileiros
-    gRivers.replaceChildren();
-    for (const rv of BR_RIVERS) {
-      const d = buildSmoothPath(rv.pts);
-      const clsExtra = rv.tier === 2 ? ' gm-river-t2' : '';
-      gRivers.append(svgEl('path', { d, class: 'gm-river-glow' + clsExtra, 'stroke-width': String(rv.w * 2.0), 'vector-effect': 'non-scaling-stroke' }));
-      const p = svgEl('path', { d, class: 'gm-river' + clsExtra, 'stroke-width': String(rv.w), 'vector-effect': 'non-scaling-stroke' });
-      const title = svgEl('title'); title.textContent = rv.nome; p.append(title);
-      gRivers.append(p);
-
-      const mid = rv.pts[Math.floor(rv.pts.length / 2)];
-      const [rx, ry] = proj(mid[0], mid[1]);
-      const rlbl = svgEl('text', { x: rx.toFixed(1), y: (ry - 4).toFixed(1), class: 'gm-river-lbl' + clsExtra });
-      rlbl.textContent = rv.nome.replace(/^Rio /, '');
-      gRivers.append(rlbl);
-    }
-    gRivers.style.display = (showRivers && (!isPlanet() || brazilFrontVisibility() > 0.08)) ? '' : 'none';
-
-    // Camada de Relevos, Serras, Chapadas, Florestas e Parques Nacionais (clicável!)
-    gNature.replaceChildren();
-    for (const n of BR_NATURE) {
-      const [x, y, vis] = proj(n.lat, n.lng);
-      if (isPlanet() && vis === false) continue;
-      const grp = svgEl('g', {
-        class: `gm-pin-scaled gm-nat-item gm-nat-${n.kind} gm-interactive`,
-        transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`
-      });
-      grp.dataset.minZ = String(n.minZ || 1);
-      const inner = svgEl('g', { class: 'gm-pin-inner' });
-
-      if (n.kind === 'relevo') {
-        // Silhueta vetorial de montanha / serra + rótulo
-        inner.append(
-          svgEl('polygon', { points: '-8,4 0,-8 8,4', fill: '#a16207', stroke: '#fef9c3', 'stroke-width': 1.2 }),
-          svgEl('polygon', { points: '-3,-2 0,-8 3,-2 0,-3.5', fill: '#fef9c3' })
-        );
-      } else if (n.kind === 'parque') {
-        inner.append(
-          svgEl('circle', { r: 6.5, fill: '#15803d', stroke: '#bbf7d0', 'stroke-width': 1.3 })
-        );
-        const em = svgEl('text', { x: 0, y: 2.8, 'text-anchor': 'middle', class: 'gm-nat-em' });
-        em.textContent = '🌲';
-        inner.append(em);
-      } else {
-        // Floresta / Ecossistema: texto estilizado cartográfico + ícone discreto
-        const em = svgEl('text', { x: 0, y: -4, 'text-anchor': 'middle', class: 'gm-nat-em' });
-        em.textContent = n.emoji;
-        inner.append(em);
-      }
-      const t = svgEl('text', { x: 0, y: n.kind === 'floresta' ? 7 : 14, 'text-anchor': 'middle', class: `gm-nat-lbl gm-nat-lbl-${n.kind}` });
-      t.textContent = n.nome;
-      inner.append(t);
-      grp.append(inner);
-      grp.addEventListener('click', e => {
-        if (moved) return;
-        e.stopPropagation();
-        openNaturePopup(n);
-      });
-      gNature.append(grp);
-    }
-
-    // 42 Cidades & Pólos Regionais
-    gCities.replaceChildren();
-    for (const ct of BR_CITIES) {
-      const [x, y, vis] = proj(ct.lat, ct.lng);
-      if (isPlanet() && vis === false) continue;
-      const grp = svgEl('g', { class: `gm-pin-scaled gm-city${ct.tier === 2 ? ' gm-city-t2' : ''}`, transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
-      const inner = svgEl('g', { class: 'gm-pin-inner' });
-      inner.append(svgEl('circle', { r: ct.tier === 1 ? 3.2 : 2.3, class: 'gm-city-dot' }));
-      const t = svgEl('text', { x: 5.5, y: 3, class: 'gm-city-label' });
-      t.textContent = ct.nome;
-      inner.append(t);
-      grp.append(inner);
-      gCities.append(grp);
-    }
-
-    drawCompass();
-  }
-
-  function drawData() {
-    fillJump();
-
-    // 1. Terras Indígenas
-    gTerras.replaceChildren();
-    for (const t of data.terras || []) {
-      if (!Array.isArray(t.coordenadas) || t.coordenadas.length < 3) continue;
-      const stKey = t.status_demarcacao || (t.demarcada ? 'demarcada' : 'nao_demarcada');
-      const meta = STATUS_TERRA[stKey] || STATUS_TERRA.nao_demarcada;
-      const d = buildRingPath(t.coordenadas);
-      const poly = svgEl('path', {
-        d, fill: meta.color,
-        'fill-opacity': isPlanet() ? '0.28' : (theme === 'relevo' ? '0.32' : '0.26'),
-        stroke: isPlanet() || theme === 'relevo' ? '#ffffff' : meta.color,
-        'stroke-width': '2.2', 'vector-effect': 'non-scaling-stroke',
-        ...(meta.dashed ? { 'stroke-dasharray': '7 5' } : {}),
-        class: 'gm-terra-poly gm-interactive'
-      });
-      const innerBorder = svgEl('path', {
-        d, fill: 'none', stroke: meta.color, 'stroke-width': '1.6',
-        'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none',
-        ...(meta.dashed ? { 'stroke-dasharray': '7 5' } : {})
-      });
-      const onTerraClick = e => { if (moved) return; e.stopPropagation(); openTerraPopup(t); };
-      poly.addEventListener('click', onTerraClick);
-      gTerras.append(poly, innerBorder);
-
-      const [cx, cy] = proj(...centroid(t.coordenadas));
-      const marker = svgEl('g', { class: 'gm-pin-scaled gm-terra-sign gm-interactive', transform: `translate(${cx.toFixed(1)},${cy.toFixed(1)})` });
-      const inner = svgEl('g', { class: 'gm-pin-inner' });
-      const labelStr = `${meta.emoji} ${t.nome.slice(0, 18)}`;
-      const pillW = Math.min(138, Math.max(72, labelStr.length * 5.8 + 16));
-      inner.append(
-        svgEl('line', { x1: 0, y1: 0, x2: 0, y2: -9, stroke: '#fff', 'stroke-width': 2.8 }),
-        svgEl('line', { x1: 0, y1: 0, x2: 0, y2: -9, stroke: meta.color, 'stroke-width': 1.6 }),
-        svgEl('circle', { cx: 0, cy: 0, r: 3.6, fill: meta.color, stroke: '#fff', 'stroke-width': 1.4 }),
-        svgEl('rect', { x: -pillW / 2, y: -27, width: pillW, height: 18, rx: 7, fill: meta.color, stroke: '#fff', 'stroke-width': 1.3 })
-      );
-      const txt = svgEl('text', { x: 0, y: -15, 'text-anchor': 'middle', class: 'gm-terra-txt' });
-      txt.textContent = labelStr;
-      inner.append(txt);
-      marker.append(inner);
-      marker.addEventListener('click', onTerraClick);
-      gTerras.append(marker);
-    }
-
-    // 2. Trilhas GPS
-    gTrilhas.replaceChildren();
-    for (const tr of data.trilhas || []) {
-      const pts = (tr.pontos || []).map(p => [p.lat, p.lng]);
-      if (pts.length < 2) continue;
-      const line = svgEl('path', {
-        d: buildSmoothPath(pts),
-        fill: 'none', stroke: '#10b981', 'stroke-width': 3.4,
-        'stroke-linecap': 'round', 'stroke-linejoin': 'round',
-        'stroke-dasharray': '10 6', 'vector-effect': 'non-scaling-stroke',
-        class: 'gm-trilha gm-trilha-anim gm-interactive'
-      });
-      line.addEventListener('click', e => {
-        if (moved) return;
-        e.stopPropagation();
-        showPopup(pts[0][0], pts[0][1], body => {
-          body.append(el('strong', `🥾 ${tr.nome}`), el('div', `${fmtDist(tr.distancia_m)} · ${pts.length} pontos GPS`, 'gm-pop-sub'));
-          if (tr.descricao) body.append(el('p', tr.descricao, 'gm-pop-desc'));
-        });
-      });
-      gTrilhas.append(line);
-    }
-
-    // 3. Pontos de Interesse
-    gPontos.replaceChildren();
-    for (const p of data.pontos || []) {
-      const [x, y] = proj(p.latitude, p.longitude);
-      const grp = svgEl('g', { class: 'gm-pin-scaled gm-ponto-pin gm-interactive', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
-      const inner = svgEl('g', { class: 'gm-pin-inner' });
-      inner.append(svgEl('circle', { r: 9.5, fill: '#d4a63a', stroke: '#ffffff', 'stroke-width': 2 }));
-      const em = svgEl('text', { x: 0, y: 3.8, 'text-anchor': 'middle', class: 'gm-pin-emoji' });
-      em.textContent = p.categoriaEmoji || '📍';
-      inner.append(em);
-      grp.append(inner);
-      grp.addEventListener('click', e => {
-        if (moved) return;
-        e.stopPropagation();
-        showPopup(p.latitude, p.longitude, body => {
-          body.append(el('strong', `${p.categoriaEmoji || '📍'} ${p.nome}`), el('div', p.categoriaLabel || p.categoria, 'gm-pop-sub'));
-          if (p.descricao) body.append(el('p', p.descricao, 'gm-pop-desc'));
-          if (p.imagens?.length) {
-            const imgs = el('div', undefined, 'gm-pop-imgs');
-            p.imagens.slice(0, 3).forEach(u => { const im = el('img'); im.src = u; im.alt = p.nome; imgs.append(im); });
-            body.append(imgs);
-          }
-        });
-      });
-      gPontos.append(grp);
-    }
-
-    // 4. Vegetação e Árvores
-    gVeg.replaceChildren();
-    for (const v of data.vegetacao || []) {
-      const [x, y] = proj(v.latitude, v.longitude);
-      const grp = svgEl('g', { class: 'gm-pin-scaled gm-veg-pin gm-interactive', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
-      const inner = svgEl('g', { class: 'gm-pin-inner' });
-      const bg = v.tipo === 'arvore' ? '#15803d' : '#4d8b31';
-      inner.append(svgEl('path', { d: 'M0,0 C-7,-9 -11,-15 -11,-21 A11,11 0 1,1 11,-21 C11,-15 7,-9 0,0 Z', fill: bg, stroke: '#fff', 'stroke-width': 1.8 }));
-      const em = svgEl('text', { x: 0, y: -17, 'text-anchor': 'middle', class: 'gm-pin-emoji' });
-      em.textContent = v.tipo === 'arvore' ? '🌳' : '🌿';
-      inner.append(em);
-      grp.append(inner);
-      grp.addEventListener('click', e => {
-        if (moved) return;
-        e.stopPropagation();
-        if (opts.onSelectVegetacao) opts.onSelectVegetacao(v);
-        showPopup(v.latitude, v.longitude, body => {
-          body.append(el('strong', `${v.tipo === 'arvore' ? '🌳' : '🌿'} ${v.nome}`), el('div', v.especie || (v.tipo === 'arvore' ? 'Árvore' : 'Vegetação'), 'gm-pop-sub'));
-          if (v.descricao) body.append(el('p', v.descricao.slice(0, 160), 'gm-pop-desc'));
-        });
-      });
-      gVeg.append(grp);
-    }
-
-    // 5. Denúncias & Focos Térmicos Incandescentes
-    gDenuncias.replaceChildren();
-    for (const d of data.denuncias || []) {
-      const [x, y] = proj(d.latitude, d.longitude);
-      const color = TIPO_COLORS[d.tipo] || '#ef4444';
-      const emoji = d.tipoEmoji || TIPO_EMOJI[d.tipo] || '⚠';
-      const isFire = d.tipo === 'queimada';
-      const grp = svgEl('g', { class: `gm-pin-scaled gm-den-pin gm-interactive${isFire ? ' is-fire' : ''}`, transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
-      const inner = svgEl('g', { class: 'gm-pin-inner' });
-
-      if (isFire) {
-        inner.append(
-          svgEl('circle', { cx: 0, cy: 0, r: 28, fill: `url(#${uid}-fire-glow)`, class: 'gm-fire-aura' }),
-          svgEl('circle', { cx: 0, cy: 0, r: 16, fill: 'none', stroke: '#fb923c', 'stroke-width': 2.2, class: 'gm-fire-wave' }),
-          svgEl('circle', { cx: 0, cy: 0, r: 9.5, fill: '#ff5a1f', stroke: '#fef08a', 'stroke-width': 2, class: 'gm-fire-core' }),
-          svgEl('circle', { cx: 0, cy: 0, r: 4, fill: '#fffbeb' })
-        );
-        const em = svgEl('text', { x: 0, y: -14, 'text-anchor': 'middle', class: 'gm-fire-badge' });
-        em.textContent = '🔥';
-        inner.append(em);
-      } else {
-        inner.append(
-          svgEl('circle', { cx: 0, cy: 0, r: 15, fill: color, class: 'gm-pulse-ring' }),
-          svgEl('line', { x1: 0, y1: 0, x2: 0, y2: -13, stroke: '#fff', 'stroke-width': 2.2, 'stroke-opacity': '0.85' }),
-          svgEl('circle', { cx: 0, cy: 0, r: 3.5, fill: '#fff' }),
-          svgEl('circle', { cx: 0, cy: -18, r: 10.5, fill: color, stroke: '#fff', 'stroke-width': 2 })
-        );
-        const em = svgEl('text', { x: 0, y: -14.5, 'text-anchor': 'middle', class: 'gm-pin-emoji' });
-        em.textContent = emoji;
-        inner.append(em);
-      }
-
-      grp.append(inner);
-      grp.addEventListener('click', e => {
-        if (moved) return;
-        e.stopPropagation();
-        if (opts.onSelectDenuncia) opts.onSelectDenuncia(d);
-        showPopup(d.latitude, d.longitude, body => {
-          body.append(
-            el('strong', `${emoji} ${d.tipoLabel || d.tipo}`),
-            el('div', `${d.data_ocorrencia ? d.data_ocorrencia.split('-').reverse().join('/') : ''}${d.comunidade ? ` · ${d.comunidade}` : ''}${d.status === 'verificado' ? ' · ✓ Verificada' : ''}`, 'gm-pop-sub'),
-            el('p', d.descricao.slice(0, 220) + (d.descricao.length > 220 ? '…' : ''), 'gm-pop-desc')
-          );
-          if (d.cosmovisao) body.append(el('p', `“${d.cosmovisao.slice(0, 140)}”`, 'gm-pop-cosmo'));
-          if (d.imagens?.length) {
-            const imgs = el('div', undefined, 'gm-pop-imgs');
-            d.imagens.slice(0, 3).forEach(u => { const im = el('img'); im.src = u; im.alt = 'Registro fotográfico'; imgs.append(im); });
-            body.append(imgs);
-          }
-        });
-      });
-      gDenuncias.append(grp);
-    }
-
-    drawAuthorLayer();
-    drawGps();
-  }
-
-  function drawAuthorLayer() {
-    gAuthor.replaceChildren();
-    if (activeMode() === 'pick' && picked) {
-      const [x, y] = proj(picked.lat, picked.lng);
-      const isFire = (picked.tipo || quickPickTipo) === 'queimada';
-      const color = TIPO_COLORS[picked.tipo] || '#ff5a1f';
-      const grp = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
-      const inner = svgEl('g', { class: 'gm-pin-inner' });
-      if (isFire) {
-        inner.append(
-          svgEl('circle', { cx: 0, cy: 0, r: 30, fill: `url(#${uid}-fire-glow)`, class: 'gm-fire-aura' }),
-          svgEl('circle', { cx: 0, cy: 0, r: 18, fill: 'none', stroke: '#fde047', 'stroke-width': 2.5, class: 'gm-fire-wave' }),
-          svgEl('circle', { cx: 0, cy: 0, r: 10, fill: '#ff5a1f', stroke: '#fff', 'stroke-width': 2.2 }),
-          svgEl('circle', { cx: 0, cy: 0, r: 4, fill: '#fffbeb' })
-        );
-      } else {
-        inner.append(
-          svgEl('circle', { cx: 0, cy: 0, r: 16, fill: color, class: 'gm-pulse-ring' }),
-          svgEl('path', { d: 'M0,0 C-8,-10 -12,-16 -12,-22 A12,12 0 1,1 12,-22 C12,-16 8,-10 0,0 Z', fill: color, stroke: '#fff', 'stroke-width': 2.2 }),
-          svgEl('circle', { cx: 0, cy: -22, r: 4.5, fill: '#fff' })
-        );
-      }
-      grp.append(inner);
-      gAuthor.append(grp);
-    }
-    if (baseMode === 'polygon' && polygonPts.length) {
-      if (polygonPts.length >= 3) {
-        const d = buildRingPath(polygonPts);
-        gAuthor.append(svgEl('path', { d, fill: polygonColor, 'fill-opacity': '0.32', stroke: '#fff', 'stroke-width': 3.2, 'vector-effect': 'non-scaling-stroke' }));
-        gAuthor.append(svgEl('path', { d, fill: 'none', stroke: polygonColor, 'stroke-width': 2.2, 'vector-effect': 'non-scaling-stroke', ...(polygonDashed ? { 'stroke-dasharray': '7 5' } : {}) }));
-      } else if (polygonPts.length === 2) {
-        gAuthor.append(svgEl('path', { d: buildLinePath(polygonPts), fill: 'none', stroke: polygonColor, 'stroke-width': 2.4, 'vector-effect': 'non-scaling-stroke' }));
-      }
-      polygonPts.forEach(([la, ln], i) => {
-        const [x, y] = proj(la, ln);
-        const grp = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
-        const inner = svgEl('g', { class: 'gm-pin-inner' });
-        inner.append(svgEl('circle', { r: 7.5, fill: polygonColor, stroke: '#fff', 'stroke-width': 2 }));
-        const t = svgEl('text', { x: 0, y: 3, 'text-anchor': 'middle', class: 'gm-vertex-txt' });
-        t.textContent = String(i + 1);
-        inner.append(t);
-        grp.append(inner);
-        gAuthor.append(grp);
-      });
-    }
-  }
-
-  function drawGps() {
-    gGps.replaceChildren();
-    if (!userGps) return;
-    const [x, y] = proj(userGps.lat, userGps.lng);
-    const grp = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
-    const inner = svgEl('g', { class: 'gm-pin-inner' });
-    inner.append(
-      svgEl('circle', { r: 16, fill: '#38bdf8', class: 'gm-pulse-ring' }),
-      svgEl('circle', { r: 6.5, fill: '#0284c7', stroke: '#fff', 'stroke-width': 2.4 })
-    );
-    grp.append(inner);
-    gGps.append(grp);
   }
 
   function locateUser() {
@@ -1816,7 +1680,7 @@ function create(container, opts = {}) {
       pos => {
         userGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         drawGps();
-        flyTo(userGps.lat, userGps.lng, 0.06);
+        flyTo(userGps.lat, userGps.lng, 0.04);
         if (activeMode() === 'pick') {
           picked = { lat: userGps.lat, lng: userGps.lng, tipo: picked?.tipo || quickPickTipo || opts.pickTipo || 'queimada' };
           drawAuthorLayer();
@@ -1829,105 +1693,138 @@ function create(container, opts = {}) {
     );
   }
 
-  // Pan / Rotação Orbital 3D + Wheel Zoom + Pinch Zoom + Duplo Clique para Zoom Profundo
+  // ===== INTERAÇÃO TOQUE-PRIMEIRO (60 FPS, pinça real centrada nos dedos, duplo toque, arraste suave) =====
   const pointers = new Map();
   let dragStart = null;
+  let pinchState = null;
   let moved = false;
-  let capturedId = null;
-  let lastPinchDist = 0;
-
-  svg.addEventListener('dblclick', e => {
-    if (activeMode() !== 'view') return;
-    const p = clientToSvg(e.clientX, e.clientY);
-    const ll = unproj(p.x, p.y);
-    if (!ll) return;
-    if (isPlanet()) {
-      animateGlobe({ lat0: ll.lat, lng0: ll.lng, r: Math.min(GLOBE_R_MAX, globe.r * 2.4) });
-    } else {
-      zoomBy(0.42, p.x, p.y);
-    }
-  });
+  let lastTapAt = 0;
 
   svg.addEventListener('pointerdown', e => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (animRaf) { cancelAnimationFrame(animRaf); animRaf = 0; }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
     if (pointers.size === 1) {
       dragStart = { clientX: e.clientX, clientY: e.clientY, vx: vb.x, vy: vb.y, lat0: globe.lat0, lng0: globe.lng0 };
+      pinchState = null;
       moved = false;
-      capturedId = null;
     } else if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
-      lastPinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      const dist = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+      const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
+      pinchState = { dist, midX, midY };
       dragStart = null;
       moved = true;
     }
   });
 
   svg.addEventListener('pointermove', e => {
-    const ptSvg = clientToSvg(e.clientX, e.clientY);
-    const ll = unproj(ptSvg.x, ptSvg.y);
-    if (ll) coordOut.textContent = `${ll.lat.toFixed(3)}°, ${ll.lng.toFixed(3)}°`;
-
+    if (e.pointerType === 'mouse' && pointers.size === 0) {
+      const ptSvg = clientToSvg(e.clientX, e.clientY);
+      const ll = unproj(ptSvg.x, ptSvg.y);
+      if (ll) coordOut.textContent = `${ll.lat.toFixed(2)}°, ${ll.lng.toFixed(2)}°`;
+      return;
+    }
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    if (pointers.size === 2) {
+    // 2 DEDOS: Pinça real centrada exatamente entre as pontas dos dedos + pan simultâneo!
+    if (pointers.size === 2 && pinchState) {
       const [a, b] = [...pointers.values()];
-      const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      if (lastPinchDist > 10 && dist > 10) {
-        const mid = clientToSvg((a.x + b.x) / 2, (a.y + b.y) / 2);
-        zoomBy(lastPinchDist / dist, mid.x, mid.y);
-      }
-      lastPinchDist = dist;
-      return;
-    }
+      const dist = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+      const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
+      const ratio = pinchState.dist / dist;
+      const midSvg = clientToSvg(midX, midY);
 
-    if (dragStart) {
-      const dxPx = e.clientX - dragStart.clientX;
-      const dyPx = e.clientY - dragStart.clientY;
-      if (Math.hypot(dxPx, dyPx) > 4) {
-        moved = true;
-        if (capturedId === null) {
-          capturedId = e.pointerId;
-          svg.setPointerCapture?.(e.pointerId);
-        }
+      if (Math.abs(ratio - 1) > 0.005) {
+        zoomInstant(ratio, midSvg.x, midSvg.y);
       }
-      if (moved) {
+      // Pan suave acompanhando o deslocamento do ponto médio dos dedos
+      const dxMid = midX - pinchState.midX;
+      const dyMid = midY - pinchState.midY;
+      if (Math.hypot(dxMid, dyMid) > 0.5) {
         if (isPlanet()) {
-          // Rotação livre 360° por todo o planeta Terra!
-          const sens = (55 / globe.r);
-          let nextLng = dragStart.lng0 - dxPx * sens * 2.1;
-          while (nextLng > 180) nextLng -= 360;
-          while (nextLng < -180) nextLng += 360;
-          globe.lng0 = nextLng;
-          globe.lat0 = Math.max(-72, Math.min(72, dragStart.lat0 + dyPx * sens * 2.1));
-          interacting = true;
-          redrawAll(true);
+          const rect = svg.getBoundingClientRect();
+          const pxToDeg = (MAP_W / Math.max(200, Math.min(rect.width, rect.height))) * (RAD / globe.r);
+          let nLng = globe.lng0 - dxMid * pxToDeg;
+          if (nLng > 180) nLng -= 360; else if (nLng < -180) nLng += 360;
+          globe.lng0 = nLng;
+          globe.lat0 = Math.max(-72, Math.min(72, globe.lat0 + dyMid * pxToDeg));
+          scheduleRedraw(true);
           scheduleSharpRender();
         } else {
           const rect = svg.getBoundingClientRect();
-          const scale = Math.min(rect.width / vb.w, rect.height / vb.h) || 1;
-          vb.x = dragStart.vx - dxPx / scale;
-          vb.y = dragStart.vy - dyPx / scale;
+          const sc = Math.min(rect.width / vb.w, rect.height / vb.h) || 1;
+          vb.x -= dxMid / sc;
+          vb.y -= dyMid / sc;
           updateFlatViewBox();
         }
+      }
+      pinchState = { dist, midX, midY };
+      return;
+    }
+
+    // 1 DEDO / MOUSE: Arraste exato 1:1 com a ponta do dedo!
+    if (dragStart) {
+      const dxPx = e.clientX - dragStart.clientX;
+      const dyPx = e.clientY - dragStart.clientY;
+      if (Math.hypot(dxPx, dyPx) > 5) moved = true;
+      if (!moved) return;
+
+      if (isPlanet()) {
+        const rect = svg.getBoundingClientRect();
+        const pxToDeg = (MAP_W / Math.max(200, Math.min(rect.width, rect.height))) * (RAD / globe.r);
+        let nLng = dragStart.lng0 - dxPx * pxToDeg;
+        while (nLng > 180) nLng -= 360;
+        while (nLng < -180) nLng += 360;
+        globe.lng0 = nLng;
+        globe.lat0 = Math.max(-72, Math.min(72, dragStart.lat0 + dyPx * pxToDeg));
+        coordOut.textContent = `${globe.lat0.toFixed(2)}°, ${globe.lng0.toFixed(2)}°`;
+        scheduleRedraw(true);
+        scheduleSharpRender();
+      } else {
+        const rect = svg.getBoundingClientRect();
+        const sc = Math.min(rect.width / vb.w, rect.height / vb.h) || 1;
+        vb.x = dragStart.vx - dxPx / sc;
+        vb.y = dragStart.vy - dyPx / sc;
+        updateFlatViewBox();
       }
     }
   });
 
   const endPtr = e => {
     const wasClick = pointers.size === 1 && !moved && dragStart;
-    if (capturedId === e.pointerId) {
-      try { svg.releasePointerCapture?.(e.pointerId); } catch {}
-      capturedId = null;
-    }
     pointers.delete(e.pointerId);
-    if (pointers.size === 0) { dragStart = null; lastPinchDist = 0; }
+    if (pointers.size === 1) {
+      // Voltou de 2 dedos para 1 dedo -> reancora suavemente sem pulo!
+      const rem = [...pointers.values()][0];
+      dragStart = { clientX: rem.x, clientY: rem.y, vx: vb.x, vy: vb.y, lat0: globe.lat0, lng0: globe.lng0 };
+      pinchState = null;
+      moved = true;
+    } else if (pointers.size === 0) {
+      dragStart = null;
+      pinchState = null;
+      if (isPlanet() && moved) scheduleSharpRender();
+    }
+
     if (wasClick) {
       const curM = activeMode();
       const onInteractive = e.target?.closest?.('.gm-interactive');
       if (curM === 'view') {
+        const now = Date.now();
+        if (!onInteractive && now - lastTapAt < 300) {
+          // Duplo toque rápido com o dedo -> aproxima 2.4× direto no ponto tocado!
+          lastTapAt = 0;
+          const p = clientToSvg(e.clientX, e.clientY);
+          const ll = unproj(p.x, p.y);
+          if (ll) {
+            if (isPlanet()) animateGlobe({ lat0: ll.lat, lng0: ll.lng, r: Math.min(GLOBE_R_MAX, globe.r * 2.4) }, 220);
+            else zoomInstant(0.42, p.x, p.y);
+          }
+          return;
+        }
+        lastTapAt = now;
         if (!onInteractive) popup.hidden = true;
       } else if (curM === 'pick') {
         const p = clientToSvg(e.clientX, e.clientY);
@@ -1949,17 +1846,27 @@ function create(container, opts = {}) {
   };
   svg.addEventListener('pointerup', endPtr);
   svg.addEventListener('pointercancel', endPtr);
+  svg.addEventListener('pointerleave', e => {
+    if (e.pointerType === 'mouse' && pointers.has(e.pointerId)) endPtr(e);
+  });
 
   svg.addEventListener('wheel', e => {
     e.preventDefault();
     const p = clientToSvg(e.clientX, e.clientY);
-    zoomBy(e.deltaY > 0 ? 1.24 : 0.78, p.x, p.y);
+    zoomInstant(e.deltaY > 0 ? 1.24 : 0.78, p.x, p.y);
   }, { passive: false });
 
+  drawCompass();
+  fillJump();
   redrawAll(false);
 
   return {
-    setData(next) { data = { ...data, ...(next || {}) }; drawData(); },
+    setData(next) {
+      data = { ...data, ...(next || {}) };
+      fillJump();
+      drawData();
+      updateDynamicSizes();
+    },
     setPicked(lat, lng, tipo) {
       picked = lat != null && lng != null ? { lat: Number(lat), lng: Number(lng), tipo: tipo || picked?.tipo || quickPickTipo || 'queimada' } : null;
       drawAuthorLayer();
@@ -1969,7 +1876,7 @@ function create(container, opts = {}) {
       quickPickTipo = tipo || 'queimada';
       quickPickCb = cb;
       container.classList.add('is-quick-pick');
-      pickBanner.textContent = message || '🔥 Clique no Planeta Brasil para marcar o local do incêndio';
+      pickBanner.textContent = message || '🔥 Toque no Planeta Brasil para marcar o local do foco';
       pickBanner.hidden = false;
       popup.hidden = true;
     },

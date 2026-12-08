@@ -1,6 +1,8 @@
 // Guardião da Floresta — Monitoramento Territorial, Denúncias, Coleta de Campo, Vegetação & Terras Indígenas
 // 100% soberano no Etnias.site (armazenamento local + mídia autenticada + curadoria integrada à Maloca dos Caciques).
 import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { activeTeamEntry, isEnvAdmin } from './rbac.mjs';
 
 export const DENUNCIA_TIPOS = {
@@ -798,5 +800,73 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
 
     default:
       fail(400, 'Ação administrativa do Guardião desconhecida.');
+  }
+}
+
+// Cache local soberano de blocos cartográficos do OpenStreetMap restrito ao território brasileiro.
+// O navegador só conversa com o próprio servidor do Etnias (zero requisições externas, CSP 'self', cache em disco).
+const tileInFlight = new Map();
+
+function tileBounds(z, x, y) {
+  const n = Math.pow(2, z);
+  const lngW = (x / n) * 360 - 180;
+  const lngE = ((x + 1) / n) * 360 - 180;
+  const latN = Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * (180 / Math.PI);
+  const latS = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 1)) / n))) * (180 / Math.PI);
+  return { latN, latS, lngW, lngE };
+}
+
+export async function guardiaoMapTile(params, dataDir) {
+  const z = Number(params.get('z'));
+  const x = Number(params.get('x'));
+  const y = Number(params.get('y'));
+  if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y)) fail(400, 'Coordenadas de bloco inválidas.');
+  if (z < 3 || z > 16) fail(400, 'Nível de zoom fora do intervalo suportado (3–16).');
+  const maxIdx = Math.pow(2, z) - 1;
+  if (x < 0 || x > maxIdx || y < 0 || y > maxIdx) fail(400, 'Índice de bloco inválido.');
+
+  // Restrição estrita ao retângulo envolvente do Brasil
+  const b = tileBounds(z, x, y);
+  if (b.latN < -35.2 || b.latS > 6.8 || b.lngE < -75.2 || b.lngW > -31.8) {
+    fail(404, 'Bloco fora do território brasileiro.');
+  }
+
+  const key = `osm/${z}/${x}/${y}`;
+  const dir = join(dataDir, 'map-tiles', 'osm', String(z), String(x));
+  const filePath = join(dir, `${y}.png`);
+
+  try {
+    const cached = await readFile(filePath);
+    if (cached && cached.length > 100) return { buffer: cached, type: 'image/png', cached: true };
+  } catch {}
+
+  if (tileInFlight.has(key)) {
+    const buf = await tileInFlight.get(key);
+    return { buffer: buf, type: 'image/png', cached: false };
+  }
+
+  const work = (async () => {
+    const url = `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+    const r = await fetch(url, {
+      headers: {
+        'User-Agent': 'EtniasSite-Guardiao/1.0 (+https://etnias.site)',
+        'Accept': 'image/png,image/*;q=0.8'
+      },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!r.ok) fail(502, 'Não foi possível obter o bloco cartográfico.');
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 100 || buf.length > 1024 * 1024) fail(502, 'Bloco cartográfico inválido.');
+    await mkdir(dir, { recursive: true });
+    await writeFile(filePath, buf).catch(() => {});
+    return buf;
+  })();
+
+  tileInFlight.set(key, work);
+  try {
+    const buffer = await work;
+    return { buffer, type: 'image/png', cached: false };
+  } finally {
+    tileInFlight.delete(key);
   }
 }

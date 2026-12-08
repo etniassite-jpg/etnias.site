@@ -274,17 +274,18 @@ function create(container, opts = {}) {
   let theme = opts.theme || (baseMode === 'view' ? 'planeta' : 'relevo');
   let showRivers = opts.showRivers !== false;
   let showNature = opts.showNature !== false; // Relevos, Florestas, Serras e Parques ligados por padrão!
+  let showOsm = opts.showOsm !== false; // Detalhes do mapa OpenStreetMap recortados ao Brasil (via cache local do servidor)
 
-  // Zoom profundo!
+  // Zoom profundo até nível de ruas/aldeias (z=15/16)!
   let vb = { x: 0, y: 0, w: MAP_W, h: MAP_H };
-  const minW = 1.2; // até ~830x de zoom (~100 m!)
+  const minW = 0.5;
   const maxW = MAP_W * 1.12;
 
   const GLOBE_CX = MAP_W / 2;
   const GLOBE_CY = MAP_H / 2;
   const GLOBE_R_BASE = 455;
   const GLOBE_R_MIN = 350;
-  const GLOBE_R_MAX = 48000; // até ~105x de zoom (~200 m no Planeta Brasil 3D!)
+  const GLOBE_R_MAX = 240000; // até z=15 (~50 m / ruas e aldeias no Planeta Brasil 3D!)
   let globe = { lat0: -14.2, lng0: -53.2, r: GLOBE_R_BASE };
 
   let animRaf = 0;
@@ -486,6 +487,98 @@ function create(container, opts = {}) {
 
   // Imagem SVG sincronizada com a textura esférica HD do Brasil (recortada em brClip!)
   const planetTexImg = svgEl('image', { x: 0, y: 0, width: MAP_W, height: MAP_H, preserveAspectRatio: 'none', 'clip-path': `url(#${uid}-br-clip)`, 'pointer-events': 'none' });
+  // Camada de blocos detalhados OpenStreetMap do Brasil (servidos via cache local do servidor, recortados em brClip!)
+  const gOsmTiles = svgEl('g', { class: 'gm-layer-osm', 'clip-path': `url(#${uid}-br-clip)`, 'pointer-events': 'none' });
+  const osmTileCache = new Map();
+  const osmActive = () => theme === 'osm' || (isPlanet() && showOsm);
+
+  function lng2tileX(lng, z) { return Math.floor(((lng + 180) / 360) * Math.pow(2, z)); }
+  function lat2tileY(lat, z) {
+    const r = lat * DEG;
+    return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * Math.pow(2, z));
+  }
+  function tile2lng(x, z) { return (x / Math.pow(2, z)) * 360 - 180; }
+  function tile2lat(y, z) {
+    const n = Math.PI - (2 * Math.PI * y) / Math.pow(2, z);
+    return Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))) * RAD;
+  }
+
+  function renderOsmTiles() {
+    if (!osmActive()) {
+      gOsmTiles.replaceChildren();
+      return;
+    }
+    let tz, visLatN, visLatS, visLngW, visLngE;
+    if (isPlanet()) {
+      tz = Math.max(4, Math.min(15, Math.round(Math.log2((2 * Math.PI * globe.r) / 256)) + 1));
+      const span = Math.min(48, (MAP_W * 0.56 / globe.r) * RAD * 1.25);
+      visLatN = Math.min(LAT_MAX, globe.lat0 + span);
+      visLatS = Math.max(LAT_MIN, globe.lat0 - span);
+      const cosLat = Math.max(0.35, Math.cos(globe.lat0 * DEG));
+      visLngW = Math.max(MIN_LNG, globe.lng0 - span / cosLat);
+      visLngE = Math.min(MAX_LNG, globe.lng0 + span / cosLat);
+    } else {
+      const worldPx = (360 / LNG_SPAN) * MAP_W * (MAP_W / vb.w);
+      tz = Math.max(4, Math.min(16, Math.round(Math.log2(worldPx / 256))));
+      const nw = unprojectFlat(Math.max(0, vb.x), Math.max(0, vb.y));
+      const se = unprojectFlat(Math.min(MAP_W, vb.x + vb.w), Math.min(MAP_H, vb.y + vb.h));
+      visLatN = Math.min(LAT_MAX, nw.lat);
+      visLatS = Math.max(LAT_MIN, se.lat);
+      visLngW = Math.max(MIN_LNG, nw.lng);
+      visLngE = Math.min(MAX_LNG, se.lng);
+    }
+    if (visLatN <= visLatS || visLngE <= visLngW) {
+      gOsmTiles.replaceChildren();
+      return;
+    }
+
+    let x0, x1, y0, y1;
+    while (true) {
+      const maxI = Math.pow(2, tz) - 1;
+      x0 = Math.max(0, Math.min(maxI, lng2tileX(visLngW, tz)));
+      x1 = Math.max(0, Math.min(maxI, lng2tileX(visLngE, tz)));
+      y0 = Math.max(0, Math.min(maxI, lat2tileY(visLatN, tz)));
+      y1 = Math.max(0, Math.min(maxI, lat2tileY(visLatS, tz)));
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 48 || tz <= 4) break;
+      tz--;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (let tx = x0; tx <= x1; tx++) {
+      const lngW = tile2lng(tx, tz);
+      const lngE = tile2lng(tx + 1, tz);
+      for (let ty = y0; ty <= y1; ty++) {
+        const latN = tile2lat(ty, tz);
+        const latS = tile2lat(ty + 1, tz);
+        const [px0, py0, v0] = proj(latN, lngW);
+        const [px1, py1, v1] = proj(latS, lngE);
+        if (isPlanet() && v0 === false && v1 === false) continue;
+        const w = px1 - px0;
+        const h = py1 - py0;
+        if (w <= 0.5 || h <= 0.5) continue;
+        const key = `${tz}/${tx}/${ty}`;
+        let img = osmTileCache.get(key);
+        if (!img) {
+          img = svgEl('image', {
+            href: `/api/community?view=map_tile&z=${tz}&x=${tx}&y=${ty}`,
+            preserveAspectRatio: 'none',
+            class: 'gm-osm-tile'
+          });
+          osmTileCache.set(key, img);
+          if (osmTileCache.size > 180) {
+            const firstKey = osmTileCache.keys().next().value;
+            osmTileCache.delete(firstKey);
+          }
+        }
+        img.setAttribute('x', px0.toFixed(1));
+        img.setAttribute('y', py0.toFixed(1));
+        img.setAttribute('width', (w + 0.65).toFixed(1));
+        img.setAttribute('height', (h + 0.65).toFixed(1));
+        frag.append(img);
+      }
+    }
+    gOsmTiles.replaceChildren(frag);
+  }
 
   gWorld.append(gRelief, gGrid, gStates, gRivers, gNature, gCities, gTerras, gTrilhas, gPontos, gVeg, gDenuncias, gAuthor, gGps);
   svg.append(gBg, gWorld, gAtmoTop, gCompass);
@@ -503,6 +596,7 @@ function create(container, opts = {}) {
   styleSel.setAttribute('aria-label', 'Estilo do mapa');
   [
     ['planeta', '🌍 Planeta Brasil'],
+    ['osm', '🗺️ Brasil Detalhado (OSM)'],
     ['relevo', '🛰️ Satélite / Relevo'],
     ['territorial', '🌿 Biomas'],
     ['politico', '🗺️ Político'],
@@ -563,6 +657,16 @@ function create(container, opts = {}) {
     jumpSel.value = '';
   };
 
+  const osmBtn = el('button', '🗺️ Detalhes OSM', 'opy-gm-chip');
+  osmBtn.type = 'button';
+  osmBtn.setAttribute('aria-pressed', String(showOsm));
+  osmBtn.title = 'Alternar mapa detalhado OpenStreetMap (estradas, cidades, rios, aldeias) dentro do Planeta Brasil';
+  osmBtn.onclick = () => {
+    showOsm = !showOsm;
+    osmBtn.setAttribute('aria-pressed', String(showOsm));
+    redrawAll(false);
+  };
+
   const natureBtn = el('button', '🏔️ Relevo & Florestas', 'opy-gm-chip');
   natureBtn.type = 'button';
   natureBtn.setAttribute('aria-pressed', String(showNature));
@@ -582,7 +686,7 @@ function create(container, opts = {}) {
     gRivers.style.display = showRivers ? '' : 'none';
   };
 
-  topBar.append(styleSel, jumpSel, natureBtn, riversBtn);
+  topBar.append(styleSel, jumpSel, osmBtn, natureBtn, riversBtn);
 
   if (baseMode === 'view') {
     const searchWrap = el('div', undefined, 'opy-gm-search-wrap');
@@ -681,7 +785,7 @@ function create(container, opts = {}) {
 
   // Renderização esférica 3D pixel-a-pixel da textura HD real de florestas e relevos do Brasil!
   function renderPlanetTexture(fast = false) {
-    if (!isPlanet() || !showNature || !reliefBuf) {
+    if (!isPlanet() || !showNature || !reliefBuf || showOsm) {
       planetTexImg.removeAttribute('href');
       return;
     }
@@ -774,10 +878,13 @@ function create(container, opts = {}) {
     const z = currentZoomX();
     const kmFull = isPlanet() ? (12742 * (MAP_W / (2 * globe.r))) : (4550 / z);
     const kmBar = kmFull * 0.13;
-    const niceKm = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].find(n => n >= kmBar) || 2000;
+    const niceKm = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].find(n => n >= kmBar) || 2000;
     scaleOut.textContent = niceKm >= 1 ? `━ ${niceKm} km` : `━ ${Math.round(niceKm * 1000)} m`;
     zoomOut.textContent = `🔍 ${z >= 10 ? z.toFixed(0) : z.toFixed(1)}×`;
-    badgeOut.textContent = isPlanet() ? '🌍 Planeta Brasil · Etnias Nativo' : 'Mapa Territorial Etnias · Nativo';
+    badgeOut.textContent = osmActive()
+      ? (isPlanet() ? '🌍 Planeta Brasil · © OpenStreetMap' : '🗺️ Brasil · © OpenStreetMap')
+      : (isPlanet() ? '🌍 Planeta Brasil · Etnias Nativo' : 'Mapa Territorial Etnias · Nativo');
+    osmBtn.hidden = !isPlanet();
   }
 
   function updateDynamicSizes() {
@@ -785,16 +892,17 @@ function create(container, opts = {}) {
     const k = 1 / Math.max(1, z);
     const pinScale = isPlanet()
       ? Math.max(0.72, Math.min(1.12, Math.pow(z, 0.08)))
-      : Math.max(0.06, Math.min(1.05, Math.pow(k, 0.82)));
+      : Math.max(0.04, Math.min(1.05, Math.pow(k, 0.82)));
     svg.style.setProperty('--gm-k', String(k));
     svg.style.setProperty('--gm-pin-s', String(pinScale));
 
-    // Revelação progressiva de Cidades, Afluentes e Relevos/Florestas conforme você aproxima!
-    gCities.style.display = z >= 1.45 ? '' : 'none';
+    // Quando OSM está ativo no zoom >= 2x, o próprio mapa OSM já exibe cidades e nomes locais nítidos
+    const hideDupCities = osmActive() && z >= 2.0;
+    gCities.style.display = (!hideDupCities && z >= 1.45) ? '' : 'none';
     gCities.querySelectorAll('.gm-city-t2').forEach(n => { n.style.display = z >= 2.6 ? '' : 'none'; });
 
     gRivers.querySelectorAll('.gm-river-t2').forEach(n => { n.style.display = z >= 1.75 ? '' : 'none'; });
-    gRivers.querySelectorAll('.gm-river-lbl').forEach(n => { n.style.display = z >= 1.55 ? '' : 'none'; });
+    gRivers.querySelectorAll('.gm-river-lbl').forEach(n => { n.style.display = (!hideDupCities && z >= 1.55) ? '' : 'none'; });
 
     gNature.style.display = showNature ? '' : 'none';
     gNature.querySelectorAll('.gm-nat-item').forEach(n => {
@@ -802,9 +910,8 @@ function create(container, opts = {}) {
       n.style.display = z >= minZ ? '' : 'none';
     });
 
-    // Padrão topográfico/dossel sutil aparece no zoom profundo (> 3.2×)
     gStates.querySelectorAll('.gm-topo-overlay').forEach(n => {
-      n.style.opacity = z >= 3.2 ? '0.65' : '0';
+      n.style.opacity = (!osmActive() && z >= 3.2) ? '0.65' : '0';
     });
 
     gCompass.style.opacity = z < 2.2 ? '0.92' : '0.28';
@@ -817,6 +924,7 @@ function create(container, opts = {}) {
     vb.x = Math.max(-padX, Math.min(MAP_W - vb.w + padX, vb.x));
     vb.y = Math.max(-padY, Math.min(MAP_H - vb.h + padY, vb.y));
     svg.setAttribute('viewBox', `${vb.x.toFixed(2)} ${vb.y.toFixed(2)} ${vb.w.toFixed(2)} ${vb.h.toFixed(2)}`);
+    if (theme === 'osm') renderOsmTiles();
     updateScale();
     updateDynamicSizes();
   }
@@ -1125,8 +1233,9 @@ function create(container, opts = {}) {
       }
 
       brClipPath.setAttribute('d', allBrPaths.join(' '));
-      gStates.append(baseSilGroup, planetTexImg, borderGroup, labelGroup);
+      gStates.append(baseSilGroup, planetTexImg, gOsmTiles, borderGroup, labelGroup);
       renderPlanetTexture(fast);
+      renderOsmTiles();
 
       // 4. Sombreamento esférico 3D + brilho atmosférico
       gAtmoTop.append(
@@ -1134,7 +1243,7 @@ function create(container, opts = {}) {
         svgEl('circle', { cx: GLOBE_CX, cy: GLOBE_CY, r: globe.r.toFixed(1), fill: 'none', stroke: 'rgba(56, 189, 248, 0.62)', 'stroke-width': '2.2' })
       );
     } else {
-      // MODOS PLANOS (Satélite/Relevo HD, Biomas, Político, Floresta Noturna)
+      // MODOS PLANOS (Brasil Detalhado OSM, Satélite/Relevo HD, Biomas, Político, Floresta Noturna)
       gBg.append(svgEl('rect', {
         x: -MAP_W, y: -MAP_H, width: MAP_W * 3, height: MAP_H * 3,
         fill: theme === 'noturno' ? `url(#${uid}-ocean-night)` : (theme === 'relevo' ? '#0f5c94' : `url(#${uid}-ocean)`)
@@ -1161,13 +1270,17 @@ function create(container, opts = {}) {
 
       gStates.replaceChildren();
       const stateGroup = svgEl('g', {
-        ...(theme === 'territorial' || theme === 'politico' ? { filter: `url(#${uid}-shadow)` } : {})
+        ...(theme === 'territorial' || theme === 'politico' || theme === 'osm' ? { filter: `url(#${uid}-shadow)` } : {})
       });
       const labelGroup = svgEl('g');
 
+      if (theme === 'osm') {
+        brClipPath.setAttribute('d', BR_STATES.map(s => s.d).join(' '));
+      }
+
       for (const st of BR_STATES) {
-        const fill = theme === 'relevo'
-          ? 'rgba(255,255,255,0.03)'
+        const fill = theme === 'relevo' || theme === 'osm'
+          ? 'rgba(255,255,255,0.02)'
           : theme === 'noturno'
             ? 'rgba(13, 48, 34, 0.44)'
             : theme === 'politico'
@@ -1175,13 +1288,15 @@ function create(container, opts = {}) {
               : (BIOMAS[st.bioma]?.fill || '#c8d6b2');
         const stroke = theme === 'relevo'
           ? 'rgba(255,255,255,0.52)'
-          : theme === 'noturno'
-            ? 'rgba(90, 210, 155, 0.36)'
-            : '#5c6b57';
+          : theme === 'osm'
+            ? 'rgba(24,72,46,0.45)'
+            : theme === 'noturno'
+              ? 'rgba(90, 210, 155, 0.36)'
+              : '#5c6b57';
 
         const path = svgEl('path', {
           d: st.d, fill, stroke,
-          'stroke-width': theme === 'relevo' ? '0.9' : '1.1',
+          'stroke-width': theme === 'relevo' || theme === 'osm' ? '0.9' : '1.1',
           'vector-effect': 'non-scaling-stroke',
           class: 'gm-state'
         });
@@ -1200,7 +1315,13 @@ function create(container, opts = {}) {
         lbl.textContent = st.uf;
         labelGroup.append(lbl);
       }
-      gStates.append(stateGroup, labelGroup);
+      if (theme === 'osm') {
+        gStates.append(gOsmTiles, stateGroup, labelGroup);
+        renderOsmTiles();
+      } else {
+        gOsmTiles.replaceChildren();
+        gStates.append(stateGroup, labelGroup);
+      }
     }
 
     // 26 Rios e Afluentes brasileiros

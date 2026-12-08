@@ -99,7 +99,8 @@ import {
   guardiaoPrepareUpload,
   guardiaoView,
   guardiaoMedia,
-  guardiaoMaracaItems
+  guardiaoMaracaItems,
+  guardiaoMapTile
 } from './guardiao.mjs';
 import { blogActions, blogUploadActions, blogAction, blogsPrepareUpload, blogsHomeView, blogDetailView, articleDetailView, myBlogView, blogMedia, authorBlogForProfile, searchBlogs } from './blogs.mjs';
 import { isPagePublic } from './opy-pages-admin.mjs';
@@ -930,6 +931,14 @@ export default async function handler(req, res) {
         if (roleOf(account) !== 'admin') fail(403, 'Acesso restrito à administração.');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         return res.end(JSON.stringify(await getRealtime().health()));
+      }
+      if (path.searchParams.get('view') === 'map_tile' && path.pathname.replace(/\/$/, '') === '/api/community') {
+        const tile = await guardiaoMapTile(path.searchParams, localDataDir());
+        res.setHeader('Content-Type', tile.type);
+        res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Opy-Tile-Cache', tile.cached ? 'HIT' : 'MISS');
+        return res.end(tile.buffer);
       }
       if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal', 'guardiao', 'my_payments', 'my_deliveries', 'seller_deliveries', 'payment', 'payment_methods'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
         const view = path.searchParams.get('view');

@@ -4923,6 +4923,7 @@ body[data-preview-route=guardiao] main.content-container.container{max-width:142
 .gm-globe-grid{stroke:rgba(125,211,252,.13);stroke-width:.75;vector-effect:non-scaling-stroke;pointer-events:none}
 .gm-globe-equator{stroke:rgba(56,189,248,.28);stroke-width:1;stroke-dasharray:5 5;vector-effect:non-scaling-stroke;pointer-events:none}
 .gm-state-planet:hover{filter:brightness(1.2);stroke:#a7f3d0;stroke-width:1.6}
+.gm-topo-overlay{opacity:0;transition:opacity .25s}
 .gm-uf-planet{fill:rgba(240,253,244,.88)!important;stroke:rgba(4,24,18,.86)!important;stroke-width:2.5px!important}
 .gm-fire-aura{pointer-events:none}
 .gm-fire-wave{transform-box:fill-box;transform-origin:center;animation:gmFireWave 1.8s cubic-bezier(.16,1,.3,1) infinite;pointer-events:none}

@@ -1114,7 +1114,7 @@ function create(container, opts = {}) {
         borderGroup.append(path);
 
         // Curvas topográficas/dossel sutis no zoom profundo (> 3.2x)
-        borderGroup.append(svgEl('path', { d: d3, fill: `url(#${uid}-topo)`, class: 'gm-topo-overlay', 'pointer-events': 'none', style: 'opacity:0;transition:opacity .25s' }));
+        borderGroup.append(svgEl('path', { d: d3, fill: `url(#${uid}-topo)`, class: 'gm-topo-overlay', 'pointer-events': 'none' }));
 
         const [lx, ly, lvis] = proj(st.labelLL[0], st.labelLL[1]);
         if (lvis) {
@@ -1193,7 +1193,7 @@ function create(container, opts = {}) {
         path.addEventListener('pointerleave', () => { hoverPill.hidden = true; });
         stateGroup.append(path);
         if (theme === 'territorial') stateGroup.append(svgEl('path', { d: st.d, fill: `url(#${uid}-canopy)`, 'pointer-events': 'none' }));
-        stateGroup.append(svgEl('path', { d: st.d, fill: `url(#${uid}-topo)`, class: 'gm-topo-overlay', 'pointer-events': 'none', style: 'opacity:0' }));
+        stateGroup.append(svgEl('path', { d: st.d, fill: `url(#${uid}-topo)`, class: 'gm-topo-overlay', 'pointer-events': 'none' }));
 
         const [cx, cy] = st.label || [500, 500];
         const lbl = svgEl('text', { x: cx.toFixed(1), y: cy.toFixed(1), class: 'gm-uf-label' });

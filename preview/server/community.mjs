@@ -1629,7 +1629,7 @@ export default async function handler(req, res) {
                 orderIds: fotogravosResult.orders.map(o => o.id),
                 orderCodes: fotogravosResult.orders.map(o => o.code)
               },
-              ipAddress: ip
+              ipAddress: clientIp(req)
             });
             const payId = payRes?.payment?.id || '';
             if (payId) {

@@ -924,7 +924,7 @@ function renderPost(post, communityContext=null){
  form.append(quickBar,box,charCount,emojiBox);
  form.addEventListener('submit',async e=>{e.preventDefault();submit.disabled=true;try{openCommentForms.add(post.id);const draft=input.value;const replyTo=replyTargets.get(post.id)?.id;if(replyTo)expandedReplies.add(replyTo);replyTargets.delete(post.id);try{await change({action:'comment',postId:post.id,text:draft,...(replyTo?{replyTo}:{})});}catch(error){if(replyTo)replyTargets.set(post.id,{id:replyTo,author:''});throw error;}const sent=document.getElementById('post-'+post.id)?.querySelector('.preview-comment-form input');if(sent){sent.value='';const cc=document.getElementById('post-'+post.id)?.querySelector('.comment-char-count');if(cc)cc.textContent='0/500';}}catch(err){showError(err.message);submit.disabled=false;}});
  const repostForm=make('form',undefined,'preview-repost-form');repostForm.hidden=true;
- const repostInput=make('input');repostInput.maxLength=1000;repostInput.placeholder='Adicione um comentário ao repostar (opcional)…';repostInput.setAttribute('aria-label','Comentário do repost');
+ const repostInput=make('input');repostInput.maxLength=1000;repostInput.placeholder='Adicione um comentário ao repostar (opcional)…';repostInput.setAttribute('aria-label','Comentário do repost');repostInput.dataset.mentions='';repostInput.autocomplete='off';
  const repostSubmit=make('button','Repostar agora','opy-primary');repostSubmit.type='submit';
  const shareUrl=location.origin+(post.audience==='public'?'/p/'+encodeURIComponent(post.id)+'/':'/#post-'+post.id);
  if(navigator.share){const shareNative=make('button','Enviar pelo celular…','preview-secondary');shareNative.type='button';shareNative.onclick=()=>navigator.share({title:post.author+' no Etnias',text:(post.text||'').slice(0,140),url:shareUrl}).catch(()=>{});repostForm.append(shareNative);}
@@ -1015,7 +1015,7 @@ function renderPost(post, communityContext=null){
  if(post.own){
   menuItems.push(['Editar',()=>{
    if(card.querySelector('.post-edit-form'))return;
-   const f=make('form',undefined,'post-edit-form');const ta=make('textarea');ta.value=post.text||'';ta.maxLength=5000;ta.rows=4;ta.setAttribute('aria-label','Editar publicação');
+   const f=make('form',undefined,'post-edit-form');const ta=make('textarea');ta.value=post.text||'';ta.maxLength=5000;ta.rows=4;ta.setAttribute('aria-label','Editar publicação');ta.dataset.mentions='';
    const save=make('button','Salvar','opy-primary');save.type='submit';const cancel=button('Cancelar',()=>f.remove(),f);f.prepend(ta);f.append(save);f.append(cancel);
    f.addEventListener('submit',async ev=>{ev.preventDefault();save.disabled=true;try{await change({action:'post_edit',postId:post.id,text:ta.value});}catch(err){showError(err.message);save.disabled=false;}});
    actions.before(f);ta.focus();
@@ -1850,7 +1850,7 @@ function renderCommunities(){
    }else if(current.joined){
     const cForm=make('form',undefined,'preview-composer community-inline-composer');cForm.id='community-post-form';
     const cLabel=make('label',`Publicar em ${current.name}`,'community-compose-label');cLabel.htmlFor='community-post-text';
-    const cText=make('textarea');cText.id='community-post-text';cText.required=true;cText.maxLength=5000;cText.rows=3;
+    const cText=make('textarea');cText.id='community-post-text';cText.required=true;cText.maxLength=5000;cText.rows=3;cText.dataset.mentions='';
     cText.placeholder=`Compartilhe uma atualização, relato ou debate com os participantes de ${current.name}…`;
     const cRow=make('div',undefined,'preview-publish-row');
     cRow.append(make('small',isPrivate?'Visível somente para membros aprovados desta comunidade.':'Visível no feed da comunidade e no feed geral da plataforma.'));

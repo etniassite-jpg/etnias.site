@@ -82,10 +82,14 @@ let cart = loadCart();
 
 function parseHash() {
   const h = (location.hash || '').replace(/^#/, '');
+  if (h === 'admin') {
+    location.replace('/admin/#fotografos');
+    return;
+  }
   if (h.startsWith('fotografo=')) {
     selectedPhotographerId = h.slice(10);
     tab = 'fotografo';
-  } else if (['vitrine', 'fotografos', 'compras', 'painel', 'admin'].includes(h)) {
+  } else if (['vitrine', 'fotografos', 'compras', 'painel'].includes(h)) {
     tab = h;
   }
 }
@@ -753,216 +757,6 @@ function renderPainel(host) {
   host.append(kpis, pubBox, galBox, payBox, pageBox);
 }
 
-/* ==================== ABA 6: PAINEL ADMINISTRATIVO FOTOGRAVOS ==================== */
-function renderAdmin(host) {
-  const adm = data.admin;
-  if (!adm) return;
-
-  const subNav = el('div', undefined, 'fg-subtabs');
-  [
-    ['fotografos', `Fotógrafos (${adm.photographers.length})`],
-    ['obras', `Curadoria (${adm.photos.length})`],
-    ['vendas', `Vendas (${adm.orders.length})`],
-    ['comissoes', 'Comissões'],
-    ['categorias', 'Categorias'],
-    ['denuncias', `Denúncias (${adm.reports.filter(r => r.status === 'aberta').length})`],
-    ['repasses', `Repasses (${adm.payouts.filter(p => p.status === 'solicitado').length})`],
-    ...(data.isMainAdmin ? [['gestores', 'Administradores']] : [])
-  ].forEach(([id, lbl]) => {
-    subNav.append(btn(lbl, () => { adminSubTab = id; render(); }, 'fg-chip' + (adminSubTab === id ? ' is-on' : '')));
-  });
-  host.append(subNav);
-
-  const body = el('div', undefined, 'fg-box');
-  if (adminSubTab === 'fotografos') {
-    body.append(el('h2', 'Aprovação de fotógrafos'));
-    for (const ph of adm.photographers) {
-      const row = el('div', undefined, 'fg-mini-item');
-      row.append(
-        el('div', `${ph.nome} (${ph.povo || 'Sem povo informado'}) · Status: ${ph.status.toUpperCase()} · Comissão: ${ph.commissionPercent}%`),
-        el('div', undefined, 'fg-btn-group')
-      );
-      const grp = row.lastChild;
-      ['aprovado', 'recusado', 'suspenso'].forEach(st => {
-        grp.append(btn(st, async () => {
-          const reason = st === 'aprovado' ? '' : (prompt(`Motivo (${st}):`) || '');
-          const res = await apiPost({ action: 'fotogravos_admin_photographer_decide', id: ph.id, status: st, reason });
-          data = res.fotogravos;
-          toast(`Fotógrafo: ${st}`);
-          render();
-        }, st === 'aprovado' ? 'opy-primary fg-mini-btn' : 'preview-secondary fg-mini-btn'));
-      });
-      body.append(row);
-    }
-  } else if (adminSubTab === 'obras') {
-    body.append(el('h2', 'Curadoria de fotografias'));
-    for (const p of adm.photos) {
-      const row = el('div', undefined, 'fg-mini-item');
-      const thumb = el('img', undefined, 'fg-mini-thumb'); thumb.src = p.previewUrl; thumb.alt = p.titulo;
-      row.append(thumb, el('div', `${p.titulo} — ${p.autorNome} · ${fmtBRL(p.precoCents)} · ${p.statusLabel}`), el('div', undefined, 'fg-btn-group'));
-      const grp = row.lastChild;
-      [['publicada', 'Publicar'], ['aprovada', 'Aprovar'], ['suspensa', 'Suspender'], ['recusada', 'Recusar']].forEach(([st, lb]) => {
-        grp.append(btn(lb, async () => {
-          const reason = (st === 'suspensa' || st === 'recusada') ? (prompt(`Motivo (${lb}):`) || '') : '';
-          const res = await apiPost({ action: 'fotogravos_admin_photo_decide', id: p.id, status: st, reason });
-          data = res.fotogravos;
-          toast(`Obra atualizada: ${lb}`);
-          render();
-        }, st === 'publicada' ? 'opy-primary fg-mini-btn' : 'preview-secondary fg-mini-btn'));
-      });
-      body.append(row);
-    }
-  } else if (adminSubTab === 'vendas') {
-    const fs = adm.financialSummary || {};
-    body.append(
-      el('h2', 'Vendas e Relatório Financeiro'),
-      el('p', `Bruto confirmado: ${fmtBRL(fs.grossCents)} · Comissão Etnias: ${fmtBRL(fs.etniaCents)} · Fotógrafos: ${fmtBRL(fs.photographersCents)}`)
-    );
-    for (const o of adm.orders) {
-      const row = el('div', undefined, 'fg-mini-item');
-      row.append(
-        el('div', `${o.code} · ${o.photoTitle} · Comprador: ${o.buyerName} → Autor: ${o.authorName} · Bruto ${fmtBRL(o.grossCents)} (Etnias ${o.etniaPercent}%: ${fmtBRL(o.etniaCents)} / Fotógrafo: ${fmtBRL(o.photographerCents)}) · ${o.paymentStatus.toUpperCase()}`),
-        el('div', undefined, 'fg-btn-group')
-      );
-      const grp = row.lastChild;
-      if (o.receiptUrl) {
-        const a = el('a', 'Ver comprovante', 'preview-secondary fg-mini-btn'); a.href = o.receiptUrl; a.target = '_blank'; grp.append(a);
-      }
-      if (o.paymentStatus !== 'confirmado') {
-        grp.append(btn('Confirmar pagamento', async () => {
-          const res = await apiPost({ action: 'fotogravos_admin_order_confirm', orderId: o.id, status: 'confirmado' });
-          data = res.fotogravos;
-          toast('Pagamento confirmado e original liberado!');
-          render();
-        }, 'opy-primary fg-mini-btn'));
-      }
-      if (o.paymentStatus !== 'recusado') {
-        grp.append(btn('Recusar', async () => {
-          const res = await apiPost({ action: 'fotogravos_admin_order_confirm', orderId: o.id, status: 'recusado' });
-          data = res.fotogravos;
-          render();
-        }, 'preview-secondary fg-mini-btn'));
-      }
-      body.append(row);
-    }
-  } else if (adminSubTab === 'comissoes') {
-    body.append(el('h2', `Comissão padrão atual do Etnias: ${adm.commission.defaultPercent}%`));
-    const cf = el('form', undefined, 'fg-inline-form');
-    const phSel = el('select');
-    phSel.append(new Option('Padrão global (todos)', ''));
-    adm.photographers.forEach(ph => phSel.append(new Option(`${ph.nome} (atual ${ph.commissionPercent}%)`, ph.id)));
-    const pctInp = el('input'); pctInp.type = 'number'; pctInp.min = '0'; pctInp.max = '90'; pctInp.step = '0.5'; pctInp.required = true; pctInp.value = String(adm.commission.defaultPercent);
-    const justInp = el('input'); justInp.placeholder = 'Motivo / observação';
-    const sub = el('button', 'Salvar percentual', 'opy-primary fg-mini-btn'); sub.type = 'submit';
-    cf.append(phSel, pctInp, justInp, sub);
-    cf.onsubmit = async e => {
-      e.preventDefault();
-      try {
-        const res = await apiPost({ action: 'fotogravos_admin_commission_save', photographerId: phSel.value, percent: Number(pctInp.value), justification: justInp.value });
-        data = res.fotogravos;
-        toast('Comissão atualizada.');
-        render();
-      } catch (err) { toast(err.message, true); }
-    };
-    body.append(cf);
-    for (const h of (adm.commission.history || []).slice().reverse().slice(0, 15)) {
-      body.append(el('div', `${fmtDate(h.at)} · ${h.scope}: ${h.percent}% (por ${h.by})${h.justification ? ` — ${h.justification}` : ''}`, 'fg-muted-note'));
-    }
-  } else if (adminSubTab === 'categorias') {
-    body.append(el('h2', 'Administrar categorias'));
-    const cf = el('form', undefined, 'fg-inline-form');
-    const lbl = el('input'); lbl.required = true; lbl.placeholder = 'Nova categoria (ex.: Arquitetura indígena)';
-    const sub = el('button', 'Adicionar', 'opy-primary fg-mini-btn'); sub.type = 'submit';
-    cf.append(lbl, sub);
-    cf.onsubmit = async e => {
-      e.preventDefault();
-      const res = await apiPost({ action: 'fotogravos_admin_category_save', label: lbl.value });
-      data = res.fotogravos;
-      render();
-    };
-    body.append(cf);
-    for (const c of data.allCategories || []) {
-      const row = el('div', undefined, 'fg-mini-item');
-      row.append(
-        el('span', `${c.label} (${c.active !== false ? 'Ativa' : 'Oculta'})`),
-        btn(c.active !== false ? 'Ocultar' : 'Ativar', async () => {
-          const res = await apiPost({ action: 'fotogravos_admin_category_save', id: c.id, label: c.label, active: c.active === false });
-          data = res.fotogravos;
-          render();
-        }, 'preview-secondary fg-mini-btn')
-      );
-      body.append(row);
-    }
-  } else if (adminSubTab === 'denuncias') {
-    body.append(el('h2', 'Denúncias e solicitações de retirada'));
-    for (const r of adm.reports) {
-      const row = el('div', undefined, 'fg-mini-item');
-      row.append(
-        el('div', `${r.photoTitle} · Por: ${r.reporterName} · ${r.motivo} — ${r.detalhes} (${r.status.toUpperCase()})`),
-        el('div', undefined, 'fg-btn-group')
-      );
-      row.lastChild.append(
-        btn('Suspender obra e resolver', async () => {
-          const res = await apiPost({ action: 'fotogravos_admin_report_decide', id: r.id, status: 'resolvida', suspendPhoto: true, resolucao: 'Obra suspensa pela curadoria.' });
-          data = res.fotogravos;
-          render();
-        }, 'opy-primary fg-mini-btn'),
-        btn('Arquivar', async () => {
-          const res = await apiPost({ action: 'fotogravos_admin_report_decide', id: r.id, status: 'arquivada' });
-          data = res.fotogravos;
-          render();
-        }, 'preview-secondary fg-mini-btn')
-      );
-      body.append(row);
-    }
-  } else if (adminSubTab === 'repasses') {
-    body.append(el('h2', 'Gerenciar repasses aos fotógrafos'));
-    for (const py of adm.payouts) {
-      const row = el('div', undefined, 'fg-mini-item');
-      row.append(
-        el('div', `${py.authorName} · ${fmtBRL(py.amountCents)} · ${py.chavePixOuConta} · ${py.status.toUpperCase()}`),
-        el('div', undefined, 'fg-btn-group')
-      );
-      if (py.status !== 'pago') {
-        row.lastChild.append(btn('Marcar como pago', async () => {
-          const note = prompt('Identificador / observação do comprovante de repasse:') || '';
-          const res = await apiPost({ action: 'fotogravos_admin_payout_decide', id: py.id, status: 'pago', note });
-          data = res.fotogravos;
-          toast('Repasse registrado como pago!');
-          render();
-        }, 'opy-primary fg-mini-btn'));
-      }
-      body.append(row);
-    }
-  } else if (adminSubTab === 'gestores' && data.isMainAdmin) {
-    body.append(el('h2', 'Administradores exclusivos do Fotogravos Indígenas'));
-    const mf = el('form', undefined, 'fg-inline-form');
-    const sel = el('select');
-    (adm.candidates || []).forEach(c => sel.append(new Option(`${c.name} (@${c.username})`, c.id)));
-    const sub = el('button', 'Designar administrador do Fotogravos', 'opy-primary fg-mini-btn'); sub.type = 'submit';
-    mf.append(sel, sub);
-    mf.onsubmit = async e => {
-      e.preventDefault();
-      const res = await apiPost({ action: 'fotogravos_admin_set_managers', userId: sel.value });
-      data = res.fotogravos;
-      toast('Administrador do Fotogravos adicionado.');
-      render();
-    };
-    body.append(mf);
-    for (const m of adm.managers || []) {
-      const row = el('div', undefined, 'fg-mini-item');
-      row.append(el('span', `${m.name} (@${m.username})`), btn('Remover', async () => {
-        const res = await apiPost({ action: 'fotogravos_admin_set_managers', userId: m.id, remove: true });
-        data = res.fotogravos;
-        render();
-      }, 'preview-secondary fg-mini-btn'));
-      body.append(row);
-    }
-  }
-
-  host.append(body);
-}
-
 /* ==================== RENDER PRINCIPAL ==================== */
 function render() {
   if (!data) return;
@@ -994,7 +788,6 @@ function render() {
     ['compras', `Minhas Compras${cart.length ? ` (${cart.length})` : ''}`],
     ['painel', 'Painel do Fotógrafo']
   ];
-  if (data.isFotogravosAdmin) navItems.push(['admin', 'Administração']);
   navItems.forEach(([id, lbl]) => {
     const b = btn(lbl, () => go(id), 'fg-tab' + (tab === id ? ' is-on' : ''));
     b.setAttribute('aria-current', tab === id ? 'page' : 'false');
@@ -1008,7 +801,6 @@ function render() {
   else if (tab === 'fotografo') renderFotografoPage(stage);
   else if (tab === 'compras') renderCompras(stage);
   else if (tab === 'painel') renderPainel(stage);
-  else if (tab === 'admin' && data.isFotogravosAdmin) renderAdmin(stage);
   else renderVitrine(stage);
 
   shell.append(hero, stage);

@@ -9,7 +9,7 @@ const fmtDay = t => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2
 const rel = t => { if (!t) return 'sem atividade'; const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`; };
 let data = null, tab = location.hash.replace('#', '') || 'visao', query = '', busy = false;
 let dashRange = '7d', dashMetric = 'members', drawerOpen = false, pendingCat = 'todas';
-const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['pagamentos', 'Etnias Pagamentos'], ['entregas', 'Etnias Entregas'], ['organizacao', 'Organização Etnias'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['coleta', 'OPY Coleta'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['guardiao', 'Guardião da Floresta'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['sons', 'Sons e Áudios'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
+const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['pagamentos', 'Etnias Pagamentos'], ['entregas', 'Etnias Entregas'], ['organizacao', 'Organização Etnias'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['coleta', 'OPY Coleta'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['guardiao', 'Guardião da Floresta'], ['fotografos', 'Fotogravos Indígenas'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['sons', 'Sons e Áudios'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
 const tabMeta = {
   visao: { icon: '📊', label: 'Visão geral' },
   pendencias: { icon: '🔔', label: 'Central de pendências' },
@@ -25,6 +25,7 @@ const tabMeta = {
   mercado: { icon: '🛍️', label: 'Mercado' },
   momentos: { icon: '🎬', label: 'MOMENTOS' },
   guardiao: { icon: '🛡️', label: 'Guardião da Floresta' },
+  fotografos: { icon: '📸', label: 'Fotogravos Indígenas' },
   decisoes: { icon: '⚖️', label: 'Decisões' },
   alertas: { icon: '🚨', label: 'Alertas' },
   pessoas: { icon: '👥', label: 'Pessoas' },
@@ -39,12 +40,12 @@ const tabMeta = {
 };
 const navGroups = [
   { id: 'principal', title: 'Principal', items: ['visao', 'pendencias', 'pagamentos', 'entregas', 'organizacao'] },
-  { id: 'ecossistema', title: 'Ecossistema Opy', items: ['opy-paginas', 'opy-blogs', 'comunidades', 'eventos', 'empregos', 'coleta', 'mercado', 'momentos', 'guardiao'] },
+  { id: 'ecossistema', title: 'Ecossistema Opy', items: ['opy-paginas', 'opy-blogs', 'comunidades', 'eventos', 'empregos', 'coleta', 'mercado', 'momentos', 'guardiao', 'fotografos'] },
   { id: 'moderacao', title: 'Moderação & Pessoas', items: ['decisoes', 'alertas', 'pessoas', 'conteudo', 'comunicados', 'registro'] },
   { id: 'sistema', title: 'Identidade & Sistema', items: ['midia', 'sons', 'branding', 'traducoes', 'desenvolvimento'] }
 ];
 // Painel de traduções (GET /api/community?view=i18n). Quem só traduz entra direto nele.
-let idata = null, ilang = '', ifilter = 'faltando', iquery = '', ipage = 0, translatorOnly = false;
+let idata = null, ilang = '', ifilter = 'faltando', iquery = '', ipage = 0, translatorOnly = false, fotografosOnly = false;
 // Rascunhos de tradução por frase: sobrevivem ao redesenho da lista ao enviar uma sugestão ou buscar.
 const idrafts = new Map();
 async function api18(body) {
@@ -66,10 +67,20 @@ async function api(body) {
 function toast(msg, bad) { const t = el('p', msg, 'adm-toast' + (bad ? ' is-bad' : '')); t.setAttribute('role', bad ? 'alert' : 'status'); document.body.append(t); setTimeout(() => t.remove(), 4200); }
 async function act(body, done) { if (busy) return; busy = true; try { data = await api(body); render(); toast(done); } catch (e) { toast(e.message, true); } finally { busy = false; } }
 async function load() {
-  try { data = await api(); translatorOnly = false; if (tab === 'traducoes') idata = await api18(); render(); }
+  try { data = await api(); translatorOnly = false; fotografosOnly = false; if (tab === 'traducoes') idata = await api18(); render(); }
   catch (e) {
-    // Só quem é apenas tradutor (403 no painel) cai na visão de traduções; falha de rede mantém o painel como está.
+    // Quem tem acesso exclusivo ao Fotogravos ou Traduções entra direto no seu módulo, sem acesso ao resto do painel.
     if (e.status !== 403) { if (data) toast(e.message, true); else root.replaceChildren(el('div', e.message, 'adm-denied')); return; }
+    try {
+      const fr = await fetch('/api/community?view=fotografos', { credentials: 'same-origin', cache: 'no-store' });
+      const fg = await fr.json().catch(() => ({}));
+      if (fr.ok && fg.isFotogravosAdmin) {
+        fotografosOnly = true; translatorOnly = false; tab = 'fotografos';
+        data = { viewer: { name: '' }, role: 'fotografos', openAlerts: 0 };
+        render();
+        return;
+      }
+    } catch {}
     try { idata = await api18(); translatorOnly = true; tab = 'traducoes'; data = { viewer: { name: '' }, role: 'translator', openAlerts: 0 }; render(); }
     catch { root.replaceChildren(el('div', e.message, 'adm-denied')); }
   }
@@ -1108,6 +1119,10 @@ views.guardiao = function () {
   if (typeof window.OpyAdminGuardiaoView !== 'function') return el('p', 'Carregando Guardião da Floresta…', 'adm-muted');
   return window.OpyAdminGuardiaoView({ data, el, btn, pill, table, fmtDate, ask, act, toast, render });
 };
+views.fotografos = function () {
+  if (typeof window.OpyAdminFotografosView !== 'function') return el('p', 'Carregando Fotogravos Indígenas…', 'adm-muted');
+  return window.OpyAdminFotografosView({ data, el, btn, pill, fmtDate, toast, render });
+};
 function go(next) { tab = next; drawerOpen = false; history.replaceState(null, '', '#' + next); render(); root.querySelector('.adm-main')?.focus(); }
 function render() {
   if (!data) return;
@@ -1136,6 +1151,7 @@ function render() {
     : id === 'mercado' ? mkPending : 0;
   const visibleIds = new Set(
     (translatorOnly ? tabs.filter(x => x[0] === 'traducoes')
+      : fotografosOnly ? tabs.filter(x => x[0] === 'fotografos')
       : marketOnly ? tabs.filter(x => x[0] === 'mercado')
       : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding) && (x[0] !== 'mercado' || data.marketAdmin) && (x[0] !== 'momentos' || data.momentosAdmin) && (x[0] !== 'eventos' || data.eventsAdmin) && (x[0] !== 'empregos' || data.jobsAdmin) && (x[0] !== 'coleta' || data.coletaAdmin) && (x[0] !== 'organizacao' || data.organization) && (x[0] !== 'sons' || data.soundsAdmin) && (x[0] !== 'pagamentos' || data.paymentsAdmin) && (x[0] !== 'entregas' || data.shippingAdmin) && (x[0] !== 'guardiao' || data.guardiaoAdmin))
     ).map(x => x[0])
@@ -1149,7 +1165,7 @@ function render() {
   sidebar.setAttribute('aria-label', 'Navegação administrativa');
   const sBrand = el('div', undefined, 'adm-side-brand');
   const sBrandTxt = el('div');
-  sBrandTxt.append(el('strong', translatorOnly ? 'Traduções' : marketOnly ? 'Mercado Admin' : 'Maloca dos Caciques'), el('small', 'Etnias.site · Gestão'));
+  sBrandTxt.append(el('strong', translatorOnly ? 'Traduções' : fotografosOnly ? 'Fotogravos Admin' : marketOnly ? 'Mercado Admin' : 'Maloca dos Caciques'), el('small', 'Etnias.site · Gestão'));
   const sClose = btn('✕', () => { drawerOpen = false; render(); }, 'adm-side-close');
   sClose.setAttribute('aria-label', 'Fechar menu');
   sBrand.append(sBrandTxt, sClose);

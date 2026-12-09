@@ -4,7 +4,7 @@ import { join, extname } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { roleOf } from './admin.mjs';
-import { publicReceivingMethodsView } from './payments.mjs';
+import { publicReceivingMethodsView, getPaymentById } from './payments.mjs';
 
 const execFileAsync = promisify(execFile);
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
@@ -386,6 +386,19 @@ export function fotogravosView(state, account, { baseDir = '' } = {}) {
     ? f.photos.filter(p => p.photographerId === myPhotographer.id).slice().reverse().map(p => projectPhoto(p, f, { includeOwner: true }))
     : [];
   const myFinance = myPhotographer ? photographerFinance(f, myPhotographer.id) : null;
+
+  const syncOrderPayStatus = o => {
+    if (!o.paymentId || !baseDir || o.paymentStatus === 'confirmado') return o.paymentStatus;
+    try {
+      const p = getPaymentById(baseDir, o.paymentId);
+      if (!p) return o.paymentStatus;
+      if (p.status === 'confirmed') { o.paymentStatus = 'confirmado'; o.confirmedAt = o.confirmedAt || p.confirmedAt || Date.now(); }
+      else if (['proof_submitted', 'under_review'].includes(p.status) && o.paymentStatus === 'aguardando') o.paymentStatus = 'em_analise';
+      else if (p.status === 'rejected') o.paymentStatus = 'recusado';
+    } catch {}
+    return o.paymentStatus;
+  };
+  if (baseDir) f.orders.forEach(syncOrderPayStatus);
 
   const myOrders = account
     ? f.orders.filter(o => o.buyerId === account.id).slice().reverse().map(o => ({

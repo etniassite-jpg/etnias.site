@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { encryptSensitive, decryptSensitive } from './payments-pix.mjs';
 
-export const PAYMENT_MODULES = ['mercado', 'coleta', 'servicos', 'eventos'];
+export const PAYMENT_MODULES = ['mercado', 'coleta', 'servicos', 'eventos', 'fotografos'];
 export const PAYMENT_STATUSES = [
   'pending',
   'proof_submitted',

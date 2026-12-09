@@ -212,7 +212,14 @@ function openPhotoModal(photo) {
         const res = await apiPost({ action: 'fotogravos_order_create', photoId: photo.id, licenca: selectedLic });
         data = res.fotogravos;
         dlg.close();
-        toast('Pedido criado! Envie o comprovante para liberar o original.');
+        go('compras');
+        if (res.payment && window.OpyPayments?.openCheckout) {
+          window.OpyPayments.openCheckout(res.payment, {
+            onUpdated: async () => { data = await apiGet(); render(); }
+          });
+        } else {
+          toast('Pedido criado! Conclua o pagamento em Minhas Compras.');
+        }
         go('compras');
       } catch (err) { toast(err.message, true); }
     }, 'opy-primary')
@@ -465,31 +472,26 @@ function renderCompras(host) {
     const payRow = el('div', undefined, 'fg-checkout-row');
     payRow.append(
       el('strong', `Total: ${fmtBRL(total)}`),
-      btn('Finalizar pedido de aquisição', async () => {
+      btn('Finalizar compra (Etnias Pagamentos)', async () => {
         try {
           const res = await apiPost({ action: 'fotogravos_order_create', items: cart.map(c => ({ photoId: c.photoId, licenca: c.licenca })) });
           data = res.fotogravos;
           cart = [];
           saveCart(cart);
-          toast('Pedido gerado! Envie o comprovante de pagamento abaixo.');
+          toast('Pedido registrado! Conclua o pagamento no Etnias Pagamentos.');
           render();
+          if (res.payment && window.OpyPayments?.openCheckout) {
+            window.OpyPayments.openCheckout(res.payment, {
+              onUpdated: async () => { data = await apiGet(); render(); }
+            });
+          }
         } catch (err) { toast(err.message, true); }
       }, 'opy-primary')
     );
     secCart.append(ul, payRow);
   }
 
-  // Instruções de pagamento centralizado (PIX / Conta Etnias)
-  if (data.receiving) {
-    const recBox = el('section', undefined, 'fg-box');
-    recBox.append(el('h3', '💳 Pagamento Centralizado (Etnias.site)'));
-    const pix = data.receiving.pix || {};
-    if (pix.key) recBox.append(el('p', `PIX (${pix.keyType || 'CNPJ'}): ${pix.key} · Titular: ${pix.recipientName || 'Etnias'}`));
-    if (pix.bankName) recBox.append(el('p', `Banco: ${pix.bankName} · Ag: ${pix.agency || '—'} · Conta: ${pix.account || '—'}`, 'fg-muted-note'));
-    host.append(secCart, recBox);
-  } else {
-    host.append(secCart);
-  }
+  host.append(secCart);
 
   const secOrders = el('section', undefined, 'fg-box');
   const orders = data.myOrders || [];
@@ -510,6 +512,14 @@ function renderCompras(host) {
         dl.href = o.downloadUrl;
         dl.setAttribute('download', '');
         card.append(dl);
+      } else if (o.paymentId && o.paymentStatus !== 'recusado' && window.OpyPayments?.openCheckout) {
+        card.append(
+          btn('💳 Pagar Pix / Enviar comprovante', () => {
+            window.OpyPayments.openCheckout(o.paymentId, {
+              onUpdated: async () => { data = await apiGet(); render(); }
+            });
+          }, 'opy-primary fg-mini-btn')
+        );
       } else if (o.paymentStatus !== 'recusado') {
         const upForm = el('form', undefined, 'fg-inline-form');
         const noteInp = el('input'); noteInp.placeholder = 'Observação ou ID do PIX';

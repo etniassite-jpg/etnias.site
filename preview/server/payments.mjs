@@ -61,7 +61,8 @@ export const MODULE_LABELS = {
   mercado: 'Mercado',
   coleta: 'Coleta',
   servicos: 'Serviços Etnias',
-  eventos: 'Eventos'
+  eventos: 'Eventos',
+  fotografos: 'Fotogravos Indígenas'
 };
 
 export const STATUS_LABELS = {
@@ -87,7 +88,8 @@ const OBLIGATION_ACCOUNT_BY_MODULE = {
   mercado: 'acc_vendedores_pagar',
   coleta: 'acc_projetos_destinar',
   eventos: 'acc_eventos_repassar',
-  servicos: 'acc_receita_propria'
+  servicos: 'acc_receita_propria',
+  fotografos: 'acc_vendedores_pagar'
 };
 
 const ALLOWED_RECEIPT_MIMES = new Map([

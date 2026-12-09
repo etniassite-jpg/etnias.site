@@ -1609,7 +1609,42 @@ export default async function handler(req, res) {
       if (jobActions.includes(body.action)) { jobResult = jobAction(state, currentAccount, body, upload); if (jobResult?.removedIds) removedIds.push(...jobResult.removedIds); return; }
       if (coletaActions.includes(body.action)) { coletaResult = coletaAction(state, currentAccount, body, upload); if (coletaResult?.removedIds) removedIds.push(...coletaResult.removedIds); return; }
       if (guardiaoActions.includes(body.action)) { guardiaoResult = guardiaoAction(state, currentAccount, body, upload); if (guardiaoResult?.removedIds) removedIds.push(...guardiaoResult.removedIds); return; }
-      if (fotogravosActions.has(body.action)) { fotogravosResult = fotogravosAction(state, currentAccount, body, upload, { baseDir: localDataDir() }); return; }
+      if (fotogravosActions.has(body.action)) {
+        fotogravosResult = fotogravosAction(state, currentAccount, body, upload, { baseDir: localDataDir() });
+        if (body.action === 'fotogravos_order_create' && fotogravosResult?.orders?.length) {
+          const totalCents = fotogravosResult.orders.reduce((s, o) => s + (o.grossCents || 0), 0);
+          if (totalCents > 0) {
+            const firstOrder = fotogravosResult.orders[0];
+            const payRes = createPayment({
+              baseDir: localDataDir(),
+              state,
+              userId: currentAccount.id,
+              beneficiaryId: fotogravosResult.orders.length === 1 ? (firstOrder.authorUserId || '') : '',
+              module: 'fotografos',
+              referenceId: fotogravosResult.orders.map(o => o.id).join(','),
+              amountCents: totalCents,
+              paymentMethod: body.paymentMethod || 'pix',
+              description: fotogravosResult.orders.map(o => `${o.photoTitle} (${o.licencaLabel})`).slice(0, 3).join(' · '),
+              metadata: {
+                orderIds: fotogravosResult.orders.map(o => o.id),
+                orderCodes: fotogravosResult.orders.map(o => o.code)
+              },
+              ipAddress: ip
+            });
+            const payId = payRes?.payment?.id || '';
+            if (payId) {
+              for (const createdOrder of fotogravosResult.orders) {
+                const storedOrder = state.fotogravos.orders.find(x => x.id === createdOrder.id);
+                if (storedOrder) storedOrder.paymentId = payId;
+                createdOrder.paymentId = payId;
+              }
+              fotogravosResult.payment = payRes.payment;
+              fotogravosResult.fotogravos = fotogravosView(state, currentAccount, { baseDir: localDataDir() });
+            }
+          }
+        }
+        return;
+      }
       if (blogActions.includes(body.action)) { blogResult = blogAction(state, currentAccount, body, upload); if (blogResult?.removedIds) removedIds.push(...blogResult.removedIds); return; }
       if (conexaoActions.includes(body.action)) { conexaoResult = conexaoAction(state, currentAccount, body, upload); if (conexaoResult?.removedIds) removedIds.push(...conexaoResult.removedIds); activeMe = member(currentAccount); return; }
       if (extrasActions.includes(body.action)) { const r = extrasAction(state, currentAccount, body, upload); if (r.removedIds) removedIds.push(...r.removedIds); activeMe = member(currentAccount); return; }

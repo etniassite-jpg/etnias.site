@@ -5114,6 +5114,50 @@ html.gm-full-lock,html.gm-full-lock body{overflow:hidden!important}
 .is-gm-full .opy-gm-topbar{padding-top:max(7px,env(safe-area-inset-top,0px));padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
 .is-gm-full .opy-gm-foot{bottom:max(12px,env(safe-area-inset-bottom,0px))}
 .opy-gm-ctrl[aria-pressed=true]{background:#00843D;color:#fff;border-color:#00843D}
+
+/* ===== CRIAR PUBLICAÇÃO COMPACTO (PADRÃO ETNIAS + TECLADO NO CELULAR) ===== */
+#opy-compose-dialog .compose-modal-head{padding:8px 12px}
+#opy-compose-dialog .compose-modal-head h2{font-size:15.5px}
+#opy-compose-dialog .compose-modal-close{width:34px;height:34px;font-size:18px}
+#opy-compose-dialog .compose-head-submit{min-height:30px;height:30px;padding:0 12px;border-radius:6px;font-size:12.5px}
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-head-submit.is-ready{background:#00843D;color:#fff}
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-head-submit.is-ready:hover{background:#009F50}
+#opy-compose-dialog .compose-quick-pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:5px;padding:0}
+#opy-compose-dialog .compose-quick-pills::-webkit-scrollbar{display:none}
+#opy-compose-dialog .compose-pill-btn{min-height:28px;height:28px;padding:0 9px;border-radius:6px;font-size:12px;gap:5px}
+#opy-compose-dialog .compose-pill-btn svg{width:14px;height:14px;flex:0 0 14px}
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-pill-btn{background:#fffdf9;border-color:#D9CBB9;color:#30251B}
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-pill-btn:hover{background:rgba(242,231,178,.55);border-color:#B98753}
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-pill-btn.is-active,
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-pill-btn[aria-expanded="true"]{background:#00843D;border-color:#00843D;color:#fff}
+#opy-compose-dialog #compose-emoji{min-height:27px;height:27px;padding:0 9px;border-radius:6px;font-size:12px}
+#opy-compose-dialog .compose-bg-bar{gap:7px;padding:4px 2px}
+#opy-compose-dialog .compose-bg-swatch{width:26px;height:26px;font-size:11px}
+#opy-compose-dialog .compose-tools.compose-cards-dock{gap:6px!important;padding:7px 10px!important}
+#opy-compose-dialog .compose-tools.compose-cards-dock>button,
+#opy-compose-dialog .compose-tools.compose-cards-dock>.compose-card-btn,
+#opy-compose-dialog .compose-tools.compose-cards-dock>.compose-camera-open{flex-direction:row!important;min-width:0!important;min-height:32px!important;height:32px!important;padding:0 10px!important;gap:6px!important;border-radius:6px!important;font-size:12px!important;box-shadow:none!important}
+#opy-compose-dialog .compose-tools.compose-cards-dock svg{width:16px!important;height:16px!important;flex:0 0 16px!important}
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-tools.compose-cards-dock>button,
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-tools.compose-cards-dock>.compose-card-btn{background:#fffdf9!important;border-color:#D9CBB9!important;color:#30251B!important}
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-tools.compose-cards-dock>button:hover,
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-tools.compose-cards-dock>.compose-card-btn:hover{background:rgba(242,231,178,.55)!important;border-color:#B98753!important}
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-tools.compose-cards-dock>button[aria-selected="true"],
+html:not([data-theme="dark"]) #opy-compose-dialog .compose-tools.compose-cards-dock>.compose-card-btn[aria-selected="true"]{background:#00843D!important;border-color:#00843D!important;color:#fff!important}
+#opy-compose-dialog .compose-footer-pills select{height:28px;min-height:28px;padding:0 24px 0 9px;border-radius:6px;font-size:12px}
+#opy-compose-dialog .compose-modal-foot{padding:7px 12px calc(8px + env(safe-area-inset-bottom))}
+#opy-compose-dialog #compose-emoji-box{max-height:175px;overflow-y:auto}
+@media(max-width:700px){
+  #opy-compose-dialog .compose-modal-body{padding:10px 12px;gap:8px}
+  #opy-compose-dialog .compose-author-row .preview-avatar{width:34px!important;height:34px!important;flex:0 0 34px!important}
+  #opy-compose-dialog textarea.postText{min-height:84px!important;max-height:160px;font-size:16px}
+  #opy-compose-dialog .compose-editor-box[data-bg-color]{min-height:140px;padding:14px 12px 10px}
+  #opy-compose-dialog .compose-editor-box[data-bg-color] textarea.postText{min-height:84px!important;font-size:18px}
+  #opy-compose-dialog.is-kb-open .compose-author-row{display:none}
+  #opy-compose-dialog.is-kb-open textarea.postText{min-height:64px!important;max-height:110px}
+  #opy-compose-dialog.is-kb-open .compose-modal-foot{padding:5px 10px 6px}
+  #opy-compose-dialog.is-kb-open .compose-tools.compose-cards-dock{padding:5px 8px!important}
+}
 @media(max-width:680px){
   .gf-map-stage{height:min(76vh,590px);min-height:460px;border-radius:12px}
   .opy-gm-topbar{padding:6px 8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:5px}

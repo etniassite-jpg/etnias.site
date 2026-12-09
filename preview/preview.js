@@ -3411,6 +3411,29 @@ if(publisher){
    if(editorBox){if(postBgColor)editorBox.dataset.bgColor=postBgColor;else delete editorBox.dataset.bgColor;}
    all('.compose-bg-swatch',bgBar).forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.bg||'')===postBgColor)));
    syncComposerUi();
+   const syncComposeViewport=()=>{
+    if(!composeDialog?.open)return;
+    const vv=window.visualViewport;
+    if(window.innerWidth<=700&&vv){
+     composeDialog.style.height=Math.round(vv.height)+'px';
+     composeDialog.style.maxHeight=Math.round(vv.height)+'px';
+     composeDialog.style.top=Math.round(vv.offsetTop)+'px';
+     composeDialog.classList.toggle('is-kb-open',vv.height<window.innerHeight*0.8);
+    }else{
+     composeDialog.style.height='';composeDialog.style.maxHeight='';composeDialog.style.top='';
+     composeDialog.classList.remove('is-kb-open');
+    }
+    requestAnimationFrame(syncDockArrows);
+   };
+   window.visualViewport?.addEventListener('resize',syncComposeViewport);
+   window.visualViewport?.addEventListener('scroll',syncComposeViewport);
+   window.addEventListener('resize',syncComposeViewport);
+   composeDialog.addEventListener('close',()=>{
+    composeDialog.style.height='';composeDialog.style.maxHeight='';composeDialog.style.top='';
+    composeDialog.classList.remove('is-kb-open');
+   });
+   new MutationObserver(()=>{if(composeDialog.open)syncComposeViewport();}).observe(composeDialog,{attributes:true,attributeFilter:['open']});
+   syncComposeViewport();
   };
   for(const [id,label,hex] of bgSwatches){
    const sw=make('button',undefined,'compose-bg-swatch');sw.type='button';sw.dataset.bg=id;sw.title=label;sw.setAttribute('aria-label',label);sw.setAttribute('aria-pressed',String(id===''));
@@ -3496,8 +3519,8 @@ if(publisher){
    const dockWrap=make('div',undefined,'compose-dock-wrap');
    const prevArrow=make('button','‹','compose-dock-arrow is-prev');prevArrow.type='button';prevArrow.setAttribute('aria-label','Rolar opções para a esquerda');prevArrow.hidden=true;
    const nextArrow=make('button','›','compose-dock-arrow is-next');nextArrow.type='button';nextArrow.setAttribute('aria-label','Rolar opções para a direita');nextArrow.hidden=true;
-   prevArrow.onclick=()=>toolsEl.scrollBy({left:-220,behavior:'smooth'});
-   nextArrow.onclick=()=>toolsEl.scrollBy({left:220,behavior:'smooth'});
+   prevArrow.onclick=()=>toolsEl.scrollBy({left:-160,behavior:'smooth'});
+   nextArrow.onclick=()=>toolsEl.scrollBy({left:160,behavior:'smooth'});
    toolsEl.before(dockWrap);
    dockWrap.append(prevArrow,toolsEl,nextArrow);
    syncDockArrows=()=>{
@@ -3532,6 +3555,29 @@ if(publisher){
    pillMusic.setAttribute('aria-expanded','false');pillTag.setAttribute('aria-expanded','false');pillLoc.setAttribute('aria-expanded','false');
    $('#compose-tab-bg')?.setAttribute('aria-expanded','false');$('#compose-tab-bg')?.setAttribute('aria-selected','false');
    syncComposerUi();
+   const syncComposeViewport=()=>{
+    if(!composeDialog?.open)return;
+    const vv=window.visualViewport;
+    if(window.innerWidth<=700&&vv){
+     composeDialog.style.height=Math.round(vv.height)+'px';
+     composeDialog.style.maxHeight=Math.round(vv.height)+'px';
+     composeDialog.style.top=Math.round(vv.offsetTop)+'px';
+     composeDialog.classList.toggle('is-kb-open',vv.height<window.innerHeight*0.8);
+    }else{
+     composeDialog.style.height='';composeDialog.style.maxHeight='';composeDialog.style.top='';
+     composeDialog.classList.remove('is-kb-open');
+    }
+    requestAnimationFrame(syncDockArrows);
+   };
+   window.visualViewport?.addEventListener('resize',syncComposeViewport);
+   window.visualViewport?.addEventListener('scroll',syncComposeViewport);
+   window.addEventListener('resize',syncComposeViewport);
+   composeDialog.addEventListener('close',()=>{
+    composeDialog.style.height='';composeDialog.style.maxHeight='';composeDialog.style.top='';
+    composeDialog.classList.remove('is-kb-open');
+   });
+   new MutationObserver(()=>{if(composeDialog.open)syncComposeViewport();}).observe(composeDialog,{attributes:true,attributeFilter:['open']});
+   syncComposeViewport();
   };
   publisher._applyBg=applyBgColor;
  }

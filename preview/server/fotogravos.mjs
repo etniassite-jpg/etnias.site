@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { roleOf, hasPerm } from './admin.mjs';
+import { roleOf } from './admin.mjs';
 import { publicReceivingMethodsView } from './payments.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -99,7 +99,7 @@ export function ensureFotogravos(state) {
 }
 
 export function isMainEtniasAdmin(state, account) {
-  return !!account && (roleOf(account) === 'admin' || hasPerm(state, account, 'admin_manage'));
+  return !!account && roleOf(account) === 'admin';
 }
 
 export function isFotogravosAdmin(state, account) {

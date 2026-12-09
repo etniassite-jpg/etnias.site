@@ -427,7 +427,9 @@ function accountSummary(byKey, memberKey, c) {
 export function projectCommunities(state, me, env = process.env) {
   const mine = keyOf(me);
   const viewerAcc = (state.accounts || []).find(a => keyOf(a) === mine);
-  const isCentralStaff = !!activeTeamEntry(state, viewerAcc, env) && hasCentralPerm(state, viewerAcc, 'communities_view', env);
+  const viewerTeam = activeTeamEntry(state, viewerAcc, env);
+  const isCentralStaff = !!viewerTeam && hasCentralPerm(state, viewerAcc, 'communities_view', env);
+  const isCentralSuper = !!viewerTeam && ['superadmin', 'admin'].includes(viewerTeam.role);
   const list = ensureCommunities(state);
   const byKey = new Map((state.accounts || []).map(a => [keyOf(a), a]));
   const postsCounts = new Map();
@@ -456,7 +458,7 @@ export function projectCommunities(state, me, env = process.env) {
     const actualRole = roleOf(c, mine);
     const role = actualRole === 'owner' ? 'admin' : actualRole;
     const staff = isStaff(c, mine);
-    const isAdminOrOwner = actualRole === 'owner' || actualRole === 'admin';
+    const isAdminOrOwner = actualRole === 'owner' || actualRole === 'admin' || isCentralSuper;
     const isOwner = ownerOf(c) === mine;
     const canSeeMembers = c.visibility === 'public' || joined || staff;
     const members = canSeeMembers
@@ -631,6 +633,8 @@ export function syncCommunityChat(state, c) {
 
 export function communityAction(state, me, body, upload = null, env = process.env) {
   const mine = keyOf(me);
+  const meTeam = activeTeamEntry(state, me, env);
+  const isCentralSuper = !!meTeam && ['superadmin', 'admin'].includes(meTeam.role);
   const list = ensureCommunities(state);
   const now = Date.now();
 
@@ -639,7 +643,7 @@ export function communityAction(state, me, body, upload = null, env = process.en
     if (body.communityId) {
       const target = list.find(item => item.id === body.communityId && !isCommunityBlockedOrSuspended(item, now));
       if (!target) fail(404, 'Comunidade não encontrada.');
-      if (!target.admins.includes(mine) && ownerOf(target) !== mine) fail(403, 'Apenas o dono ou administradores alteram foto e capa.');
+      if (!target.admins.includes(mine) && ownerOf(target) !== mine && !isCentralSuper) fail(403, 'Apenas o dono ou administradores alteram foto e capa.');
       if (body.kind === 'avatar') target.avatarId = upload.id;
       else target.coverId = upload.id;
       remember(target, mine, body.kind === 'avatar' ? 'avatar_updated' : 'cover_updated');
@@ -1127,7 +1131,7 @@ export function communityAction(state, me, body, upload = null, env = process.en
   }
 
   if (body.action === 'community_update') {
-    if (!c.admins.includes(mine) && ownerOf(c) !== mine) fail(403, 'Apenas o dono ou administradores podem editar as configurações da comunidade.');
+    if (!c.admins.includes(mine) && ownerOf(c) !== mine && !isCentralSuper) fail(403, 'Apenas o dono ou administradores podem editar as configurações da comunidade.');
     c.name = text(body.name, 60);
     if (c.name.length < 3) fail(400, 'O nome precisa ter pelo menos 3 caracteres.');
     const allowedCats = activeCommunityCategoriesOf(state);
@@ -1221,7 +1225,7 @@ export function communityAction(state, me, body, upload = null, env = process.en
   }
 
   if (body.action === 'community_comments') {
-    if (!c.admins.includes(mine) && ownerOf(c) !== mine) fail(403, 'Apenas a administração liga ou desliga comentários.');
+    if (!c.admins.includes(mine) && ownerOf(c) !== mine && !isCentralSuper) fail(403, 'Apenas a administração liga ou desliga comentários.');
     c.commentsOff = !!body.off;
     remember(c, mine, c.commentsOff ? 'comments_off' : 'comments_on');
     return {};

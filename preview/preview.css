@@ -5158,6 +5158,8 @@ html:not([data-theme="dark"]) #opy-compose-dialog .compose-tools.compose-cards-d
   #opy-compose-dialog.is-kb-open .compose-modal-foot{padding:5px 10px 6px}
   #opy-compose-dialog.is-kb-open .compose-tools.compose-cards-dock{padding:5px 8px!important}
 }
+.opy-inline-emoji{display:inline-block;width:1.35em;height:1.35em;vertical-align:-.26em;object-fit:contain;margin:0 .08em}
+.opy-inline-emoji.is-solo{width:54px;height:54px;vertical-align:middle;margin:2px 3px}
 @media(max-width:680px){
   .gf-map-stage{height:min(76vh,590px);min-height:460px;border-radius:12px}
   .opy-gm-topbar{padding:6px 8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:5px}

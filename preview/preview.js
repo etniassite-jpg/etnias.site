@@ -357,6 +357,10 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
   qb.onclick=async()=>{
    const stId=id.startsWith('etnia_')?'emogismo_'+id.slice(6):'';
    if(!stId)return;
+   if(inp.value.trim()){
+    insertEmoji(inp,':'+id+':');
+    syncSendBtn();inp.focus();return;
+   }
    const replyTo=replyTargets.get(post.id)?.id;
    if(replyTo)expandedReplies.add(replyTo);
    replyTargets.delete(post.id);updateReplyBar();
@@ -546,7 +550,9 @@ function picker(root,target,onPick=()=>{root.hidden=true;}){
     const im=make('img',undefined,'react-img');im.src=it.url;im.alt='';im.width=28;im.height=28;im.loading='lazy';im.decoding='async';
     b.append(im);
     b.onclick=()=>{
-     if(target?.id==='preview-text'){document.dispatchEvent(new CustomEvent('opy:attach-emoji',{detail:{url:it.url,name:it.label+'.png'}}));}
+     const em=/^(?:etnia|emogismo)_(\d{2})$/.exec(it.id||'');
+     if(em&&target){insertEmoji(target,':etnia_'+em[1]+':');target.focus();}
+     else if(target?.id==='preview-text'){document.dispatchEvent(new CustomEvent('opy:attach-emoji',{detail:{url:it.url,name:it.label+'.png'}}));}
      else{insertEmoji(target,'['+it.label+']');}
      onPick();
     };
@@ -738,18 +744,33 @@ function openLightbox(urls,index,author){
 }
 // Links no texto: só http(s), abrem em outra aba sem passar a origem; o restante continua texto puro (nada vira HTML).
 const URL_RE=/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/gi;
-// #tag vira busca; @usuario vira link de perfil só quando o servidor confirmou a menção (mentions = {usuario:'id:…'}).
+// #tag vira busca; @usuario vira link de perfil; :etnia_01: vira emoji proporcional à escrita (ou grande se estiver sozinho).
 const TAG_RE=/(^|[^\p{L}\p{N}_@#&/])([@#])([\p{L}\p{N}_][\p{L}\p{N}_.]{1,49})/gu;
-function tagged(text,mentions){
+const EMOGISMO_TOKEN_RE=/:etnia_(\d{2}):/g;
+function appendWithEmogismo(frag,str,solo){
+ if(!str)return;
+ if(!/:etnia_\d{2}:/.test(str)){frag.append(str);return;}
+ let last=0;
+ for(const m of str.matchAll(EMOGISMO_TOKEN_RE)){
+  if(m.index>last)frag.append(str.slice(last,m.index));
+  const im=make('img',undefined,'opy-inline-emoji'+(solo?' is-solo':''));
+  im.src=`/assets/opy/icons/emogismo/etnia-${m[1]}.png?v=20261207v2`;
+  im.alt='Etnia '+m[1];im.loading='lazy';im.decoding='async';
+  frag.append(im);
+  last=m.index+m[0].length;
+ }
+ if(last<str.length)frag.append(str.slice(last));
+}
+function tagged(text,mentions,solo=false){
  const frag=document.createDocumentFragment();let last=0;
  for(const m of text.matchAll(TAG_RE)){
   const word=m[3].replace(/\.+$/,''),at=m.index+m[1].length;let a=null;
   if(m[2]==='#'){a=make('a','#'+word,'post-inline-link post-hashtag');a.href='/search/?query='+encodeURIComponent('#'+word);}
   else{const key=mentions&&mentions[word.toLowerCase()];if(key){a=make('a','@'+word,'post-inline-link post-mention');a.href='/perfil/?u='+encodeURIComponent(key);}}
   if(!a)continue;
-  frag.append(text.slice(last,at),a);last=at+1+word.length;
+  appendWithEmogismo(frag,text.slice(last,at),solo);frag.append(a);last=at+1+word.length;
  }
- frag.append(text.slice(last));return frag;
+ appendWithEmogismo(frag,text.slice(last),solo);return frag;
 }
 // "@" no texto sugere pessoas da rede; escolher completa o @usuario (toque, clique, setas, Enter/Tab, Esc).
 (()=>{let box=null,field=null,items=[],sel=0,timer=0,seq=0;
@@ -776,13 +797,14 @@ const MARKUP_TAG=/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/i;
 function stripMarkup(t){t=String(t==null?'':t);if(!MARKUP_TAG.test(t))return t;return t.replace(/<\s*(?:br|\/p|\/div|\/li|\/h[1-6])\b[^<>]*>/gi,'\n').replace(/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/gi,'').replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/\n{3,}/g,'\n\n').trim();}
 function linkified(text,mentions){
  text=stripMarkup(text);
+ const solo=/^(?:\s*:etnia_\d{2}:\s*)+$/.test(text);
  const frag=document.createDocumentFragment();let last=0;
  for(const m of text.matchAll(URL_RE)){
   let ok=false;try{ok=['http:','https:'].includes(new URL(m[0]).protocol);}catch{}
   if(!ok)continue;
-  frag.append(tagged(text.slice(last,m.index),mentions));const a=make('a',m[0].length>60?m[0].slice(0,57)+'…':m[0],'post-inline-link');a.href=m[0];a.target='_blank';a.rel='noopener noreferrer nofollow';frag.append(a);last=m.index+m[0].length;
+  frag.append(tagged(text.slice(last,m.index),mentions,solo));const a=make('a',m[0].length>60?m[0].slice(0,57)+'…':m[0],'post-inline-link');a.href=m[0];a.target='_blank';a.rel='noopener noreferrer nofollow';frag.append(a);last=m.index+m[0].length;
  }
- frag.append(tagged(text.slice(last),mentions));return frag;
+ frag.append(tagged(text.slice(last),mentions,solo));return frag;
 }
 // YouTube: o primeiro link vira cartão com a miniatura; o player (youtube-nocookie) só carrega quando a pessoa toca.
 // Prévia de link externo (título, texto e imagem da página), buscada pelo servidor e guardada por endereço neste aparelho.

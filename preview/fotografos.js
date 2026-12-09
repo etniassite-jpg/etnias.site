@@ -131,30 +131,28 @@ function openPhotoModal(photo) {
 
   const box = el('div', undefined, 'fg-dialog-card');
   const head = el('div', undefined, 'fg-dialog-head');
-  head.append(el('h2', photo.titulo), btn('✕', () => dlg.close(), 'fg-close-btn'));
+  const backBtn = btn('← Voltar ao acervo', () => dlg.close(), 'fg-back-link');
+  head.append(backBtn, btn('✕', () => dlg.close(), 'fg-close-btn'));
 
   const grid = el('div', undefined, 'fg-detail-grid');
   const mediaCol = el('div', undefined, 'fg-detail-media');
+  const mediaFrame = el('div', undefined, 'fg-detail-frame');
   const img = el('img', undefined, 'fg-protected-img');
   img.src = photo.previewUrl;
   img.alt = `${photo.titulo} — Fotografia de ${photo.autorNome}`;
+  img.draggable = false;
   img.addEventListener('contextmenu', e => e.preventDefault());
+  mediaFrame.append(img);
   mediaCol.append(
-    img,
-    el('p', 'Prévia protegida com marca-d’água ETNIAS.SITE. O arquivo original sem marca-d’água é liberado após a confirmação do pagamento.', 'fg-muted-note')
+    mediaFrame,
+    el('p', 'Prévia protegida com marca-d’água ETNIAS.SITE. O arquivo original em alta resolução é liberado após a confirmação do pagamento.', 'fg-muted-note')
   );
 
   const infoCol = el('div', undefined, 'fg-detail-info');
-  const authorLine = el('div', undefined, 'fg-author-row');
-  authorLine.append(el('span', 'Fotógrafo(a): '), btn(photo.autorNome + (photo.autorPovo ? ` · ${photo.autorPovo}` : ''), () => {
-    dlg.close();
-    go('fotografo', photo.photographerId);
-  }, 'fg-link-btn'));
-
   const catName = (data.allCategories || []).find(c => c.id === photo.categoria)?.label || photo.categoria;
   infoCol.append(
-    authorLine,
     el('span', catName, 'fg-cat-pill'),
+    el('h2', photo.titulo, 'fg-detail-title'),
     el('p', photo.descricao, 'fg-detail-desc')
   );
   if (photo.infoComplementar) infoCol.append(el('p', `Sobre a obra: ${photo.infoComplementar}`, 'fg-muted-note'));
@@ -164,10 +162,24 @@ function openPhotoModal(photo) {
     infoCol.append(kw);
   }
 
+  const authorBox = el('div', undefined, 'fg-author-card');
+  const authorBadge = el('span', (photo.autorNome || 'F').slice(0, 1).toUpperCase(), 'fg-author-badge');
+  const authorMeta = el('div', undefined, 'fg-author-meta');
+  authorMeta.append(
+    el('span', 'FOTÓGRAFO', 'fg-eyebrow-sm'),
+    btn(photo.autorNome + (photo.autorPovo ? ` · ${photo.autorPovo}` : ''), () => {
+      dlg.close();
+      go('fotografo', photo.photographerId);
+    }, 'fg-link-btn')
+  );
+  authorBox.append(authorBadge, authorMeta);
+  infoCol.append(authorBox);
+
   let selectedLic = photo.licencas?.[0]?.tipo || 'pessoal';
   const licBox = el('div', undefined, 'fg-lic-box');
-  licBox.append(el('strong', 'Escolha a licença de utilização:'));
+  const licHead = el('div', undefined, 'fg-lic-head');
   const priceDisplay = el('div', fmtBRL(photo.licencas?.[0]?.precoCents || photo.precoCents), 'fg-detail-price');
+  licHead.append(el('span', 'LICENÇA E VALOR', 'fg-eyebrow-sm'), priceDisplay);
   const licDesc = el('p', photo.licencas?.[0]?.desc || '', 'fg-muted-note');
 
   const licPills = el('div', undefined, 'fg-lic-pills');
@@ -184,14 +196,14 @@ function openPhotoModal(photo) {
     }
   };
   paintLics();
-  licBox.append(licPills, licDesc, priceDisplay);
+  licBox.append(licHead, licPills, licDesc);
 
   const legalNote = el('p', '⚖️ A aquisição da fotografia não transfere direitos autorais. A autoria permanece integralmente com o fotógrafo indígena.', 'fg-legal-box');
 
   const ctaRow = el('div', undefined, 'fg-detail-actions');
   ctaRow.append(
     btn('🛒 Adicionar ao carrinho', () => { addToCart(photo, selectedLic); dlg.close(); }, 'preview-secondary'),
-    btn('💳 Comprar agora', async () => {
+    btn('💳 Adquirir licença', async () => {
       try {
         const res = await apiPost({ action: 'fotogravos_order_create', photoId: photo.id, licenca: selectedLic });
         data = res.fotogravos;
@@ -247,47 +259,65 @@ function photoCard(photo) {
   img.src = photo.previewUrl;
   img.alt = `${photo.titulo} — ${photo.autorNome}`;
   img.loading = 'lazy';
+  img.draggable = false;
   img.addEventListener('contextmenu', e => e.preventDefault());
-  img.onclick = () => openPhotoModal(photo);
+  picWrap.onclick = () => openPhotoModal(photo);
+
   const catLabel = (data.allCategories || []).find(c => c.id === photo.categoria)?.label || photo.categoria;
-  picWrap.append(img, el('span', catLabel, 'fg-card-cat'));
+  const hoverOverlay = el('div', undefined, 'fg-card-overlay');
+  const hoverBar = el('div', undefined, 'fg-card-hoverbar');
+  hoverBar.append(
+    el('span', `por ${photo.autorNome}`, 'fg-hover-author'),
+    el('strong', fmtBRL(photo.precoCents), 'fg-hover-price')
+  );
+  picWrap.append(img, hoverOverlay, el('span', catLabel, 'fg-card-cat'), hoverBar);
 
   const body = el('div', undefined, 'fg-card-body');
   const titleEl = el('h3', photo.titulo, 'fg-card-title');
   titleEl.onclick = () => openPhotoModal(photo);
-  const authorBtn = btn(`📷 ${photo.autorNome}${photo.autorPovo ? ` · ${photo.autorPovo}` : ''}`, () => go('fotografo', photo.photographerId), 'fg-author-link');
   const foot = el('div', undefined, 'fg-card-foot');
-  foot.append(
-    el('strong', `A partir de ${fmtBRL(photo.precoCents)}`, 'fg-price'),
-    btn('Ver / Comprar', () => openPhotoModal(photo), 'opy-primary fg-mini-btn')
-  );
-  body.append(titleEl, authorBtn, foot);
+  const authorBtn = btn(`${photo.autorNome}${photo.autorPovo ? ` · ${photo.autorPovo}` : ''}`, () => go('fotografo', photo.photographerId), 'fg-author-link');
+  foot.append(authorBtn, el('strong', fmtBRL(photo.precoCents), 'fg-price'));
+  body.append(titleEl, foot);
   card.append(picWrap, body);
   return card;
 }
 
 /* ==================== ABA 1: VITRINE COLETIVA ==================== */
 function renderVitrine(host) {
+  const intro = el('div', undefined, 'fg-section-head');
+  intro.append(
+    el('p', 'ACERVO COLETIVO', 'fg-eyebrow'),
+    el('h2', 'Exposição Digital', 'fg-section-title'),
+    el('p', 'Explore o acervo de fotografias indígenas. Filtre por categoria, busque por título ou autor e adquira licenças diretamente.', 'fg-section-sub')
+  );
+
   const bar = el('div', undefined, 'fg-toolbar');
+  const searchWrap = el('div', undefined, 'fg-search-wrap');
+  searchWrap.append(el('span', '🔍', 'fg-search-ico'));
   const searchInp = el('input', undefined, 'fg-search-inp');
   searchInp.type = 'search';
-  searchInp.placeholder = 'Buscar por título, fotógrafo, palavra-chave ou categoria…';
+  searchInp.placeholder = 'Buscar por título, fotógrafo ou tema…';
   searchInp.value = searchQ;
   searchInp.oninput = () => {
     searchQ = searchInp.value;
     paintGrid();
   };
-  bar.append(searchInp);
+  searchWrap.append(searchInp);
+  bar.append(searchWrap);
 
+  const filterBar = el('div', undefined, 'fg-filter-bar');
   const catsRow = el('div', undefined, 'fg-cat-bar');
+  const countEl = el('span', '', 'fg-count-label');
   const paintCats = () => {
     catsRow.replaceChildren();
-    catsRow.append(btn('Todas as fotografias', () => { activeCat = 'todas'; paintCats(); paintGrid(); }, 'fg-chip' + (activeCat === 'todas' ? ' is-on' : '')));
+    catsRow.append(btn('Todas', () => { activeCat = 'todas'; paintCats(); paintGrid(); }, 'fg-chip' + (activeCat === 'todas' ? ' is-on' : '')));
     for (const c of data.categories || []) {
       catsRow.append(btn(c.label, () => { activeCat = c.id; paintCats(); paintGrid(); }, 'fg-chip' + (activeCat === c.id ? ' is-on' : '')));
     }
   };
   paintCats();
+  filterBar.append(catsRow, countEl);
 
   const grid = el('div', undefined, 'fg-grid');
   const paintGrid = () => {
@@ -299,37 +329,79 @@ function renderVitrine(host) {
       const hay = `${p.titulo} ${p.autorNome} ${p.autorPovo} ${p.descricao} ${p.categoria} ${(p.keywords || []).join(' ')}`.toLowerCase();
       return hay.includes(q);
     });
+    countEl.textContent = `${list.length} ${list.length === 1 ? 'imagem' : 'imagens'}`;
     if (!list.length) {
-      grid.append(el('p', 'Nenhuma fotografia encontrada para os filtros atuais.', 'fg-empty'));
+      const emptyBox = el('div', undefined, 'fg-empty-box');
+      emptyBox.append(
+        el('p', 'Nenhuma fotografia encontrada', 'fg-empty-title'),
+        el('p', 'Tente ajustar os filtros ou volte mais tarde.', 'fg-muted-note')
+      );
+      grid.append(emptyBox);
       return;
     }
     list.forEach(p => grid.append(photoCard(p)));
   };
   paintGrid();
-  host.append(bar, catsRow, grid);
+
+  const statsStrip = el('section', undefined, 'fg-stats-strip');
+  [
+    [String(data.stats?.fotosPublicadas || 0), 'Imagens'],
+    [String(data.stats?.fotografosAprovados || 0), 'Autores'],
+    [String((data.categories || []).length || 0), 'Categorias']
+  ].forEach(([val, lbl]) => {
+    const cell = el('div', undefined, 'fg-stat-cell');
+    cell.append(el('strong', val, 'fg-stat-num'), el('span', lbl, 'fg-stat-lbl'));
+    statsStrip.append(cell);
+  });
+
+  const ctaBox = el('section', undefined, 'fg-cta-card');
+  const ctaBand = el('div', undefined, 'fg-pattern-band');
+  ctaBox.append(
+    ctaBand,
+    el('p', 'FAÇA PARTE', 'fg-eyebrow'),
+    el('h3', 'Sua visão também merece estar aqui', 'fg-cta-title'),
+    el('p', 'Fotógrafos indígenas interessados em participar do arquivo coletivo e comercializar suas obras podem solicitar aprovação pelo seu perfil no Etnias.', 'fg-cta-desc'),
+    btn('Acessar Painel do Fotógrafo', () => go('painel'), 'fg-btn-warm')
+  );
+
+  host.append(intro, bar, filterBar, grid, statsStrip, ctaBox);
 }
 
 /* ==================== ABA 2: FOTÓGRAFOS ==================== */
 function renderFotografosList(host) {
+  const intro = el('div', undefined, 'fg-section-head');
+  intro.append(
+    el('p', 'COMUNIDADE', 'fg-eyebrow'),
+    el('h2', 'Fotógrafos', 'fg-section-title'),
+    el('p', 'Conheça os autores das imagens. Cada perfil representa um olhar único sobre território, cultura e identidade.', 'fg-section-sub')
+  );
+  host.append(intro);
+
   const list = data.photographers || [];
   if (!list.length) {
-    host.append(el('p', 'Ainda não há fotógrafos aprovados cadastrados.', 'fg-empty'));
+    const emptyBox = el('div', undefined, 'fg-empty-box');
+    emptyBox.append(
+      el('p', 'Em breve', 'fg-empty-title'),
+      el('p', 'Nenhum fotógrafo aprovado cadastrado ainda.', 'fg-muted-note')
+    );
+    host.append(emptyBox);
     return;
   }
   const grid = el('div', undefined, 'fg-photog-grid');
   for (const ph of list) {
     const card = el('article', undefined, 'fg-photog-card');
+    card.append(el('div', undefined, 'fg-pattern-band is-hover'));
     const top = el('div', undefined, 'fg-photog-top');
     const av = ph.avatar ? el('img', undefined, 'fg-photog-av') : el('span', ph.nome.slice(0, 1).toUpperCase(), 'fg-photog-av is-init');
     if (ph.avatar) { av.src = ph.avatar; av.alt = ph.nome; }
     const meta = el('div', undefined, 'fg-photog-meta');
     meta.append(
-      el('strong', ph.nome),
-      el('small', [ph.povo, ph.comunidade].filter(Boolean).join(' · ') || 'Fotógrafo indígena'),
+      el('strong', ph.nome, 'fg-photog-name'),
+      el('small', [ph.povo, ph.comunidade].filter(Boolean).join(' · ') || 'Fotógrafo indígena', 'fg-photog-role'),
       el('span', `${ph.publishedCount || 0} obra(s) na exposição`, 'fg-muted-note')
     );
     top.append(av, meta);
-    card.append(top, el('p', ph.bio, 'fg-photog-bio'), btn('Abrir página e portfólio', () => go('fotografo', ph.id), 'opy-primary fg-mini-btn'));
+    card.append(top, el('p', ph.bio, 'fg-photog-bio'), btn('Abrir portfólio', () => go('fotografo', ph.id), 'fg-btn-warm fg-mini-btn'));
     grid.append(card);
   }
   host.append(grid);
@@ -896,38 +968,40 @@ function render() {
   if (!data) return;
   const shell = el('div', undefined, 'fg-shell');
 
-  const hero = el('header', undefined, 'fg-hero');
-  const heroCopy = el('div', undefined, 'fg-hero-copy');
-  heroCopy.append(
-    el('span', '📸 Exposição Digital Coletiva · Etnias.site', 'fg-hero-badge'),
-    el('h1', 'Fotogravos Indígenas'),
-    el('p', 'Valorização, proteção e comercialização de fotografias produzidas por fotógrafos indígenas — cada obra na vitrine coletiva, com autoria visível e retorno direto ao autor.')
+  const hero = el('header', undefined, 'fg-hero-cinema');
+  const heroBg = el('img', undefined, 'fg-hero-bg');
+  heroBg.src = '/assets/opy/fotografos/hero-bg.jpg';
+  heroBg.alt = '';
+  heroBg.setAttribute('aria-hidden', 'true');
+  const heroScrim = el('div', undefined, 'fg-hero-scrim');
+
+  const heroInner = el('div', undefined, 'fg-hero-inner');
+  const heroLogo = el('img', undefined, 'fg-hero-logo');
+  heroLogo.src = '/assets/opy/fotografos/logo-fotografos-indigenas-light.png';
+  heroLogo.alt = 'Fotogravos Indígenas';
+  heroInner.append(
+    heroLogo,
+    el('h1', 'Fotógrafo Indígena', 'fg-hero-title'),
+    el('p', 'PLATAFORMA DE FOTÓGRAFOS INDÍGENAS', 'fg-hero-sub'),
+    el('p', 'Valorização, proteção com marca-d’água e comercialização direta — cada obra na vitrine coletiva, com autoria visível e retorno ao autor.', 'fg-hero-lead')
   );
-  const kpis = el('div', undefined, 'fg-hero-kpis');
-  [
-    [String(data.stats?.fotosPublicadas || 0), 'Obras na exposição'],
-    [String(data.stats?.fotografosAprovados || 0), 'Fotógrafos']
-  ].forEach(([v, l]) => {
-    const k = el('div', undefined, 'fg-kpi');
-    k.append(el('strong', v), el('span', l));
-    kpis.append(k);
-  });
-  hero.append(heroCopy, kpis);
 
   const nav = el('nav', undefined, 'fg-tabs');
   nav.setAttribute('aria-label', 'Navegação do Fotogravos Indígenas');
   const navItems = [
-    ['vitrine', '🖼️ Exposição coletiva'],
-    ['fotografos', '📷 Fotógrafos'],
-    ['compras', `🛒 Carrinho & Compras${cart.length ? ` (${cart.length})` : ''}`],
-    ['painel', '🎨 Painel do fotógrafo']
+    ['vitrine', 'Exposição'],
+    ['fotografos', 'Fotógrafos'],
+    ['compras', `Minhas Compras${cart.length ? ` (${cart.length})` : ''}`],
+    ['painel', 'Painel do Fotógrafo']
   ];
-  if (data.isFotogravosAdmin) navItems.push(['admin', '🛡️ Administração']);
+  if (data.isFotogravosAdmin) navItems.push(['admin', 'Administração']);
   navItems.forEach(([id, lbl]) => {
     const b = btn(lbl, () => go(id), 'fg-tab' + (tab === id ? ' is-on' : ''));
     b.setAttribute('aria-current', tab === id ? 'page' : 'false');
     nav.append(b);
   });
+  heroInner.append(nav);
+  hero.append(heroBg, heroScrim, heroInner);
 
   const stage = el('div', undefined, 'fg-stage');
   if (tab === 'fotografos') renderFotografosList(stage);
@@ -937,7 +1011,7 @@ function render() {
   else if (tab === 'admin' && data.isFotogravosAdmin) renderAdmin(stage);
   else renderVitrine(stage);
 
-  shell.append(hero, nav, stage);
+  shell.append(hero, stage);
   root.replaceChildren(shell);
 }
 

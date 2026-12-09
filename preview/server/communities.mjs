@@ -5,6 +5,7 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { orphanMediaIds } from './post-media.mjs';
 import { activeTeamEntry, hasPerm as hasCentralPerm } from './rbac.mjs';
+import { roleOf as centralRoleOf } from './admin.mjs';
 import {
   activeCommunityCategoriesOf,
   COMMUNITY_STATUS_LABELS,
@@ -428,8 +429,9 @@ export function projectCommunities(state, me, env = process.env) {
   const mine = keyOf(me);
   const viewerAcc = (state.accounts || []).find(a => keyOf(a) === mine);
   const viewerTeam = activeTeamEntry(state, viewerAcc, env);
+  const viewerCentralRole = viewerAcc ? centralRoleOf(state, viewerAcc, env) : '';
   const isCentralStaff = !!viewerTeam && hasCentralPerm(state, viewerAcc, 'communities_view', env);
-  const isCentralSuper = !!viewerTeam && ['superadmin', 'admin'].includes(viewerTeam.role);
+  const isCentralSuper = ['superadmin', 'admin'].includes(viewerCentralRole) || (!!viewerTeam && ['superadmin', 'admin'].includes(viewerTeam.role));
   const list = ensureCommunities(state);
   const byKey = new Map((state.accounts || []).map(a => [keyOf(a), a]));
   const postsCounts = new Map();
@@ -634,7 +636,8 @@ export function syncCommunityChat(state, c) {
 export function communityAction(state, me, body, upload = null, env = process.env) {
   const mine = keyOf(me);
   const meTeam = activeTeamEntry(state, me, env);
-  const isCentralSuper = !!meTeam && ['superadmin', 'admin'].includes(meTeam.role);
+  const meCentralRole = centralRoleOf(state, me, env);
+  const isCentralSuper = ['superadmin', 'admin'].includes(meCentralRole) || (!!meTeam && ['superadmin', 'admin'].includes(meTeam.role));
   const list = ensureCommunities(state);
   const now = Date.now();
 

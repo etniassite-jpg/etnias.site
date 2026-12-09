@@ -1620,12 +1620,13 @@ export default async function handler(req, res) {
               state,
               userId: currentAccount.id,
               beneficiaryId: fotogravosResult.orders.length === 1 ? (firstOrder.authorUserId || '') : '',
-              module: 'fotografos',
+              module: 'servicos',
               referenceId: fotogravosResult.orders.map(o => o.id).join(','),
               amountCents: totalCents,
               paymentMethod: body.paymentMethod || 'pix',
-              description: fotogravosResult.orders.map(o => `${o.photoTitle} (${o.licencaLabel})`).slice(0, 3).join(' · '),
+              description: 'Fotogravos Indígenas: ' + fotogravosResult.orders.map(o => `${o.photoTitle} (${o.licencaLabel})`).slice(0, 3).join(' · '),
               metadata: {
+                sourceModule: 'fotografos',
                 orderIds: fotogravosResult.orders.map(o => o.id),
                 orderCodes: fotogravosResult.orders.map(o => o.code)
               },

@@ -86,10 +86,14 @@ function parseHash() {
     location.replace('/admin/#fotografos');
     return;
   }
+  if (h === 'compras') {
+    location.replace('/mercado/?tab=pedidos');
+    return;
+  }
   if (h.startsWith('fotografo=')) {
     selectedPhotographerId = h.slice(10);
     tab = 'fotografo';
-  } else if (['vitrine', 'fotografos', 'compras', 'painel'].includes(h)) {
+  } else if (['vitrine', 'fotografos', 'painel'].includes(h)) {
     tab = h;
   }
 }
@@ -123,7 +127,7 @@ function addToCart(photo, licTipo) {
     precoCents: lic.precoCents
   });
   saveCart(cart);
-  toast('Obra adicionada ao carrinho do Fotogravos!');
+  toast('Obra adicionada ao seu carrinho! Finalize em Meu carrinho.');
   render();
 }
 
@@ -212,13 +216,12 @@ function openPhotoModal(photo) {
         const res = await apiPost({ action: 'fotogravos_order_create', photoId: photo.id, licenca: selectedLic });
         data = res.fotogravos;
         dlg.close();
-        go('compras');
         if (res.payment && window.OpyPayments?.openCheckout) {
           window.OpyPayments.openCheckout(res.payment, {
-            onUpdated: async () => { data = await apiGet(); render(); }
+            onUpdated: () => { location.href = '/mercado/?tab=pedidos'; }
           });
         } else {
-          toast('Pedido criado! Conclua o pagamento em Minhas Compras.');
+          location.href = '/mercado/?tab=pedidos';
         }
         go('compras');
       } catch (err) { toast(err.message, true); }
@@ -795,7 +798,6 @@ function render() {
   const navItems = [
     ['vitrine', 'Exposição'],
     ['fotografos', 'Fotógrafos'],
-    ['compras', `Minhas Compras${cart.length ? ` (${cart.length})` : ''}`],
     ['painel', 'Painel do Fotógrafo']
   ];
   navItems.forEach(([id, lbl]) => {
@@ -803,13 +805,15 @@ function render() {
     b.setAttribute('aria-current', tab === id ? 'page' : 'false');
     nav.append(b);
   });
+  const cartLink = el('a', `Meu carrinho${cart.length ? ` (${cart.length})` : ''}`, 'fg-tab');
+  cartLink.href = '/mercado/?tab=carrinho';
+  nav.append(cartLink);
   heroInner.append(nav);
   hero.append(heroBg, heroScrim, heroInner);
 
   const stage = el('div', undefined, 'fg-stage');
   if (tab === 'fotografos') renderFotografosList(stage);
   else if (tab === 'fotografo') renderFotografoPage(stage);
-  else if (tab === 'compras') renderCompras(stage);
   else if (tab === 'painel') renderPainel(stage);
   else renderVitrine(stage);
 

@@ -2438,6 +2438,57 @@ async function renderMarketPage(root) {
       box.append(form);
     }
     shell.append(box);
+
+    // Fotografias adicionadas ao carrinho pelo módulo Fotogravos Indígenas
+    let fgCart = [];
+    try { fgCart = JSON.parse(localStorage.getItem('opy_fg_cart_v1') || '[]') || []; } catch {}
+    if (fgCart.length) {
+      const fgBox = make('section', undefined, 'pf-card');
+      fgBox.append(
+        make('h2', `📸 Fotografias no carrinho — Fotogravos Indígenas (${fgCart.length})`),
+        make('p', 'Finalize a aquisição das fotografias pelo Etnias Pagamentos. Após a confirmação, o download da foto original com o número do pedido fica disponível em Minhas compras.', 'set-desc')
+      );
+      let fgTotal = 0;
+      const fgList = make('ul', undefined, 'mk-cart-list');
+      fgCart.forEach((item, idx) => {
+        fgTotal += Number(item.precoCents || 0);
+        const li = make('li', undefined, 'mk-cart-item');
+        li.append(
+          make('strong', `${item.titulo} — ${item.autorNome}`),
+          make('span', `${item.licencaLabel || item.licenca} · ${money(item.precoCents)}`)
+        );
+        const rm = button('Remover', () => {
+          fgCart.splice(idx, 1);
+          try { localStorage.setItem('opy_fg_cart_v1', JSON.stringify(fgCart)); } catch {}
+          renderMarketPage(root);
+        }, li);
+        rm.className = 'preview-secondary cx-mini-btn';
+        fgList.append(li);
+      });
+      const fgTotalEl = make('p', `Total das fotografias: ${money(fgTotal)}`, 'mk-price');
+      const fgFin = button('💳 Finalizar compra das fotografias (Etnias Pagamentos)', async () => {
+        fgFin.disabled = true;
+        try {
+          const orderRes = await change({
+            action: 'fotogravos_order_create',
+            items: fgCart.map(c => ({ photoId: c.photoId, licenca: c.licenca }))
+          });
+          try { localStorage.setItem('opy_fg_cart_v1', '[]'); } catch {}
+          toast('Pedido de fotografia registrado! Conclua o pagamento.');
+          activeTab = 'pedidos';
+          if (orderRes?.payment && window.OpyPayments?.openCheckout) {
+            window.OpyPayments.openCheckout(orderRes.payment, { onUpdated: reload });
+          }
+          await reload();
+        } catch (err) {
+          showError(err.message);
+          fgFin.disabled = false;
+        }
+      }, fgBox);
+      fgFin.className = 'opy-primary';
+      fgBox.append(fgList, fgTotalEl, fgFin);
+      shell.append(fgBox);
+    }
   }
 
   if (activeTab === 'pedidos') {
@@ -2470,6 +2521,51 @@ async function renderMarketPage(root) {
       box.append(ul);
     }
     shell.append(box);
+
+    // Minhas fotografias adquiridas (Fotogravos Indígenas) com número do pedido e download pelo perfil do comprador
+    const fgOrdersBox = make('section', undefined, 'pf-card');
+    fgOrdersBox.append(
+      make('h2', '📸 Minhas fotografias — Fotogravos Indígenas'),
+      make('p', 'Acompanhe seus pedidos de fotografias e baixe o arquivo original (com número do pedido registrado) após a confirmação do pagamento.', 'set-desc')
+    );
+    const fgSlot = make('div', 'Carregando fotografias adquiridas…', 'pf-empty');
+    fgOrdersBox.append(fgSlot);
+    shell.append(fgOrdersBox);
+
+    fetch('/api/community?view=fotografos', { credentials: 'same-origin', cache: 'no-store' })
+      .then(r => r.json())
+      .then(fg => {
+        const fgOrders = fg?.myOrders || [];
+        if (!fgOrders.length) {
+          fgSlot.textContent = 'Você ainda não adquiriu fotografias no Fotogravos Indígenas.';
+          return;
+        }
+        fgSlot.replaceChildren();
+        fgSlot.className = '';
+        const fgUl = make('ul', undefined, 'mk-order-list');
+        fgOrders.forEach(o => {
+          const li = make('li', undefined, 'mk-order-item');
+          li.append(
+            make('strong', `Pedido Nº ${o.code} · ${o.photoTitle} · ${money(o.grossCents)}`),
+            make('span', `Autor: ${o.authorName} · Licença: ${o.licencaLabel} · Status: ${String(o.paymentStatus || '').toUpperCase()} · ${fmtDate(o.createdAt)}`),
+            make('small', '⚖️ Direito autoral reservado ao fotógrafo indígena.')
+          );
+          if (o.paymentStatus === 'confirmado' && o.downloadUrl) {
+            const dl = make('a', `⬇️ Baixar fotografia original (Pedido ${o.code})`, 'opy-primary cx-mini-btn');
+            dl.href = o.downloadUrl;
+            dl.setAttribute('download', '');
+            li.append(dl);
+          } else if (o.paymentId && o.paymentStatus !== 'recusado' && window.OpyPayments?.openCheckout) {
+            const payBtn = button('💳 Pagar Pix / Enviar comprovante', () => window.OpyPayments.openCheckout(o.paymentId, { onUpdated: reload }), li);
+            payBtn.className = 'opy-primary cx-mini-btn';
+          }
+          fgUl.append(li);
+        });
+        fgSlot.append(fgUl);
+      })
+      .catch(() => {
+        fgSlot.textContent = 'Não foi possível carregar suas fotografias no momento.';
+      });
   }
 
   if (activeTab === 'vendas') {

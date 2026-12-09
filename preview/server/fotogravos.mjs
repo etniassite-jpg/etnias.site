@@ -269,10 +269,35 @@ export async function fotogravosDownloadOriginal(state, account, params, dataDir
   if (!buffer) fail(404, 'Arquivo original indisponível no armazenamento privado.');
   const ext = extname(safeFile) || '.jpg';
   const cleanTitle = (photo.titulo || 'obra').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'obra';
+  const orderCode = String(order.code || order.id.slice(0, 8)).replace(/[^A-Z0-9-]/gi, '').toUpperCase();
+  let outBuffer = buffer;
+  let outType = photo.originalType || 'image/jpeg';
+  let outExt = ext;
+
+  // Gera selo discreto com o número do pedido e autoria na borda inferior da fotografia entregue
+  const workDir = join(dataDir || '/tmp', 'fotogravos-tmp');
+  const inFile = join(workDir, `dl-${order.id}-in${ext}`);
+  const outFile = join(workDir, `dl-${order.id}-out.jpg`);
+  try {
+    await mkdir(workDir, { recursive: true });
+    await writeFile(inFile, buffer);
+    const safeAuthor = String(photo.autorNome || order.authorName || 'Autor').replace(/[:'"\\]/g, ' ').slice(0, 32);
+    const vf = `drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.55:t=fill,drawtext=text='PEDIDO ${orderCode}  |  © ${safeAuthor}  |  ETNIAS.SITE':fontcolor=white@0.92:fontsize=15:x=w-text_w-14:y=h-22`;
+    await execFileAsync('ffmpeg', ['-y', '-i', inFile, '-vf', vf, '-q:v', '2', outFile], { timeout: 15000 });
+    outBuffer = await readFile(outFile);
+    outType = 'image/jpeg';
+    outExt = '.jpg';
+  } catch {
+    // Mantém o arquivo original bruto se ffmpeg não estiver disponível
+  } finally {
+    await unlink(inFile).catch(() => {});
+    await unlink(outFile).catch(() => {});
+  }
+
   return {
-    buffer,
-    type: photo.originalType || 'image/jpeg',
-    filename: `etnias-fotogravos-${cleanTitle}${ext}`,
+    buffer: outBuffer,
+    type: outType,
+    filename: `${orderCode}-${cleanTitle}${outExt}`,
     orderId: order.id
   };
 }

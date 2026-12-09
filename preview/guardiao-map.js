@@ -605,10 +605,21 @@ function create(container, opts = {}) {
       visLngW = Math.max(MIN_LNG, globe.lng0 - span / cosLat);
       visLngE = Math.min(MAX_LNG, globe.lng0 + span / cosLat);
     } else {
+      const rect = svg.getBoundingClientRect();
+      const boxAspect = (rect.width > 10 && rect.height > 10) ? (rect.width / rect.height) : (vb.w / vb.h);
+      const vbAspect = vb.w / vb.h;
+      let visX0 = vb.x, visY0 = vb.y, visW = vb.w, visH = vb.h;
+      if (boxAspect > vbAspect) {
+        visW = vb.h * boxAspect;
+        visX0 = vb.x - (visW - vb.w) / 2;
+      } else if (boxAspect < vbAspect) {
+        visH = vb.w / boxAspect;
+        visY0 = vb.y - (visH - vb.h) / 2;
+      }
       const worldPx = (360 / LNG_SPAN) * MAP_W * (MAP_W / vb.w);
       tz = Math.max(4, Math.min(16, Math.round(Math.log2(worldPx / 256))));
-      const nw = unprojectFlat(Math.max(0, vb.x), Math.max(0, vb.y));
-      const se = unprojectFlat(Math.min(MAP_W, vb.x + vb.w), Math.min(MAP_H, vb.y + vb.h));
+      const nw = unprojectFlat(Math.max(0, visX0), Math.max(0, visY0));
+      const se = unprojectFlat(Math.min(MAP_W, visX0 + visW), Math.min(MAP_H, visY0 + visH));
       visLatN = Math.min(LAT_MAX, nw.lat);
       visLatS = Math.max(LAT_MIN, se.lat);
       visLngW = Math.max(MIN_LNG, nw.lng);
@@ -679,12 +690,12 @@ function create(container, opts = {}) {
           const [px0, py0] = projectFlat(latN, lngW);
           const [px1, py1] = projectFlat(latS, lngE);
           const w = px1 - px0, h = py1 - py0;
-          if (w <= 0.5 || h <= 0.5) continue;
+          if (w <= 0.01 || h <= 0.01) continue;
           img.removeAttribute('transform');
-          img.setAttribute('x', px0.toFixed(1));
-          img.setAttribute('y', py0.toFixed(1));
-          img.setAttribute('width', (w + 0.8).toFixed(1));
-          img.setAttribute('height', (h + 0.8).toFixed(1));
+          img.setAttribute('x', px0.toFixed(4));
+          img.setAttribute('y', py0.toFixed(4));
+          img.setAttribute('width', (w * 1.004).toFixed(4));
+          img.setAttribute('height', (h * 1.004).toFixed(4));
         }
         frag.append(img);
       }

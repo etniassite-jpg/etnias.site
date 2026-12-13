@@ -5344,3 +5344,27 @@ body[data-preview-route=fotografos] main.content-container.container{max-width:1
   .opy-gm-coords{display:none}
   .opy-gm-scale{font-size:11px;padding:4px 8px}
 }
+/* ===== COMUNICADOS / NOTIFICAÇÕES NO FEED (WEB + MOBILE, CLARO + ESCURO) ===== */
+#opy-announcements{display:grid;gap:10px;width:100%;max-width:100%;box-sizing:border-box;margin:4px 0 10px}
+#opy-announcements:empty{display:none;margin:0}
+.opy-announcement{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border-radius:14px;border:1px solid #D9CBB9;border-left:4px solid #C85A32;background:#fffdf9;box-shadow:0 4px 14px rgba(49,38,29,.07)}
+.opy-announcement>div{flex:1 1 auto;min-width:0;display:grid;gap:3px}
+.opy-announcement strong{font-size:14px;font-weight:800;line-height:1.3;color:#30251B;word-break:break-word}
+.opy-announcement p{margin:0;font-size:13px;line-height:1.45;color:#5c4b3c;word-break:break-word}
+.opy-announcement a{width:fit-content;margin-top:4px;font-size:12.5px;font-weight:700;color:#00843D;text-decoration:none}
+.opy-announcement a:hover{text-decoration:underline}
+.opy-announcement>button{flex:0 0 28px;width:28px;height:28px;min-height:28px!important;min-width:28px!important;padding:0;border-radius:999px;border:1px solid rgba(48,37,27,.14);background:rgba(48,37,27,.05);color:#5c4b3c;font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.opy-announcement>button:hover{background:rgba(200,90,50,.14);border-color:rgba(200,90,50,.35);color:#963b1f}
+:root[data-theme=dark] .opy-announcement{background:#1b1714;border-color:rgba(255,255,255,.12);border-left-color:#e06d44;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+:root[data-theme=dark] .opy-announcement strong{color:#f7f1e8}
+:root[data-theme=dark] .opy-announcement p{color:#c8bdb0}
+:root[data-theme=dark] .opy-announcement a{color:#6ee7b7}
+:root[data-theme=dark] .opy-announcement>button{border-color:rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#e2d8cc}
+:root[data-theme=dark] .opy-announcement>button:hover{background:rgba(224,109,68,.24);border-color:rgba(224,109,68,.45);color:#fff}
+@media(max-width:600px){
+  .opy-announcement{padding:10px 12px;gap:10px;border-radius:12px}
+}
+/* ===== COMUNIDADES — BOTÕES COMPACTOS PADRÃO ETNIAS (28PX) ===== */
+body.opy-enabled .communities-workspace .opy-primary,
+body.opy-enabled .communities-workspace .preview-secondary,
+body.opy-enabled .communities-workspace .pg-chip{flex:0 0 auto;min-width:0!important;min-height:28px!important;height:28px!important;max-height:28px!important;margin:0;padding:0 10px!important;border-radius:6px!important;font-size:12px!important;font-weight:600!important;line-height:1!important;box-sizing:border-box;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px}

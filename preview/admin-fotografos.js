@@ -11,7 +11,7 @@
   async function fgGet() {
     const r = await fetch('/api/community?view=fotografos', { credentials: 'same-origin', cache: 'no-store' });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || 'Não foi possível carregar o Fotogravos Indígenas.');
+    if (!r.ok) throw new Error(d.error || 'Não foi possível carregar o Fotógrafos Indígenas.');
     return d;
   }
 
@@ -38,7 +38,7 @@
     }
 
     if (fgLoading && !fgData) {
-      box.append(el('p', 'Carregando painel do Fotogravos Indígenas…', 'adm-muted'));
+      box.append(el('p', 'Carregando painel do Fotógrafos Indígenas…', 'adm-muted'));
       return box;
     }
     if (fgError) {
@@ -49,7 +49,7 @@
       return box;
     }
     if (!fgData || !fgData.isFotogravosAdmin || !fgData.admin) {
-      box.append(el('p', 'Acesso restrito aos administradores do Fotogravos Indígenas.', 'adm-empty'));
+      box.append(el('p', 'Acesso restrito aos administradores do Fotógrafos Indígenas.', 'adm-empty'));
       return box;
     }
 
@@ -69,10 +69,10 @@
     const hRow = el('div', undefined, 'adm-card-head');
     const hTxt = el('div');
     hTxt.append(
-      el('h3', 'Fotogravos Indígenas · Gestão, Curadoria e Usuários'),
+      el('h3', 'Fotógrafos Indígenas · Gestão, Curadoria e Usuários'),
       el('p', 'Aprove fotógrafos, faça curadoria de obras, configure administradores do módulo, comissões, categorias e repasses.', 'adm-muted')
     );
-    const openLink = el('a', 'Abrir Fotogravos público ↗', 'adm-btn is-primary');
+    const openLink = el('a', 'Abrir Fotógrafos público ↗', 'adm-btn is-primary');
     openLink.href = '/fotografos/';
     openLink.target = '_blank';
     openLink.rel = 'noopener noreferrer';
@@ -277,18 +277,18 @@
       }
     } else if (subTab === 'gestores' && fgData.isMainAdmin) {
       body.append(
-        el('h3', 'Configurar usuários administradores do Fotogravos Indígenas'),
-        el('p', 'Usuários designados aqui poderão administrar exclusivamente o módulo Fotogravos Indígenas sem acesso às demais áreas da Maloca dos Caciques.', 'adm-muted')
+        el('h3', 'Configurar usuários administradores do Fotógrafos Indígenas'),
+        el('p', 'Usuários designados aqui poderão administrar exclusivamente o módulo Fotógrafos Indígenas sem acesso às demais áreas da Maloca dos Caciques.', 'adm-muted')
       );
       const mf = el('form', undefined, 'adm-inline');
       const sel = el('select');
       (adm.candidates || []).forEach(c => sel.append(new Option(`${c.name} (@${c.username})`, c.id)));
-      const sub = el('button', 'Designar administrador do Fotogravos', 'adm-btn is-primary'); sub.type = 'submit';
+      const sub = el('button', 'Designar administrador do Fotógrafos', 'adm-btn is-primary'); sub.type = 'submit';
       mf.append(sel, sub);
       mf.onsubmit = async e => {
         e.preventDefault();
         if (!sel.value) return;
-        await doAction({ action: 'fotogravos_admin_set_managers', userId: sel.value }, 'Administrador do Fotogravos adicionado.');
+        await doAction({ action: 'fotogravos_admin_set_managers', userId: sel.value }, 'Administrador do Fotógrafos adicionado.');
       };
       body.append(mf);
       if (!(adm.managers || []).length) {

@@ -1,4 +1,4 @@
-/* Fotogravos Indígenas — Etnias 2.0
+/* Fotógrafos Indígenas — Etnias 2.0
    Vitrine coletiva, portfólio individual, licenças, proteção com marca-d'água, comissões e painel administrativo. */
 (() => {
 'use strict';
@@ -39,7 +39,7 @@ function toast(msg, bad = false) {
 async function apiGet() {
   const r = await fetch('/api/community?view=fotografos', { credentials: 'same-origin' });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || 'Não foi possível carregar o Fotogravos Indígenas.');
+  if (!r.ok) throw new Error(d.error || 'Não foi possível carregar o Fotógrafos Indígenas.');
   return d;
 }
 
@@ -458,7 +458,7 @@ function renderCompras(host) {
   const secCart = el('section', undefined, 'fg-box');
   secCart.append(el('h2', `🛒 Carrinho de Fotografias (${cart.length})`));
   if (!cart.length) {
-    secCart.append(el('p', 'Seu carrinho do Fotogravos está vazio. Escolha uma obra na exposição coletiva.', 'fg-muted-note'));
+    secCart.append(el('p', 'Seu carrinho do Fotógrafos está vazio. Escolha uma obra na exposição coletiva.', 'fg-muted-note'));
   } else {
     let total = 0;
     const ul = el('div', undefined, 'fg-mini-list');
@@ -500,7 +500,7 @@ function renderCompras(host) {
   const orders = data.myOrders || [];
   secOrders.append(el('h2', `📦 Minhas Aquisições (${orders.length})`));
   if (!orders.length) {
-    secOrders.append(el('p', 'Você ainda não realizou compras no Fotogravos.', 'fg-muted-note'));
+    secOrders.append(el('p', 'Você ainda não realizou compras no Fotógrafos.', 'fg-muted-note'));
   } else {
     const list = el('div', undefined, 'fg-mini-list');
     for (const o of orders) {
@@ -558,7 +558,7 @@ function renderPainel(host) {
     if (me) {
       box.append(el('p', `Status do seu cadastro de fotógrafo: ${me.status.toUpperCase()}${me.reason ? ` — ${me.reason}` : ''}`, 'fg-status-banner'));
     }
-    box.append(el('h2', me ? 'Atualizar solicitação de fotógrafo indígena' : 'Tornar-se Fotógrafo no Fotogravos Indígenas'));
+    box.append(el('h2', me ? 'Atualizar solicitação de fotógrafo indígena' : 'Tornar-se Fotógrafo no Fotógrafos Indígenas'));
     const f = el('form', undefined, 'fg-form');
     const nome = el('input'); nome.required = true; nome.value = me?.nome || ''; nome.placeholder = 'Seu nome artístico ou completo';
     const povo = el('input'); povo.value = me?.povo || ''; povo.placeholder = 'Povo indígena (opcional, informado voluntariamente)';
@@ -590,7 +590,7 @@ function renderPainel(host) {
           autorizacaoDireitos: chk.checked
         });
         data = res.fotogravos;
-        toast('Cadastro enviado para análise da equipe Fotogravos!');
+        toast('Cadastro enviado para análise da equipe Fotógrafos!');
         render();
       } catch (err) { toast(err.message, true); }
     };
@@ -785,7 +785,7 @@ function render() {
   const heroInner = el('div', undefined, 'fg-hero-inner');
   const heroLogo = el('img', undefined, 'fg-hero-logo');
   heroLogo.src = '/assets/opy/fotografos/logo-fotografos-indigenas-light.png';
-  heroLogo.alt = 'Fotogravos Indígenas';
+  heroLogo.alt = 'Fotógrafos Indígenas';
   heroInner.append(
     heroLogo,
     el('h1', 'Fotógrafo Indígena', 'fg-hero-title'),
@@ -794,7 +794,7 @@ function render() {
   );
 
   const nav = el('nav', undefined, 'fg-tabs');
-  nav.setAttribute('aria-label', 'Navegação do Fotogravos Indígenas');
+  nav.setAttribute('aria-label', 'Navegação do Fotógrafos Indígenas');
   const navItems = [
     ['vitrine', 'Exposição'],
     ['fotografos', 'Fotógrafos'],

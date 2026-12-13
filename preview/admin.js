@@ -9,7 +9,7 @@ const fmtDay = t => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2
 const rel = t => { if (!t) return 'sem atividade'; const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`; };
 let data = null, tab = location.hash.replace('#', '') || 'visao', query = '', busy = false;
 let dashRange = '7d', dashMetric = 'members', drawerOpen = false, pendingCat = 'todas';
-const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['pagamentos', 'Etnias Pagamentos'], ['entregas', 'Etnias Entregas'], ['organizacao', 'Organização Etnias'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['coleta', 'OPY Coleta'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['guardiao', 'Guardião da Floresta'], ['fotografos', 'Fotogravos Indígenas'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['sons', 'Sons e Áudios'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
+const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['pagamentos', 'Etnias Pagamentos'], ['entregas', 'Etnias Entregas'], ['organizacao', 'Organização Etnias'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['coleta', 'OPY Coleta'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['guardiao', 'Guardião da Floresta'], ['fotografos', 'Fotógrafos Indígenas'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['sons', 'Sons e Áudios'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
 const tabMeta = {
   visao: { icon: '📊', label: 'Visão geral' },
   pendencias: { icon: '🔔', label: 'Central de pendências' },
@@ -25,7 +25,7 @@ const tabMeta = {
   mercado: { icon: '🛍️', label: 'Mercado' },
   momentos: { icon: '🎬', label: 'MOMENTOS' },
   guardiao: { icon: '🛡️', label: 'Guardião da Floresta' },
-  fotografos: { icon: '📸', label: 'Fotogravos Indígenas' },
+  fotografos: { icon: '📸', label: 'Fotógrafos Indígenas' },
   decisoes: { icon: '⚖️', label: 'Decisões' },
   alertas: { icon: '🚨', label: 'Alertas' },
   pessoas: { icon: '👥', label: 'Pessoas' },
@@ -69,7 +69,7 @@ async function act(body, done) { if (busy) return; busy = true; try { data = awa
 async function load() {
   try { data = await api(); translatorOnly = false; fotografosOnly = false; if (tab === 'traducoes') idata = await api18(); render(); }
   catch (e) {
-    // Quem tem acesso exclusivo ao Fotogravos ou Traduções entra direto no seu módulo, sem acesso ao resto do painel.
+    // Quem tem acesso exclusivo ao Fotógrafos ou Traduções entra direto no seu módulo, sem acesso ao resto do painel.
     if (e.status !== 403) { if (data) toast(e.message, true); else root.replaceChildren(el('div', e.message, 'adm-denied')); return; }
     try {
       const fr = await fetch('/api/community?view=fotografos', { credentials: 'same-origin', cache: 'no-store' });
@@ -1120,7 +1120,7 @@ views.guardiao = function () {
   return window.OpyAdminGuardiaoView({ data, el, btn, pill, table, fmtDate, ask, act, toast, render });
 };
 views.fotografos = function () {
-  if (typeof window.OpyAdminFotografosView !== 'function') return el('p', 'Carregando Fotogravos Indígenas…', 'adm-muted');
+  if (typeof window.OpyAdminFotografosView !== 'function') return el('p', 'Carregando Fotógrafos Indígenas…', 'adm-muted');
   return window.OpyAdminFotografosView({ data, el, btn, pill, fmtDate, toast, render });
 };
 function go(next) { tab = next; drawerOpen = false; history.replaceState(null, '', '#' + next); render(); root.querySelector('.adm-main')?.focus(); }
@@ -1165,7 +1165,7 @@ function render() {
   sidebar.setAttribute('aria-label', 'Navegação administrativa');
   const sBrand = el('div', undefined, 'adm-side-brand');
   const sBrandTxt = el('div');
-  sBrandTxt.append(el('strong', translatorOnly ? 'Traduções' : fotografosOnly ? 'Fotogravos Admin' : marketOnly ? 'Mercado Admin' : 'Maloca dos Caciques'), el('small', 'Etnias.site · Gestão'));
+  sBrandTxt.append(el('strong', translatorOnly ? 'Traduções' : fotografosOnly ? 'Fotógrafos Admin' : marketOnly ? 'Mercado Admin' : 'Maloca dos Caciques'), el('small', 'Etnias.site · Gestão'));
   const sClose = btn('✕', () => { drawerOpen = false; render(); }, 'adm-side-close');
   sClose.setAttribute('aria-label', 'Fechar menu');
   sBrand.append(sBrandTxt, sClose);

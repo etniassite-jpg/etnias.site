@@ -486,7 +486,7 @@ export function fotogravosView(state, account, { baseDir = '' } = {}) {
 }
 
 export function fotogravosAction(state, actor, body, upload = {}, { baseDir = '' } = {}) {
-  if (!actor) fail(401, 'Entre na sua conta para usar o Fotogravos Indígenas.');
+  if (!actor) fail(401, 'Entre na sua conta para usar o Fotógrafos Indígenas.');
   const f = ensureFotogravos(state);
   const now = Date.now();
   const action = String(body.action || '');
@@ -701,7 +701,7 @@ export function fotogravosAction(state, actor, body, upload = {}, { baseDir = ''
         };
         f.orders.push(order);
         created.push(order);
-        pushNotice(state, ph.userId, 'Novo pedido no Fotogravos', `${actor.name} solicitou "${photo.titulo}" (${order.licencaLabel}).`, '/fotografos/#painel', now);
+        pushNotice(state, ph.userId, 'Novo pedido no Fotógrafos', `${actor.name} solicitou "${photo.titulo}" (${order.licencaLabel}).`, '/fotografos/#painel', now);
       }
       appendAudit(state, actor, 'Pedido criado', created.map(o => o.code).join(', '), '', now);
       return { ok: true, orders: created, fotogravos: fotogravosView(state, actor, { baseDir }) };
@@ -768,7 +768,7 @@ export function fotogravosAction(state, actor, body, upload = {}, { baseDir = ''
     }
 
     case 'fotogravos_admin_photographer_decide': {
-      if (!admin) fail(403, 'Acesso restrito à administração do Fotogravos.');
+      if (!admin) fail(403, 'Acesso restrito à administração do Fotógrafos.');
       const ph = f.photographers.find(p => p.id === body.id);
       if (!ph) fail(404, 'Fotógrafo não encontrado.');
       const status = String(body.status || '');
@@ -780,13 +780,13 @@ export function fotogravosAction(state, actor, body, upload = {}, { baseDir = ''
       if (status === 'suspenso') {
         for (const p of f.photos) if (p.photographerId === ph.id && p.status === 'publicada') p.status = 'suspensa';
       }
-      pushNotice(state, ph.userId, `Fotogravos: cadastro ${status}`, ph.reason || `Seu perfil de fotógrafo agora está: ${status}.`, '/fotografos/#painel', now);
+      pushNotice(state, ph.userId, `Fotógrafos: cadastro ${status}`, ph.reason || `Seu perfil de fotógrafo agora está: ${status}.`, '/fotografos/#painel', now);
       appendAudit(state, actor, `Fotógrafo -> ${status}`, ph.nome, ph.reason, now);
       return { ok: true, fotogravos: fotogravosView(state, actor, { baseDir }) };
     }
 
     case 'fotogravos_admin_photo_decide': {
-      if (!admin) fail(403, 'Acesso restrito à administração do Fotogravos.');
+      if (!admin) fail(403, 'Acesso restrito à administração do Fotógrafos.');
       const photo = f.photos.find(p => p.id === body.id);
       if (!photo) fail(404, 'Fotografia não encontrada.');
       const status = String(body.status || '');
@@ -794,13 +794,13 @@ export function fotogravosAction(state, actor, body, upload = {}, { baseDir = ''
       photo.status = status;
       photo.reason = clean(body.reason || '', 300, false);
       photo.reviewedAt = now;
-      pushNotice(state, photo.userId, `Fotogravos: "${photo.titulo}"`, `Status atualizado para ${FOTOGRAVOS_PHOTO_STATUSES[status].label}.`, '/fotografos/#painel', now);
+      pushNotice(state, photo.userId, `Fotógrafos: "${photo.titulo}"`, `Status atualizado para ${FOTOGRAVOS_PHOTO_STATUSES[status].label}.`, '/fotografos/#painel', now);
       appendAudit(state, actor, `Obra -> ${status}`, photo.titulo, photo.reason, now);
       return { ok: true, fotogravos: fotogravosView(state, actor, { baseDir }) };
     }
 
     case 'fotogravos_admin_category_save': {
-      if (!admin) fail(403, 'Acesso restrito à administração do Fotogravos.');
+      if (!admin) fail(403, 'Acesso restrito à administração do Fotógrafos.');
       const label = clean(body.label, 50, true);
       const id = clean(body.id || label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_'), 40, true);
       const existing = f.categories.find(c => c.id === id);
@@ -815,7 +815,7 @@ export function fotogravosAction(state, actor, body, upload = {}, { baseDir = ''
     }
 
     case 'fotogravos_admin_commission_save': {
-      if (!admin) fail(403, 'Acesso restrito à administração do Fotogravos.');
+      if (!admin) fail(403, 'Acesso restrito à administração do Fotógrafos.');
       const pct = Number(body.percent);
       if (!Number.isFinite(pct) || pct < 0 || pct > 90) fail(400, 'Informe um percentual válido entre 0% e 90%.');
       const justification = clean(body.justification || '', 240, false);
@@ -836,7 +836,7 @@ export function fotogravosAction(state, actor, body, upload = {}, { baseDir = ''
     }
 
     case 'fotogravos_admin_order_confirm': {
-      if (!admin) fail(403, 'Acesso restrito à administração do Fotogravos.');
+      if (!admin) fail(403, 'Acesso restrito à administração do Fotógrafos.');
       const order = f.orders.find(o => o.id === body.orderId);
       if (!order) fail(404, 'Pedido não encontrado.');
       const nextStatus = body.status === 'recusado' ? 'recusado' : 'confirmado';
@@ -850,7 +850,7 @@ export function fotogravosAction(state, actor, body, upload = {}, { baseDir = ''
           if (order.licenca === 'exclusiva') photo.status = 'vendida';
         }
         pushNotice(state, order.buyerId, 'Fotografia liberada para download', `Pagamento confirmado (${order.code}). Baixe o arquivo original em Minhas Compras.`, '/fotografos/#compras', now);
-        pushNotice(state, order.authorUserId, 'Venda confirmada no Fotogravos', `Você recebeu R$ ${(order.photographerCents / 100).toFixed(2)} pela obra "${order.photoTitle}".`, '/fotografos/#painel', now);
+        pushNotice(state, order.authorUserId, 'Venda confirmada no Fotógrafos', `Você recebeu R$ ${(order.photographerCents / 100).toFixed(2)} pela obra "${order.photoTitle}".`, '/fotografos/#painel', now);
       } else {
         pushNotice(state, order.buyerId, 'Pagamento não confirmado', `O pedido ${order.code} não foi aprovado.`, '/fotografos/#compras', now);
       }
@@ -859,7 +859,7 @@ export function fotogravosAction(state, actor, body, upload = {}, { baseDir = ''
     }
 
     case 'fotogravos_admin_report_decide': {
-      if (!admin) fail(403, 'Acesso restrito à administração do Fotogravos.');
+      if (!admin) fail(403, 'Acesso restrito à administração do Fotógrafos.');
       const rep = f.reports.find(r => r.id === body.id);
       if (!rep) fail(404, 'Denúncia não encontrada.');
       rep.status = ['resolvida', 'arquivada', 'em_analise'].includes(body.status) ? body.status : 'resolvida';
@@ -875,7 +875,7 @@ export function fotogravosAction(state, actor, body, upload = {}, { baseDir = ''
     }
 
     case 'fotogravos_admin_payout_decide': {
-      if (!admin) fail(403, 'Acesso restrito à administração do Fotogravos.');
+      if (!admin) fail(403, 'Acesso restrito à administração do Fotógrafos.');
       const pay = f.payouts.find(p => p.id === body.id);
       if (!pay) fail(404, 'Solicitação de repasse não encontrada.');
       const next = ['aprovado', 'pago', 'recusado'].includes(body.status) ? body.status : 'pago';
@@ -884,24 +884,24 @@ export function fotogravosAction(state, actor, body, upload = {}, { baseDir = ''
       if (upload.receiptMediaId) pay.receiptMediaId = upload.receiptMediaId;
       if (next === 'pago') pay.paidAt = now;
       pay.decidedBy = actor.id;
-      pushNotice(state, pay.userId, `Repasse Fotogravos: ${next}`, `Repasse de R$ ${(pay.amountCents / 100).toFixed(2)} atualizado para ${next}.`, '/fotografos/#painel', now);
+      pushNotice(state, pay.userId, `Repasse Fotógrafos: ${next}`, `Repasse de R$ ${(pay.amountCents / 100).toFixed(2)} atualizado para ${next}.`, '/fotografos/#painel', now);
       appendAudit(state, actor, `Repasse ${next}`, pay.authorName, `R$ ${(pay.amountCents / 100).toFixed(2)}`, now);
       return { ok: true, fotogravos: fotogravosView(state, actor, { baseDir }) };
     }
 
     case 'fotogravos_admin_set_managers': {
-      if (!mainAdmin) fail(403, 'Somente a administração principal do Etnias pode escolher administradores do Fotogravos.');
+      if (!mainAdmin) fail(403, 'Somente a administração principal do Etnias pode escolher administradores do Fotógrafos.');
       const targetId = String(body.userId || '');
       const acc = (state.accounts || []).find(a => a.id === targetId);
       if (!acc) fail(404, 'Usuário não encontrado.');
       if (body.remove) f.adminUserIds = f.adminUserIds.filter(id => id !== targetId);
       else if (!f.adminUserIds.includes(targetId)) f.adminUserIds.push(targetId);
-      pushNotice(state, targetId, body.remove ? 'Administração Fotogravos removida' : 'Você foi escolhido administrador(a) do Fotogravos', 'Acesse Recursos → Fotogravos Indígenas.', '/fotografos/#admin', now);
+      pushNotice(state, targetId, body.remove ? 'Administração Fotógrafos removida' : 'Você foi escolhido administrador(a) do Fotógrafos', 'Acesse Recursos → Fotógrafos Indígenas.', '/fotografos/#admin', now);
       appendAudit(state, actor, body.remove ? 'Gestor removido' : 'Gestor designado', acc.name, '', now);
       return { ok: true, fotogravos: fotogravosView(state, actor, { baseDir }) };
     }
 
     default:
-      fail(400, 'Ação do Fotogravos desconhecida.');
+      fail(400, 'Ação do Fotógrafos desconhecida.');
   }
 }

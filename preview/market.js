@@ -2439,13 +2439,13 @@ async function renderMarketPage(root) {
     }
     shell.append(box);
 
-    // Fotografias adicionadas ao carrinho pelo módulo Fotogravos Indígenas
+    // Fotografias adicionadas ao carrinho pelo módulo Fotógrafos Indígenas
     let fgCart = [];
     try { fgCart = JSON.parse(localStorage.getItem('opy_fg_cart_v1') || '[]') || []; } catch {}
     if (fgCart.length) {
       const fgBox = make('section', undefined, 'pf-card');
       fgBox.append(
-        make('h2', `📸 Fotografias no carrinho — Fotogravos Indígenas (${fgCart.length})`),
+        make('h2', `📸 Fotografias no carrinho — Fotógrafos Indígenas (${fgCart.length})`),
         make('p', 'Finalize a aquisição das fotografias pelo Etnias Pagamentos. Após a confirmação, o download da foto original com o número do pedido fica disponível em Minhas compras.', 'set-desc')
       );
       let fgTotal = 0;
@@ -2522,10 +2522,10 @@ async function renderMarketPage(root) {
     }
     shell.append(box);
 
-    // Minhas fotografias adquiridas (Fotogravos Indígenas) com número do pedido e download pelo perfil do comprador
+    // Minhas fotografias adquiridas (Fotógrafos Indígenas) com número do pedido e download pelo perfil do comprador
     const fgOrdersBox = make('section', undefined, 'pf-card');
     fgOrdersBox.append(
-      make('h2', '📸 Minhas fotografias — Fotogravos Indígenas'),
+      make('h2', '📸 Minhas fotografias — Fotógrafos Indígenas'),
       make('p', 'Acompanhe seus pedidos de fotografias e baixe o arquivo original (com número do pedido registrado) após a confirmação do pagamento.', 'set-desc')
     );
     const fgSlot = make('div', 'Carregando fotografias adquiridas…', 'pf-empty');
@@ -2537,7 +2537,7 @@ async function renderMarketPage(root) {
       .then(fg => {
         const fgOrders = fg?.myOrders || [];
         if (!fgOrders.length) {
-          fgSlot.textContent = 'Você ainda não adquiriu fotografias no Fotogravos Indígenas.';
+          fgSlot.textContent = 'Você ainda não adquiriu fotografias no Fotógrafos Indígenas.';
           return;
         }
         fgSlot.replaceChildren();

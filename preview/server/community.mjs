@@ -1624,7 +1624,7 @@ export default async function handler(req, res) {
               referenceId: fotogravosResult.orders.map(o => o.id).join(','),
               amountCents: totalCents,
               paymentMethod: body.paymentMethod || 'pix',
-              description: 'Fotogravos Indígenas: ' + fotogravosResult.orders.map(o => `${o.photoTitle} (${o.licencaLabel})`).slice(0, 3).join(' · '),
+              description: 'Fotógrafos Indígenas: ' + fotogravosResult.orders.map(o => `${o.photoTitle} (${o.licencaLabel})`).slice(0, 3).join(' · '),
               metadata: {
                 sourceModule: 'fotografos',
                 orderIds: fotogravosResult.orders.map(o => o.id),

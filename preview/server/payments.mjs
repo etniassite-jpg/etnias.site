@@ -62,7 +62,7 @@ export const MODULE_LABELS = {
   coleta: 'Coleta',
   servicos: 'Serviços Etnias',
   eventos: 'Eventos',
-  fotografos: 'Fotogravos Indígenas'
+  fotografos: 'Fotógrafos Indígenas'
 };
 
 export const STATUS_LABELS = {

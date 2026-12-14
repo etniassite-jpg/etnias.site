@@ -78,7 +78,8 @@ async function load(forceFull = false) {
   try {
     guardiaoOnly = false;
     const useLite = !forceFull && !fullLoaded && !query;
-    data = await api(null, useLite ? { lite: 1, tab } : null);
+    const liteParams = tab && tab !== 'visao' ? { lite: 1, tab } : { lite: 1 };
+    data = await api(null, useLite ? liteParams : null);
     fullLoaded = !data?._lite;
     translatorOnly = false; fotografosOnly = false;
     if (tab === 'traducoes') idata = await api18();

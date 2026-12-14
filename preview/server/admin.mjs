@@ -384,11 +384,11 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
   const organization = (lite && reqTab !== 'organizacao') ? (orgAdminView(state, viewer, env) ? { _lite: true } : null) : orgAdminView(state, viewer, env);
   const soundsAdmin = (lite && reqTab !== 'sons') ? (soundsAdminView(state, viewer, env) ? { _lite: true } : null) : soundsAdminView(state, viewer, env);
   const paymentsAdmin = (lite && reqTab !== 'pagamentos')
-    ? (hasPerm(state, viewer, 'payments_view', env) ? { _lite: true, kpis: {} } : null)
+    ? (perms.payments_view ? { _lite: true, kpis: {} } : null)
     : paymentsAdminView({ baseDir: localDataDir(), state, actor: viewer, env });
   if (paymentsAdmin && !paymentsAdmin._lite) pendingSummary.payments = (paymentsAdmin.kpis?.proofsPendingCount || 0) + (paymentsAdmin.kpis?.payoutsPendingCount || 0);
   const shippingAdmin = (lite && reqTab !== 'entregas')
-    ? (hasPerm(state, viewer, 'payments_view', env) || role === 'admin' ? { _lite: true, kpis: {} } : null)
+    ? ((perms.payments_view || role === 'admin') ? { _lite: true, kpis: {} } : null)
     : shippingAdminView(state, viewer, env, localDataDir());
   if (shippingAdmin && !shippingAdmin._lite) pendingSummary.shipping = (shippingAdmin.kpis?.pendingLabels || 0) + (shippingAdmin.kpis?.problems || 0);
   const guardiaoAdmin = (lite && reqTab !== 'guardiao')

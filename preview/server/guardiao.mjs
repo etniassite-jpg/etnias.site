@@ -119,8 +119,13 @@ function haversineMeters(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
+function isAccountSuspended(account, now = Date.now()) {
+  const s = account?.suspension;
+  return !!s && (!s.until || s.until > now);
+}
+
 export function isGeneralGuardiaoAdmin(state, account, env = process.env) {
-  if (!account) return false;
+  if (!account || isAccountSuspended(account)) return false;
   if (isEnvAdmin(account, env) || account.role === 'admin' || account.role === 'moderator') return true;
   const entry = activeTeamEntry(state, account, env);
   return !!entry && ['superadmin', 'admin', 'moderator'].includes(entry.level);
@@ -134,7 +139,9 @@ export function getGuardiaoGestor(state, account) {
 }
 
 export function getGuardiaoRole(state, account, env = process.env) {
-  if (!account) return { role: null, isGeneralAdmin: false, isActive: false, gestor: null };
+  if (!account || isAccountSuspended(account)) {
+    return { role: null, isGeneralAdmin: false, isActive: false, gestor: null };
+  }
   if (isGeneralGuardiaoAdmin(state, account, env)) {
     return { role: 'admin_geral', isGeneralAdmin: true, isActive: true, gestor: getGuardiaoGestor(state, account) };
   }
@@ -946,10 +953,19 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
       if (!canAccessDenuncia(roleInfo, d)) {
         fail(403, 'Você não possui autorização para atuar em denúncias deste povo ou território.');
       }
+      if (!roleInfo.isGeneralAdmin && d.authorId && d.authorId === actor.id) {
+        fail(403, 'Por segurança (segregação de funções), você não pode aprovar ou moderar uma denúncia registrada pela sua própria conta.');
+      }
+      if (['aprovado', 'verificado'].includes(status) && d.roteamentoStatus === 'sobreposicao') {
+        fail(400, 'Esta denúncia possui sobreposição territorial. Encaminhe-a administrativamente a um território antes de aprovar.');
+      }
       if (!roleInfo.isGeneralAdmin && roleInfo.role === 'moderador') {
         const p = roleInfo.gestor?.permissoes || {};
         if (status === 'rejeitado' && p.rejeitarDenuncia !== true) {
           fail(403, 'Sua conta de moderador não possui autorização para rejeitar denúncias.');
+        }
+        if (status === 'verificado' && p.verificarDenuncia !== true) {
+          fail(403, 'Sua conta de moderador não possui autorização para conceder o selo de Verificada.');
         }
         if (status === 'info_solicitada' && p.solicitarInfo === false) {
           fail(403, 'Sua conta de moderador não possui autorização para solicitar informações.');
@@ -1088,6 +1104,9 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         const [la, ln] = validCoord(pair[0], pair[1]);
         return [Number(la.toFixed(5)), Number(ln.toFixed(5))];
       });
+      if (new Set(coordenadas.map(c => `${c[0]},${c[1]}`)).size < 3) {
+        fail(400, 'Marque pelo menos 3 vértices geográficos distintos para formar o polígono.');
+      }
 
       const id = String(body.id || '').trim();
       let terra = id ? g.terras.find(t => t.id === id) : null;
@@ -1240,6 +1259,9 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         (a.email || '').toLowerCase() === normQ
       );
       if (!targetAccount) fail(400, 'Conta do Etnias não encontrada. Informe um @usuário ou e-mail cadastrado.');
+      if (isAccountSuspended(targetAccount, now)) {
+        fail(400, 'Esta conta está suspensa na plataforma Etnias.site e não pode ser autorizada no Guardião.');
+      }
 
       let povoId = clean(body.povoId || '', 80, false, 'o povo indígena');
       if (!roleInfo.isGeneralAdmin) {
@@ -1269,6 +1291,7 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
       const rawPerms = body.permissoes && typeof body.permissoes === 'object' ? body.permissoes : {};
       const permissoes = {
         aceitarDenuncia: true,
+        verificarDenuncia: funcao === 'lideranca' ? true : rawPerms.verificarDenuncia === true,
         rejeitarDenuncia: funcao === 'lideranca' ? true : rawPerms.rejeitarDenuncia === true,
         solicitarInfo: rawPerms.solicitarInfo !== false,
         analisarDenuncia: rawPerms.analisarDenuncia !== false,
@@ -1281,6 +1304,9 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         if (!roleInfo.isGeneralAdmin && (existing.funcao === 'lideranca' || existing.povoId !== roleInfo.gestor.povoId)) {
           fail(403, 'Você só pode gerenciar moderadores vinculados ao seu próprio povo.');
         }
+        if (!roleInfo.isGeneralAdmin && existing.revogadoPorAdminGeral && status === 'ativo') {
+          fail(403, 'Este acesso foi suspenso ou revogado pela administração central do Etnias e só pode ser reativado por ela.');
+        }
         const prev = `${existing.funcao} · ${existing.povoNome} · ${existing.status}`;
         existing.nomeCompleto = nomeCompleto;
         existing.username = targetAccount.username || '';
@@ -1289,6 +1315,7 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         existing.territoriosIds = territoriosIds;
         existing.funcao = funcao;
         existing.status = status;
+        if (roleInfo.isGeneralAdmin) existing.revogadoPorAdminGeral = status !== 'ativo';
         existing.permissoes = permissoes;
         existing.responsavelAutorizacaoId = actor.id;
         existing.responsavelAutorizacaoNome = actor.name || 'Equipe';
@@ -1351,9 +1378,13 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         if (target.funcao !== 'moderador' || target.povoId !== roleInfo.gestor.povoId) {
           fail(403, 'Lideranças só podem suspender ou revogar moderadores do seu próprio povo.');
         }
+        if (target.revogadoPorAdminGeral && status === 'ativo') {
+          fail(403, 'Este acesso foi suspenso ou revogado pela administração central do Etnias e só pode ser reativado por ela.');
+        }
       }
       const prev = target.status;
       target.status = status;
+      if (roleInfo.isGeneralAdmin) target.revogadoPorAdminGeral = status !== 'ativo';
       target.updatedAt = now;
       const reason = clean(body.reason || '', 300, false);
       appendAudit(state, actor, `Acesso ${status}`, `${target.nomeCompleto} (${target.funcao})`, reason || `${prev} → ${status}`, now, {

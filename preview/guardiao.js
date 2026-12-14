@@ -1468,12 +1468,16 @@ function render() {
     ['coleta', `🧭 Coleta de campo${queue.length ? ` (${queue.length})` : ''}`],
     ['vegetacao', '🌳 Vegetação & Árvores']
   ];
-  if (data.isAdmin) mainTabs.push(['curadoria', `🛡️ Curadoria${s.denunciasPendentes ? ` (${s.denunciasPendentes})` : ''}`]);
   mainTabs.forEach(([id, lbl]) => {
     const b = btn(lbl, () => go(id), 'gf-tab' + (tab === id ? ' is-on' : ''));
     b.setAttribute('aria-current', tab === id ? 'page' : 'false');
     nav.append(b);
   });
+  if (data.isAdmin) {
+    const admBtn = el('a', `🛡️ Curadoria & Gestão${s.denunciasPendentes ? ` (${s.denunciasPendentes})` : ''} ↗`, 'gf-tab');
+    admBtn.href = '/admin/#guardiao';
+    nav.append(admBtn);
+  }
 
   // Banner offline se houver itens pendentes ou sem rede
   if (!navigator.onLine || queue.length > 0) {
@@ -1495,7 +1499,6 @@ function render() {
   if (tab === 'denunciar') renderDenunciarTab(stage);
   else if (tab === 'coleta') renderColetaTab(stage);
   else if (tab === 'vegetacao') renderVegetacaoTab(stage);
-  else if (tab === 'curadoria' && data.isAdmin) renderCuradoriaTab(stage);
   else { tab = 'mapa'; renderMapaTab(stage); }
 
   shell.append(stage);

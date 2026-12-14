@@ -188,7 +188,7 @@
           if (d.status !== 'aprovado') {
             actions.append(btn('Aceitar / Aprovar', () => act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'aprovado', classificacao: catSel.value }, 'Denúncia aprovada no mapa público.'), 'is-primary'));
           }
-          if (d.status !== 'verificado') {
+          if (d.status !== 'verificado' && (isGeneral || roleInfo.role === 'lideranca' || perms.verificarDenuncia === true)) {
             actions.append(btn('Verificada', () => act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'verificado', classificacao: catSel.value }, 'Denúncia marcada como verificada.')));
           }
           if (d.status !== 'em_analise' && (isGeneral || roleInfo.role === 'lideranca' || perms.analisarDenuncia !== false)) {
@@ -366,11 +366,12 @@
         lbl.append(cb, el('span', label));
         return { lbl, cb };
       };
+      const pVer = mkCheck('Pode conceder selo Verificada', cp.verificarDenuncia === true);
       const pRej = mkCheck('Pode rejeitar denúncias', cp.rejeitarDenuncia === true);
       const pInfo = mkCheck('Pode solicitar informações', cp.solicitarInfo !== false);
       const pAna = mkCheck('Pode colocar em análise', cp.analisarDenuncia !== false);
       const pEnc = mkCheck('Pode encaminhar ocorrências', cp.encaminharDenuncia !== false);
-      permRow.append(pRej.lbl, pInfo.lbl, pAna.lbl, pEnc.lbl);
+      permRow.append(pVer.lbl, pRej.lbl, pInfo.lbl, pAna.lbl, pEnc.lbl);
       permBox.append(permRow);
       form.append(permBox);
 
@@ -390,6 +391,7 @@
           territoriosIds: [...selectedTerrIds],
           permissoes: {
             aceitarDenuncia: true,
+            verificarDenuncia: pVer.cb.checked,
             rejeitarDenuncia: pRej.cb.checked,
             solicitarInfo: pInfo.cb.checked,
             analisarDenuncia: pAna.cb.checked,

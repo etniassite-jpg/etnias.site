@@ -1176,30 +1176,44 @@ function renderVegetacaoTab(host) {
   host.append(tools, grid);
 }
 
-/* ==================== ABA 5 (ADMIN): CURADORIA, TERRAS INDÍGENAS & POVOS ==================== */
+/* ==================== ABA 5 (ADMIN / LIDERANÇA / MODERADOR): CURADORIA, TERRAS INDÍGENAS & POVOS ==================== */
 function renderCuradoriaTab(host) {
-  if (!data.isAdmin) { host.append(el('p', 'Acesso restrito à curadoria administrativa.', 'pf-empty')); return; }
+  if (!data.isAdmin) { host.append(el('p', 'Acesso restrito à curadoria autorizada.', 'pf-empty')); return; }
+  const gr = data.guardiaoRole || { role: 'admin_geral', isGeneralAdmin: true, permissoes: {} };
+  const isGeneral = !!gr.isGeneralAdmin;
+  const canTerras = isGeneral || gr.role === 'lideranca';
+  const perms = gr.permissoes || {};
 
   const subBar = el('div', undefined, 'gf-subtabs');
-  [
-    ['denuncias', `🛡️ Denúncias (${(data.allDenuncias || []).length})`],
-    ['terras', `🗺️ Terras Indígenas (${(data.terras || []).length})`],
-    ['povos', `👥 Povos (${(data.povos || []).length})`]
-  ].forEach(([id, lbl]) => {
+  const subItems = [
+    ['denuncias', `🛡️ Denúncias (${(data.allDenuncias || []).length})`]
+  ];
+  if (canTerras) {
+    const myTerras = isGeneral ? (data.terras || []) : (data.terras || []).filter(t => t.povo_id === gr.povoId);
+    subItems.push(['terras', `🗺️ Demarcação Territorial (${myTerras.length})`]);
+  }
+  if (isGeneral) {
+    subItems.push(['povos', `👥 Povos (${(data.povos || []).length})`]);
+  }
+  if (!subItems.some(x => x[0] === adminSub)) adminSub = 'denuncias';
+  subItems.forEach(([id, lbl]) => {
     subBar.append(btn(lbl, () => { adminSub = id; terraEditing = null; povoEditing = null; render(); }, 'gf-subtab' + (adminSub === id ? ' is-on' : '')));
   });
+  const admLink = el('a', '⚙ Painel de Lideranças & Auditoria ↗', 'preview-secondary cx-mini-btn');
+  admLink.href = '/admin/#guardiao';
+  subBar.append(admLink);
   host.append(subBar);
 
   if (adminSub === 'denuncias') {
     const filterRow = el('div', undefined, 'gf-filter-bar');
-    [['pendente', 'Pendentes'], ['aprovado', 'Aprovadas'], ['verificado', 'Verificadas'], ['rejeitado', 'Rejeitadas'], ['todos', 'Todas']].forEach(([st, lbl]) => {
+    [['pendente', 'Pendentes'], ['em_analise', 'Em análise'], ['info_solicitada', 'Info solicitada'], ['encaminhado', 'Encaminhadas'], ['aprovado', 'Aprovadas'], ['verificado', 'Verificadas'], ['rejeitado', 'Rejeitadas'], ['todos', 'Todas']].forEach(([st, lbl]) => {
       const cnt = st === 'todos' ? (data.allDenuncias || []).length : (data.allDenuncias || []).filter(x => x.status === st).length;
       filterRow.append(btn(`${lbl} (${cnt})`, () => { adminDenTab = st; render(); }, 'gf-chip' + (adminDenTab === st ? ' is-on' : '')));
     });
     host.append(filterRow);
 
     const items = (data.allDenuncias || []).filter(d => adminDenTab === 'todos' || d.status === adminDenTab);
-    if (!items.length) { host.append(el('p', 'Nenhuma denúncia nesta categoria.', 'pf-empty')); return; }
+    if (!items.length) { host.append(el('p', 'Nenhuma denúncia nesta categoria para o seu território.', 'pf-empty')); return; }
 
     const list = el('div', undefined, 'gf-admin-list');
     items.forEach(d => {
@@ -1207,23 +1221,42 @@ function renderCuradoriaTab(host) {
       const top = el('div', undefined, 'pf-card-head');
       top.append(el('strong', `${d.tipoEmoji} ${d.tipoLabel} · ${d.status.toUpperCase()}`));
       const acts = el('div', undefined, 'gf-inline-tools');
-      const setSt = async st => {
-        try { const r = await apiPost({ action: 'guardiao_admin_denuncia_status', id: d.id, status: st }); if (r?.guardiao) data = r.guardiao; toast(`Denúncia marcada como ${st}.`); render(); } catch (err) { toast(err.message, true); }
+      const setSt = async (st, needReason = false, promptLabel = '') => {
+        let reason = '';
+        if (needReason) {
+          reason = window.prompt(promptLabel || 'Informe a justificativa:') || '';
+          if (!reason.trim()) { toast('Justificativa obrigatória.', true); return; }
+        }
+        try { const r = await apiPost({ action: 'guardiao_admin_denuncia_status', id: d.id, status: st, reason: reason.trim() }); if (r?.guardiao) data = r.guardiao; toast(`Denúncia marcada como ${st}.`); render(); } catch (err) { toast(err.message, true); }
       };
-      if (d.status !== 'aprovado') acts.append(btn('✓ Aprovar', () => setSt('aprovado'), 'opy-primary cx-mini-btn'));
+      if (d.status !== 'aprovado') acts.append(btn('✓ Aceitar', () => setSt('aprovado'), 'opy-primary cx-mini-btn'));
       if (d.status !== 'verificado') acts.append(btn('★ Verificar', () => setSt('verificado'), 'preview-secondary cx-mini-btn'));
-      if (d.status !== 'rejeitado') acts.append(btn('Rejeitar', () => setSt('rejeitado'), 'preview-secondary cx-mini-btn'));
-      acts.append(btn('Excluir', async () => {
-        if (!confirm('Excluir esta denúncia permanentemente?')) return;
-        try { const r = await apiPost({ action: 'guardiao_admin_denuncia_delete', id: d.id }); if (r?.guardiao) data = r.guardiao; toast('Denúncia excluída.'); render(); } catch (err) { toast(err.message, true); }
-      }, 'mk-btn-danger cx-mini-btn'));
+      if (d.status !== 'em_analise' && (isGeneral || gr.role === 'lideranca' || perms.analisarDenuncia !== false)) {
+        acts.append(btn('Em análise', () => setSt('em_analise'), 'preview-secondary cx-mini-btn'));
+      }
+      if (isGeneral || gr.role === 'lideranca' || perms.solicitarInfo !== false) {
+        acts.append(btn('Solicitar info', () => setSt('info_solicitada', true, 'Quais informações complementares deseja solicitar?'), 'preview-secondary cx-mini-btn'));
+      }
+      if (isGeneral || gr.role === 'lideranca' || perms.encaminharDenuncia !== false) {
+        acts.append(btn('Encaminhar', () => setSt('encaminhado', false), 'preview-secondary cx-mini-btn'));
+      }
+      if (d.status !== 'rejeitado' && (isGeneral || gr.role === 'lideranca' || perms.rejeitarDenuncia === true)) {
+        acts.append(btn('Rejeitar', () => setSt('rejeitado', true, 'Informe a justificativa obrigatória da rejeição:'), 'preview-secondary cx-mini-btn'));
+      }
+      if (isGeneral) {
+        acts.append(btn('Excluir', async () => {
+          if (!confirm('Excluir esta denúncia permanentemente?')) return;
+          try { const r = await apiPost({ action: 'guardiao_admin_denuncia_delete', id: d.id }); if (r?.guardiao) data = r.guardiao; toast('Denúncia excluída.'); render(); } catch (err) { toast(err.message, true); }
+        }, 'mk-btn-danger cx-mini-btn'));
+      }
       top.append(acts);
       card.append(
         top,
-        el('small', `${fmtDateBR(d.data_ocorrencia)}${d.comunidade ? ` · ${d.comunidade}` : ''}${d.anonimo ? ' · Anônimo' : ` · ${d.autor_nome}`} · ${d.latitude.toFixed(2)}°, ${d.longitude.toFixed(2)}°`, 'gf-meta'),
+        el('small', `${fmtDateBR(d.data_ocorrencia)}${d.terraNome ? ` · ${d.terraNome}` : ''}${d.povoNome ? ` (${d.povoNome})` : ''}${d.comunidade ? ` · ${d.comunidade}` : ''}${d.anonimo ? ' · Anônimo' : ` · ${d.autor_nome}`} · ${d.latitude.toFixed(2)}°, ${d.longitude.toFixed(2)}°`, 'gf-meta'),
         el('p', d.descricao, 'gf-den-desc')
       );
       if (d.cosmovisao) card.append(el('blockquote', `Cosmovisão: ${d.cosmovisao}`, 'gf-cosmo'));
+      if (d.moderacaoNota) card.append(el('small', `Curadoria: ${d.moderacaoNota}`, 'gf-meta'));
       if (d.imagens?.length) {
         const imgs = el('div', undefined, 'gf-thumbs');
         d.imagens.forEach(u => { const a = el('a'); a.href = u; a.target = '_blank'; const im = el('img'); im.src = u; im.alt = ''; a.append(im); imgs.append(a); });
@@ -1234,7 +1267,9 @@ function renderCuradoriaTab(host) {
     host.append(list);
   }
 
-  if (adminSub === 'terras') {
+  if (adminSub === 'terras' && canTerras) {
+    host.append(el('p', 'Aviso: a demarcação comunitária é registrada como informação territorial declarada pela comunidade e não substitui nem representa reconhecimento oficial de demarcação pelo Estado.', 'gf-meta'));
+    const myTerras = isGeneral ? (data.terras || []) : (data.terras || []).filter(t => t.povo_id === gr.povoId);
     if (terraEditing) {
       const init = terraEditing === 'new' ? null : terraEditing;
       let pts = Array.isArray(init?.coordenadas) ? init.coordenadas.map(c => [...c]) : [];
@@ -1266,27 +1301,29 @@ function renderCuradoriaTab(host) {
         btn('↩ Desfazer ponto', () => polyMap?.undoPolygonPoint(), 'preview-secondary cx-mini-btn'),
         btn('Limpar', () => polyMap?.clearPolygon(), 'preview-secondary cx-mini-btn')
       );
-      mapSide.append(el('h3', init ? `Desenhar limites · ${init.nome}` : 'Nova Terra Indígena — clique no mapa para traçar o polígono'), mapActs, mapBox);
+      mapSide.append(el('h3', init ? `Desenhar limites · ${init.nome}` : 'Nova Demarcação Territorial — clique no mapa para traçar o polígono'), mapActs, mapBox);
 
       const iNome = Object.assign(el('input'), { required: true, maxLength: 140, value: init?.nome || '', placeholder: 'Ex.: TI Yanomami' });
-      const sPovo = el('select'); sPovo.append(new Option('— Selecionar povo cadastrado —', ''));
-      (data.povos || []).forEach(p => sPovo.append(new Option(`${p.nome} (${p.regiao})`, p.id)));
-      sPovo.value = init?.povo_id || '';
-      const iPovo = Object.assign(el('input'), { required: true, maxLength: 120, value: init?.povo || '', placeholder: 'Ex.: Yanomami' });
+      const sPovo = el('select');
+      if (isGeneral) sPovo.append(new Option('— Selecionar povo cadastrado —', ''));
+      (data.povos || []).filter(p => isGeneral || p.id === gr.povoId).forEach(p => sPovo.append(new Option(`${p.nome} (${p.regiao})`, p.id)));
+      sPovo.value = init?.povo_id || (isGeneral ? '' : gr.povoId);
+      if (!isGeneral) sPovo.disabled = true;
+      const iPovo = Object.assign(el('input'), { required: true, maxLength: 120, value: init?.povo || (isGeneral ? '' : gr.povoNome), placeholder: 'Ex.: Yanomami', readOnly: !isGeneral });
       sPovo.onchange = () => { const f = (data.povos || []).find(p => p.id === sPovo.value); if (f) iPovo.value = f.nome; };
 
       const sStat = el('select');
-      [['demarcada', 'Demarcada (verde)'], ['homologada', 'Homologada (amarela)'], ['nao_demarcada', 'Não demarcada (vermelha)']].forEach(([v, l]) => sStat.append(new Option(l, v)));
+      [['demarcada', 'Demarcada (verde)'], ['homologada', 'Homologada (amarela)'], ['nao_demarcada', 'Não demarcada / Declarada pela comunidade (vermelha)']].forEach(([v, l]) => sStat.append(new Option(l, v)));
       sStat.value = curStatus;
       sStat.onchange = () => { curStatus = sStat.value; polyMap?.setPolygon(pts, stColor(curStatus), curStatus === 'nao_demarcada'); };
 
       const tObs = Object.assign(el('textarea'), { rows: 3, maxLength: 1500, value: init?.observacoes || '', placeholder: 'Histórico, situação jurídica, ameaças…' });
       const acts = el('div', undefined, 'gf-inline-tools');
-      const sub = el('button', 'Salvar terra indígena', 'opy-primary'); sub.type = 'submit';
+      const sub = el('button', 'Salvar território', 'opy-primary'); sub.type = 'submit';
       acts.append(sub, btn('Cancelar', () => { terraEditing = null; render(); }, 'preview-secondary'));
 
       const fld = (lbl, node) => { const l = el('label', lbl, 'gf-field'); l.append(node); return l; };
-      formSide.append(fld('Nome da terra *', iNome), fld('Povo cadastrado', sPovo), fld('Nome do povo *', iPovo), fld('Status da demarcação', sStat), fld('Observações', tObs), acts);
+      formSide.append(fld('Nome do território *', iNome), fld('Povo cadastrado', sPovo), fld('Nome do povo *', iPovo), fld('Status da demarcação', sStat), fld('Observações', tObs), acts);
       formSide.onsubmit = async e => {
         e.preventDefault();
         if (pts.length < 3) { toast('Marque pelo menos 3 pontos no mapa para formar o polígono.', true); return; }
@@ -1304,7 +1341,7 @@ function renderCuradoriaTab(host) {
           });
           if (r?.guardiao) data = r.guardiao;
           terraEditing = null;
-          toast('Terra indígena salva no mapa!');
+          toast('Território salvo no mapa!');
           render();
         } catch (err) { toast(err.message, true); sub.disabled = false; }
       };
@@ -1313,22 +1350,25 @@ function renderCuradoriaTab(host) {
       host.append(wrap);
     } else {
       const top = el('div', undefined, 'gf-layer-bar');
-      top.append(btn('+ Nova terra indígena', () => { terraEditing = 'new'; render(); }, 'opy-primary'));
+      top.append(btn('+ Novo território', () => { terraEditing = 'new'; render(); }, 'opy-primary'));
       host.append(top);
     }
 
     const list = el('div', undefined, 'gf-admin-list');
-    (data.terras || []).forEach(t => {
+    myTerras.forEach(t => {
       const card = el('article', undefined, 'pf-card gf-mini-item');
       const st = data.demarcacaoStatuses?.[t.status_demarcacao] || { label: t.status_demarcacao, color: '#16a34a' };
       const info = el('div');
-      info.append(el('strong', `${t.nome} · ${st.label}`), el('small', `Povo ${t.povo} · ${(t.coordenadas || []).length} vértices`, 'gf-meta'));
+      info.append(
+        el('strong', `${t.nome} · ${st.label}${t.declaracao_comunitaria ? ' · Declaração comunitária' : ''}`),
+        el('small', `Povo ${t.povo} · ${(t.coordenadas || []).length} vértices`, 'gf-meta')
+      );
       const acts = el('div', undefined, 'gf-inline-tools');
       acts.append(
         btn('Editar no mapa', () => { terraEditing = t; render(); }, 'preview-secondary cx-mini-btn'),
         btn('Excluir', async () => {
           if (!confirm(`Remover "${t.nome}" do mapa?`)) return;
-          try { const r = await apiPost({ action: 'guardiao_admin_terra_delete', id: t.id }); if (r?.guardiao) data = r.guardiao; toast('Terra removida.'); render(); } catch (err) { toast(err.message, true); }
+          try { const r = await apiPost({ action: 'guardiao_admin_terra_delete', id: t.id }); if (r?.guardiao) data = r.guardiao; toast('Território removido.'); render(); } catch (err) { toast(err.message, true); }
         }, 'mk-btn-danger cx-mini-btn')
       );
       card.append(info, acts);
@@ -1337,7 +1377,7 @@ function renderCuradoriaTab(host) {
     host.append(list);
   }
 
-  if (adminSub === 'povos') {
+  if (adminSub === 'povos' && isGeneral) {
     if (povoEditing) {
       const init = povoEditing === 'new' ? null : povoEditing;
       const form = el('form', undefined, 'pf-card gf-form-col');

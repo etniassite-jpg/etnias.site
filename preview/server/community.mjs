@@ -98,6 +98,9 @@ import {
   guardiaoAction,
   guardiaoPrepareUpload,
   guardiaoView,
+  guardiaoAdminActions,
+  guardiaoAdminAction,
+  guardiaoAdminView,
   guardiaoMedia,
   guardiaoMaracaItems,
   guardiaoMapTile
@@ -960,7 +963,7 @@ export default async function handler(req, res) {
         res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
         return res.end(file.buffer);
       }
-      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal', 'guardiao', 'fotografos', 'my_payments', 'my_deliveries', 'seller_deliveries', 'payment', 'payment_methods'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
+      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal', 'guardiao', 'guardiao_admin', 'fotografos', 'my_payments', 'my_deliveries', 'seller_deliveries', 'payment', 'payment_methods'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
         const view = path.searchParams.get('view');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         if (view === 'username_check') { if (!usernameCheckAllowed(me.id)) fail(429, 'Muitas verificações. Aguarde um minuto.'); const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ ...usernameCheck(state, acc, path.searchParams.get('u')), ...usernameInfo(acc, state) })); }
@@ -977,6 +980,11 @@ export default async function handler(req, res) {
         if (view === 'coleta') return res.end(JSON.stringify(coletaDetailView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'coleta_portal') return res.end(JSON.stringify(coletaPortalView(state, me)));
         if (view === 'guardiao') return res.end(JSON.stringify(guardiaoView(state, account)));
+        if (view === 'guardiao_admin') {
+          const ga = guardiaoAdminView(state, account);
+          if (!ga) { res.statusCode = 403; return res.end(JSON.stringify({ error: 'Acesso restrito à equipe do Guardião da Floresta.' })); }
+          return res.end(JSON.stringify({ guardiaoAdmin: ga, role: ga.roleInfo?.role || 'guardiao', viewer: account ? { name: account.name } : null }));
+        }
         if (view === 'fotografos') return res.end(JSON.stringify(fotogravosView(state, account, { baseDir: localDataDir() })));
         if (view === 'pages') return res.end(JSON.stringify(pagesList(state, me, path.searchParams)));
         if (view === 'page') return res.end(JSON.stringify(pageView(state, me, String(path.searchParams.get('id') || ''))));
@@ -1586,7 +1594,7 @@ export default async function handler(req, res) {
     const rotateActions = ['contact_update'];
     const rotatedSession = rotateActions.includes(body.action) ? await createSession(signedIn.id, secret) : null;
     if (rotatedSession) stampSession(rotatedSession.session, req.headers['user-agent']);
-    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, gcallResult = null, chatResult = null, etniaRt = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, guardiaoResult = null, fotogravosResult = null, blogResult = null, communityResult = null, conexaoResult = null, paymentResult = null, planResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
+    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, gcallResult = null, chatResult = null, etniaRt = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, guardiaoResult = null, guardiaoAdminResult = null, fotogravosResult = null, blogResult = null, communityResult = null, conexaoResult = null, paymentResult = null, planResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
     const idOf = key => /^id:/.test(key || '') ? key.slice(3) : null;
     const { data } = await transact(state => {
       removedIds = [];
@@ -1601,6 +1609,7 @@ export default async function handler(req, res) {
       if (callActions.includes(body.action)) { callResult = callAction(state, me, body); return; }
       if (groupCallActions.includes(body.action)) { gcallResult = groupCallAction(state, me, body); if (gcallResult.notify?.length) pushNotice = { to: gcallResult.notify, payload: gcallResult.push }; return; }
       if (liveActions.includes(body.action)) { liveResult = liveAction(state, me, body); if (liveResult.notify?.length) pushNotice = { to: liveResult.notify, payload: liveResult.push }; return; }
+      if (guardiaoAdminActions.includes(body.action)) { guardiaoAdminResult = guardiaoAdminAction(state, currentAccount, body); if (guardiaoAdminResult?.removedIds) removedIds.push(...guardiaoAdminResult.removedIds); return; }
       if (adminActions.includes(body.action)) { adminResult = adminAction(state, currentAccount, body, process.env, Date.now(), upload); if (adminResult.removedIds) removedIds.push(...adminResult.removedIds); return; }
       if (i18nActions.includes(body.action)) { i18nAction(state, currentAccount, body); return; }
       if (pushActions.includes(body.action)) { pushAction(state, me, body); return; }
@@ -2171,7 +2180,18 @@ export default async function handler(req, res) {
     if (accountActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ...(accountResult?.totp ? { totp: accountResult.totp } : {}), account: accountView(data, data.accounts.find(a => a.id === activeMe.id), activeSessionId) }));
     if (i18nActions.includes(body.action) && body.action !== 'set_locale') return res.end(JSON.stringify(i18nView(data, data.accounts.find(a => a.id === activeMe.id))));
     if (paymentResult && paymentUserActions.includes(body.action)) return res.end(JSON.stringify({ ok: true, ...paymentResult, myPayments: userFinancialHistory({ baseDir: localDataDir(), userId: activeMe.id }) }));
-    // A senha provisória só existe nesta resposta: não fica no estado nem no registro.
+    if (guardiaoAdminActions.includes(body.action)) {
+      const reqParams = new URL(req.url, 'http://local').searchParams;
+      const acc = data.accounts.find(a => a.id === activeMe.id);
+      if (reqParams.get('view') === 'admin') {
+        return res.end(JSON.stringify(adminView(data, acc, reqParams)));
+      }
+      if (reqParams.get('view') === 'guardiao_admin') {
+        const ga = guardiaoAdminView(data, acc);
+        return res.end(JSON.stringify({ ok: true, guardiaoAdmin: ga, role: ga?.roleInfo?.role || 'guardiao', viewer: acc ? { name: acc.name } : null }));
+      }
+      return res.end(JSON.stringify({ ok: true, ...guardiaoAdminResult }));
+    }
     if (adminActions.includes(body.action)) {
       const reqParams = new URL(req.url, 'http://local').searchParams;
       if (reqParams.get('view') === 'guardiao' && adminResult?.guardiao) {

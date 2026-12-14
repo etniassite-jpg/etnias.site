@@ -24,7 +24,7 @@ const tabMeta = {
   coleta: { icon: '🤝', label: 'OPY Coleta' },
   mercado: { icon: '🛍️', label: 'Mercado' },
   momentos: { icon: '🎬', label: 'MOMENTOS' },
-  guardiao: { icon: '🛡️', label: 'Guardião da Floresta' },
+  guardiao: { icon: '🛡️', label: 'Gestão do Guardião da Floresta' },
   fotografos: { icon: '📸', label: 'Fotógrafos Indígenas' },
   decisoes: { icon: '⚖️', label: 'Decisões' },
   alertas: { icon: '🚨', label: 'Alertas' },
@@ -45,7 +45,7 @@ const navGroups = [
   { id: 'sistema', title: 'Identidade & Sistema', items: ['midia', 'sons', 'branding', 'traducoes', 'desenvolvimento'] }
 ];
 // Painel de traduções (GET /api/community?view=i18n). Quem só traduz entra direto nele.
-let idata = null, ilang = '', ifilter = 'faltando', iquery = '', ipage = 0, translatorOnly = false, fotografosOnly = false;
+let idata = null, ilang = '', ifilter = 'faltando', iquery = '', ipage = 0, translatorOnly = false, fotografosOnly = false, guardiaoOnly = false;
 // Rascunhos de tradução por frase: sobrevivem ao redesenho da lista ao enviar uma sugestão ou buscar.
 const idrafts = new Map();
 async function api18(body) {
@@ -57,7 +57,7 @@ async function api18(body) {
 async function act18(body, done) { if (busy) return; busy = true; try { idata = await api18(body); render(); toast(done); } catch (e) { toast(e.message, true); } finally { busy = false; } }
 
 async function api(body) {
-  const url = '/api/community?' + new URLSearchParams({ view: 'admin', ...(query ? { q: query } : {}) });
+  const url = '/api/community?' + new URLSearchParams({ view: guardiaoOnly ? 'guardiao_admin' : 'admin', ...(!guardiaoOnly && query ? { q: query } : {}) });
   const r = await fetch(url, { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { location.href = '/entrar/?next=/admin/'; throw Error('Entre novamente.'); }
@@ -67,10 +67,20 @@ async function api(body) {
 function toast(msg, bad) { const t = el('p', msg, 'adm-toast' + (bad ? ' is-bad' : '')); t.setAttribute('role', bad ? 'alert' : 'status'); document.body.append(t); setTimeout(() => t.remove(), 4200); }
 async function act(body, done) { if (busy) return; busy = true; try { data = await api(body); render(); toast(done); } catch (e) { toast(e.message, true); } finally { busy = false; } }
 async function load() {
-  try { data = await api(); translatorOnly = false; fotografosOnly = false; if (tab === 'traducoes') idata = await api18(); render(); }
+  try { guardiaoOnly = false; data = await api(); translatorOnly = false; fotografosOnly = false; if (tab === 'traducoes') idata = await api18(); render(); }
   catch (e) {
-    // Quem tem acesso exclusivo ao Fotógrafos ou Traduções entra direto no seu módulo, sem acesso ao resto do painel.
+    // Quem tem acesso exclusivo ao Guardião, Fotógrafos ou Traduções entra direto no seu módulo, sem acesso ao resto do painel.
     if (e.status !== 403) { if (data) toast(e.message, true); else root.replaceChildren(el('div', e.message, 'adm-denied')); return; }
+    try {
+      const gr = await fetch('/api/community?view=guardiao_admin', { credentials: 'same-origin', cache: 'no-store' });
+      const gd = await gr.json().catch(() => ({}));
+      if (gr.ok && gd.guardiaoAdmin) {
+        guardiaoOnly = true; fotografosOnly = false; translatorOnly = false; tab = 'guardiao';
+        data = { viewer: gd.viewer || { name: '' }, role: gd.role || 'guardiao', level: gd.role || 'guardiao', guardiaoAdmin: gd.guardiaoAdmin, openAlerts: 0 };
+        render();
+        return;
+      }
+    } catch {}
     try {
       const fr = await fetch('/api/community?view=fotografos', { credentials: 'same-origin', cache: 'no-store' });
       const fg = await fr.json().catch(() => ({}));
@@ -1152,6 +1162,7 @@ function render() {
   const visibleIds = new Set(
     (translatorOnly ? tabs.filter(x => x[0] === 'traducoes')
       : fotografosOnly ? tabs.filter(x => x[0] === 'fotografos')
+      : guardiaoOnly ? tabs.filter(x => x[0] === 'guardiao')
       : marketOnly ? tabs.filter(x => x[0] === 'mercado')
       : tabs.filter(x => (x[0] !== 'desenvolvimento' || data.development) && (x[0] !== 'branding' || data.branding) && (x[0] !== 'mercado' || data.marketAdmin) && (x[0] !== 'momentos' || data.momentosAdmin) && (x[0] !== 'eventos' || data.eventsAdmin) && (x[0] !== 'empregos' || data.jobsAdmin) && (x[0] !== 'coleta' || data.coletaAdmin) && (x[0] !== 'organizacao' || data.organization) && (x[0] !== 'sons' || data.soundsAdmin) && (x[0] !== 'pagamentos' || data.paymentsAdmin) && (x[0] !== 'entregas' || data.shippingAdmin) && (x[0] !== 'guardiao' || data.guardiaoAdmin))
     ).map(x => x[0])
@@ -1165,7 +1176,7 @@ function render() {
   sidebar.setAttribute('aria-label', 'Navegação administrativa');
   const sBrand = el('div', undefined, 'adm-side-brand');
   const sBrandTxt = el('div');
-  sBrandTxt.append(el('strong', translatorOnly ? 'Traduções' : fotografosOnly ? 'Fotógrafos Admin' : marketOnly ? 'Mercado Admin' : 'Maloca dos Caciques'), el('small', 'Etnias.site · Gestão'));
+  sBrandTxt.append(el('strong', translatorOnly ? 'Traduções' : fotografosOnly ? 'Fotógrafos Admin' : guardiaoOnly ? 'Guardião da Floresta' : marketOnly ? 'Mercado Admin' : 'Maloca dos Caciques'), el('small', 'Etnias.site · Gestão'));
   const sClose = btn('✕', () => { drawerOpen = false; render(); }, 'adm-side-close');
   sClose.setAttribute('aria-label', 'Fechar menu');
   sBrand.append(sBrandTxt, sClose);
@@ -1202,11 +1213,11 @@ function render() {
   burger.setAttribute('aria-label', 'Abrir menu administrativo');
   const activeMeta = tabMeta[tab] || { icon: '', label: 'Painel' };
   const t = el('div', undefined, 'adm-top-title');
-  t.append(el('h1', translatorOnly ? 'Traduções' : marketOnly ? 'Gestão Comercial · Mercado' : activeMeta.label), el('p', translatorOnly ? 'Ajude a levar o Etnias para a sua língua.' : `${data.viewer.name} · ${levelNames[data.level] || levelNames[data.role] || 'Equipe'} · ${fmtDate(Date.now())}`, 'adm-muted'));
+  t.append(el('h1', translatorOnly ? 'Traduções' : guardiaoOnly ? 'Gestão do Guardião da Floresta' : marketOnly ? 'Gestão Comercial · Mercado' : activeMeta.label), el('p', translatorOnly ? 'Ajude a levar o Etnias para a sua língua.' : `${data.viewer?.name || ''} · ${guardiaoOnly ? (data.role === 'lideranca' ? 'Liderança territorial' : 'Moderador territorial') : (levelNames[data.level] || levelNames[data.role] || 'Equipe')} · ${fmtDate(Date.now())}`, 'adm-muted'));
   topLeft.append(burger, t);
 
   const topRight = el('div', undefined, 'adm-top-right');
-  if (!translatorOnly && !marketOnly) {
+  if (!translatorOnly && !marketOnly && !guardiaoOnly) {
     const sf = el('form', undefined, 'adm-top-search');
     const si = el('input'); si.type = 'search'; si.placeholder = 'Buscar pessoa…'; si.value = query; si.setAttribute('aria-label', 'Buscar pessoa na rede');
     const sb = el('button', '🔍', 'adm-btn'); sb.type = 'submit'; sb.setAttribute('aria-label', 'Buscar');

@@ -7,14 +7,26 @@ import { activeTeamEntry, isEnvAdmin } from './rbac.mjs';
 
 export const DENUNCIA_TIPOS = {
   invasao: { label: 'Invasão de território', emoji: '⚔', color: '#c43e22' },
+  garimpo: { label: 'Garimpo ilegal', emoji: '⛏', color: '#b45309' },
+  violencia: { label: 'Violência e ameaças', emoji: '🚨', color: '#991b1b' },
+  desmatamento: { label: 'Desmatamento', emoji: '🪓', color: '#6d4c41' },
+  contaminacao: { label: 'Contaminação (mercúrio/agrotóxicos)', emoji: '☣', color: '#0369a1' },
+  demarcacao: { label: 'Demarcação / Conflito fundiário', emoji: '🗺', color: '#7c3aed' },
   queimada: { label: 'Queimada', emoji: '🔥', color: '#ef6c00' },
   poluicao_rio: { label: 'Poluição de rio', emoji: '💧', color: '#1e88e5' },
   fauna_flora: { label: 'Fauna / Flora', emoji: '🌿', color: '#2e7d32' },
-  desmatamento: { label: 'Desmatamento', emoji: '🪓', color: '#6d4c41' },
   conflito_armado: { label: 'Conflito armado', emoji: '⚠', color: '#1f1f1f' }
 };
 
-export const DENUNCIA_STATUSES = ['pendente', 'aprovado', 'verificado', 'rejeitado'];
+export const DENUNCIA_STATUSES = [
+  'pendente',
+  'em_analise',
+  'info_solicitada',
+  'encaminhado',
+  'aprovado',
+  'verificado',
+  'rejeitado'
+];
 
 export const PONTO_CATEGORIAS = {
   nascente: { label: 'Nascente / Água', emoji: '💧' },
@@ -55,11 +67,14 @@ export const guardiaoUploadActions = [
 
 export const guardiaoAdminActions = [
   'guardiao_admin_denuncia_status',
+  'guardiao_admin_denuncia_rotear',
   'guardiao_admin_denuncia_delete',
   'guardiao_admin_terra_save',
   'guardiao_admin_terra_delete',
   'guardiao_admin_povo_save',
-  'guardiao_admin_povo_delete'
+  'guardiao_admin_povo_delete',
+  'guardiao_admin_gestor_save',
+  'guardiao_admin_gestor_status'
 ];
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
@@ -104,11 +119,136 @@ function haversineMeters(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-function isGuardiaoAdmin(state, account, env = process.env) {
+export function isGeneralGuardiaoAdmin(state, account, env = process.env) {
   if (!account) return false;
   if (isEnvAdmin(account, env) || account.role === 'admin' || account.role === 'moderator') return true;
   const entry = activeTeamEntry(state, account, env);
   return !!entry && ['superadmin', 'admin', 'moderator'].includes(entry.level);
+}
+
+export function getGuardiaoGestor(state, account) {
+  if (!account?.id) return null;
+  const g = state.guardiao;
+  if (!g || !Array.isArray(g.gestores)) return null;
+  return g.gestores.find(m => m.userId === account.id) || null;
+}
+
+export function getGuardiaoRole(state, account, env = process.env) {
+  if (!account) return { role: null, isGeneralAdmin: false, isActive: false, gestor: null };
+  if (isGeneralGuardiaoAdmin(state, account, env)) {
+    return { role: 'admin_geral', isGeneralAdmin: true, isActive: true, gestor: getGuardiaoGestor(state, account) };
+  }
+  const gestor = getGuardiaoGestor(state, account);
+  if (!gestor) return { role: null, isGeneralAdmin: false, isActive: false, gestor: null };
+  const isActive = gestor.status === 'ativo';
+  return {
+    role: gestor.funcao === 'lideranca' ? 'lideranca' : 'moderador',
+    isGeneralAdmin: false,
+    isActive,
+    gestor
+  };
+}
+
+function isGuardiaoAdmin(state, account, env = process.env) {
+  const info = getGuardiaoRole(state, account, env);
+  return info.isGeneralAdmin || (info.isActive && (info.role === 'lideranca' || info.role === 'moderador'));
+}
+
+function canAccessDenuncia(info, d) {
+  if (!info.isActive) return false;
+  if (info.isGeneralAdmin) return true;
+  const g = info.gestor;
+  if (!g || d.povoId !== g.povoId) return false;
+  if (d.roteamentoStatus && d.roteamentoStatus !== 'encaminhada_povo') return false;
+  if (Array.isArray(g.territoriosIds) && g.territoriosIds.length > 0 && !g.territoriosIds.includes(d.terraId)) {
+    return false;
+  }
+  return true;
+}
+
+function canManageTerra(info, terra) {
+  if (!info.isActive) return false;
+  if (info.isGeneralAdmin) return true;
+  if (info.role !== 'lideranca' || !info.gestor) return false;
+  if (!terra) return true; // Criação de nova terra pelo próprio povo
+  if (terra.povo_id !== info.gestor.povoId) return false;
+  if (Array.isArray(info.gestor.territoriosIds) && info.gestor.territoriosIds.length > 0 && !info.gestor.territoriosIds.includes(terra.id)) {
+    return false;
+  }
+  return true;
+}
+
+export function pointInPolygon(point, vs) {
+  if (!Array.isArray(point) || !Array.isArray(vs) || vs.length < 3) return false;
+  const x = Number(point[0]), y = Number(point[1]);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  let inside = false;
+  for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+    const xi = Number(vs[i]?.[0]), yi = Number(vs[i]?.[1]);
+    const xj = Number(vs[j]?.[0]), yj = Number(vs[j]?.[1]);
+    if (!Number.isFinite(xi) || !Number.isFinite(yi) || !Number.isFinite(xj) || !Number.isFinite(yj)) continue;
+    const intersect = ((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function resolveDenunciaRouting(g, lat, lng) {
+  const matched = (g.terras || []).filter(t => pointInPolygon([lat, lng], t.coordenadas));
+  if (matched.length === 0) {
+    return {
+      roteamentoStatus: 'pendente_admin',
+      roteamentoMotivo: 'Coordenadas fora de área territorial cadastrada.',
+      terraId: '',
+      terraNome: '',
+      povoId: '',
+      povoNome: '',
+      conflitoTerritorios: [],
+      notificarIds: []
+    };
+  }
+  if (matched.length > 1) {
+    return {
+      roteamentoStatus: 'sobreposicao',
+      roteamentoMotivo: `Sobreposição territorial detectada (${matched.map(t => t.nome).join(' × ')}). Aguardando encaminhamento administrativo.`,
+      terraId: '',
+      terraNome: '',
+      povoId: '',
+      povoNome: '',
+      conflitoTerritorios: matched.map(t => ({ id: t.id, nome: t.nome, povo: t.povo || '', povo_id: t.povo_id || '' })),
+      notificarIds: []
+    };
+  }
+  const terra = matched[0];
+  const povoId = terra.povo_id || '';
+  const gestoresAtivos = (g.gestores || []).filter(m =>
+    m.status === 'ativo' &&
+    m.povoId === povoId &&
+    (!Array.isArray(m.territoriosIds) || m.territoriosIds.length === 0 || m.territoriosIds.includes(terra.id))
+  );
+  const temLideranca = gestoresAtivos.some(m => m.funcao === 'lideranca');
+  if (!povoId || !temLideranca) {
+    return {
+      roteamentoStatus: 'sem_lideranca',
+      roteamentoMotivo: `Território identificado (${terra.nome}), porém sem liderança ativa cadastrada para encaminhamento automático.`,
+      terraId: terra.id,
+      terraNome: terra.nome,
+      povoId,
+      povoNome: terra.povo || '',
+      conflitoTerritorios: [],
+      notificarIds: []
+    };
+  }
+  return {
+    roteamentoStatus: 'encaminhada_povo',
+    roteamentoMotivo: `Encaminhada automaticamente para ${terra.povo || povoId} (${terra.nome}).`,
+    terraId: terra.id,
+    terraNome: terra.nome,
+    povoId,
+    povoNome: terra.povo || '',
+    conflitoTerritorios: [],
+    notificarIds: gestoresAtivos.map(m => m.userId)
+  };
 }
 
 const DEFAULT_POVOS = [
@@ -205,6 +345,7 @@ export function ensureGuardiaoState(state) {
       pontos: [],
       trilhas: [],
       vegetacao: [],
+      gestores: [],
       audit: []
     };
   } else {
@@ -214,6 +355,7 @@ export function ensureGuardiaoState(state) {
     state.guardiao.pontos ||= [];
     state.guardiao.trilhas ||= [];
     state.guardiao.vegetacao ||= [];
+    state.guardiao.gestores ||= [];
     state.guardiao.audit ||= [];
     if (!state.guardiao.seeded && !state.guardiao.terras.length && !state.guardiao.povos.length) {
       const now = Date.now();
@@ -225,7 +367,7 @@ export function ensureGuardiaoState(state) {
   return state.guardiao;
 }
 
-function appendAudit(state, actor, action, target, reason = '', now = Date.now()) {
+function appendAudit(state, actor, action, target, reason = '', now = Date.now(), meta = {}) {
   const g = ensureGuardiaoState(state);
   const entry = {
     id: randomUUID(),
@@ -234,10 +376,17 @@ function appendAudit(state, actor, action, target, reason = '', now = Date.now()
     byName: actor?.name || 'Sistema',
     action,
     target: String(target || '').slice(0, 140),
-    reason: String(reason || '').slice(0, 300)
+    reason: String(reason || '').slice(0, 300),
+    povoId: meta.povoId || '',
+    povoNome: meta.povoNome || '',
+    terraId: meta.terraId || '',
+    terraNome: meta.terraNome || '',
+    denunciaId: meta.denunciaId || '',
+    estadoAnterior: meta.estadoAnterior ? String(meta.estadoAnterior).slice(0, 240) : '',
+    estadoPosterior: meta.estadoPosterior ? String(meta.estadoPosterior).slice(0, 240) : ''
   };
   g.audit.push(entry);
-  if (g.audit.length > 500) g.audit = g.audit.slice(-500);
+  if (g.audit.length > 1000) g.audit = g.audit.slice(-1000);
   state.adminLog ||= [];
   state.adminLog.push({ ...entry, action: `Guardião: ${action}`, scope: 'guardiao' });
   if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
@@ -285,10 +434,10 @@ export async function guardiaoPrepareUpload(body, { mediaInput, saveMedia }) {
 export function guardiaoMedia(state, account, id) {
   const g = state.guardiao;
   if (!g || !id) return null;
-  const admin = isGuardiaoAdmin(state, account);
+  const roleInfo = getGuardiaoRole(state, account);
   for (const d of g.denuncias || []) {
     if ((d.imageIds || []).includes(id)) {
-      if (d.status === 'aprovado' || d.status === 'verificado' || admin || (account && d.authorId === account.id)) {
+      if (d.status === 'aprovado' || d.status === 'verificado' || canAccessDenuncia(roleInfo, d) || (account && d.authorId === account.id)) {
         return { kind: 'image', name: 'guardiao-denuncia' };
       }
       return null;
@@ -311,6 +460,7 @@ function projectDenuncia(d, includePrivate = false) {
     tipo: d.tipo,
     tipoLabel: DENUNCIA_TIPOS[d.tipo]?.label || d.tipo,
     tipoEmoji: DENUNCIA_TIPOS[d.tipo]?.emoji || '⚠',
+    classificacao: d.classificacao || d.tipo,
     descricao: d.descricao,
     cosmovisao: d.cosmovisao || '',
     comunidade: d.comunidade || '',
@@ -322,6 +472,14 @@ function projectDenuncia(d, includePrivate = false) {
     autor_nome: d.anonimo ? '' : (d.autor_nome || ''),
     status: d.status,
     moderacaoNota: d.moderacaoNota || '',
+    terraId: d.terraId || '',
+    terraNome: d.terraNome || '',
+    povoId: d.povoId || '',
+    povoNome: d.povoNome || '',
+    roteamentoStatus: d.roteamentoStatus || '',
+    roteamentoMotivo: d.roteamentoMotivo || '',
+    conflitoTerritorios: d.conflitoTerritorios || [],
+    historico: Array.isArray(d.historico) ? d.historico : [],
     createdAt: d.createdAt,
     updatedAt: d.updatedAt || d.createdAt,
     ...(includePrivate ? { own: true } : {})
@@ -330,7 +488,8 @@ function projectDenuncia(d, includePrivate = false) {
 
 export function guardiaoView(state, account, env = process.env) {
   const g = ensureGuardiaoState(state);
-  const admin = isGuardiaoAdmin(state, account, env);
+  const roleInfo = getGuardiaoRole(state, account, env);
+  const admin = roleInfo.isGeneralAdmin || (roleInfo.isActive && (roleInfo.role === 'lideranca' || roleInfo.role === 'moderador'));
   const myId = account?.id || '';
 
   const publicDenuncias = g.denuncias
@@ -346,7 +505,11 @@ export function guardiaoView(state, account, env = process.env) {
     : [];
 
   const allDenuncias = admin
-    ? g.denuncias.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map(d => projectDenuncia(d, d.authorId === myId))
+    ? g.denuncias
+      .filter(d => canAccessDenuncia(roleInfo, d))
+      .slice()
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .map(d => projectDenuncia(d, d.authorId === myId))
     : null;
 
   const pontos = g.pontos
@@ -416,6 +579,19 @@ export function guardiaoView(state, account, env = process.env) {
 
   return {
     isAdmin: admin,
+    guardiaoRole: {
+      role: roleInfo.role,
+      isGeneralAdmin: roleInfo.isGeneralAdmin,
+      isActive: roleInfo.isActive,
+      blocked: !!roleInfo.gestor && !roleInfo.isActive,
+      status: roleInfo.gestor?.status || (roleInfo.isGeneralAdmin ? 'ativo' : null),
+      povoId: roleInfo.gestor?.povoId || '',
+      povoNome: roleInfo.gestor?.povoNome || '',
+      territoriosIds: roleInfo.gestor?.territoriosIds || [],
+      permissoes: roleInfo.isGeneralAdmin
+        ? { aceitarDenuncia: true, rejeitarDenuncia: true, solicitarInfo: true, analisarDenuncia: true, encaminharDenuncia: true, demarcacaoPropria: true }
+        : (roleInfo.gestor?.permissoes || null)
+    },
     me: account ? { id: account.id, name: account.name, username: account.username || '' } : null,
     tipos: DENUNCIA_TIPOS,
     categorias: PONTO_CATEGORIAS,
@@ -445,18 +621,57 @@ export function guardiaoView(state, account, env = process.env) {
 }
 
 export function guardiaoAdminView(state, viewer, env = process.env) {
-  if (!isGuardiaoAdmin(state, viewer, env)) return null;
+  const roleInfo = getGuardiaoRole(state, viewer, env);
+  if (!roleInfo.isGeneralAdmin && !(roleInfo.isActive && (roleInfo.role === 'lideranca' || roleInfo.role === 'moderador'))) {
+    return null;
+  }
   const base = guardiaoView(state, viewer, env);
   const g = ensureGuardiaoState(state);
+  const scopedGestores = roleInfo.isGeneralAdmin
+    ? (g.gestores || [])
+    : roleInfo.role === 'lideranca'
+      ? (g.gestores || []).filter(m => m.povoId === roleInfo.gestor?.povoId && (m.funcao === 'moderador' || m.userId === viewer.id))
+      : (g.gestores || []).filter(m => m.userId === viewer.id);
+  const scopedTerras = roleInfo.isGeneralAdmin
+    ? base.terras
+    : base.terras.filter(t => t.povo_id === roleInfo.gestor?.povoId && (!roleInfo.gestor?.territoriosIds?.length || roleInfo.gestor.territoriosIds.includes(t.id)));
+  const scopedPovos = roleInfo.isGeneralAdmin
+    ? base.povos
+    : base.povos.filter(p => p.id === roleInfo.gestor?.povoId);
+  const scopedAudit = (g.audit || []).filter(a => {
+    if (roleInfo.isGeneralAdmin) return true;
+    if (a.povoId && roleInfo.gestor?.povoId && a.povoId !== roleInfo.gestor.povoId) return false;
+    if (a.terraId && roleInfo.gestor?.territoriosIds?.length && !roleInfo.gestor.territoriosIds.includes(a.terraId)) return false;
+    return a.povoId === roleInfo.gestor?.povoId || a.by === `id:${viewer.id}`;
+  });
+  const candidateAccounts = (roleInfo.isGeneralAdmin || roleInfo.role === 'lideranca')
+    ? (state.accounts || []).map(a => ({
+      id: a.id,
+      name: a.name || '',
+      username: a.username || '',
+      povo: a.povo || ''
+    }))
+    : [];
   return {
-    stats: base.stats,
+    roleInfo: base.guardiaoRole,
+    canManageLiderancas: roleInfo.isGeneralAdmin,
+    canManageModeradores: roleInfo.isGeneralAdmin || (roleInfo.role === 'lideranca' && roleInfo.isActive),
+    canManageTerras: roleInfo.isGeneralAdmin || (roleInfo.role === 'lideranca' && roleInfo.isActive),
+    stats: {
+      ...base.stats,
+      denunciasPendentes: (base.allDenuncias || []).filter(d => ['pendente', 'em_analise', 'info_solicitada'].includes(d.status)).length
+    },
     denuncias: base.allDenuncias || [],
-    terras: base.terras,
-    povos: base.povos,
+    terras: scopedTerras,
+    allTerras: base.terras,
+    povos: scopedPovos,
+    allPovos: base.povos,
+    gestores: scopedGestores.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    candidateAccounts,
     pontosCount: base.pontos.length,
     trilhasCount: base.trilhas.length,
     vegetacaoCount: base.vegetacao.length,
-    audit: (g.audit || []).slice(-80).reverse()
+    audit: scopedAudit.slice(-120).reverse()
   };
 }
 
@@ -479,11 +694,13 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       const [lat, lng] = validCoord(body.latitude, body.longitude);
       const anonimo = body.anonimo !== false;
       const autor_nome = anonimo ? '' : clean(body.autor_nome || account.name || '', 120, true, 'seu nome');
-      const status = (admin && body.publishNow === true) ? 'aprovado' : 'pendente';
+      const status = (isGeneralGuardiaoAdmin(state, account, env) && body.publishNow === true) ? 'aprovado' : 'pendente';
+      const routing = resolveDenunciaRouting(g, lat, lng);
 
       const item = {
         id: randomUUID(),
         tipo,
+        classificacao: tipo,
         descricao,
         cosmovisao,
         comunidade,
@@ -496,20 +713,56 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         authorId: account.id,
         status,
         moderacaoNota: '',
+        terraId: routing.terraId,
+        terraNome: routing.terraNome,
+        povoId: routing.povoId,
+        povoNome: routing.povoNome,
+        roteamentoStatus: routing.roteamentoStatus,
+        roteamentoMotivo: routing.roteamentoMotivo,
+        conflitoTerritorios: routing.conflitoTerritorios,
+        historico: [{
+          at: now,
+          byId: account.id,
+          byName: anonimo ? 'Relato anônimo' : (autor_nome || account.name || 'Membro'),
+          acao: 'registro',
+          resumo: routing.roteamentoMotivo
+        }],
         createdAt: now,
         updatedAt: now
       };
       g.denuncias.push(item);
       if (g.denuncias.length > 2000) g.denuncias = g.denuncias.slice(-2000);
-      // Notifica administradores ativos sobre nova denúncia pendente.
+      appendAudit(state, account, 'Denúncia registrada', `${DENUNCIA_TIPOS[tipo].label}${routing.terraNome ? ` · ${routing.terraNome}` : ''}`, routing.roteamentoMotivo, now, {
+        povoId: routing.povoId,
+        povoNome: routing.povoNome,
+        terraId: routing.terraId,
+        terraNome: routing.terraNome,
+        denunciaId: item.id,
+        estadoPosterior: `${status} (${routing.roteamentoStatus})`
+      });
+      // Notifica administradores centrais e, se encaminhada automaticamente, lideranças/moderadores do povo.
       if (status === 'pendente') {
+        const notified = new Set();
+        for (const uid of routing.notificarIds || []) {
+          if (uid && uid !== account.id && !notified.has(uid)) {
+            notified.add(uid);
+            pushGuardiaoNotice(
+              state,
+              uid,
+              'Nova denúncia no território',
+              `${DENUNCIA_TIPOS[tipo].label} em ${routing.terraNome || 'seu território'} aguarda curadoria.`,
+              '/guardiao/',
+              now
+            );
+          }
+        }
         for (const acc of state.accounts || []) {
-          if (acc.id !== account.id && isGuardiaoAdmin(state, acc, env)) {
+          if (acc.id !== account.id && !notified.has(acc.id) && isGeneralGuardiaoAdmin(state, acc, env)) {
             pushGuardiaoNotice(
               state,
               acc.id,
               'Nova denúncia no Guardião da Floresta',
-              `${DENUNCIA_TIPOS[tipo].label}${comunidade ? ` · ${comunidade}` : ''} aguarda curadoria na Maloca.`,
+              `${DENUNCIA_TIPOS[tipo].label}${comunidade ? ` · ${comunidade}` : ''} · ${routing.roteamentoMotivo}`,
               '/admin/#guardiao',
               now
             );
@@ -674,7 +927,13 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
 }
 
 export function guardiaoAdminAction(state, actor, body, env = process.env, now = Date.now()) {
-  if (!isGuardiaoAdmin(state, actor, env)) fail(403, 'Acesso restrito à equipe administrativa.');
+  const roleInfo = getGuardiaoRole(state, actor, env);
+  if (!roleInfo.isGeneralAdmin && !(roleInfo.isActive && (roleInfo.role === 'lideranca' || roleInfo.role === 'moderador'))) {
+    if (roleInfo.gestor && !roleInfo.isActive) {
+      fail(403, `Seu acesso no Guardião da Floresta está ${roleInfo.gestor.status}.`);
+    }
+    fail(403, 'Acesso restrito à equipe autorizada do Guardião da Floresta.');
+  }
   const g = ensureGuardiaoState(state);
 
   switch (body.action) {
@@ -684,11 +943,57 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
       if (!DENUNCIA_STATUSES.includes(status)) fail(400, 'Status de denúncia inválido.');
       const d = g.denuncias.find(x => x.id === id);
       if (!d) fail(404, 'Denúncia não encontrada.');
-      const prev = d.status;
+      if (!canAccessDenuncia(roleInfo, d)) {
+        fail(403, 'Você não possui autorização para atuar em denúncias deste povo ou território.');
+      }
+      if (!roleInfo.isGeneralAdmin && roleInfo.role === 'moderador') {
+        const p = roleInfo.gestor?.permissoes || {};
+        if (status === 'rejeitado' && p.rejeitarDenuncia !== true) {
+          fail(403, 'Sua conta de moderador não possui autorização para rejeitar denúncias.');
+        }
+        if (status === 'info_solicitada' && p.solicitarInfo === false) {
+          fail(403, 'Sua conta de moderador não possui autorização para solicitar informações.');
+        }
+        if (status === 'em_analise' && p.analisarDenuncia === false) {
+          fail(403, 'Sua conta de moderador não possui autorização para colocar denúncias em análise.');
+        }
+        if (status === 'encaminhado' && p.encaminharDenuncia === false) {
+          fail(403, 'Sua conta de moderador não possui autorização para encaminhar denúncias.');
+        }
+      }
+      const nota = clean(body.reason || '', 300, false);
+      if (status === 'rejeitado' && !nota) {
+        fail(400, 'Informe uma justificativa obrigatória para rejeitar a denúncia.');
+      }
+      if (status === 'info_solicitada' && !nota) {
+        fail(400, 'Informe quais informações complementares estão sendo solicitadas.');
+      }
+      const prevStatus = d.status;
+      const prevTipo = d.tipo;
+      if (body.classificacao && DENUNCIA_TIPOS[String(body.classificacao)]) {
+        d.classificacao = String(body.classificacao);
+        d.tipo = d.classificacao;
+      }
       d.status = status;
-      d.moderacaoNota = clean(body.reason || '', 300, false);
+      d.moderacaoNota = nota;
       d.updatedAt = now;
-      appendAudit(state, actor, `Denúncia marcada como ${status}`, `${DENUNCIA_TIPOS[d.tipo]?.label || d.tipo}${d.comunidade ? ` · ${d.comunidade}` : ''}`, `${prev} → ${status}${d.moderacaoNota ? ` · ${d.moderacaoNota}` : ''}`, now);
+      d.historico ||= [];
+      d.historico.push({
+        at: now,
+        byId: actor.id,
+        byName: actor.name || 'Curadoria',
+        acao: `status:${status}`,
+        resumo: `${prevStatus} → ${status}${nota ? ` · ${nota}` : ''}`
+      });
+      appendAudit(state, actor, `Denúncia marcada como ${status}`, `${DENUNCIA_TIPOS[d.tipo]?.label || d.tipo}${d.terraNome ? ` · ${d.terraNome}` : ''}`, `${prevStatus} → ${status}${nota ? ` · ${nota}` : ''}`, now, {
+        povoId: d.povoId || roleInfo.gestor?.povoId || '',
+        povoNome: d.povoNome || roleInfo.gestor?.povoNome || '',
+        terraId: d.terraId || '',
+        terraNome: d.terraNome || '',
+        denunciaId: d.id,
+        estadoAnterior: `${prevStatus}${prevTipo !== d.tipo ? ` (${prevTipo})` : ''}`,
+        estadoPosterior: `${status}${prevTipo !== d.tipo ? ` (${d.tipo})` : ''}`
+      });
       if (!d.anonimo && d.authorId && d.authorId !== actor.id) {
         const msg = status === 'aprovado'
           ? 'Sua denúncia no Guardião da Floresta foi aprovada e já aparece no mapa.'
@@ -696,27 +1001,84 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
             ? 'Sua denúncia no Guardião da Floresta recebeu selo de Verificada.'
             : status === 'rejeitado'
               ? `Sua denúncia não foi publicada no mapa.${d.moderacaoNota ? ` Motivo: ${d.moderacaoNota}` : ''}`
-              : 'Status da denúncia atualizado pela curadoria.';
+              : status === 'info_solicitada'
+                ? `A curadoria solicitou informações complementares: ${d.moderacaoNota}`
+                : status === 'em_analise'
+                  ? 'Sua denúncia está em análise pela curadoria territorial.'
+                  : status === 'encaminhado'
+                    ? `Sua denúncia foi encaminhada para acompanhamento.${d.moderacaoNota ? ` ${d.moderacaoNota}` : ''}`
+                    : 'Status da denúncia atualizado pela curadoria.';
         pushGuardiaoNotice(state, d.authorId, 'Atualização no Guardião da Floresta', msg, '/guardiao/', now);
       }
       return { denuncia: projectDenuncia(d, true), guardiao: guardiaoView(state, actor, env) };
     }
 
+    case 'guardiao_admin_denuncia_rotear': {
+      if (!roleInfo.isGeneralAdmin) fail(403, 'Somente a administração central do Etnias pode encaminhar denúncias em conflito ou sem liderança.');
+      const id = String(body.id || '');
+      const terraId = String(body.terraId || '');
+      const d = g.denuncias.find(x => x.id === id);
+      if (!d) fail(404, 'Denúncia não encontrada.');
+      const terra = g.terras.find(t => t.id === terraId);
+      if (!terra) fail(404, 'Território de destino não encontrado.');
+      const prev = `${d.roteamentoStatus || 'pendente_admin'} (${d.povoNome || 'sem povo'})`;
+      d.terraId = terra.id;
+      d.terraNome = terra.nome;
+      d.povoId = terra.povo_id || '';
+      d.povoNome = terra.povo || '';
+      d.roteamentoStatus = 'encaminhada_povo';
+      d.roteamentoMotivo = `Encaminhada administrativamente para ${terra.povo || terra.nome}.`;
+      d.updatedAt = now;
+      d.historico ||= [];
+      d.historico.push({ at: now, byId: actor.id, byName: actor.name || 'Admin', acao: 'roteamento_manual', resumo: d.roteamentoMotivo });
+      appendAudit(state, actor, 'Denúncia encaminhada ao território', `${terra.nome} · ${terra.povo || ''}`, clean(body.reason || '', 300, false), now, {
+        povoId: d.povoId,
+        povoNome: d.povoNome,
+        terraId: d.terraId,
+        terraNome: d.terraNome,
+        denunciaId: d.id,
+        estadoAnterior: prev,
+        estadoPosterior: `encaminhada_povo (${d.povoNome})`
+      });
+      return { denuncia: projectDenuncia(d, true), guardiao: guardiaoView(state, actor, env) };
+    }
+
     case 'guardiao_admin_denuncia_delete': {
+      if (!roleInfo.isGeneralAdmin) fail(403, 'Somente a administração central do Etnias pode excluir denúncias definitivamente.');
       const id = String(body.id || '');
       const idx = g.denuncias.findIndex(x => x.id === id);
       if (idx < 0) fail(404, 'Denúncia não encontrada.');
       const target = g.denuncias[idx];
       const reason = clean(body.reason || 'Removida pela curadoria', 300, false);
       g.denuncias.splice(idx, 1);
-      appendAudit(state, actor, 'Denúncia excluída', `${DENUNCIA_TIPOS[target.tipo]?.label || target.tipo}${target.comunidade ? ` · ${target.comunidade}` : ''}`, reason, now);
+      appendAudit(state, actor, 'Denúncia excluída', `${DENUNCIA_TIPOS[target.tipo]?.label || target.tipo}${target.comunidade ? ` · ${target.comunidade}` : ''}`, reason, now, {
+        povoId: target.povoId || '',
+        povoNome: target.povoNome || '',
+        terraId: target.terraId || '',
+        terraNome: target.terraNome || '',
+        denunciaId: target.id,
+        estadoAnterior: target.status,
+        estadoPosterior: 'excluida'
+      });
       return { deleted: true, removedIds: target.imageIds || [], guardiao: guardiaoView(state, actor, env) };
     }
 
     case 'guardiao_admin_terra_save': {
+      if (!roleInfo.isGeneralAdmin && roleInfo.role !== 'lideranca') {
+        fail(403, 'Somente a administração central ou lideranças territoriais podem demarcar ou alterar territórios.');
+      }
       const nome = clean(body.nome, 140, true, 'o nome da terra indígena');
-      const povo = clean(body.povo, 120, true, 'o povo indígena');
-      const povo_id = clean(body.povo_id || '', 80, false);
+      let povo_id = clean(body.povo_id || '', 80, false);
+      let povo = clean(body.povo || '', 120, false, 'o povo indígena');
+      if (!roleInfo.isGeneralAdmin) {
+        // Liderança só pode demarcar/editar territórios do seu próprio povo.
+        povo_id = roleInfo.gestor.povoId;
+        const pObj = g.povos.find(px => px.id === povo_id);
+        povo = pObj?.nome || roleInfo.gestor.povoNome || povo;
+      } else if (povo_id && !povo) {
+        povo = g.povos.find(px => px.id === povo_id)?.nome || 'Povo indígena';
+      }
+      if (!povo) fail(400, 'Preencha o povo indígena.');
       const status_demarcacao = DEMARCACAO_STATUSES[body.status_demarcacao] ? body.status_demarcacao : 'nao_demarcada';
       const observacoes = cleanMultiline(body.observacoes || '', 1500, false, 'as observações');
       const rawCoords = Array.isArray(body.coordenadas) ? body.coordenadas : [];
@@ -729,16 +1091,34 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
 
       const id = String(body.id || '').trim();
       let terra = id ? g.terras.find(t => t.id === id) : null;
+      if (id && !terra) fail(404, 'Terra indígena não encontrada.');
+      if (terra && !canManageTerra(roleInfo, terra)) {
+        fail(403, 'Você não tem permissão para alterar a demarcação de outro povo.');
+      }
+      const declaracaoComunitaria = !roleInfo.isGeneralAdmin || body.declaracao_comunitaria !== false;
       if (terra) {
+        const prevSnap = `${terra.nome} · ${terra.povo} · ${terra.status_demarcacao} (${(terra.coordenadas || []).length} vértices)`;
         terra.nome = nome;
         terra.povo = povo;
         terra.povo_id = povo_id;
         terra.status_demarcacao = status_demarcacao;
         terra.demarcada = status_demarcacao !== 'nao_demarcada';
+        terra.declaracao_comunitaria = declaracaoComunitaria;
         terra.observacoes = observacoes;
         terra.coordenadas = coordenadas;
+        terra.responsavelId = actor.id;
+        terra.responsavelNome = actor.name || 'Equipe';
         terra.updatedAt = now;
-        appendAudit(state, actor, 'Terra indígena atualizada', nome, `${povo} · ${DEMARCACAO_STATUSES[status_demarcacao].label}`, now);
+        terra.historico ||= [];
+        terra.historico.push({ at: now, byId: actor.id, byName: actor.name || 'Equipe', acao: 'atualizada', resumo: `${nome} (${coordenadas.length} vértices)` });
+        appendAudit(state, actor, 'Terra indígena atualizada', nome, `${povo} · ${DEMARCACAO_STATUSES[status_demarcacao].label}`, now, {
+          povoId: povo_id,
+          povoNome: povo,
+          terraId: terra.id,
+          terraNome: nome,
+          estadoAnterior: prevSnap,
+          estadoPosterior: `${nome} · ${povo} · ${status_demarcacao} (${coordenadas.length} vértices)`
+        });
       } else {
         terra = {
           id: 'ti-' + randomUUID().slice(0, 10),
@@ -747,27 +1127,56 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
           povo_id,
           status_demarcacao,
           demarcada: status_demarcacao !== 'nao_demarcada',
+          declaracao_comunitaria: declaracaoComunitaria,
           observacoes,
           coordenadas,
+          responsavelId: actor.id,
+          responsavelNome: actor.name || 'Equipe',
+          historico: [{ at: now, byId: actor.id, byName: actor.name || 'Equipe', acao: 'criada', resumo: `Demarcação comunitária registrada (${coordenadas.length} vértices)` }],
           createdAt: now,
           updatedAt: now
         };
         g.terras.unshift(terra);
-        appendAudit(state, actor, 'Terra indígena cadastrada', nome, `${povo} · ${DEMARCACAO_STATUSES[status_demarcacao].label}`, now);
+        // Se liderança criou nova área, vincula automaticamente aos territórios autorizados dela se tiver lista restrita.
+        if (!roleInfo.isGeneralAdmin && roleInfo.gestor && Array.isArray(roleInfo.gestor.territoriosIds) && roleInfo.gestor.territoriosIds.length > 0) {
+          roleInfo.gestor.territoriosIds.push(terra.id);
+        }
+        appendAudit(state, actor, 'Terra indígena cadastrada', nome, `${povo} · ${DEMARCACAO_STATUSES[status_demarcacao].label}`, now, {
+          povoId: povo_id,
+          povoNome: povo,
+          terraId: terra.id,
+          terraNome: nome,
+          estadoAnterior: 'inexistente',
+          estadoPosterior: `${nome} · ${povo} · declaracao_comunitaria=${declaracaoComunitaria}`
+        });
       }
       return { terra, guardiao: guardiaoView(state, actor, env) };
     }
 
     case 'guardiao_admin_terra_delete': {
+      if (!roleInfo.isGeneralAdmin && roleInfo.role !== 'lideranca') {
+        fail(403, 'Sem permissão para remover territórios.');
+      }
       const id = String(body.id || '');
       const idx = g.terras.findIndex(t => t.id === id);
       if (idx < 0) fail(404, 'Terra indígena não encontrada.');
+      if (!canManageTerra(roleInfo, g.terras[idx])) {
+        fail(403, 'Você não tem permissão para remover a demarcação de outro povo.');
+      }
       const [removed] = g.terras.splice(idx, 1);
-      appendAudit(state, actor, 'Terra indígena removida', removed.nome, clean(body.reason || '', 300, false), now);
+      appendAudit(state, actor, 'Terra indígena removida', removed.nome, clean(body.reason || '', 300, false), now, {
+        povoId: removed.povo_id || '',
+        povoNome: removed.povo || '',
+        terraId: removed.id,
+        terraNome: removed.nome,
+        estadoAnterior: removed.nome,
+        estadoPosterior: 'removida'
+      });
       return { deleted: true, guardiao: guardiaoView(state, actor, env) };
     }
 
     case 'guardiao_admin_povo_save': {
+      if (!roleInfo.isGeneralAdmin) fail(403, 'Somente a administração central do Etnias pode cadastrar ou editar povos.');
       const nome = clean(body.nome, 120, true, 'o nome do povo');
       const regiao = clean(body.regiao, 160, true, 'a região');
       const populacao = Math.max(0, Math.min(10000000, Math.round(Number(body.populacao) || 0)));
@@ -775,27 +1184,185 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
       const id = String(body.id || '').trim();
       let povo = id ? g.povos.find(p => p.id === id) : null;
       if (povo) {
+        const prev = `${povo.nome} (${povo.regiao})`;
         povo.nome = nome;
         povo.regiao = regiao;
         povo.populacao = populacao;
         povo.observacoes = observacoes;
         povo.updatedAt = now;
-        appendAudit(state, actor, 'Povo indígena atualizado', nome, regiao, now);
+        appendAudit(state, actor, 'Povo indígena atualizado', nome, regiao, now, {
+          povoId: povo.id,
+          povoNome: nome,
+          estadoAnterior: prev,
+          estadoPosterior: `${nome} (${regiao})`
+        });
       } else {
         povo = { id: 'povo-' + randomUUID().slice(0, 10), nome, regiao, populacao, observacoes, createdAt: now, updatedAt: now };
         g.povos.push(povo);
-        appendAudit(state, actor, 'Povo indígena cadastrado', nome, regiao, now);
+        appendAudit(state, actor, 'Povo indígena cadastrado', nome, regiao, now, {
+          povoId: povo.id,
+          povoNome: nome,
+          estadoAnterior: 'inexistente',
+          estadoPosterior: `${nome} (${regiao})`
+        });
       }
       return { povo, guardiao: guardiaoView(state, actor, env) };
     }
 
     case 'guardiao_admin_povo_delete': {
+      if (!roleInfo.isGeneralAdmin) fail(403, 'Somente a administração central do Etnias pode remover povos.');
       const id = String(body.id || '');
       const idx = g.povos.findIndex(p => p.id === id);
       if (idx < 0) fail(404, 'Povo indígena não encontrado.');
       const [removed] = g.povos.splice(idx, 1);
-      appendAudit(state, actor, 'Povo indígena removido', removed.nome, clean(body.reason || '', 300, false), now);
+      appendAudit(state, actor, 'Povo indígena removido', removed.nome, clean(body.reason || '', 300, false), now, {
+        povoId: removed.id,
+        povoNome: removed.nome,
+        estadoAnterior: removed.nome,
+        estadoPosterior: 'removido'
+      });
       return { deleted: true, guardiao: guardiaoView(state, actor, env) };
+    }
+
+    case 'guardiao_admin_gestor_save': {
+      if (!roleInfo.isGeneralAdmin && roleInfo.role !== 'lideranca') {
+        fail(403, 'Somente a administração central ou lideranças autorizadas podem cadastrar gestores.');
+      }
+      const funcao = body.funcao === 'lideranca' ? 'lideranca' : 'moderador';
+      if (funcao === 'lideranca' && !roleInfo.isGeneralAdmin) {
+        fail(403, 'Somente o administrador geral do Etnias pode cadastrar ou editar lideranças.');
+      }
+      const userQuery = clean(body.userQuery || body.userId || '', 120, true, 'o usuário do Etnias');
+      const normQ = userQuery.replace(/^@/, '').toLowerCase();
+      const targetAccount = (state.accounts || []).find(a =>
+        a.id === userQuery ||
+        (a.username || '').toLowerCase() === normQ ||
+        (a.email || '').toLowerCase() === normQ
+      );
+      if (!targetAccount) fail(400, 'Conta do Etnias não encontrada. Informe um @usuário ou e-mail cadastrado.');
+
+      let povoId = clean(body.povoId || '', 80, false, 'o povo indígena');
+      if (!roleInfo.isGeneralAdmin) {
+        povoId = roleInfo.gestor.povoId;
+      }
+      const povoObj = g.povos.find(p => p.id === povoId);
+      if (!povoObj) fail(400, 'Selecione um povo indígena válido.');
+
+      let territoriosIds = Array.isArray(body.territoriosIds) ? body.territoriosIds.map(x => String(x || '').trim()).filter(Boolean) : [];
+      // Valida que os territórios pertencem ao povo selecionado
+      territoriosIds = territoriosIds.filter(tid => {
+        const t = g.terras.find(tx => tx.id === tid);
+        return t && t.povo_id === povoId;
+      });
+      if (!roleInfo.isGeneralAdmin && Array.isArray(roleInfo.gestor.territoriosIds) && roleInfo.gestor.territoriosIds.length > 0) {
+        const allowedSet = new Set(roleInfo.gestor.territoriosIds);
+        if (territoriosIds.some(tid => !allowedSet.has(tid))) {
+          fail(403, 'A liderança só pode delegar territórios que estejam sob sua própria gestão.');
+        }
+        if (territoriosIds.length === 0) {
+          territoriosIds = [...roleInfo.gestor.territoriosIds];
+        }
+      }
+
+      const nomeCompleto = clean(body.nomeCompleto || targetAccount.name || '', 140, true, 'o nome completo');
+      const status = ['ativo', 'suspenso', 'revogado'].includes(body.status) ? body.status : 'ativo';
+      const rawPerms = body.permissoes && typeof body.permissoes === 'object' ? body.permissoes : {};
+      const permissoes = {
+        aceitarDenuncia: true,
+        rejeitarDenuncia: funcao === 'lideranca' ? true : rawPerms.rejeitarDenuncia === true,
+        solicitarInfo: rawPerms.solicitarInfo !== false,
+        analisarDenuncia: rawPerms.analisarDenuncia !== false,
+        encaminharDenuncia: rawPerms.encaminharDenuncia !== false,
+        demarcacaoPropria: funcao === 'lideranca'
+      };
+
+      const existing = g.gestores.find(m => m.userId === targetAccount.id);
+      if (existing) {
+        if (!roleInfo.isGeneralAdmin && (existing.funcao === 'lideranca' || existing.povoId !== roleInfo.gestor.povoId)) {
+          fail(403, 'Você só pode gerenciar moderadores vinculados ao seu próprio povo.');
+        }
+        const prev = `${existing.funcao} · ${existing.povoNome} · ${existing.status}`;
+        existing.nomeCompleto = nomeCompleto;
+        existing.username = targetAccount.username || '';
+        existing.povoId = povoId;
+        existing.povoNome = povoObj.nome;
+        existing.territoriosIds = territoriosIds;
+        existing.funcao = funcao;
+        existing.status = status;
+        existing.permissoes = permissoes;
+        existing.responsavelAutorizacaoId = actor.id;
+        existing.responsavelAutorizacaoNome = actor.name || 'Equipe';
+        existing.updatedAt = now;
+        appendAudit(state, actor, `${funcao === 'lideranca' ? 'Liderança' : 'Moderador'} atualizado`, `${nomeCompleto} (@${existing.username || existing.userId})`, `${povoObj.nome} · ${status}`, now, {
+          povoId,
+          povoNome: povoObj.nome,
+          estadoAnterior: prev,
+          estadoPosterior: `${funcao} · ${povoObj.nome} · ${status}`
+        });
+        return { gestor: existing, guardiao: guardiaoView(state, actor, env) };
+      } else {
+        const entry = {
+          id: 'gf-' + randomUUID().slice(0, 10),
+          userId: targetAccount.id,
+          username: targetAccount.username || '',
+          nomeCompleto,
+          povoId,
+          povoNome: povoObj.nome,
+          territoriosIds,
+          funcao,
+          status,
+          permissoes,
+          cadastradoPorId: actor.id,
+          cadastradoPorNome: actor.name || 'Equipe',
+          responsavelAutorizacaoId: actor.id,
+          responsavelAutorizacaoNome: actor.name || 'Equipe',
+          createdAt: now,
+          updatedAt: now
+        };
+        g.gestores.unshift(entry);
+        appendAudit(state, actor, `${funcao === 'lideranca' ? 'Liderança' : 'Moderador'} cadastrado`, `${nomeCompleto} (@${entry.username || entry.userId})`, `${povoObj.nome} · ${status}`, now, {
+          povoId,
+          povoNome: povoObj.nome,
+          estadoAnterior: 'sem_acesso',
+          estadoPosterior: `${funcao} · ${povoObj.nome} · ${status}`
+        });
+        pushGuardiaoNotice(
+          state,
+          targetAccount.id,
+          'Autorização no Guardião da Floresta',
+          `Você foi autorizado como ${funcao === 'lideranca' ? 'Liderança territorial' : 'Moderador territorial'} do povo ${povoObj.nome}.`,
+          '/guardiao/',
+          now
+        );
+        return { gestor: entry, guardiao: guardiaoView(state, actor, env) };
+      }
+    }
+
+    case 'guardiao_admin_gestor_status': {
+      if (!roleInfo.isGeneralAdmin && roleInfo.role !== 'lideranca') {
+        fail(403, 'Sem permissão para alterar status de acesso.');
+      }
+      const id = String(body.id || '');
+      const status = String(body.status || '');
+      if (!['ativo', 'suspenso', 'revogado'].includes(status)) fail(400, 'Status inválido.');
+      const target = g.gestores.find(m => m.id === id);
+      if (!target) fail(404, 'Cadastro de gestão não encontrado.');
+      if (!roleInfo.isGeneralAdmin) {
+        if (target.funcao !== 'moderador' || target.povoId !== roleInfo.gestor.povoId) {
+          fail(403, 'Lideranças só podem suspender ou revogar moderadores do seu próprio povo.');
+        }
+      }
+      const prev = target.status;
+      target.status = status;
+      target.updatedAt = now;
+      const reason = clean(body.reason || '', 300, false);
+      appendAudit(state, actor, `Acesso ${status}`, `${target.nomeCompleto} (${target.funcao})`, reason || `${prev} → ${status}`, now, {
+        povoId: target.povoId,
+        povoNome: target.povoNome,
+        estadoAnterior: prev,
+        estadoPosterior: status
+      });
+      return { gestor: target, guardiao: guardiaoView(state, actor, env) };
     }
 
     default:

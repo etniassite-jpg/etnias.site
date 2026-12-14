@@ -5,12 +5,23 @@
   let statusFilter = 'pendente';
   let editingTerra = null;
   let editingPovo = null;
+  let editingGestor = null;
 
   const STATUS_META = {
     pendente: { label: 'Pendente', cls: 'is-warn' },
+    em_analise: { label: 'Em análise', cls: 'is-warn' },
+    info_solicitada: { label: 'Info solicitada', cls: 'is-warn' },
+    encaminhado: { label: 'Encaminhada', cls: 'is-ok' },
     aprovado: { label: 'Aprovada', cls: 'is-ok' },
     verificado: { label: 'Verificada', cls: 'is-ok' },
     rejeitado: { label: 'Rejeitada', cls: 'is-danger' }
+  };
+
+  const ROUTING_META = {
+    encaminhada_povo: { label: 'Encaminhada ao povo', cls: 'is-ok' },
+    sobreposicao: { label: 'Sobreposição territorial', cls: 'is-danger' },
+    sem_lideranca: { label: 'Sem liderança ativa', cls: 'is-warn' },
+    pendente_admin: { label: 'Pendente de encaminhamento', cls: 'is-muted' }
   };
 
   const DEMARC_META = {
@@ -19,20 +30,50 @@
     nao_demarcada: { label: 'Não demarcada', cls: 'is-danger', color: '#dc2626', dashed: true }
   };
 
+  const GESTOR_STATUS_META = {
+    ativo: { label: 'Ativo', cls: 'is-ok' },
+    suspenso: { label: 'Suspenso', cls: 'is-warn' },
+    revogado: { label: 'Revogado', cls: 'is-danger' }
+  };
+
+  const DENUNCIA_CATS = [
+    ['invasao', 'Invasão — ocupação ilegal e grilagem'],
+    ['garimpo', 'Garimpo — mineração e extração ilegal'],
+    ['violencia', 'Violência — ameaças e agressões'],
+    ['desmatamento', 'Desmatamento — extração de madeira e destruição florestal'],
+    ['contaminacao', 'Contaminação — mercúrio, agrotóxicos e poluição dos rios'],
+    ['demarcacao', 'Demarcação — disputas e processos territoriais pendentes'],
+    ['queimada', 'Queimada / Incêndio florestal'],
+    ['poluicao_rio', 'Poluição de rio'],
+    ['fauna_flora', 'Fauna / Flora'],
+    ['conflito_armado', 'Conflito armado']
+  ];
+
   window.OpyAdminGuardiaoView = function ({ data, el, btn, pill, table, fmtDate, ask, act, toast, render }) {
     const ga = data.guardiaoAdmin;
     if (!ga) return el('p', 'Módulo Guardião da Floresta indisponível para este perfil.', 'adm-empty');
 
+    const roleInfo = ga.roleInfo || { role: 'admin_geral', isGeneralAdmin: true, permissoes: {} };
+    const isGeneral = !!ga.canManageLiderancas;
+    const canManageMods = !!ga.canManageModeradores;
+    const canManageTerras = !!ga.canManageTerras;
+    const perms = roleInfo.permissoes || {};
+
     const box = el('div', undefined, 'adm-guardiao');
     const st = ga.stats || {};
 
-    // Resumo executivo
+    // Cabeçalho executivo
     const head = el('section', undefined, 'adm-card');
     const hRow = el('div', undefined, 'adm-card-head');
     const hTxt = el('div');
+    const roleLabel = roleInfo.isGeneralAdmin
+      ? 'Administrador Geral do Etnias'
+      : roleInfo.role === 'lideranca'
+        ? `Liderança Territorial · ${roleInfo.povoNome || 'Povo vinculado'}`
+        : `Moderador Territorial · ${roleInfo.povoNome || 'Povo vinculado'}`;
     hTxt.append(
-      el('h3', 'Guardião da Floresta · Curadoria territorial soberana'),
-      el('p', 'Aprovação de denúncias, delimitação de Terras Indígenas no mapa próprio do Etnias e cadastro de Povos.', 'adm-muted')
+      el('h3', 'GESTÃO DO GUARDIÃO DA FLORESTA'),
+      el('p', `${roleLabel} — Curadoria territorial descentralizada, lideranças, moderadores e auditoria.`, 'adm-muted')
     );
     const openLink = el('a', 'Abrir Guardião público ↗', 'adm-btn is-primary');
     openLink.href = '/guardiao/';
@@ -43,11 +84,11 @@
 
     const kpis = el('div', undefined, 'adm-kpi-row');
     [
-      ['🚨 Denúncias pendentes', st.denunciasPendentes || 0],
+      ['🚨 Denúncias em aberto', st.denunciasPendentes || 0],
       ['✅ Denúncias públicas', st.denunciasPublicas || 0],
-      ['🗺️ Terras Indígenas', st.terrasTotal || 0],
-      ['🪶 Povos cadastrados', st.povosTotal || 0],
-      ['📍 Pontos / Trilhas / Árvores', `${ga.pontosCount || 0} / ${ga.trilhasCount || 0} / ${ga.vegetacaoCount || 0}`]
+      ['🛡️ Lideranças & Moderadores', (ga.gestores || []).filter(g => g.status === 'ativo').length],
+      ['🗺️ Territórios visíveis', (ga.terras || []).length],
+      ['📜 Auditoria', (ga.audit || []).length]
     ].forEach(([lbl, val]) => {
       const tile = el('div', undefined, 'adm-kpi-tile');
       tile.append(el('strong', String(val), 'adm-kpi-num'), el('span', lbl, 'adm-kpi-lbl'));
@@ -56,14 +97,18 @@
     head.append(kpis);
     box.append(head);
 
-    // Sub-navegação
-    const nav = el('div', undefined, 'adm-filter-bar');
-    [
+    // Sub-navegação respeitando permissões RBAC
+    const tabsAvail = [
       ['denuncias', `Denúncias (${(ga.denuncias || []).length})`],
-      ['terras', `Terras Indígenas (${(ga.terras || []).length})`],
-      ['povos', `Povos (${(ga.povos || []).length})`],
+      ...(canManageMods ? [['gestores', `Lideranças & Moderadores (${(ga.gestores || []).length})`]] : []),
+      ...(canManageTerras ? [['terras', `Demarcação Territorial (${(ga.terras || []).length})`]] : []),
+      ...(isGeneral ? [['povos', `Povos (${(ga.povos || []).length})`]] : []),
       ['auditoria', `Auditoria (${(ga.audit || []).length})`]
-    ].forEach(([id, label]) => {
+    ];
+    if (!tabsAvail.some(t => t[0] === subTab)) subTab = 'denuncias';
+
+    const nav = el('div', undefined, 'adm-filter-bar');
+    tabsAvail.forEach(([id, label]) => {
       nav.append(btn(label, () => { subTab = id; render(); }, subTab === id ? 'is-primary' : ''));
     });
     box.append(nav);
@@ -74,6 +119,9 @@
       const filters = el('div', undefined, 'adm-filter-bar');
       [
         ['pendente', `Pendentes (${list.filter(d => d.status === 'pendente').length})`],
+        ['em_analise', `Em análise (${list.filter(d => d.status === 'em_analise').length})`],
+        ['info_solicitada', `Info solicitada (${list.filter(d => d.status === 'info_solicitada').length})`],
+        ['encaminhado', `Encaminhadas (${list.filter(d => d.status === 'encaminhado').length})`],
         ['aprovado', `Aprovadas (${list.filter(d => d.status === 'aprovado').length})`],
         ['verificado', `Verificadas (${list.filter(d => d.status === 'verificado').length})`],
         ['rejeitado', `Rejeitadas (${list.filter(d => d.status === 'rejeitado').length})`],
@@ -85,18 +133,26 @@
 
       const shown = statusFilter === 'todas' ? list : list.filter(d => d.status === statusFilter);
       if (!shown.length) {
-        box.append(el('p', 'Nenhuma denúncia neste filtro.', 'adm-empty'));
+        box.append(el('p', 'Nenhuma denúncia neste filtro para o seu escopo territorial.', 'adm-empty'));
       } else {
         shown.forEach(d => {
           const card = el('article', undefined, 'adm-alert');
           const top = el('div', undefined, 'adm-alert-head');
           const sm = STATUS_META[d.status] || { label: d.status, cls: 'is-muted' };
+          const rm = ROUTING_META[d.roteamentoStatus] || null;
           top.append(
             pill(sm.label, sm.cls),
+            ...(rm ? [pill(rm.label, rm.cls)] : []),
             el('strong', `${d.tipoEmoji || '⚠'} ${d.tipoLabel || d.tipo}`),
             el('small', `${d.data_ocorrencia || ''} · ${fmtDate(d.createdAt)}`, 'adm-muted')
           );
           card.append(top);
+          if (d.terraNome || d.povoNome) {
+            card.append(el('p', `Território: ${d.terraNome || '—'} · Povo: ${d.povoNome || '—'}`, 'adm-muted'));
+          }
+          if (d.roteamentoMotivo) {
+            card.append(el('p', `Distribuição: ${d.roteamentoMotivo}`, 'adm-muted'));
+          }
           card.append(el('p', d.descricao));
           if (d.cosmovisao) card.append(el('blockquote', `Cosmovisão: ${d.cosmovisao}`));
           card.append(el('p', `${d.comunidade || 'Comunidade não informada'} · ${d.anonimo ? 'Relato anônimo' : (d.autor_nome || 'Identificado')} · ${Number(d.latitude).toFixed(2)}, ${Number(d.longitude).toFixed(2)}`, 'adm-muted'));
@@ -110,24 +166,70 @@
             card.append(gal);
           }
           if (d.moderacaoNota) card.append(el('p', `Nota da curadoria: ${d.moderacaoNota}`, 'adm-muted'));
+          if (d.historico?.length) {
+            const hist = el('details');
+            hist.append(el('summary', `Histórico da ocorrência (${d.historico.length})`));
+            d.historico.slice().reverse().forEach(h => {
+              hist.append(el('p', `${fmtDate(h.at)} · ${h.byName || 'Sistema'}: ${h.resumo || h.acao}`, 'adm-muted'));
+            });
+            card.append(hist);
+          }
 
           const actions = el('div', undefined, 'adm-actions');
+          const catSel = el('select');
+          catSel.setAttribute('aria-label', 'Classificação da denúncia');
+          DENUNCIA_CATS.forEach(([v, lbl]) => {
+            const o = new Option(lbl, v);
+            if ((d.classificacao || d.tipo) === v) o.selected = true;
+            catSel.append(o);
+          });
+          actions.append(catSel);
+
           if (d.status !== 'aprovado') {
-            actions.append(btn('Aprovar', () => act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'aprovado' }, 'Denúncia aprovada no mapa público.'), 'is-primary'));
+            actions.append(btn('Aceitar / Aprovar', () => act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'aprovado', classificacao: catSel.value }, 'Denúncia aprovada no mapa público.'), 'is-primary'));
           }
           if (d.status !== 'verificado') {
-            actions.append(btn('Marcar verificada', () => act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'verificado' }, 'Denúncia marcada como verificada.')));
+            actions.append(btn('Verificada', () => act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'verificado', classificacao: catSel.value }, 'Denúncia marcada como verificada.')));
           }
-          if (d.status !== 'rejeitado') {
+          if (d.status !== 'em_analise' && (isGeneral || roleInfo.role === 'lideranca' || perms.analisarDenuncia !== false)) {
+            actions.append(btn('Em análise', () => act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'em_analise', classificacao: catSel.value }, 'Denúncia colocada em análise.')));
+          }
+          if (isGeneral || roleInfo.role === 'lideranca' || perms.solicitarInfo !== false) {
+            actions.append(btn('Solicitar info', async () => {
+              const r = await ask({ title: 'Solicitar informações complementares', help: 'Informe o que precisa ser esclarecido ou complementado.', confirm: 'Enviar solicitação' });
+              if (r) act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'info_solicitada', reason: r.reason, classificacao: catSel.value }, 'Solicitação registrada.');
+            }));
+          }
+          if (isGeneral || roleInfo.role === 'lideranca' || perms.encaminharDenuncia !== false) {
+            actions.append(btn('Encaminhar', async () => {
+              const r = await ask({ title: 'Encaminhar denúncia para acompanhamento', help: 'Registre o destino ou órgão de acompanhamento.', confirm: 'Encaminhar' });
+              if (r) act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'encaminhado', reason: r.reason, classificacao: catSel.value }, 'Denúncia encaminhada para acompanhamento.');
+            }));
+          }
+          if (d.status !== 'rejeitado' && (isGeneral || roleInfo.role === 'lideranca' || perms.rejeitarDenuncia === true)) {
             actions.append(btn('Rejeitar', async () => {
-              const r = await ask({ title: 'Rejeitar denúncia', help: 'Informe o motivo para o registro de transparência.', confirm: 'Rejeitar', danger: true });
-              if (r) act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'rejeitado', reason: r.reason }, 'Denúncia rejeitada.');
+              const r = await ask({ title: 'Rejeitar denúncia', help: 'Justificativa obrigatória para o registro de auditoria.', confirm: 'Rejeitar', danger: true });
+              if (r) act({ action: 'guardiao_admin_denuncia_status', id: d.id, status: 'rejeitado', reason: r.reason, classificacao: catSel.value }, 'Denúncia rejeitada.');
             }, 'is-danger-ghost'));
           }
-          actions.append(btn('Excluir', async () => {
-            const r = await ask({ title: 'Excluir denúncia definitivamente', help: 'Esta ação remove a denúncia do banco e fica registrada na auditoria.', confirm: 'Excluir', danger: true });
-            if (r) act({ action: 'guardiao_admin_denuncia_delete', id: d.id, reason: r.reason }, 'Denúncia excluída.');
-          }, 'is-danger'));
+          if (isGeneral && ['sobreposicao', 'sem_lideranca', 'pendente_admin'].includes(d.roteamentoStatus || 'pendente_admin')) {
+            const terrasAll = ga.allTerras || ga.terras || [];
+            if (terrasAll.length) {
+              const rSel = el('select');
+              rSel.append(new Option('Encaminhar manualmente para território…', ''));
+              terrasAll.forEach(t => rSel.append(new Option(`${t.nome} (${t.povo || 'Sem povo'})`, t.id)));
+              actions.append(rSel, btn('Atribuir território', () => {
+                if (!rSel.value) { toast('Selecione um território de destino.', true); return; }
+                act({ action: 'guardiao_admin_denuncia_rotear', id: d.id, terraId: rSel.value }, 'Denúncia encaminhada ao território selecionado.');
+              }));
+            }
+          }
+          if (isGeneral) {
+            actions.append(btn('Excluir', async () => {
+              const r = await ask({ title: 'Excluir denúncia definitivamente', help: 'Esta ação remove a denúncia do banco e fica registrada na auditoria.', confirm: 'Excluir', danger: true });
+              if (r) act({ action: 'guardiao_admin_denuncia_delete', id: d.id, reason: r.reason }, 'Denúncia excluída.');
+            }, 'is-danger'));
+          }
           card.append(actions);
           box.append(card);
         });
@@ -135,19 +237,233 @@
       return box;
     }
 
-    // 2. TERRAS INDÍGENAS (com editor de polígonos no OpyGeoMap)
-    if (subTab === 'terras') {
-      const terras = ga.terras || [];
-      const povos = ga.povos || [];
-      const cur = editingTerra || {
-        id: '', nome: '', povo: '', povo_id: '', status_demarcacao: 'demarcada', observacoes: '', coordenadas: []
+    // 2. LIDERANÇAS E MODERADORES
+    if (subTab === 'gestores' && canManageMods) {
+      const povos = isGeneral ? (ga.allPovos || ga.povos || []) : (ga.povos || []);
+      const terrasAll = isGeneral ? (ga.allTerras || ga.terras || []) : (ga.terras || []);
+      const accounts = ga.candidateAccounts || [];
+      const cur = editingGestor || {
+        id: '',
+        userId: '',
+        username: '',
+        nomeCompleto: '',
+        povoId: roleInfo.povoId || (povos[0]?.id || ''),
+        territoriosIds: [],
+        funcao: isGeneral ? 'lideranca' : 'moderador',
+        status: 'ativo',
+        permissoes: { aceitarDenuncia: true, rejeitarDenuncia: true, solicitarInfo: true, analisarDenuncia: true, encaminharDenuncia: true }
       };
 
       const formCard = el('section', undefined, 'adm-card');
       const fHead = el('div', undefined, 'adm-card-head');
-      fHead.append(el('h3', cur.id ? `Editando Terra Indígena: ${cur.nome}` : 'Nova Terra Indígena'));
+      fHead.append(el('h3', cur.id
+        ? `Editando ${cur.funcao === 'lideranca' ? 'Liderança' : 'Moderador'}: ${cur.nomeCompleto}`
+        : (isGeneral ? 'Cadastrar Liderança ou Moderador Territorial' : 'Cadastrar Moderador do Seu Povo')));
+      if (cur.id) fHead.append(btn('Cancelar edição', () => { editingGestor = null; render(); }));
+      formCard.append(fHead);
+
+      const form = el('form', undefined, 'gf-form');
+      const grid = el('div', undefined, 'gf-form-grid');
+
+      const lUser = el('label', 'Usuário vinculado ao Etnias (@usuário ou e-mail) *');
+      const iUser = el('input');
+      iUser.type = 'text';
+      iUser.required = true;
+      iUser.placeholder = 'Ex.: @cacique ou usuario@etnias.site';
+      iUser.value = cur.username ? `@${cur.username}` : (cur.userId || '');
+      iUser.setAttribute('list', 'gf-accounts-datalist');
+      lUser.append(iUser);
+
+      const dl = el('datalist');
+      dl.id = 'gf-accounts-datalist';
+      accounts.forEach(a => {
+        const o = el('option');
+        o.value = a.username ? `@${a.username}` : a.id;
+        o.textContent = `${a.name}${a.povo ? ` · ${a.povo}` : ''}`;
+        dl.append(o);
+      });
+      lUser.append(dl);
+
+      const lNome = el('label', 'Nome completo *');
+      const iNome = el('input');
+      iNome.type = 'text';
+      iNome.required = true;
+      iNome.value = cur.nomeCompleto || '';
+      iNome.placeholder = 'Nome da liderança ou moderador';
+      lNome.append(iNome);
+
+      iUser.onchange = () => {
+        const q = iUser.value.trim().replace(/^@/, '').toLowerCase();
+        const match = accounts.find(a => (a.username || '').toLowerCase() === q || a.id === iUser.value.trim());
+        if (match && !iNome.value.trim()) iNome.value = match.name || '';
+      };
+
+      const lFunc = el('label', 'Função *');
+      const sFunc = el('select');
+      if (isGeneral) sFunc.append(new Option('Liderança territorial', 'lideranca'));
+      sFunc.append(new Option('Moderador territorial', 'moderador'));
+      sFunc.value = isGeneral ? (cur.funcao || 'lideranca') : 'moderador';
+      lFunc.append(sFunc);
+
+      const lPovo = el('label', 'Povo indígena *');
+      const sPovo = el('select');
+      povos.forEach(p => {
+        const o = new Option(`${p.nome} (${p.regiao})`, p.id);
+        if (cur.povoId === p.id) o.selected = true;
+        sPovo.append(o);
+      });
+      if (!isGeneral) sPovo.disabled = true;
+      lPovo.append(sPovo);
+
+      const lSt = el('label', 'Status da autorização');
+      const sSt = el('select');
+      [['ativo', 'Ativo'], ['suspenso', 'Suspenso'], ['revogado', 'Revogado']].forEach(([v, lbl]) => {
+        const o = new Option(lbl, v);
+        if ((cur.status || 'ativo') === v) o.selected = true;
+        sSt.append(o);
+      });
+      lSt.append(sSt);
+
+      grid.append(lUser, lNome, lFunc, lPovo, lSt);
+      form.append(grid);
+
+      // Territórios autorizados do povo
+      const terrBox = el('div', undefined, 'gf-form-section');
+      terrBox.append(el('strong', 'Territórios de atuação autorizados (deixe todos desmarcados para todo o povo)'));
+      const terrList = el('div', undefined, 'adm-filter-bar');
+      const selectedTerrIds = new Set(cur.territoriosIds || []);
+      const renderTerrChecks = () => {
+        terrList.replaceChildren();
+        const pid = sPovo.value;
+        const avail = terrasAll.filter(t => t.povo_id === pid);
+        if (!avail.length) {
+          terrList.append(el('span', 'Nenhum território vinculado a este povo ainda.', 'adm-muted'));
+          return;
+        }
+        avail.forEach(t => {
+          const lbl = el('label', undefined, 'adm-check');
+          const cb = el('input');
+          cb.type = 'checkbox';
+          cb.checked = selectedTerrIds.has(t.id);
+          cb.onchange = () => { if (cb.checked) selectedTerrIds.add(t.id); else selectedTerrIds.delete(t.id); };
+          lbl.append(cb, el('span', t.nome));
+          terrList.append(lbl);
+        });
+      };
+      sPovo.onchange = () => { selectedTerrIds.clear(); renderTerrChecks(); };
+      renderTerrChecks();
+      terrBox.append(terrList);
+      form.append(terrBox);
+
+      // Permissões do moderador
+      const permBox = el('div', undefined, 'gf-form-section');
+      permBox.append(el('strong', 'Permissões de curadoria'));
+      const permRow = el('div', undefined, 'adm-filter-bar');
+      const cp = cur.permissoes || {};
+      const mkCheck = (label, checked) => {
+        const lbl = el('label', undefined, 'adm-check');
+        const cb = el('input'); cb.type = 'checkbox'; cb.checked = checked;
+        lbl.append(cb, el('span', label));
+        return { lbl, cb };
+      };
+      const pRej = mkCheck('Pode rejeitar denúncias', cp.rejeitarDenuncia === true);
+      const pInfo = mkCheck('Pode solicitar informações', cp.solicitarInfo !== false);
+      const pAna = mkCheck('Pode colocar em análise', cp.analisarDenuncia !== false);
+      const pEnc = mkCheck('Pode encaminhar ocorrências', cp.encaminharDenuncia !== false);
+      permRow.append(pRej.lbl, pInfo.lbl, pAna.lbl, pEnc.lbl);
+      permBox.append(permRow);
+      form.append(permBox);
+
+      const sb = el('button', cur.id ? 'Salvar alterações' : 'Autorizar no Guardião', 'adm-btn is-primary');
+      sb.type = 'submit';
+      form.append(sb);
+
+      form.onsubmit = async e => {
+        e.preventDefault();
+        const payload = {
+          action: 'guardiao_admin_gestor_save',
+          userQuery: iUser.value.trim(),
+          nomeCompleto: iNome.value.trim(),
+          funcao: sFunc.value,
+          povoId: sPovo.value,
+          status: sSt.value,
+          territoriosIds: [...selectedTerrIds],
+          permissoes: {
+            aceitarDenuncia: true,
+            rejeitarDenuncia: pRej.cb.checked,
+            solicitarInfo: pInfo.cb.checked,
+            analisarDenuncia: pAna.cb.checked,
+            encaminharDenuncia: pEnc.cb.checked
+          }
+        };
+        editingGestor = null;
+        await act(payload, cur.id ? 'Autorização atualizada.' : 'Gestor cadastrado e autorizado.');
+      };
+      formCard.append(form);
+      box.append(formCard);
+
+      const listCard = el('section', undefined, 'adm-card');
+      const gestores = ga.gestores || [];
+      listCard.append(el('h3', `Equipe cadastrada (${gestores.length})`));
+      if (!gestores.length) {
+        listCard.append(el('p', 'Nenhuma liderança ou moderador cadastrado ainda.', 'adm-empty'));
+      } else {
+        listCard.append(table(
+          ['Nome / Usuário', 'Função', 'Povo', 'Territórios', 'Status', 'Autorizado por / Data', 'Ações'],
+          gestores.map(m => {
+            const sm = GESTOR_STATUS_META[m.status] || { label: m.status, cls: 'is-muted' };
+            const tNames = (m.territoriosIds || []).length
+              ? m.territoriosIds.map(tid => terrasAll.find(t => t.id === tid)?.nome || tid).join(', ')
+              : 'Todos do povo';
+            const canEditThis = isGeneral || (m.funcao === 'moderador' && m.povoId === roleInfo.povoId);
+            const acts = el('div', undefined, 'adm-actions');
+            if (canEditThis) {
+              acts.append(btn('Editar', () => { editingGestor = m; render(); }));
+              if (m.status === 'ativo') {
+                acts.append(btn('Suspender', async () => {
+                  const r = await ask({ title: `Suspender ${m.nomeCompleto}`, help: 'Bloqueia imediatamente novas operações no Guardião.', confirm: 'Suspender', danger: true });
+                  if (r) act({ action: 'guardiao_admin_gestor_status', id: m.id, status: 'suspenso', reason: r.reason }, 'Acesso suspenso imediatamente.');
+                }, 'is-danger-ghost'));
+              } else {
+                acts.append(btn('Reativar', () => act({ action: 'guardiao_admin_gestor_status', id: m.id, status: 'ativo' }, 'Acesso reativado.'), 'is-primary'));
+              }
+              if (m.status !== 'revogado') {
+                acts.append(btn('Revogar', async () => {
+                  const r = await ask({ title: `Revogar acesso de ${m.nomeCompleto}`, help: 'Revoga definitivamente a autorização no Guardião.', confirm: 'Revogar', danger: true });
+                  if (r) act({ action: 'guardiao_admin_gestor_status', id: m.id, status: 'revogado', reason: r.reason }, 'Acesso revogado.');
+                }, 'is-danger'));
+              }
+            }
+            return [
+              el('strong', `${m.nomeCompleto}${m.username ? ` (@${m.username})` : ''}`),
+              m.funcao === 'lideranca' ? 'Liderança territorial' : 'Moderador territorial',
+              m.povoNome || '—',
+              tNames,
+              pill(sm.label, sm.cls),
+              `${m.responsavelAutorizacaoNome || '—'} · ${fmtDate(m.createdAt)}`,
+              acts
+            ];
+          })
+        ));
+      }
+      box.append(listCard);
+      return box;
+    }
+
+    // 3. TERRAS INDÍGENAS / DEMARCAÇÃO TERRITORIAL
+    if (subTab === 'terras' && canManageTerras) {
+      const terras = ga.terras || [];
+      const povos = ga.povos || [];
+      const cur = editingTerra || {
+        id: '', nome: '', povo: roleInfo.povoNome || '', povo_id: roleInfo.povoId || '', status_demarcacao: 'demarcada', observacoes: '', coordenadas: []
+      };
+
+      const formCard = el('section', undefined, 'adm-card');
+      const fHead = el('div', undefined, 'adm-card-head');
+      fHead.append(el('h3', cur.id ? `Editando Território: ${cur.nome}` : 'Nova Demarcação Territorial'));
       if (cur.id) fHead.append(btn('Cancelar edição', () => { editingTerra = null; render(); }));
       formCard.append(fHead);
+      formCard.append(el('p', 'Aviso: a demarcação comunitária é registrada como informação territorial declarada pela comunidade e não substitui nem representa reconhecimento oficial de demarcação pelo Estado.', 'adm-muted'));
 
       const form = el('form', undefined, 'gf-form');
       const grid = el('div', undefined, 'gf-form-grid');
@@ -159,26 +475,28 @@
         l.append(inp);
         return { l, inp };
       };
-      const fNome = mkField('Nome da Terra Indígena *', cur.nome, 'Ex.: TI Yanomami', true);
-      const fPovo = mkField('Povo(s) *', cur.povo, 'Ex.: Yanomami, Ye\'kwana', true);
+      const fNome = mkField('Nome do Território / Terra Indígena *', cur.nome, 'Ex.: TI Yanomami', true);
+      const fPovo = mkField('Povo *', cur.povo, 'Ex.: Yanomami', true);
+      if (!isGeneral) fPovo.inp.readOnly = true;
 
-      const lPovoRef = el('label', 'Vincular povo cadastrado (opcional)');
+      const lPovoRef = el('label', 'Povo vinculado');
       const sPovoRef = el('select');
-      sPovoRef.append(new Option('Nenhum / livre', ''));
+      if (isGeneral) sPovoRef.append(new Option('Nenhum / livre', ''));
       povos.forEach(p => {
         const o = new Option(`${p.nome} (${p.regiao})`, p.id);
         if (cur.povo_id === p.id) o.selected = true;
         sPovoRef.append(o);
       });
+      if (!isGeneral) sPovoRef.disabled = true;
       sPovoRef.onchange = () => {
         const match = povos.find(p => p.id === sPovoRef.value);
-        if (match && !fPovo.inp.value.trim()) fPovo.inp.value = match.nome;
+        if (match) fPovo.inp.value = match.nome;
       };
       lPovoRef.append(sPovoRef);
 
       const lSt = el('label', 'Situação de demarcação');
       const sSt = el('select');
-      [['demarcada', 'Demarcada (verde)'], ['homologada', 'Homologada (amarelo)'], ['nao_demarcada', 'Não demarcada (vermelho tracejado)']].forEach(([v, lbl]) => {
+      [['demarcada', 'Demarcada (verde)'], ['homologada', 'Homologada (amarelo)'], ['nao_demarcada', 'Não demarcada / Declarada pela comunidade (vermelho)']].forEach(([v, lbl]) => {
         const o = el('option', lbl); o.value = v; if ((cur.status_demarcacao || 'demarcada') === v) o.selected = true; sSt.append(o);
       });
       lSt.append(sSt);
@@ -191,7 +509,6 @@
       lObs.append(taObs);
       form.append(lObs);
 
-      // Editor de polígono no mapa nativo
       let coords = Array.isArray(cur.coordenadas) ? cur.coordenadas.map(c => [Number(c[0]), Number(c[1])]) : [];
       const polyBox = el('div', undefined, 'gf-map-box');
       const polyInfo = el('p', `Clique no mapa para marcar os vértices do polígono (${coords.length} pontos; mínimo 3).`, 'adm-muted');
@@ -203,12 +520,10 @@
       const syncInfo = () => {
         polyInfo.textContent = `Polígono atual: ${coords.length} vértice(s) (mínimo 3). Clique no mapa para adicionar pontos.`;
       };
-
       sSt.onchange = () => {
         const dm = DEMARC_META[sSt.value] || DEMARC_META.demarcada;
         polyMap?.setPolygon(coords, dm.color, dm.dashed);
       };
-
       polyBar.append(
         btn('Desfazer último vértice', () => {
           if (polyMap) polyMap.undoPolygonPoint();
@@ -236,17 +551,17 @@
             syncInfo();
           }
         });
-        polyMap.setData({ terras: terras.filter(t => t.id !== cur.id) });
+        polyMap.setData({ terras: (ga.allTerras || terras).filter(t => t.id !== cur.id) });
         if (coords.length >= 3) polyMap.fitCoords(coords, 1.8);
       }, 0);
 
-      const submitBtn = el('button', cur.id ? 'Salvar alterações da Terra Indígena' : 'Cadastrar Terra Indígena', 'adm-btn is-primary');
+      const submitBtn = el('button', cur.id ? 'Salvar alterações do Território' : 'Salvar Demarcação Territorial', 'adm-btn is-primary');
       submitBtn.type = 'submit';
       form.append(submitBtn);
 
       form.onsubmit = async e => {
         e.preventDefault();
-        if (coords.length < 3) { toast('Marque pelo menos 3 pontos no mapa para delimitar a Terra Indígena.', true); return; }
+        if (coords.length < 3) { toast('Marque pelo menos 3 pontos no mapa para delimitar o território.', true); return; }
         const payload = {
           action: 'guardiao_admin_terra_save',
           id: cur.id || undefined,
@@ -258,19 +573,19 @@
           coordenadas: coords
         };
         editingTerra = null;
-        await act(payload, cur.id ? 'Terra Indígena atualizada.' : 'Terra Indígena cadastrada.');
+        await act(payload, cur.id ? 'Território atualizado.' : 'Território cadastrado.');
       };
 
       formCard.append(form);
       box.append(formCard);
 
       const listCard = el('section', undefined, 'adm-card');
-      listCard.append(el('h3', `Terras Indígenas cadastradas (${terras.length})`));
+      listCard.append(el('h3', `Territórios cadastrados (${terras.length})`));
       if (!terras.length) {
-        listCard.append(el('p', 'Nenhuma Terra Indígena cadastrada.', 'adm-empty'));
+        listCard.append(el('p', 'Nenhum território cadastrado no seu escopo.', 'adm-empty'));
       } else {
         listCard.append(table(
-          ['Nome', 'Povo', 'Status', 'Observações', 'Vértices', 'Ações'],
+          ['Nome', 'Povo', 'Status / Tipo', 'Responsável', 'Vértices', 'Ações'],
           terras.map(t => {
             const stKey = t.status_demarcacao || (t.demarcada ? 'demarcada' : 'nao_demarcada');
             const dm = DEMARC_META[stKey] || { label: stKey, cls: '' };
@@ -278,18 +593,21 @@
             acts.append(
               btn('Editar', () => { editingTerra = t; render(); }),
               btn('Excluir', async () => {
-                const r = await ask({ title: `Excluir ${t.nome}`, help: 'Remove a Terra Indígena do mapa territorial.', confirm: 'Excluir', danger: true });
+                const r = await ask({ title: `Excluir ${t.nome}`, help: 'Remove o território do mapa.', confirm: 'Excluir', danger: true });
                 if (r) {
                   if (editingTerra?.id === t.id) editingTerra = null;
-                  act({ action: 'guardiao_admin_terra_delete', id: t.id, reason: r.reason }, 'Terra Indígena excluída.');
+                  act({ action: 'guardiao_admin_terra_delete', id: t.id, reason: r.reason }, 'Território excluído.');
                 }
               }, 'is-danger-ghost')
             );
+            const stCell = el('div');
+            stCell.append(pill(dm.label, dm.cls));
+            if (t.declaracao_comunitaria) stCell.append(el('small', ' · Declaração comunitária', 'adm-muted'));
             return [
               el('strong', t.nome),
               t.povo || '—',
-              pill(dm.label, dm.cls),
-              t.observacoes ? (t.observacoes.length > 70 ? t.observacoes.slice(0, 70) + '…' : t.observacoes) : '—',
+              stCell,
+              t.responsavelNome || 'Etnias.site',
               String((t.coordenadas || []).length),
               acts
             ];
@@ -300,8 +618,8 @@
       return box;
     }
 
-    // 3. POVOS INDÍGENAS
-    if (subTab === 'povos') {
+    // 4. POVOS INDÍGENAS (Somente Admin Geral)
+    if (subTab === 'povos' && isGeneral) {
       const povos = ga.povos || [];
       const cur = editingPovo || { id: '', nome: '', regiao: '', populacao: '', observacoes: '' };
 
@@ -382,16 +700,24 @@
       return box;
     }
 
-    // 4. AUDITORIA
+    // 5. AUDITORIA (somente leitura)
     const audit = ga.audit || [];
     const card = el('section', undefined, 'adm-card');
-    card.append(el('h3', `Registro de transparência do Guardião (${audit.length})`));
+    card.append(el('h3', `Histórico e Auditoria do Guardião (${audit.length})`));
+    card.append(el('p', 'Registros imutáveis de transparência territorial, curadoria e controle de acessos.', 'adm-muted'));
     if (!audit.length) {
       card.append(el('p', 'Nenhuma ação administrativa registrada ainda.', 'adm-empty'));
     } else {
       card.append(table(
-        ['Data', 'Responsável', 'Ação', 'Alvo', 'Motivo'],
-        audit.map(a => [fmtDate(a.at), a.byName || 'Equipe', a.action, a.target || '—', a.reason || '—'])
+        ['Data', 'Responsável', 'Povo / Território', 'Operação', 'Estado anterior → posterior', 'Motivo'],
+        audit.map(a => [
+          fmtDate(a.at),
+          a.byName || 'Equipe',
+          [a.povoNome, a.terraNome].filter(Boolean).join(' · ') || '—',
+          `${a.action}${a.target ? ` (${a.target})` : ''}`,
+          a.estadoAnterior || a.estadoPosterior ? `${a.estadoAnterior || '—'} → ${a.estadoPosterior || '—'}` : '—',
+          a.reason || '—'
+        ])
       ));
     }
     box.append(card);

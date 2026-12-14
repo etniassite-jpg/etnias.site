@@ -117,6 +117,8 @@ function alertsOf(state, preIdx = null) {
 }
 
 export function adminView(state, viewer, params = new URLSearchParams(), env = process.env, now = Date.now()) {
+  const lite = params.get('lite') === '1';
+  const reqTab = String(params.get('tab') || '');
   const teamEntry = activeTeamEntry(state, viewer, env);
   const level = teamEntry?.level || '';
   const role = level === 'superadmin' || level === 'admin' ? 'admin' : (level || roleOf(viewer, env));
@@ -379,16 +381,57 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     ...newPosts.slice(-8).map(p => ({ kind: 'post', icon: '📝', title: `Nova publicação${p.communityName ? ` em ${p.communityName}` : ''}`, actor: p.author || 'Membro', at: p.createdAt || 0, tab: 'conteudo' })),
     ...(state.marketOrders || []).slice(-5).map(o => ({ kind: 'mercado', icon: '🛍️', title: `Pedido #${o.code || String(o.id || '').slice(0, 6)} · ${(Number(o.totalCents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`, actor: o.buyerName || 'Cliente', at: o.createdAt || 0, tab: 'mercado' }))
   ].filter(e => e.at > 0).sort((a, b) => b.at - a.at).slice(0, 10);
-  const organization = orgAdminView(state, viewer, env);
-  const soundsAdmin = soundsAdminView(state, viewer, env);
-  const paymentsAdmin = paymentsAdminView({ baseDir: localDataDir(), state, actor: viewer, env });
-  if (paymentsAdmin) pendingSummary.payments = (paymentsAdmin.kpis?.proofsPendingCount || 0) + (paymentsAdmin.kpis?.payoutsPendingCount || 0);
-  const shippingAdmin = shippingAdminView(state, viewer, env, localDataDir());
-  if (shippingAdmin) pendingSummary.shipping = (shippingAdmin.kpis?.pendingLabels || 0) + (shippingAdmin.kpis?.problems || 0);
-  const guardiaoAdmin = guardiaoAdminView(state, viewer, env);
+  const organization = (lite && reqTab !== 'organizacao') ? (orgAdminView(state, viewer, env) ? { _lite: true } : null) : orgAdminView(state, viewer, env);
+  const soundsAdmin = (lite && reqTab !== 'sons') ? (soundsAdminView(state, viewer, env) ? { _lite: true } : null) : soundsAdminView(state, viewer, env);
+  const paymentsAdmin = (lite && reqTab !== 'pagamentos')
+    ? (hasPerm(state, viewer, 'payments_view', env) ? { _lite: true, kpis: {} } : null)
+    : paymentsAdminView({ baseDir: localDataDir(), state, actor: viewer, env });
+  if (paymentsAdmin && !paymentsAdmin._lite) pendingSummary.payments = (paymentsAdmin.kpis?.proofsPendingCount || 0) + (paymentsAdmin.kpis?.payoutsPendingCount || 0);
+  const shippingAdmin = (lite && reqTab !== 'entregas')
+    ? (hasPerm(state, viewer, 'payments_view', env) || role === 'admin' ? { _lite: true, kpis: {} } : null)
+    : shippingAdminView(state, viewer, env, localDataDir());
+  if (shippingAdmin && !shippingAdmin._lite) pendingSummary.shipping = (shippingAdmin.kpis?.pendingLabels || 0) + (shippingAdmin.kpis?.problems || 0);
+  const guardiaoAdmin = (lite && reqTab !== 'guardiao')
+    ? (guardiaoAdminView(state, viewer, env) ? { _lite: true, stats: { denunciasPendentes: (state.guardiao?.denuncias || []).filter(d => d.status === 'pendente').length } } : null)
+    : guardiaoAdminView(state, viewer, env);
   if (guardiaoAdmin) {
     pendingSummary.guardiao = guardiaoAdmin.stats?.denunciasPendentes || 0;
     pendingSummary.total += pendingSummary.guardiao;
+  }
+  if (lite) {
+    return {
+      _lite: true,
+      role,
+      level: level || role,
+      perms,
+      viewer: { key: keyOf(viewer), name: viewer.name },
+      ...(role === 'admin' ? { development, ...(reqTab === 'branding' ? { branding: adminBrandingView(state) } : {}) } : {}),
+      kpis,
+      series,
+      openAlerts: openAlertsCount,
+      health,
+      pendingSummary,
+      recentActivity,
+      opyPages: reqTab === 'opy-paginas' ? opyPages : (opyPages ? { _lite: true, overview: opyPages.overview } : null),
+      opyBlogs: reqTab === 'opy-blogs' ? opyBlogs : (opyBlogs ? { _lite: true, overview: opyBlogs.overview } : null),
+      opyCommunities: reqTab === 'comunidades' ? opyCommunities : (opyCommunities ? { _lite: true, overview: opyCommunities.overview } : null),
+      marketAdmin: reqTab === 'mercado' ? marketAdmin : (marketAdmin ? { _lite: true, kpis: marketAdmin.kpis } : null),
+      momentosAdmin: reqTab === 'momentos' ? momentosAdmin : (momentosAdmin ? { _lite: true, overview: momentosAdmin.overview } : null),
+      eventsAdmin: reqTab === 'eventos' ? eventsAdmin : (eventsAdmin ? { _lite: true, overview: eventsAdmin.overview } : null),
+      jobsAdmin: reqTab === 'empregos' ? jobsAdmin : (jobsAdmin ? { _lite: true, overview: jobsAdmin.overview } : null),
+      coletaAdmin: reqTab === 'coleta' ? coletaAdmin : (coletaAdmin ? { _lite: true, overview: coletaAdmin.overview } : null),
+      organization,
+      soundsAdmin,
+      paymentsAdmin,
+      shippingAdmin,
+      guardiaoAdmin,
+      ...(reqTab === 'pendencias' ? { filas } : {}),
+      ...(reqTab === 'alertas' ? { alerts } : {}),
+      ...(reqTab === 'pessoas' ? { people } : {}),
+      ...(reqTab === 'conteudo' ? { content } : {}),
+      ...(reqTab === 'comunicados' ? { announcements, feedCampaignsAdmin: feedCampaignsAdminView(state) } : {}),
+      ...(reqTab === 'registro' ? { log: (state.adminLog || []).slice(-150).reverse() } : {})
+    };
   }
   return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, jobsAdmin, coletaAdmin, organization, soundsAdmin, paymentsAdmin, shippingAdmin, guardiaoAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
 }

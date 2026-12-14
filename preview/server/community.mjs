@@ -881,7 +881,8 @@ export default async function handler(req, res) {
       if (path.searchParams.get('view') === 'admin' && path.pathname.replace(/\/$/, '') === '/api/community') {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         const adm = adminView(state, account, path.searchParams);
-        if (adm?.momentosAdmin && localDataDir()) {
+        const needVideoMetrics = path.searchParams.get('lite') !== '1' || path.searchParams.get('tab') === 'momentos';
+        if (needVideoMetrics && adm?.momentosAdmin && !adm.momentosAdmin._lite && localDataDir()) {
           const vm = await readVideoMetrics(localDataDir()).catch(() => null);
           if (vm) {
             adm.momentosAdmin.transcode = {

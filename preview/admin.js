@@ -56,8 +56,10 @@ async function api18(body) {
 }
 async function act18(body, done) { if (busy) return; busy = true; try { idata = await api18(body); render(); toast(done); } catch (e) { toast(e.message, true); } finally { busy = false; } }
 
-async function api(body) {
-  const url = '/api/community?' + new URLSearchParams({ view: guardiaoOnly ? 'guardiao_admin' : 'admin', ...(!guardiaoOnly && query ? { q: query } : {}) });
+let fullLoaded = false, fullPromise = null;
+async function api(body, extraParams = null) {
+  const params = { view: guardiaoOnly ? 'guardiao_admin' : 'admin', ...(!guardiaoOnly && query ? { q: query } : {}), ...(extraParams || {}) };
+  const url = '/api/community?' + new URLSearchParams(params);
   const r = await fetch(url, { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { location.href = '/entrar/?next=/admin/'; throw Error('Entre novamente.'); }
@@ -65,34 +67,50 @@ async function api(body) {
   return j;
 }
 function toast(msg, bad) { const t = el('p', msg, 'adm-toast' + (bad ? ' is-bad' : '')); t.setAttribute('role', bad ? 'alert' : 'status'); document.body.append(t); setTimeout(() => t.remove(), 4200); }
-async function act(body, done) { if (busy) return; busy = true; try { data = await api(body); render(); toast(done); } catch (e) { toast(e.message, true); } finally { busy = false; } }
-async function load() {
-  try { guardiaoOnly = false; data = await api(); translatorOnly = false; fotografosOnly = false; if (tab === 'traducoes') idata = await api18(); render(); }
+async function act(body, done) { if (busy) return; busy = true; try { data = await api(body); fullLoaded = !data?._lite; render(); toast(done); } catch (e) { toast(e.message, true); } finally { busy = false; } }
+function prefetchFull() {
+  if (fullLoaded || guardiaoOnly || fotografosOnly || translatorOnly) return Promise.resolve();
+  if (fullPromise) return fullPromise;
+  fullPromise = api().then(res => { data = res; fullLoaded = true; render(); }).catch(() => {}).finally(() => { fullPromise = null; });
+  return fullPromise;
+}
+async function load(forceFull = false) {
+  try {
+    guardiaoOnly = false;
+    const useLite = !forceFull && !fullLoaded && !query;
+    data = await api(null, useLite ? { lite: 1, tab } : null);
+    fullLoaded = !data?._lite;
+    translatorOnly = false; fotografosOnly = false;
+    if (tab === 'traducoes') idata = await api18();
+    render();
+    if (data?._lite) setTimeout(() => { if (!fullLoaded && !busy) prefetchFull(); }, 150);
+  }
   catch (e) {
     // Quem tem acesso exclusivo ao Guardião, Fotógrafos ou Traduções entra direto no seu módulo, sem acesso ao resto do painel.
     if (e.status !== 403) { if (data) toast(e.message, true); else root.replaceChildren(el('div', e.message, 'adm-denied')); return; }
-    try {
-      const gr = await fetch('/api/community?view=guardiao_admin', { credentials: 'same-origin', cache: 'no-store' });
-      const gd = await gr.json().catch(() => ({}));
-      if (gr.ok && gd.guardiaoAdmin) {
-        guardiaoOnly = true; fotografosOnly = false; translatorOnly = false; tab = 'guardiao';
-        data = { viewer: gd.viewer || { name: '' }, role: gd.role || 'guardiao', level: gd.role || 'guardiao', guardiaoAdmin: gd.guardiaoAdmin, openAlerts: 0 };
-        render();
-        return;
-      }
-    } catch {}
-    try {
-      const fr = await fetch('/api/community?view=fotografos', { credentials: 'same-origin', cache: 'no-store' });
-      const fg = await fr.json().catch(() => ({}));
-      if (fr.ok && fg.isFotogravosAdmin) {
-        fotografosOnly = true; translatorOnly = false; tab = 'fotografos';
-        data = { viewer: { name: '' }, role: 'fotografos', openAlerts: 0 };
-        render();
-        return;
-      }
-    } catch {}
-    try { idata = await api18(); translatorOnly = true; tab = 'traducoes'; data = { viewer: { name: '' }, role: 'translator', openAlerts: 0 }; render(); }
-    catch { root.replaceChildren(el('div', e.message, 'adm-denied')); }
+    const [gRes, fRes, iRes] = await Promise.allSettled([
+      fetch('/api/community?view=guardiao_admin', { credentials: 'same-origin', cache: 'no-store' }).then(async r => ({ ok: r.ok, d: await r.json().catch(() => ({})) })),
+      fetch('/api/community?view=fotografos', { credentials: 'same-origin', cache: 'no-store' }).then(async r => ({ ok: r.ok, d: await r.json().catch(() => ({})) })),
+      api18()
+    ]);
+    if (gRes.status === 'fulfilled' && gRes.value.ok && gRes.value.d?.guardiaoAdmin) {
+      const gd = gRes.value.d;
+      guardiaoOnly = true; fotografosOnly = false; translatorOnly = false; tab = 'guardiao';
+      data = { viewer: gd.viewer || { name: '' }, role: gd.role || 'guardiao', level: gd.role || 'guardiao', guardiaoAdmin: gd.guardiaoAdmin, openAlerts: 0 };
+      render();
+      return;
+    }
+    if (fRes.status === 'fulfilled' && fRes.value.ok && fRes.value.d?.isFotogravosAdmin) {
+      fotografosOnly = true; translatorOnly = false; tab = 'fotografos';
+      data = { viewer: { name: '' }, role: 'fotografos', openAlerts: 0 };
+      render();
+      return;
+    }
+    if (iRes.status === 'fulfilled') {
+      idata = iRes.value; translatorOnly = true; tab = 'traducoes'; data = { viewer: { name: '' }, role: 'translator', openAlerts: 0 }; render();
+      return;
+    }
+    root.replaceChildren(el('div', e.message, 'adm-denied'));
   }
 }
 
@@ -1133,7 +1151,7 @@ views.fotografos = function () {
   if (typeof window.OpyAdminFotografosView !== 'function') return el('p', 'Carregando Fotógrafos Indígenas…', 'adm-muted');
   return window.OpyAdminFotografosView({ data, el, btn, pill, fmtDate, toast, render });
 };
-function go(next) { tab = next; drawerOpen = false; history.replaceState(null, '', '#' + next); render(); root.querySelector('.adm-main')?.focus(); }
+function go(next) { tab = next; drawerOpen = false; history.replaceState(null, '', '#' + next); if (data?._lite && next !== 'visao') prefetchFull(); render(); root.querySelector('.adm-main')?.focus(); }
 function render() {
   if (!data) return;
   const levelNames = { superadmin: 'Superadministrador', admin: 'Administração', moderator: 'Moderação', analyst: 'Analista', marketing_manager: 'Gestor de Marketing', support: 'Suporte' };
@@ -1235,10 +1253,24 @@ function render() {
     if (bellCnt > 0) bell.append(el('span', String(bellCnt), 'adm-count'));
     topRight.append(sf, bell);
   }
-  topRight.append(btn('Atualizar', load, 'is-primary'));
+  topRight.append(btn('Atualizar', () => load(true), 'is-primary'));
   topbar.append(topLeft, topRight);
 
-  const main = el('section', undefined, 'adm-main'); main.tabIndex = -1; main.setAttribute('aria-label', activeMeta.label); main.append((views[tab] || views.visao)());
+  const liteMap = { 'opy-paginas': 'opyPages', 'opy-blogs': 'opyBlogs', comunidades: 'opyCommunities', mercado: 'marketAdmin', momentos: 'momentosAdmin', eventos: 'eventsAdmin', empregos: 'jobsAdmin', coleta: 'coletaAdmin', organizacao: 'organization', sons: 'soundsAdmin', pagamentos: 'paymentsAdmin', entregas: 'shippingAdmin', guardiao: 'guardiaoAdmin' };
+  const tabNeedsFull = data._lite && tab !== 'visao' && tab !== 'traducoes' && tab !== 'fotografos' && (
+    (liteMap[tab] && data[liteMap[tab]]?._lite) ||
+    (tab === 'pendencias' && !data.filas) ||
+    (tab === 'alertas' && !data.alerts) ||
+    (tab === 'pessoas' && !data.people) ||
+    (tab === 'conteudo' && !data.content) ||
+    (tab === 'comunicados' && !data.announcements) ||
+    (tab === 'registro' && !data.log) ||
+    (tab === 'branding' && !data.branding)
+  );
+  if (tabNeedsFull) prefetchFull();
+
+  const main = el('section', undefined, 'adm-main'); main.tabIndex = -1; main.setAttribute('aria-label', activeMeta.label);
+  main.append(tabNeedsFull ? el('p', 'Carregando módulo…', 'adm-loading') : (views[tab] || views.visao)());
   workspace.append(topbar, main);
   shell.append(backdrop, sidebar, workspace);
   root.replaceChildren(shell);
@@ -1246,5 +1278,5 @@ function render() {
 const tabFromHash = () => { const next = location.hash.replace('#', '') || 'visao'; if (translatorOnly) return 'traducoes'; if (data?.level === 'marketing_manager' && !data?.perms?.pages_view && !data?.perms?.team_view) return 'mercado'; if (next === 'desenvolvimento' && !data?.development) return 'visao'; if (next === 'branding' && !data?.branding) return 'visao'; return views[next] ? next : 'visao'; };
 window.addEventListener('hashchange', () => { tab = tabFromHash(); render(); });
 // Não recarrega enquanto alguém digita (comunicado, busca, tradução, personalização, OPY Páginas, OPY Blogs, Comunidades, Mercado, MOMENTOS): o redesenho apagaria o texto.
-load(); setInterval(() => { if (!document.hidden && !document.querySelector('.adm-dialog[open]') && tab !== 'pessoas' && tab !== 'traducoes' && tab !== 'comunicados' && tab !== 'branding' && tab !== 'opy-paginas' && tab !== 'opy-blogs' && tab !== 'comunidades' && tab !== 'mercado' && tab !== 'momentos' && tab !== 'pagamentos' && tab !== 'entregas' && tab !== 'guardiao' && !root.contains(document.activeElement)) load(); }, 60000);
+load(); setInterval(() => { if (!document.hidden && !document.querySelector('.adm-dialog[open]') && tab !== 'pessoas' && tab !== 'traducoes' && tab !== 'comunicados' && tab !== 'branding' && tab !== 'opy-paginas' && tab !== 'opy-blogs' && tab !== 'comunidades' && tab !== 'mercado' && tab !== 'momentos' && tab !== 'pagamentos' && tab !== 'entregas' && tab !== 'guardiao' && !root.contains(document.activeElement)) load(false); }, 60000);
 })();

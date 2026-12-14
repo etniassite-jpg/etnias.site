@@ -1463,10 +1463,10 @@ function render() {
   const nav = el('nav', undefined, 'gf-tabs');
   nav.setAttribute('aria-label', 'Navegação do Guardião da Floresta');
   const mainTabs = [
-    ['mapa', '🗺️ Mapa vivo'],
-    ['denunciar', '📢 Denunciar'],
-    ['coleta', `🧭 Coleta de campo${queue.length ? ` (${queue.length})` : ''}`],
-    ['vegetacao', '🌳 Vegetação & Árvores']
+    ['mapa', 'Mapa vivo'],
+    ['denunciar', 'Denunciar'],
+    ['coleta', `Coleta de campo${queue.length ? ` (${queue.length})` : ''}`],
+    ['vegetacao', 'Vegetação & Árvores']
   ];
   mainTabs.forEach(([id, lbl]) => {
     const b = btn(lbl, () => go(id), 'gf-tab' + (tab === id ? ' is-on' : ''));

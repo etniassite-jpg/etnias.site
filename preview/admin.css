@@ -430,3 +430,24 @@ body[data-preview-route=admin] .preview-page>h1{display:none}
 .pay-filter-bar input{flex:1;min-width:200px}
 .pay-adm-body{display:flex;flex-direction:column;gap:14px}
 .pay-inline-form{margin-top:10px}
+
+/* Guardião da Floresta — responsividade mobile e contenção de largura no Painel Admin */
+.adm-main,.adm-body,.adm-guardiao,.adm-guardiao .adm-card,.adm-guardiao .adm-alert,.adm-guardiao .gf-form,.adm-guardiao .gf-form-grid,.adm-guardiao .gf-map-box{min-width:0;max-width:100%;box-sizing:border-box}
+.adm-guardiao p,.adm-guardiao small,.adm-guardiao strong,.adm-guardiao blockquote,.adm-guardiao label{overflow-wrap:anywhere;word-break:break-word}
+.adm-guardiao .gf-form label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}
+.adm-guardiao .gf-form input,.adm-guardiao .gf-form select,.adm-guardiao .gf-form textarea{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.adm-guardiao .adm-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500}
+.adm-guardiao .adm-check input{width:auto;min-width:0}
+.adm-guardiao .gf-form-section{display:grid;gap:8px;min-width:0}
+.adm-guardiao .adm-table-wrap{width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+@media (max-width:720px){
+  .adm-guardiao .adm-card-head{flex-direction:column;align-items:stretch;gap:10px}
+  .adm-guardiao .adm-card-head .adm-btn{width:100%;text-align:center}
+  .adm-guardiao .adm-kpi-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .adm-guardiao .adm-filter-bar{display:flex;flex-wrap:wrap;gap:6px}
+  .adm-guardiao .adm-filter-bar .adm-btn{flex:1 1 auto;min-height:36px;font-size:12.5px;padding:6px 10px}
+  .adm-guardiao .gf-form-grid{grid-template-columns:1fr;gap:10px}
+  .adm-guardiao .adm-actions{flex-wrap:wrap;gap:6px}
+  .adm-guardiao .adm-actions select,.adm-guardiao .adm-actions .adm-btn{max-width:100%;flex:1 1 auto}
+  .adm-guardiao .gf-map-box > div:last-child{height:280px !important}
+}

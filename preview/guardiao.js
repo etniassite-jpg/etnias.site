@@ -1473,11 +1473,6 @@ function render() {
     b.setAttribute('aria-current', tab === id ? 'page' : 'false');
     nav.append(b);
   });
-  if (data.isAdmin) {
-    const admBtn = el('a', `🛡️ Curadoria & Gestão${s.denunciasPendentes ? ` (${s.denunciasPendentes})` : ''} ↗`, 'gf-tab');
-    admBtn.href = '/admin/#guardiao';
-    nav.append(admBtn);
-  }
 
   // Banner offline se houver itens pendentes ou sem rede
   if (!navigator.onLine || queue.length > 0) {

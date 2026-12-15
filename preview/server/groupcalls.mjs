@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { iceServers } from './calls.mjs';
 
-// Chamada em grupo (até 6 pessoas) numa conversa de grupo. Malha WebRTC: cada participante se liga direto aos outros
+// Chamada em grupo (até 10 pessoas) numa conversa de grupo. Malha WebRTC: cada participante se liga direto aos outros
 // (ou pelo TURN próprio). O servidor só guarda quem está na sala e repassa ofertas/respostas SDP completas entre pares.
 // Quem entra oferece a quem já está; presença por batimento (some quem fica 25 s sem sinal; sala vazia encerra).
 export const groupCallActions = ['gcall_start', 'gcall_join', 'gcall_leave', 'gcall_signal', 'gcall_beat'];
-export const GCALL_MAX = 6;
+export const GCALL_MAX = 10;
 const STALE_MS = 25000, SIGNAL_TTL_MS = 60000, SDP_MAX = 20000;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const keyOf = me => `id:${me.id}`;

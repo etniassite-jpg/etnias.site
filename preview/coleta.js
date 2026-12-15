@@ -569,16 +569,21 @@
       };
       wrap.append(searchForm);
 
-      const chips = el('nav', '', 'area-chips');
-      const allA = el('a', 'Todas', 'area-chip'); allA.href = '/coletas/'; if (!cat && !filtro) allA.setAttribute('aria-current', 'true');
-      const emA = el('a', 'Emergenciais', 'area-chip'); emA.href = '/coletas/?filtro=emergencial'; if (filtro === 'emergencial') emA.setAttribute('aria-current', 'true');
-      chips.append(allA, emA);
+      const chips = el('div', '', 'area-chips');
+      const catSel = el('select', '', 'pg-cat-select');
+      catSel.setAttribute('aria-label', 'Filtrar campanhas por categoria');
+      catSel.append(new Option('Todas as categorias', ''));
+      catSel.append(new Option('Emergenciais', '__emergencial__'));
       for (const c of d.categories || []) {
-        const a = el('a', c.name, 'area-chip');
-        a.href = '/coletas/?categoria=' + encodeURIComponent(c.id);
-        if (cat === c.id) a.setAttribute('aria-current', 'true');
-        chips.append(a);
+        catSel.append(new Option(c.name, c.id));
       }
+      catSel.value = filtro === 'emergencial' ? '__emergencial__' : (cat || '');
+      catSel.onchange = () => {
+        if (catSel.value === '__emergencial__') location.href = '/coletas/?filtro=emergencial';
+        else if (catSel.value) location.href = '/coletas/?categoria=' + encodeURIComponent(catSel.value);
+        else location.href = '/coletas/';
+      };
+      chips.append(catSel);
       wrap.append(chips);
 
       if (d.emergencial?.length && !cat && !q) {

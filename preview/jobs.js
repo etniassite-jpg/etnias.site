@@ -900,16 +900,20 @@ async function renderJobsPage(root) {
   };
   wrap.append(fForm);
 
-  // Áreas profissionais
-  const areaBar = make('nav', undefined, 'ev-cats');
-  for (const areaName of ['', ...(data.categories || []).map(c => c.name)]) {
-    const ch = button(areaName || 'Todas áreas', () => {
-      filterState.area = areaName;
-      renderJobsPage(root);
-    }, areaBar);
-    ch.className = 'pg-chip';
-    ch.setAttribute('aria-pressed', String(filterState.area === areaName));
+  // Áreas profissionais (caixa de seleção)
+  const areaBar = make('div', undefined, 'ev-cats');
+  const areaSel = make('select', undefined, 'pg-cat-select');
+  areaSel.setAttribute('aria-label', 'Filtrar por área profissional');
+  areaSel.append(new Option('Todas as áreas profissionais', ''));
+  for (const areaName of (data.categories || []).map(c => c.name)) {
+    areaSel.append(new Option(areaName, areaName));
   }
+  areaSel.value = filterState.area || '';
+  areaSel.onchange = () => {
+    filterState.area = areaSel.value;
+    renderJobsPage(root);
+  };
+  areaBar.append(areaSel);
   wrap.append(areaBar);
 
   const hasFilters = Object.entries(filterState).some(([k, v]) => k !== 'scope' ? !!v : v !== 'all');

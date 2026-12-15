@@ -116,7 +116,9 @@
     // 1. DENÚNCIAS
     if (subTab === 'denuncias') {
       const list = ga.denuncias || [];
-      const filters = el('div', undefined, 'adm-filter-bar');
+      const filters = el('div', undefined, 'adm-filter-bar opy-adm-filters');
+      const stSel = el('select', undefined, 'adm-filter-select');
+      stSel.setAttribute('aria-label', 'Filtrar denúncias por status');
       [
         ['pendente', `Pendentes (${list.filter(d => d.status === 'pendente').length})`],
         ['em_analise', `Em análise (${list.filter(d => d.status === 'em_analise').length})`],
@@ -126,9 +128,10 @@
         ['verificado', `Verificadas (${list.filter(d => d.status === 'verificado').length})`],
         ['rejeitado', `Rejeitadas (${list.filter(d => d.status === 'rejeitado').length})`],
         ['todas', `Todas (${list.length})`]
-      ].forEach(([k, lbl]) => {
-        filters.append(btn(lbl, () => { statusFilter = k; render(); }, statusFilter === k ? 'is-primary' : ''));
-      });
+      ].forEach(([k, lbl]) => stSel.append(new Option(lbl, k)));
+      stSel.value = statusFilter;
+      stSel.onchange = () => { statusFilter = stSel.value; render(); };
+      filters.append(stSel);
       box.append(filters);
 
       const shown = statusFilter === 'todas' ? list : list.filter(d => d.status === statusFilter);

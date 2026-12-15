@@ -173,19 +173,22 @@ function renderMapaTab(host) {
   const trilhas = showTrilhas ? (data.trilhas || []) : [];
   const vegs = showVeg ? (data.vegetacao || []) : [];
 
-  // Barra de filtros por tipo + camadas
+  // Barra de filtro por tipo (caixa de seleção compacta)
   const filterBar = el('div', undefined, 'gf-filter-bar');
-  const allChip = btn(`Todas (${(data.denuncias || []).length})`, () => { activeTipos.clear(); render(); }, 'gf-chip' + (activeTipos.size === 0 ? ' is-on' : ''));
-  filterBar.append(allChip);
+  const tipoSel = el('select', undefined, 'pg-cat-select gf-select');
+  tipoSel.setAttribute('aria-label', 'Filtrar ocorrências por categoria');
+  tipoSel.append(new Option(`Todas as ocorrências (${(data.denuncias || []).length})`, ''));
   for (const [k, meta] of Object.entries(data.tipos || {})) {
     const cnt = (data.denuncias || []).filter(d => d.tipo === k).length;
-    const on = activeTipos.has(k);
-    const b = btn(`${meta.emoji} ${meta.label} (${cnt})`, () => {
-      if (activeTipos.has(k)) activeTipos.delete(k); else activeTipos.add(k);
-      render();
-    }, 'gf-chip' + (on ? ' is-on' : ''));
-    filterBar.append(b);
+    tipoSel.append(new Option(`${meta.emoji} ${meta.label} (${cnt})`, k));
   }
+  tipoSel.value = activeTipos.size === 1 ? [...activeTipos][0] : '';
+  tipoSel.onchange = () => {
+    activeTipos.clear();
+    if (tipoSel.value) activeTipos.add(tipoSel.value);
+    render();
+  };
+  filterBar.append(tipoSel);
 
   const layersRow = el('div', undefined, 'gf-layer-row');
   const layersBar = el('div', undefined, 'gf-layer-bar');
@@ -1206,10 +1209,15 @@ function renderCuradoriaTab(host) {
 
   if (adminSub === 'denuncias') {
     const filterRow = el('div', undefined, 'gf-filter-bar');
+    const stSel = el('select', undefined, 'pg-cat-select gf-select');
+    stSel.setAttribute('aria-label', 'Filtrar denúncias por status');
     [['pendente', 'Pendentes'], ['em_analise', 'Em análise'], ['info_solicitada', 'Info solicitada'], ['encaminhado', 'Encaminhadas'], ['aprovado', 'Aprovadas'], ['verificado', 'Verificadas'], ['rejeitado', 'Rejeitadas'], ['todos', 'Todas']].forEach(([st, lbl]) => {
       const cnt = st === 'todos' ? (data.allDenuncias || []).length : (data.allDenuncias || []).filter(x => x.status === st).length;
-      filterRow.append(btn(`${lbl} (${cnt})`, () => { adminDenTab = st; render(); }, 'gf-chip' + (adminDenTab === st ? ' is-on' : '')));
+      stSel.append(new Option(`${lbl} (${cnt})`, st));
     });
+    stSel.value = adminDenTab;
+    stSel.onchange = () => { adminDenTab = stSel.value; render(); };
+    filterRow.append(stSel);
     host.append(filterRow);
 
     const items = (data.allDenuncias || []).filter(d => adminDenTab === 'todos' || d.status === adminDenTab);

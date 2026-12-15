@@ -932,21 +932,30 @@ async function renderMyBlog(tab, editId) {
         renderEditorBlocks();
 
         const toolbar = make('div', undefined, 'bg-blk-toolbar');
-        for (const [t, lbl] of [['paragraph', '+ Parágrafo'], ['heading', '+ Título'], ['subheading', '+ Subtítulo'], ['quote', '+ Citação'], ['link', '+ Link'], ['pagebreak', '+ Nova página']]) {
-          const bt = make('button', lbl, 'preview-secondary'); bt.type = 'button';
-          bt.onclick = () => { editorDraft.blocks.push({ id: 'b' + Date.now(), type: t, text: '', url: '', label: '' }); saveLocal(); renderEditorBlocks(); };
-          toolbar.append(bt);
-        }
         const imgBlkInp = make('input'); imgBlkInp.type = 'file'; imgBlkInp.accept = 'image/png,image/jpeg,image/webp'; imgBlkInp.hidden = true;
-        const imgBlkBtn = make('button', '+ Imagem', 'preview-secondary'); imgBlkBtn.type = 'button'; imgBlkBtn.onclick = () => imgBlkInp.click();
+        const blkSel = make('select', undefined, 'pg-cat-select bg-select');
+        blkSel.setAttribute('aria-label', 'Adicionar bloco ao artigo');
+        blkSel.append(new Option('+ Adicionar bloco…', ''));
+        for (const [t, lbl] of [['paragraph', 'Parágrafo'], ['heading', 'Título (H2)'], ['subheading', 'Subtítulo (H3)'], ['quote', 'Citação'], ['link', 'Link de referência'], ['pagebreak', 'Nova página / capítulo'], ['image', 'Imagem interna']]) {
+          blkSel.append(new Option(`+ ${lbl}`, t));
+        }
+        blkSel.onchange = () => {
+          const val = blkSel.value;
+          blkSel.value = '';
+          if (!val) return;
+          if (val === 'image') { imgBlkInp.click(); return; }
+          editorDraft.blocks.push({ id: 'b' + Date.now(), type: val, text: '', url: '', label: '' });
+          saveLocal();
+          renderEditorBlocks();
+        };
         imgBlkInp.onchange = async () => {
-          imgBlkBtn.disabled = true;
+          blkSel.disabled = true;
           try {
             const r = await uploadBlogImage(imgBlkInp);
             if (r) { editorDraft.blocks.push({ id: 'b' + Date.now(), type: 'image', mediaId: r.mediaId, url: r.url, caption: '' }); saveLocal(); renderEditorBlocks(); toast('Imagem inserida.'); }
-          } catch (err) { showError(err.message); } finally { imgBlkBtn.disabled = false; imgBlkInp.value = ''; }
+          } catch (err) { showError(err.message); } finally { blkSel.disabled = false; imgBlkInp.value = ''; }
         };
-        toolbar.append(imgBlkInp, imgBlkBtn);
+        toolbar.append(imgBlkInp, blkSel);
         blkSection.append(blkList, toolbar);
 
         const catWrap = make('fieldset', undefined, 'bg-cat-pick');
@@ -1151,16 +1160,16 @@ async function renderHome() {
     searchForm.onsubmit = e => { e.preventDefault(); filterQuery = qIn.value.trim(); renderHome(); };
     hero.append(searchForm);
 
-    const catRow = make('nav', undefined, 'area-chips bg-cats'); catRow.setAttribute('aria-label', 'Categorias de Blogs');
-    for (const c of ['', ...(d.categories || [])]) {
-      const b = make('button', c || 'Todas', 'area-chip'); b.type = 'button';
-      b.setAttribute('aria-current', String(filterCat === c));
-      b.onclick = () => { filterCat = c; renderHome(); };
-      catRow.append(b);
-    }
-    hero.append(catRow);
+    const filtersRow = make('div', undefined, 'bg-home-selects');
+    const catSel = make('select', undefined, 'pg-cat-select bg-select');
+    catSel.setAttribute('aria-label', 'Filtrar por categoria');
+    catSel.append(new Option('Todas as categorias', ''));
+    for (const c of d.categories || []) catSel.append(new Option(c, c));
+    catSel.value = filterCat || '';
+    catSel.onchange = () => { filterCat = catSel.value; renderHome(); };
 
-    const tabs = make('div', undefined, 'pg-tabs bg-home-tabs'); tabs.setAttribute('role', 'tablist');
+    const tabSel = make('select', undefined, 'pg-cat-select bg-select');
+    tabSel.setAttribute('aria-label', 'Seção do OPY Blogs');
     for (const [k, label] of [
       ['editorial', 'Início editorial'],
       ['recentes', 'Recentes'],
@@ -1170,11 +1179,13 @@ async function renderHome() {
       ['favoritos', `Favoritos (${d.favoriteArticles.length})`],
       ['legado', 'Acervo Etnias 1.0']
     ]) {
-      const b = make('button', label, 'pg-chip'); b.type = 'button'; b.setAttribute('aria-pressed', String(homeTab === k));
-      b.onclick = () => { homeTab = k; renderHome(); };
-      tabs.append(b);
+      tabSel.append(new Option(label, k));
     }
-    hero.append(tabs);
+    tabSel.value = homeTab;
+    tabSel.onchange = () => { homeTab = tabSel.value; renderHome(); };
+
+    filtersRow.append(catSel, tabSel);
+    hero.append(filtersRow);
     wrap.append(hero);
 
     if (homeTab === 'editorial') {

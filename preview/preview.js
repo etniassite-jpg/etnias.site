@@ -2280,7 +2280,7 @@ function areaList(type,meta,d,q,cat){
  const f=make('form',undefined,'area-search');f.setAttribute('role','search');const i=make('input');i.type='search';i.name='q';i.value=q;i.placeholder='Buscar em '+meta.titulo;i.setAttribute('aria-label','Buscar em '+meta.titulo);const b=make('button','Buscar','preview-secondary');b.type='submit';f.append(i,b);
  f.onsubmit=e=>{e.preventDefault();location.href=areaLink(type,{q:i.value.trim(),categoria:'',id:''});};head.append(f);
  if(type==='mercado'){const add=make('a','Anunciar no Mercado','opy-primary area-new');add.href=areaLink(type,{anunciar:'novo',id:'',q:'',categoria:''});head.append(add);}
- if(d.categories.length>1){const chips=make('nav',undefined,'area-chips');chips.setAttribute('aria-label','Categorias');for(const c of ['',...d.categories]){const a=make('a',c||'Todas','area-chip');a.href=areaLink(type,{categoria:c,id:''});if(c===cat)a.setAttribute('aria-current','true');chips.append(a);}head.append(chips);}
+ if(d.categories.length>1){const chips=make('div',undefined,'area-chips');const catSel=make('select',undefined,'pg-cat-select');catSel.setAttribute('aria-label','Filtrar por categoria');catSel.append(new Option('Todas as categorias',''));for(const c of d.categories)catSel.append(new Option(c,c));catSel.value=cat||'';catSel.onchange=()=>{location.href=areaLink(type,{categoria:catSel.value,id:''});};chips.append(catSel);head.append(chips);}
  box.append(head);
  if(!d.items.length){box.append(emptyState(meta.vazio,q?'Tente outra palavra.':'Ainda não há itens nesta área.',[]));return box;}
  const grid=make('div',undefined,'area-grid area-grid-'+type);

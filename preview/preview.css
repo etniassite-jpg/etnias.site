@@ -2326,7 +2326,11 @@ body.opy-welcome .welcome{position:relative;overflow:hidden;background:var(--aut
 .opy-account-menu .opy-tools-theme .welcome-theme-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid var(--color-border-strong);background:var(--color-surface-subtle);color:var(--color-text-primary);font-size:13px;font-weight:700;cursor:pointer}
 .opy-account-menu .opy-tools-theme .welcome-theme-btn:hover{background:var(--color-surface-muted);border-color:var(--color-brand-729c,#b07c4f)}
 /* OPY Páginas v1.2 — Status, Abas, Compositor na Página, Calendário Mensal, Loja e Minha Página */
-.pg-cat-select{min-height:40px;padding:6px 12px;border:1px solid var(--color-border-strong);border-radius:999px;background:var(--color-surface);color:var(--color-text-primary);font:inherit;font-size:13px}
+.pg-cat-select{min-height:40px;padding:6px 14px;border:1px solid var(--color-border-strong);border-radius:999px;background:var(--color-surface);color:var(--color-text-primary);font:inherit;font-size:13px;font-weight:600;max-width:100%;cursor:pointer}
+.gf-select,.fg-select{min-height:36px;padding:6px 14px;font-size:13px}
+.bg-home-selects{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.bg-select{min-width:190px}
+@media(max-width:640px){.pg-cat-select{width:100%}}
 .pg-card-title-row{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
 .pg-shop-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--color-terracotta-tint);color:var(--color-terracotta-text,#963b1f);font-size:11px;font-weight:700;vertical-align:middle}
 .pg-status-pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;width:fit-content}

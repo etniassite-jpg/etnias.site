@@ -322,15 +322,19 @@ function renderVitrine(host) {
 
   const filterBar = el('div', undefined, 'fg-filter-bar');
   const catsRow = el('div', undefined, 'fg-cat-bar');
-  const countEl = el('span', '', 'fg-count-label');
-  const paintCats = () => {
-    catsRow.replaceChildren();
-    catsRow.append(btn('Todas', () => { activeCat = 'todas'; paintCats(); paintGrid(); }, 'fg-chip' + (activeCat === 'todas' ? ' is-on' : '')));
-    for (const c of data.categories || []) {
-      catsRow.append(btn(c.label, () => { activeCat = c.id; paintCats(); paintGrid(); }, 'fg-chip' + (activeCat === c.id ? ' is-on' : '')));
-    }
+  const catSel = el('select', undefined, 'pg-cat-select fg-select');
+  catSel.setAttribute('aria-label', 'Filtrar fotografias por categoria');
+  catSel.append(new Option('Todas as categorias', 'todas'));
+  for (const c of data.categories || []) {
+    catSel.append(new Option(c.label, c.id));
+  }
+  catSel.value = activeCat || 'todas';
+  catSel.onchange = () => {
+    activeCat = catSel.value;
+    paintGrid();
   };
-  paintCats();
+  catsRow.append(catSel);
+  const countEl = el('span', '', 'fg-count-label');
   filterBar.append(catsRow, countEl);
 
   const grid = el('div', undefined, 'fg-grid');

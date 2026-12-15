@@ -806,6 +806,7 @@ async function send(job){
  if(!job){
   if(!submittedText.trim()&&!attachment)return;
   job={action:'dm',toKey:key,text:submittedText,clientId:crypto.randomUUID(),replyTo:reply?.id || null,...(attachment?.chunked?{chunkedFile:attachment.file,chunkedKind:attachment.kind,chunkedName:attachment.name}:{media:attachment?{name:attachment.name,data:attachment.data}:null})};
+  window.OpySounds?.play('chat_send');
  }
  closeInlineMenus();
  generation++;loading=false;pending.set(destination,job);sending=true;paintDraft();
@@ -1295,6 +1296,7 @@ if(window.OpyRealtime){
   if(!data||!msg||!data.me?.id){scheduleChatRt();return;}
   const myKey='id:'+data.me.id;
   const own=msg.fromKey===myKey;
+  if(!own)window.OpySounds?.play(msg.audioUrl||msg.audioId?'chat_audio_receive':'chat_receive');
   const targetKey=p.group?p.key:(own?p.key:msg.fromKey);
   if(!targetKey){scheduleChatRt();return;}
   const patched={...msg,own,...(own?{}:{reaction:''})};

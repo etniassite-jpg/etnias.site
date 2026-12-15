@@ -43,6 +43,7 @@ const notifData={loaded:false,items:[],loading:true};
 let lastNotifCount=null, maracaRingTimer=0;
 function ringMaraca(el){
  if(!el)return;
+ window.OpySounds?.play('maraca_new');
  el.classList.remove('is-ringing');
  void el.offsetWidth;
  el.classList.add('is-ringing');
@@ -982,6 +983,7 @@ function renderPost(post, communityContext=null){
  const triggerReact=next=>{
   clearReactTimers();reactWrap.classList.remove('is-open');
   reactSuppressTray.set(post.id,Date.now()+900);
+  if(next)window.OpySounds?.play('feed_like');
   return optimistic(post,reactPatch(post,next),{action:'react',postId:post.id,reaction:next});
  };
  const fmtAct=n=>n>0?new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(n).toLowerCase():'';
@@ -3756,7 +3758,7 @@ if(document.body.dataset.previewRoute==='entrar'){bindWelcome();}else if(documen
 if(window.OpyRealtime&&document.body.dataset.previewRoute!=='entrar'){
  let rtRefreshTimer=0;
  const scheduleRtRefresh=()=>{if(rtRefreshTimer)return;rtRefreshTimer=setTimeout(()=>{rtRefreshTimer=0;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},350);};
- window.OpyRealtime.on('notification.created',()=>{notifData.loaded=false;if(state){state.unreadNotifications=(state.unreadNotifications||0)+1;render();}scheduleRtRefresh();});
+ window.OpyRealtime.on('notification.created',()=>{notifData.loaded=false;if(state){state.unreadNotifications=(state.unreadNotifications||0)+1;render();}window.OpySounds?.play('maraca_new');scheduleRtRefresh();});
  window.OpyRealtime.on('notification.unread_count.updated',env=>{notifData.loaded=false;if(state&&typeof env?.payload?.unread_count==='number'){state.unreadNotifications=env.payload.unread_count;render();}});
  window.OpyRealtime.on('notification.read',()=>{notifData.loaded=false;});
  window.OpyRealtime.on('notification.read_all',()=>{notifData.loaded=false;if(state){state.unreadNotifications=0;render();}});

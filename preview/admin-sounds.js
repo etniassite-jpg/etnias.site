@@ -65,6 +65,34 @@
         if (!window.OpySounds?.previewEvent(evId)) toast('Som não encontrado para este evento.', true);
       }, 'adm-btn'));
     }
+    let seqTimer = 0;
+    const seqBtn = btn('▶ Testar todos os sons', () => {
+      if (seqTimer) {
+        clearTimeout(seqTimer);
+        seqTimer = 0;
+        seqBtn.textContent = '▶ Testar todos os sons';
+        toast('Teste em sequência interrompido.');
+        return;
+      }
+      const list = (s.library || []).filter(item => item.active !== false);
+      if (!list.length) { toast('Nenhum som ativo na biblioteca.', true); return; }
+      let idx = 0;
+      const step = () => {
+        if (idx >= list.length) {
+          seqTimer = 0;
+          seqBtn.textContent = '▶ Testar todos os sons';
+          toast('Teste completo de todos os sons concluído.');
+          return;
+        }
+        const item = list[idx++];
+        window.OpySounds?.previewAsset(item, item.defaultVolume ?? 0.75);
+        toast(`Tocando (${idx}/${list.length}): ${item.name}`);
+        seqTimer = setTimeout(step, 1300);
+      };
+      seqBtn.textContent = '⏹ Parar teste';
+      step();
+    }, 'adm-btn is-primary');
+    prevRow.append(seqBtn);
     globalCard.append(prevRow);
     root.append(globalCard);
 

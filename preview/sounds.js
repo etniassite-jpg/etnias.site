@@ -70,8 +70,8 @@
 
     switch (preset) {
       case 'maraca_ring':
-        for (let i = 0; i < 4; i++) noiseBurst(i * 0.11, 0.09, 3200 + i * 350, 2.2, 0.42 - i * 0.05);
-        tone(660, 0.02, 0.14, 'triangle', 0.12, 880);
+        for (let i = 0; i < 5; i++) noiseBurst(i * 0.085, 0.065, 4200 + (i % 2) * 850, 2.6, 0.48 - i * 0.04);
+        tone(320, 0.01, 0.12, 'triangle', 0.12, 240);
         break;
       case 'nature_forest':
         noiseBurst(0, 3.4, 900, 0.7, 0.12);
@@ -216,4 +216,31 @@
       return play(eventId, { force: true });
     }
   };
+
+  function armAudioUnlock() {
+    const unlock = () => {
+      ensureCtx();
+      document.removeEventListener('pointerdown', unlock, true);
+      document.removeEventListener('keydown', unlock, true);
+    };
+    document.addEventListener('pointerdown', unlock, true);
+    document.addEventListener('keydown', unlock, true);
+  }
+
+  function bootstrapSounds() {
+    armAudioUnlock();
+    if (runtime) return;
+    fetch('/api/community?view=sounds', { credentials: 'same-origin', cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (!data || runtime) return;
+        window.OpySounds.configure(data);
+        const route = document.body?.dataset?.previewRoute || '';
+        if (route !== 'admin' && route !== 'entrar') playOpening();
+      })
+      .catch(() => {});
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrapSounds);
+  else bootstrapSounds();
 })();

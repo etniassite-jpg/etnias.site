@@ -17,7 +17,18 @@
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     try { ctx = new AC(); } catch { return null; }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
+  }
+
+  function unlockSilentBuffer(c) {
+    try {
+      const b = c.createBuffer(1, 1, 22050);
+      const src = c.createBufferSource();
+      src.buffer = b;
+      src.connect(c.destination);
+      src.start(0);
+    } catch {}
   }
 
   function isMainMediaPlaying() {
@@ -31,6 +42,14 @@
   function playPreset(preset, vol) {
     const c = ensureCtx();
     if (!c) return false;
+    if (c.state === 'suspended') {
+      c.resume().then(() => renderPreset(c, preset, vol)).catch(() => {});
+      return true;
+    }
+    return renderPreset(c, preset, vol);
+  }
+
+  function renderPreset(c, preset, vol) {
     const now = c.currentTime;
     const master = c.createGain();
     master.gain.setValueAtTime(Math.max(0.01, Math.min(1, vol)), now);
@@ -218,13 +237,18 @@
   };
 
   function armAudioUnlock() {
+    const events = ['touchstart', 'touchend', 'click', 'pointerdown', 'keydown'];
     const unlock = () => {
-      ensureCtx();
-      document.removeEventListener('pointerdown', unlock, true);
-      document.removeEventListener('keydown', unlock, true);
+      const c = ensureCtx();
+      if (!c) return;
+      unlockSilentBuffer(c);
+      c.resume().then(() => {
+        if (c.state === 'running') {
+          for (const ev of events) document.removeEventListener(ev, unlock, true);
+        }
+      }).catch(() => {});
     };
-    document.addEventListener('pointerdown', unlock, true);
-    document.addEventListener('keydown', unlock, true);
+    for (const ev of events) document.addEventListener(ev, unlock, { capture: true, passive: true });
   }
 
   function bootstrapSounds() {

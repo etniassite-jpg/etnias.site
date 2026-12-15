@@ -5400,3 +5400,23 @@ body.is-gf-privacy-shield .gf-privacy-shield{display:flex}
   body[data-preview-route=guardiao] .rightcol{display:none!important}
   body[data-preview-route=guardiao]::after{content:"Conteúdo protegido — Guardião da Floresta · Etnias.site. Impressão e captura de tela não autorizadas.";display:block;padding:48px 24px;text-align:center;font:700 18px/1.5 Krub,system-ui,sans-serif;color:#30251B}
 }
+
+/* ===== OPY BLOGS — LEITURA PAGINADA / LIVRO VIRTUAL ===== */
+.bg-reader{display:grid;gap:14px;margin:12px 0}
+.bg-reader-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:var(--color-surface-subtle);border:1px solid var(--color-border-subtle)}
+.bg-reader-modes{display:flex;flex-wrap:wrap;gap:6px}
+.bg-reader-counter{font-size:13px;font-weight:700;color:var(--color-text-secondary)}
+.bg-book-stage{display:grid}
+.bg-book-page{position:relative;padding:26px 28px;border-radius:14px;background:var(--color-surface);border:1px solid var(--color-border-subtle);box-shadow:0 12px 32px rgba(24,20,16,.08);min-height:360px}
+.bg-book-page-num{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--color-text-secondary);margin-bottom:14px;padding-bottom:8px;border-bottom:1px solid var(--color-border-subtle)}
+.bg-book-nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 0}
+.bg-book-pills{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px}
+.bg-page-num-btn{min-width:34px;height:34px;padding:0 8px;border-radius:8px;border:1px solid var(--color-border-subtle);background:var(--color-surface);color:var(--color-text-primary);font:700 13px/1 Krub,system-ui,sans-serif;cursor:pointer}
+.bg-page-num-btn.is-on{background:#1d4d32;color:#fff;border-color:#1d4d32}
+html:not([data-theme="dark"]) .bg-page-num-btn.is-on{background:#00843D;border-color:#00843D}
+.bg-pagebreak-mark{margin:18px 0;padding:8px 0;text-align:center;font-size:12.5px;font-weight:700;letter-spacing:.08em;color:var(--color-text-secondary);border-top:1px dashed var(--color-border-strong);border-bottom:1px dashed var(--color-border-strong)}
+@media(max-width:700px){
+  .bg-book-page{padding:16px 14px;min-height:260px}
+  .bg-book-nav{justify-content:center}
+  .bg-book-nav>button{flex:1 1 120px}
+}

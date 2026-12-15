@@ -17,6 +17,11 @@ import {
 
 export const ARTICLE_TYPES = [
   'Artigo',
+  'Artigo científico',
+  'Revista científica',
+  'Revista histórica',
+  'Livro',
+  'Documento',
   'Texto de opinião',
   'História ou narrativa',
   'Memória ou relato',
@@ -136,13 +141,15 @@ function cleanKeywords(raw) {
 
 function cleanBlocks(raw, { requireContent = false } = {}) {
   const list = Array.isArray(raw) ? raw : [];
-  if (list.length > 60) fail(400, 'Use até 60 blocos editoriais por artigo.');
+  if (list.length > 1000) fail(400, 'Use até 1000 blocos editoriais por publicação.');
   const out = [];
   for (const b of list) {
     if (!b || typeof b !== 'object') continue;
     const type = String(b.type || '');
-    if (!['heading', 'subheading', 'paragraph', 'quote', 'image', 'link'].includes(type)) continue;
-    if (type === 'image') {
+    if (!['heading', 'subheading', 'paragraph', 'quote', 'image', 'link', 'pagebreak'].includes(type)) continue;
+    if (type === 'pagebreak') {
+      out.push({ id: clean(b.id, 40) || randomUUID().slice(0, 8), type: 'pagebreak', text: clean(b.text || '', 120) });
+    } else if (type === 'image') {
       const mediaId = UUID_RE.test(String(b.mediaId || '')) ? String(b.mediaId) : '';
       if (!mediaId) continue;
       out.push({ id: clean(b.id, 40) || randomUUID().slice(0, 8), type: 'image', mediaId, caption: clean(b.caption, 200) });
@@ -151,12 +158,12 @@ function cleanBlocks(raw, { requireContent = false } = {}) {
       if (!url) continue;
       out.push({ id: clean(b.id, 40) || randomUUID().slice(0, 8), type: 'link', url, label: clean(b.label, 120) || url });
     } else {
-      const text = cleanBodyText(b.text || '', type === 'paragraph' ? 6000 : 300);
+      const text = cleanBodyText(b.text || '', (type === 'paragraph' || type === 'quote') ? 200000 : 600);
       if (!text) continue;
       out.push({ id: clean(b.id, 40) || randomUUID().slice(0, 8), type, text });
     }
   }
-  if (requireContent && !out.length) fail(400, 'Escreva o conteúdo do artigo antes de enviar para aprovação.');
+  if (requireContent && !out.some(b => b.type !== 'pagebreak')) fail(400, 'Escreva o conteúdo do artigo antes de enviar para aprovação.');
   return out;
 }
 

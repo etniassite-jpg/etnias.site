@@ -72,10 +72,65 @@ async function uploadBlogImage(fileInput) {
   return change({ action: 'blog_media_upload', media: { name: file.name, data } });
 }
 
-function renderBlocks(blocks, target) {
-  const wrap = make('div', undefined, 'bg-blocks');
+function splitLongText(text, maxChars = 1900) {
+  const clean = String(text || '').trim();
+  if (clean.length <= maxChars) return [clean];
+  const parts = [];
+  let rest = clean;
+  while (rest.length > maxChars) {
+    let cut = rest.lastIndexOf('\n', maxChars);
+    if (cut < maxChars * 0.45) cut = rest.lastIndexOf('. ', maxChars);
+    if (cut < maxChars * 0.45) cut = rest.lastIndexOf(' ', maxChars);
+    if (cut < maxChars * 0.35) cut = maxChars;
+    else if (rest[cut] === '.') cut += 1;
+    parts.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
+function paginateBlocks(blocks, pageBudget = 2200) {
+  const pages = [];
+  let current = [];
+  let chars = 0;
+  const flush = () => {
+    if (current.length) {
+      pages.push(current);
+      current = [];
+      chars = 0;
+    }
+  };
   for (const b of blocks || []) {
-    if (b.type === 'heading') wrap.append(noI18n(make('h2', b.text)));
+    if (b.type === 'pagebreak') {
+      flush();
+      if (b.text) current.push({ type: 'heading', text: b.text });
+      continue;
+    }
+    if ((b.type === 'paragraph' || b.type === 'quote') && String(b.text || '').length > pageBudget) {
+      const chunks = splitLongText(b.text, pageBudget);
+      chunks.forEach((chunk, idx) => {
+        if (idx > 0 || chars + chunk.length > pageBudget) flush();
+        current.push({ ...b, text: chunk });
+        chars += chunk.length;
+      });
+      continue;
+    }
+    const weight = b.type === 'image' ? 500 : String(b.text || b.label || '').length;
+    if (current.length && chars + weight > pageBudget) flush();
+    current.push(b);
+    chars += weight;
+  }
+  flush();
+  return pages.length ? pages : [[]];
+}
+
+function renderBlockList(blocks, wrap) {
+  for (const b of blocks || []) {
+    if (b.type === 'pagebreak') {
+      const hr = make('div', b.text ? `— ${b.text} —` : '• • •', 'bg-pagebreak-mark');
+      wrap.append(hr);
+    } else if (b.type === 'heading') wrap.append(noI18n(make('h2', b.text)));
     else if (b.type === 'subheading') wrap.append(noI18n(make('h3', b.text)));
     else if (b.type === 'quote') wrap.append(noI18n(make('blockquote', b.text, 'bg-quote')));
     else if (b.type === 'paragraph') {
@@ -102,7 +157,78 @@ function renderBlocks(blocks, target) {
       wrap.append(p);
     }
   }
-  target.append(wrap);
+}
+
+function renderBlocks(blocks, target) {
+  const pages = paginateBlocks(blocks);
+  if (pages.length <= 1) {
+    const wrap = make('div', undefined, 'bg-blocks');
+    renderBlockList(pages[0], wrap);
+    target.append(wrap);
+    return;
+  }
+
+  let mode = 'book';
+  let pageIdx = 0;
+  const reader = make('div', undefined, 'bg-reader');
+  const bar = make('div', undefined, 'bg-reader-bar');
+  const modeWrap = make('div', undefined, 'bg-reader-modes');
+  const bookBtn = make('button', '📖 Livro virtual', 'bg-chip is-on'); bookBtn.type = 'button';
+  const scrollBtn = make('button', '📜 Texto contínuo', 'bg-chip'); scrollBtn.type = 'button';
+  modeWrap.append(bookBtn, scrollBtn);
+  const counter = make('span', `Página 1 de ${pages.length}`, 'bg-reader-counter');
+  bar.append(modeWrap, counter);
+
+  const stage = make('div', undefined, 'bg-book-stage');
+  const navBar = make('div', undefined, 'bg-book-nav');
+  const prevBtn = make('button', '← Anterior', 'preview-secondary'); prevBtn.type = 'button';
+  const pillsWrap = make('div', undefined, 'bg-book-pills');
+  const nextBtn = make('button', 'Próxima →', 'opy-primary'); nextBtn.type = 'button';
+  navBar.append(prevBtn, pillsWrap, nextBtn);
+
+  const draw = (scrollTop = false) => {
+    bookBtn.classList.toggle('is-on', mode === 'book');
+    scrollBtn.classList.toggle('is-on', mode === 'scroll');
+    stage.replaceChildren();
+    if (mode === 'scroll') {
+      counter.textContent = `${pages.length} páginas · leitura contínua`;
+      navBar.hidden = true;
+      const wrap = make('div', undefined, 'bg-blocks');
+      renderBlockList(blocks, wrap);
+      stage.append(wrap);
+      return;
+    }
+    navBar.hidden = false;
+    counter.textContent = `Página ${pageIdx + 1} de ${pages.length}`;
+    const pageCard = make('div', undefined, 'bg-blocks bg-book-page');
+    const pageHead = make('div', `Página ${pageIdx + 1} / ${pages.length}`, 'bg-book-page-num');
+    pageCard.append(pageHead);
+    renderBlockList(pages[pageIdx], pageCard);
+    stage.append(pageCard);
+
+    prevBtn.disabled = pageIdx === 0;
+    nextBtn.disabled = pageIdx >= pages.length - 1;
+    pillsWrap.replaceChildren();
+    const maxPills = 9;
+    const start = Math.max(0, Math.min(pageIdx - 4, pages.length - maxPills));
+    const end = Math.min(pages.length, start + maxPills);
+    for (let i = start; i < end; i++) {
+      const pb = make('button', String(i + 1), 'bg-page-num-btn' + (i === pageIdx ? ' is-on' : ''));
+      pb.type = 'button';
+      pb.onclick = () => { pageIdx = i; draw(true); };
+      pillsWrap.append(pb);
+    }
+    if (scrollTop) reader.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  bookBtn.onclick = () => { mode = 'book'; draw(false); };
+  scrollBtn.onclick = () => { mode = 'scroll'; draw(false); };
+  prevBtn.onclick = () => { if (pageIdx > 0) { pageIdx--; draw(true); } };
+  nextBtn.onclick = () => { if (pageIdx < pages.length - 1) { pageIdx++; draw(true); } };
+
+  reader.append(bar, stage, navBar);
+  draw(false);
+  target.append(reader);
 }
 
 function articleCardNode(a) {
@@ -788,10 +914,15 @@ async function renderMyBlog(tab, editId) {
               const lb = make('input'); lb.maxLength = 120; lb.placeholder = 'Texto do link (opcional)'; lb.value = b.label || '';
               lb.oninput = () => { b.label = lb.value; saveLocal(); };
               row.append(u, lb);
+            } else if (b.type === 'pagebreak') {
+              const pb = make('input'); pb.maxLength = 120; pb.placeholder = 'Título da nova página / capítulo (opcional)'; pb.value = b.text || '';
+              pb.oninput = () => { b.text = pb.value; saveLocal(); };
+              row.append(make('small', '📖 Quebra de página — inicia uma nova página no modo livro.'), pb);
             } else {
-              const ta = make('textarea'); ta.rows = b.type === 'paragraph' ? 4 : 2; ta.maxLength = b.type === 'paragraph' ? 6000 : 300;
+              const ta = make('textarea'); ta.rows = b.type === 'paragraph' ? 6 : 2;
+              if (b.type !== 'paragraph' && b.type !== 'quote') ta.maxLength = 600;
               ta.value = b.text || '';
-              ta.placeholder = b.type === 'paragraph' ? 'Escreva o parágrafo…' : b.type === 'quote' ? 'Escreva a citação ou depoimento…' : 'Escreva o título da seção…';
+              ta.placeholder = b.type === 'paragraph' ? 'Escreva livremente o texto ou capítulo (sem limite curto; textos longos geram páginas automaticamente)…' : b.type === 'quote' ? 'Escreva a citação ou depoimento…' : 'Escreva o título da seção…';
               ta.oninput = () => { b.text = ta.value; saveLocal(); };
               row.append(ta);
             }
@@ -801,7 +932,7 @@ async function renderMyBlog(tab, editId) {
         renderEditorBlocks();
 
         const toolbar = make('div', undefined, 'bg-blk-toolbar');
-        for (const [t, lbl] of [['paragraph', '+ Parágrafo'], ['heading', '+ Título'], ['subheading', '+ Subtítulo'], ['quote', '+ Citação'], ['link', '+ Link']]) {
+        for (const [t, lbl] of [['paragraph', '+ Parágrafo'], ['heading', '+ Título'], ['subheading', '+ Subtítulo'], ['quote', '+ Citação'], ['link', '+ Link'], ['pagebreak', '+ Nova página']]) {
           const bt = make('button', lbl, 'preview-secondary'); bt.type = 'button';
           bt.onclick = () => { editorDraft.blocks.push({ id: 'b' + Date.now(), type: t, text: '', url: '', label: '' }); saveLocal(); renderEditorBlocks(); };
           toolbar.append(bt);

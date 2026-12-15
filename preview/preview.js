@@ -3325,7 +3325,7 @@ let audioAttachment=null,postBgColor='',taggedUsers=[];
 function syncComposerUi(){}
 if(publisher){
  const composeText=$('#preview-text');
- const growCompose=()=>{if(!composeText)return;composeText.style.height='auto';composeText.style.height=Math.min(220,Math.max(120,composeText.scrollHeight))+'px';};
+ const growCompose=()=>{if(!composeText)return;if(composeDialog?.open){composeText.style.height='';return;}composeText.style.height='auto';composeText.style.height=Math.min(220,Math.max(120,composeText.scrollHeight))+'px';};
  const openComposer=()=>{publisher.classList.add('is-open');growCompose();};
  const cleanupModalState=()=>{if(!$('#compose-camera')?.hidden){stopCamera();$('#compose-camera').hidden=true;}if($('#compose-emoji-box')){$('#compose-emoji-box').hidden=true;$('#compose-emoji')?.setAttribute('aria-expanded','false');}if(!$('#opy-creator')?.open&&!$('#story-viewer')?.open)document.documentElement.classList.remove('sv-lock');};
  const openComposerDialog=(tool='text')=>{

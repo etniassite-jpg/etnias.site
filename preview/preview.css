@@ -2772,6 +2772,7 @@ body[data-preview-route=conexao] main{max-width:1240px!important}
 
 .compose-modal-body{flex:1 1 auto;min-height:0;min-width:0;max-width:100%;overflow-y:auto;overflow-x:hidden;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
 .compose-modal-body > *{flex:0 0 auto;min-width:0}
+.compose-modal-body > .compose-editor-box{flex:1 1 auto;display:flex;flex-direction:column;min-height:180px}
 .compose-author-row{display:flex;align-items:center;gap:12px}
 .compose-author-row .preview-avatar{flex:0 0 42px;width:42px;height:42px;font-size:16px}
 .compose-author-meta{display:grid;gap:2px;min-width:0;flex:1}
@@ -2783,11 +2784,11 @@ body[data-preview-route=conexao] main{max-width:1240px!important}
 .compose-pill-btn:hover{background:var(--color-surface-muted)}
 .compose-pill-btn.is-active,.compose-pill-btn[aria-expanded="true"]{background:var(--color-terracotta-tint);border-color:var(--color-terracotta,#b84a27);color:var(--color-terracotta-text,#963b1f)}
 
-.compose-editor-box{position:relative;display:grid;gap:8px;padding:6px 0;border:0;border-radius:16px;background:transparent;transition:background .2s ease,padding .2s ease}
+.compose-editor-box{position:relative;display:flex;flex-direction:column;gap:8px;padding:6px 0;border:0;border-radius:16px;background:transparent;transition:background .2s ease,padding .2s ease}
 #opy-compose-dialog #opy-compose textarea.postText,
-#opy-compose-dialog textarea.postText{height:auto!important;min-height:150px!important;max-height:240px;padding:0!important;margin:0;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font-size:19px;line-height:1.45;resize:none;color:var(--color-text-primary);width:100%}
+#opy-compose-dialog textarea.postText{flex:1 1 auto;height:100%!important;min-height:160px!important;max-height:none!important;padding:0!important;margin:0;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font-size:19px;line-height:1.45;resize:none;color:var(--color-text-primary);width:100%}
 #opy-compose-dialog textarea.postText:focus-visible{outline:none!important;box-shadow:none!important}
-.compose-editor-bar{display:flex;justify-content:flex-end;align-items:center;padding-top:4px}
+.compose-editor-bar{flex:0 0 auto;display:flex;justify-content:flex-end;align-items:center;padding-top:4px;margin-top:auto}
 #opy-compose-dialog #compose-emoji{display:inline-flex;align-items:center;gap:5px;width:auto;min-width:0;flex:0 0 auto;min-height:32px;padding:4px 10px;border-radius:999px;background:var(--color-surface-subtle);border:1px solid var(--color-border-subtle);font-size:12.5px;font-weight:600;color:var(--color-text-secondary);cursor:pointer}
 #opy-compose-dialog #compose-emoji:hover{background:var(--color-surface-muted);color:var(--color-text-primary)}
 
@@ -5156,12 +5157,14 @@ html:not([data-theme="dark"]) #opy-compose-dialog .compose-tools.compose-cards-d
 #opy-compose-dialog #compose-emoji-box{max-height:175px;overflow-y:auto}
 @media(max-width:700px){
   #opy-compose-dialog .compose-modal-body{padding:10px 12px;gap:8px}
+  #opy-compose-dialog .compose-modal-body > .compose-editor-box{min-height:140px}
   #opy-compose-dialog .compose-author-row .preview-avatar{width:34px!important;height:34px!important;flex:0 0 34px!important}
-  #opy-compose-dialog textarea.postText{min-height:84px!important;max-height:160px;font-size:16px}
-  #opy-compose-dialog .compose-editor-box[data-bg-color]{min-height:140px;padding:14px 12px 10px}
-  #opy-compose-dialog .compose-editor-box[data-bg-color] textarea.postText{min-height:84px!important;font-size:18px}
+  #opy-compose-dialog textarea.postText{min-height:120px!important;max-height:none!important;font-size:16px}
+  #opy-compose-dialog .compose-editor-box[data-bg-color]{min-height:160px;padding:14px 12px 10px}
+  #opy-compose-dialog .compose-editor-box[data-bg-color] textarea.postText{min-height:100px!important;font-size:18px}
   #opy-compose-dialog.is-kb-open .compose-author-row{display:none}
-  #opy-compose-dialog.is-kb-open textarea.postText{min-height:64px!important;max-height:110px}
+  #opy-compose-dialog.is-kb-open .compose-modal-body > .compose-editor-box{min-height:90px}
+  #opy-compose-dialog.is-kb-open textarea.postText{min-height:80px!important;max-height:none!important}
   #opy-compose-dialog.is-kb-open .compose-modal-foot{padding:5px 10px 6px}
   #opy-compose-dialog.is-kb-open .compose-tools.compose-cards-dock{padding:5px 8px!important}
 }

@@ -2115,7 +2115,7 @@ export default async function handler(req, res) {
     audioUpload = null;
     photoUploads = [];
     // Eventos em tempo real (pós-persistência): para ações interativas de chat, dispara sem bloquear a resposta HTTP ao remetente.
-    const FAST_ASYNC_RT_ACTIONS = new Set(['dm', 'chat_read', 'chat_react', 'chat_edit', 'chat_delete']);
+    const FAST_ASYNC_RT_ACTIONS = new Set(['dm', 'chat_read', 'chat_react', 'chat_edit', 'chat_delete', 'live_start', 'live_stop', 'live_chat', 'live_react']);
     const emitRtPromise = emitRealtimeAfterAction({
       rt: getRealtime(),
       action: body.action,

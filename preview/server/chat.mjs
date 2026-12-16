@@ -354,6 +354,24 @@ export function chatUnreadCount(state, me) {
 }
 
 export function chatSnapshot(state, me, params = new URLSearchParams()) {
+  if (params.get('findOnly') === '1') {
+    const mine = keyOf(me);
+    const term = text(params.get('find') || '', 60, false).toLocaleLowerCase('pt-BR').replace(/^@/, '');
+    const blocks = new Set(state.chatBlocks?.[mine] || []);
+    for (const [owner, list] of Object.entries(state.chatBlocks || {})) if ((list || []).includes(mine)) blocks.add(owner);
+    const found = [];
+    if (term.length >= 2) {
+      for (const a of state.accounts || []) {
+        if (a.id === me.id || a.deactivatedAt) continue;
+        if ((a.name + ' ' + (a.username || '')).toLocaleLowerCase('pt-BR').includes(term)) {
+          const ak = `id:${a.id}`;
+          found.push({ key: ak, name: a.name, username: a.username || '', avatar: avatarOf(a), verified: !!a.verified, blocked: blocks.has(ak) });
+          if (found.length >= 20) break;
+        }
+      }
+    }
+    return { found };
+  }
   const idx = buildChatIndex(state, me);
   const { mine, accByKey, groupByKey, myGroups, invitations, dmIndexById, dmsByKey, sentOutSet, sentInSet, friendSet, myFollowSet, followerSet, consentPeers, blockSet, relationFast } = idx;
   const key = params.get('key') || '';
@@ -584,11 +602,14 @@ export function chatAction(state, me, body, upload) {
     const name=text(body.name,60);state.chatGroups ||= [];
     if(state.chatGroups.filter(g=>g.createdBy===mine||(!g.createdBy&&g.admins?.[0]===mine)).length>=20)fail(409,'Você já criou 20 grupos. Saia ou apague algum para criar outro.');
     if(state.chatGroups.length>=5000)fail(409,'O chat atingiu o limite de grupos do servidor.');
-    if(!Array.isArray(body.members) || body.members.length<1 || body.members.length>11)fail(400,'Convide de 1 a 11 pessoas.');
-    const invited=[...new Set(body.members)];for(const k of invited){person(state,k);if(k===mine || blocked(state,mine,k))fail(403,'Não é possível convidar esta pessoa.');if(relationOf(state,mine,k)!=='accepted')fail(403,'Convide só pessoas com quem você já conversa.');}
-    const createdGroup = {id:randomUUID(),createdBy:mine,name,description:text(body.description || '',500,false),...(upload?.kind==='image'?{avatarId:upload.id}:{}),members:[mine],admins:[mine],invited,joinedAt:{[mine]:Date.now()}};
+    if(!Array.isArray(body.members) || body.members.length<1 || body.members.length>11)fail(400,'Selecione de 1 a 11 pessoas.');
+    const added=[...new Set(body.members)];
+    const nowTs=Date.now();
+    const joinedAt={[mine]:nowTs};
+    for(const k of added){person(state,k);if(k===mine || blocked(state,mine,k))fail(403,'Não é possível adicionar esta pessoa.');joinedAt[k]=nowTs;}
+    const createdGroup = {id:randomUUID(),createdBy:mine,name,description:text(body.description || '',500,false),...(upload?.kind==='image'?{avatarId:upload.id}:{}),members:[mine, ...added],admins:[mine],invited:[],joinedAt};
     state.chatGroups.push(createdGroup);
-    return { rt:{ kind:'chat_group_create', key:`group:${createdGroup.id}`, group:true, members:[mine, ...invited], groupName:name } };
+    return { rt:{ kind:'chat_group_create', key:`group:${createdGroup.id}`, group:true, members:[mine, ...added], groupName:name } };
   }
   const g=groupOf(state,key);
   if(!g)fail(404,'Grupo não encontrado.');
@@ -623,11 +644,15 @@ export function chatAction(state, me, body, upload) {
   }
   const target=body.memberKey;person(state,target);
   if(body.action==='chat_group_invite'){
-    if(g.members.length+g.invited.length>=12)fail(409,'Este grupo aceita até 12 pessoas nesta prévia.');
-    if(g.members.some(k=>blocked(state,k,target)))fail(403,'Não é possível convidar esta pessoa.');
-    if(relationOf(state,mine,target)!=='accepted')fail(403,'Convide só pessoas com quem você já conversa.');
-    if(!g.members.includes(target) && !g.invited.includes(target))g.invited.push(target);
-    return { rt:{ kind:'chat_group_invite', key, group:true, members:[...g.members, target], targetKey:target } };
+    if(g.members.length>=12)fail(409,'Este grupo aceita até 12 pessoas nesta prévia.');
+    if(g.members.some(k=>blocked(state,k,target)))fail(403,'Não é possível adicionar esta pessoa.');
+    g.invited=(g.invited||[]).filter(k=>k!==target);
+    if(!g.members.includes(target)){
+      g.members.push(target);
+      g.joinedAt ||= {};
+      g.joinedAt[target]=Date.now();
+    }
+    return { rt:{ kind:'chat_group_invite', key, group:true, members:g.members, targetKey:target } };
   }
   if(body.action==='chat_group_admin'){
     if(!g.members.includes(target))fail(404,'Participante não encontrado.');

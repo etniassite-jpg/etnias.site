@@ -570,7 +570,7 @@ function paintContext() {
    const admRow=node('div',undefined,'chat-context-actions');
    button('Editar grupo',()=>openEditGroupDialog(selected),admRow);
    const invitable=data.contacts.filter(c=>!selected.members.some(m=>m.key===c.key));
-   if(invitable.length)button('Convidar pessoa',()=>openInviteGroupDialog(selected,invitable),admRow);
+   button('Adicionar pessoa',()=>openInviteGroupDialog(selected,invitable),admRow);
    sec.append(admRow);
   }
   panel.append(sec);
@@ -973,9 +973,49 @@ function openEditGroupDialog(selected) {
 }
 
 function openInviteGroupDialog(selected, invitable) {
- dialog('Convidar participante',form=>{
-  const target=selectPerson(form,'Pessoa',invitable);
-  button('Enviar convite',async()=>{await action({action:'chat_group_invite',key:selected.key,memberKey:target.value});$('#chat-dialog').close();status('Convite enviado.');},form).className='opy-primary';
+ dialog('Adicionar participante ao grupo',form=>{
+  const existingKeys=new Set((selected.members||[]).map(m=>m.key));
+  const find=node('input');find.type='search';find.placeholder='Buscar por nome ou @usuário…';find.setAttribute('aria-label','Buscar pessoa por nome');
+  form.append(find);
+  const results=node('ul',undefined,'chat-people chat-found');
+  form.append(results);
+  const paint=items=>{
+   results.replaceChildren();
+   const list=(items||[]).filter(p=>!p.blocked&&!existingKeys.has(p.key));
+   if(!list.length){results.append(node('li',find.value.trim().length>=2?'Ninguém disponível encontrado.':'Digite ao menos 2 letras para buscar qualquer pessoa na rede.','chat-list-empty'));return;}
+   for(const p of list){
+    const li=node('li');
+    const b=button('',async()=>{
+     b.disabled=true;
+     try{
+      await action({action:'chat_group_invite',key:selected.key,memberKey:p.key});
+      $('#chat-dialog').close();
+      status(p.name+' adicionado(a) ao grupo.');
+     }catch(err){status(err.message);b.disabled=false;}
+    },li);
+    b.className='chat-person-btn';
+    const meta=node('span',undefined,'chat-person-meta');
+    const nm=node('strong',p.name);appendVerified(nm,p.verified);
+    meta.append(nm,node('small',p.username?'@'+p.username:''));
+    b.append(avatarEl(p.name,p.avatar),meta);
+    results.append(li);
+   }
+  };
+  paint(invitable);
+  let wait=0,ask=0;
+  find.oninput=()=>{
+   clearTimeout(wait);
+   const term=find.value.trim();
+   if(term.length<2){paint(invitable);return;}
+   wait=setTimeout(async()=>{
+    const mine=++ask;
+    try{
+     const page=await request(null,{find:term,findOnly:1});
+     if(mine===ask)paint(page.found||[]);
+    }catch{}
+   },220);
+  };
+  setTimeout(()=>find.focus(),50);
  });
 }
 
@@ -1025,7 +1065,7 @@ function buildOptionsMenu(){
   if(selected.admin){
    addItem('Editar grupo (nome e imagem)',()=>openEditGroupDialog(selected));
    const invitable=data.contacts.filter(c=>!selected.members.some(m=>m.key===c.key));
-   if(invitable.length)addItem('Convidar participante',()=>openInviteGroupDialog(selected,invitable));
+   addItem('Adicionar participante',()=>openInviteGroupDialog(selected,invitable));
   }
   addItem('Participantes ('+selected.members.length+')',()=>openMembersDialog(selected));
   addItem('Sair do grupo',async()=>{if(!confirm('Sair do grupo "'+selected.name+'"? Você deixa de receber as mensagens.'))return;await action({action:'chat_group_leave',key});await choose('');},true);
@@ -1212,25 +1252,78 @@ $('#chat-new').onclick=()=>dialog('Nova mensagem',panel=>{
   }catch(e){if(mine===ask)hint.hidden=false,hint.textContent=e.message;}},300);};
  setTimeout(()=>input.focus(),50);
 });
-$('#chat-new-group').onclick=()=>dialog('Novo grupo privado',boxEl=>{
- const people=data.contacts.filter(p=>!p.blocked);
- if(!people.length){boxEl.append(node('p','Você ainda não tem contatos. Inicie uma conversa individual primeiro para adicionar participantes a um grupo privado.'));return;}
+$('#chat-new-group').onclick=()=>dialog('Novo grupo e reunião',boxEl=>{
+ const contacts=(data.contacts||[]).filter(p=>!p.blocked);
  const av=groupAvatarPicker(boxEl,'');
- const name=field(boxEl,'Nome do grupo');
+ const name=field(boxEl,'Nome do grupo ou reunião');
  const description=field(boxEl,'Descrição (opcional)','',true);description.maxLength=500;
- boxEl.append(node('p','As pessoas convidadas precisam aceitar o convite. Até 12 participantes nesta prévia.','chat-hint'));
- const find=node('input');find.type='search';find.placeholder='Buscar participante';find.setAttribute('aria-label','Buscar participante');boxEl.append(find);
- const list=node('div',undefined,'chat-pick'),members=[];
- for(const p of people){const label=node('label'),check=node('input');check.type='checkbox';check.value=p.key;label.dataset.find=(p.name+' @'+(p.username||'')).toLocaleLowerCase('pt-BR');label.append(check,avatarEl(p.name,p.avatar),node('span',p.name+(p.username?' · @'+p.username:'')));list.append(label);members.push(check);}
- find.oninput=()=>{const q=find.value.trim().toLocaleLowerCase('pt-BR');for(const label of list.children)label.hidden=!label.dataset.find.includes(q);};
+ boxEl.append(node('p','Pesquise por nome ou @usuário, marque as pessoas e formalize o grupo para iniciar a reunião. Até 11 convidados.','chat-hint'));
+ const find=node('input');find.type='search';find.placeholder='Pesquisar pessoa por nome ou @usuário…';find.setAttribute('aria-label','Pesquisar pessoa');boxEl.append(find);
+ const pickedBar=node('div',undefined,'chat-pick-chips');
+ pickedBar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:6px 0';
+ boxEl.append(pickedBar);
+ const list=node('div',undefined,'chat-pick');
  boxEl.append(list);
- button('Criar grupo privado',async()=>{
+
+ const selectedMap=new Map();
+ let currentItems=contacts;
+ const paintPicked=()=>{
+  pickedBar.replaceChildren();
+  for(const [k,p] of selectedMap.entries()){
+   const chip=button(`${p.name} ✕`,()=>{selectedMap.delete(k);paintPicked();paintList(currentItems);},pickedBar);
+   chip.className='preview-secondary';
+   chip.style.cssText='min-height:26px;padding:2px 10px;border-radius:999px;font-size:12px';
+  }
+ };
+ const paintList=items=>{
+  currentItems=items||[];
+  list.replaceChildren();
+  const q=find.value.trim().toLocaleLowerCase('pt-BR').replace(/^@/,'');
+  const shown=currentItems.filter(p=>!p.blocked&&(!q||(p.name+' '+(p.username||'')).toLocaleLowerCase('pt-BR').includes(q)));
+  if(!shown.length){
+   list.append(node('p',q.length>=2?'Nenhuma pessoa encontrada com esse nome.':'Digite ao menos 2 letras para buscar pessoas na rede.','chat-hint'));
+   return;
+  }
+  for(const p of shown){
+   const label=node('label'),check=node('input');
+   check.type='checkbox';check.value=p.key;check.checked=selectedMap.has(p.key);
+   check.onchange=()=>{
+    if(check.checked){
+     if(selectedMap.size>=11){check.checked=false;status('Máximo de 11 pessoas por grupo.');return;}
+     selectedMap.set(p.key,p);
+    }else selectedMap.delete(p.key);
+    paintPicked();
+   };
+   label.append(check,avatarEl(p.name,p.avatar),node('span',p.name+(p.username?' · @'+p.username:'')));
+   list.append(label);
+  }
+ };
+ paintList(contacts);
+ let wait=0,ask=0;
+ find.oninput=()=>{
+  clearTimeout(wait);
+  const term=find.value.trim();
+  paintList(contacts);
+  if(term.length<2)return;
+  wait=setTimeout(async()=>{
+   const mine=++ask;
+   try{
+    const page=await request(null,{find:term,findOnly:1});
+    if(mine===ask)paintList(page.found||[]);
+   }catch{}
+  },220);
+ };
+
+ const actRow=node('div',undefined,'chat-context-actions');
+ actRow.style.marginTop='10px';
+ const createGroup=async startMeeting=>{
+  if(!selectedMap.size)return status('Marque pelo menos 1 pessoa para formar o grupo.');
   const prevKeys=new Set((data.conversations||[]).map(c=>c.key));
   await action({
    action:'chat_group_create',
    name:name.value,
    description:description.value,
-   members:members.filter(c=>c.checked).map(c=>c.value),
+   members:[...selectedMap.keys()],
    ...(av.getAvatar()?{avatar:av.getAvatar()}:{})
   });
   $('#chat-dialog').close();
@@ -1238,8 +1331,15 @@ $('#chat-new-group').onclick=()=>dialog('Novo grupo privado',boxEl=>{
   const created=(data.conversations||[]).find(c=>c.group&&!prevKeys.has(c.key));
   if(created)await choose(created.key);
   else render();
-  status('Grupo privado criado. Os convites aguardam aceitação.');
- },boxEl).className='opy-primary';
+  status('Grupo formalizado com '+selectedMap.size+' participante(s).');
+  if(startMeeting&&created&&window.OpyCalls?.startGroup){
+   window.OpyCalls.startGroup({groupKey:created.key,name:created.name,kind:'video'});
+  }
+ };
+ button('Criar grupo',()=>createGroup(false),actRow).className='preview-secondary';
+ button('Criar e iniciar reunião',()=>createGroup(true),actRow).className='opy-primary';
+ boxEl.append(actRow);
+ setTimeout(()=>find.focus(),50);
 });
 
 async function toggleVoiceRecording(){

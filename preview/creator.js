@@ -223,7 +223,7 @@ function setMode(next) {
   if (isLive() && next !== 'live') return;
   if (isRecording()) cancelRecording();
   if (mode === 'live' && next !== 'live') restoreLive();
-  mode = next; dlg.dataset.mode = next;
+  mode = next; dlg.dataset.mode = next; shutter.disabled = false;
   all('[data-cr-mode]', dlg).forEach(b => b.setAttribute('aria-current', String(b.dataset.crMode === next)));
   const titles = { momento: 'Novo Momento (até 4 min)', post: 'Nova publicação', story: 'Seu story', live: '' };
   el('creator-top-title').textContent = titles[next] ?? '';
@@ -679,23 +679,28 @@ function restoreLive() {
 }
 async function stateReady(ms = 8000) { const end = Date.now() + ms; while (!S.state && Date.now() < end) await new Promise(r => setTimeout(r, 100)); return S.state; }
 async function openLiveCamera() {
+  shutter.disabled = true;
   await stateReady();
   if (!S.state?.liveEnabled) { msg.textContent = 'A transmissão ao vivo ainda não está ativa neste servidor.'; msg.hidden = false; return; }
   borrowLive();
-  try { await startCamera(el('live-preview'), true); L().liveUi('preview'); el('live-stage').hidden = false; }
-  catch (e) { msg.textContent = e.message; msg.hidden = false; }
+  try {
+    try { await startCamera(el('live-preview'), true); }
+    catch { await startCamera(el('live-preview'), false); }
+    L().liveUi('preview'); el('live-stage').hidden = false;
+    shutter.disabled = false;
+  } catch (e) { msg.textContent = e.message; msg.hidden = false; }
   paintFormat();
 }
 function paintFormat() { const f = L()?.format || 'portrait'; const b = el('creator-format'); b.textContent = f === 'portrait' ? '9:16' : '16:9'; b.setAttribute('aria-label', 'Formato da live: ' + (f === 'portrait' ? 'vertical 9:16' : 'horizontal 16:9')); dlg.dataset.format = f; }
 el('creator-format').addEventListener('click', () => { if (isLive()) return; L().setFormat(L().format === 'portrait' ? 'landscape' : 'portrait'); paintFormat(); });
 async function startLive() {
-  shutter.disabled = true; say('Conectando…');
+  shutter.disabled = true; msg.hidden = true; say('Conectando…');
   try {
     await L().goLive({ title: title.value, communityId: el('creator-audience').value });
     setStep('live'); say('Você está ao vivo.');
     const watch = setInterval(() => { if (!isLive()) { clearInterval(watch); if (dlg.open && step === 'live') { closeCreator(true); toast('Live encerrada. A gravação fica na sua publicação.'); } } }, 1000);
-  } catch (e) { showError(e.message); }
-  finally { shutter.disabled = false; }
+  } catch (e) { msg.textContent = e.message; msg.hidden = false; say(''); showError(e.message); }
+  finally { shutter.disabled = !S.state?.liveEnabled; }
 }
 function paintAudience() {
   const sel = el('creator-audience'); const joined = (S.state?.communities || []).filter(c => c.joined);

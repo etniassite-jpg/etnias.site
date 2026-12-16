@@ -33,7 +33,7 @@ function liveBlock(item){
 // ---------- WebRTC utilitários ----------
 async function waitIce(pc){if(pc.iceGatheringState==='complete')return;await new Promise(resolve=>{let settled=false,fastT=0;const done=()=>{if(settled)return;settled=true;clearTimeout(maxT);clearTimeout(fastT);resolve();};const maxT=setTimeout(done,900);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete')done();});pc.addEventListener('icecandidate',e=>{if(!e.candidate)done();else if(!fastT)fastT=setTimeout(done,200);});});}
 // Oferta SDP completa (sem trickle) → resposta do MediaMTX. Devolve o endereço da sessão, usado para encerrar (DELETE).
-async function sdpExchange(pc,url,headers){await pc.setLocalDescription(await pc.createOffer());await waitIce(pc);const response=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/sdp',...headers},body:pc.localDescription.sdp});if(response.status!==201)throw Error(response.status===401||response.status===404?'Esta live não está mais no ar.':'Não foi possível conectar ao servidor de vídeo. Tente de novo em instantes.');await pc.setRemoteDescription({type:'answer',sdp:await response.text()});return response.headers.get('Location')||'';}
+async function sdpExchange(pc,url,headers){await pc.setLocalDescription(await pc.createOffer());await waitIce(pc);const ac=new AbortController();const t=setTimeout(()=>ac.abort(),12000);let response;try{response=await fetch(url,{method:'POST',credentials:'same-origin',signal:ac.signal,headers:{'Content-Type':'application/sdp',...headers},body:pc.localDescription.sdp});}catch(e){throw Error(e?.name==='AbortError'?'Tempo esgotado ao conectar ao servidor de vídeo. Tente de novo.':'Não foi possível conectar ao servidor de vídeo.');}finally{clearTimeout(t);}if(response.status!==201)throw Error(response.status===401||response.status===404?'Esta live não está mais no ar.':'Não foi possível conectar ao servidor de vídeo. Tente de novo em instantes.');await pc.setRemoteDescription({type:'answer',sdp:await response.text()});return response.headers.get('Location')||'';}
 // H.264 primeiro: é o que o MP4 da gravação aceita e o que o iPhone toca depois.
 function preferH264(pc){try{const t=pc.getTransceivers().find(x=>x.sender?.track?.kind==='video');if(!t?.setCodecPreferences||!window.RTCRtpSender?.getCapabilities)return;const codecs=RTCRtpSender.getCapabilities('video')?.codecs;if(!codecs?.length)return;const rank=c=>/h264/i.test(c.mimeType)?0:/vp9/i.test(c.mimeType)?1:/vp8/i.test(c.mimeType)?2:3;t.setCodecPreferences([...codecs].sort((a,b)=>rank(a)-rank(b)));}catch{}}
 function liveApi(body){return api(body);}
@@ -87,14 +87,16 @@ async function publishWhip(postId,key,stream){
  const location=await sdpExchange(pc,'/live/'+postId+'/whip',{Authorization:'Bearer '+key});return {pc,location};
 }
 async function goLive(opts={}){
- const status=$('#live-status');
+ const status=$('#live-status'),cmsg=$('#creator-camera-msg');
+ const step=t=>{status.textContent=t;if(cmsg&&!cmsg.hidden)cmsg.textContent=t;};
  if(!S.cameraStream?.active){liveUi('idle');throw Error('A câmera foi fechada. Toque em "Abrir câmera" de novo.');}
- status.textContent='Conectando…';
+ step('Conectando (1/3): abrindo transmissão…');
  // Título e destino vêm da tela Criar (opts) ou, no estúdio clássico, do texto e do destino do compositor.
  await change({action:'live_start',text:String(opts.title??$('#preview-text').value).trim().slice(0,300),format:liveFormat,communityId:opts.communityId??($('#preview-community-target')?.value||'')});
  const {postId,key}=S.state.live||{};
+ if(!postId||!key)throw Error('O servidor não retornou os dados da transmissão.');
  S.liveSession={postId,key,format:liveFormat,pc:null,location:'',since:0,guestPc:null,guestCandidates:0,timers:[],attempts:0,chat:new Map()};
- try{const stream=startComposite(liveFormat);const out=await publishWhip(postId,key,stream);S.liveSession.pc=out.pc;S.liveSession.location=out.location;}
+ try{step('Conectando (2/3): preparando vídeo…');const stream=startComposite(liveFormat);step('Conectando (3/3): enviando vídeo…');const out=await publishWhip(postId,key,stream);S.liveSession.pc=out.pc;S.liveSession.location=out.location;}
  catch(error){S.liveSession=null;stopComposite();await change({action:'delete',postId}).catch(()=>{});throw error;}
  watchPublisher();
  liveUi('live');status.textContent='Você está ao vivo. Quem segue você foi avisado.';

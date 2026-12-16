@@ -25,6 +25,7 @@ import { createIaraTicket, cancelIaraTicket, iaraTickets } from './iara.mjs';
 import { createSession, renewSession, SESSION_DAYS, verifySession, sessionCookie, sessionAccount, addSession, hashPassword, checkPassword, hashPasswordAsync, checkPasswordAsync, needsRehash } from './session.mjs';
 import { tooMany, note, clear, clientIp } from './throttle.mjs';
 import { providerConfigured, eligibleForRecovery, contactOf, issueCode, checkCode, deliverCode, recoveryChannelsStatus, issueRecoveryCode, verifyAndConsumeRecoveryCode, deliverRecoveryCode, notifyPasswordChanged } from './recovery.mjs';
+import { whatsappAdminActions, handleWhatsAppAdminAction, sendWahaText, wahaConfigured } from './whatsapp.mjs';
 import { normalizePhone, validCountry, legacyPhoneToE164, COUNTRIES } from './phone.mjs';
 import { publicBrandingView, publicBrandingMediaIds } from './auth-branding.mjs';
 import { googleAuthConfig, startGoogleAuth, handleGoogleCallback } from './google-auth.mjs';
@@ -1433,6 +1434,15 @@ export default async function handler(req, res) {
       }
       return res.end(JSON.stringify({ ok: true, ...result }));
     }
+    if (whatsappAdminActions.includes(body.action)) {
+      const snap = (await readState()).data;
+      const curAcc = sessionAccount(snap, session);
+      if (!curAcc) fail(401, 'Entre novamente para continuar.');
+      if (roleOf(curAcc, process.env) !== 'admin') fail(403, 'Só administradores podem gerenciar o WhatsApp do servidor.');
+      const result = await handleWhatsAppAdminAction({ body, env: process.env });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.end(JSON.stringify({ ok: true, ...result }));
+    }
     if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
@@ -2198,7 +2208,17 @@ export default async function handler(req, res) {
       if (reqParams.get('view') === 'guardiao' && adminResult?.guardiao) {
         return res.end(JSON.stringify({ ok: true, ...adminResult }));
       }
-      return res.end(JSON.stringify({ ...adminView(data, data.accounts.find(a => a.id === activeMe.id), reqParams), ...(adminResult?.temporaryPassword ? { temporaryPassword: adminResult.temporaryPassword } : {}), ...(adminResult?.backup ? { backup: adminResult.backup } : {}) }));
+      let whatsappSent = false;
+      if (body.action === 'admin_reset_password' && adminResult?.temporaryPassword && adminResult?.targetPhone && wahaConfigured(process.env)) {
+        const e164 = legacyPhoneToE164(adminResult.targetPhone);
+        if (e164) {
+          try {
+            await sendWahaText(e164, `Etnias: sua senha provisória é *${adminResult.temporaryPassword}*. Ela vale por 48 horas e você deverá criar uma nova senha ao entrar.`, process.env);
+            whatsappSent = true;
+          } catch {}
+        }
+      }
+      return res.end(JSON.stringify({ ...adminView(data, data.accounts.find(a => a.id === activeMe.id), reqParams), ...(adminResult?.temporaryPassword ? { temporaryPassword: adminResult.temporaryPassword, whatsappSent } : {}), ...(adminResult?.backup ? { backup: adminResult.backup } : {}) }));
     }
     if (marketActions.includes(body.action)) return res.end(JSON.stringify(areaView(data, activeMe, new URLSearchParams({ type: 'mercado', id: marketResult.id }))));
     if (saberesActions.includes(body.action)) return res.end(JSON.stringify(saberesView(data, activeMe, new URLSearchParams({ id: saberResult.id }))));

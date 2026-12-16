@@ -548,7 +548,7 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
     const temporary = temporaryPassword();
     target.password = hashPassword(temporary); delete target.legacyPassword; target.mustChangePassword = true; target.tempPasswordExpiresAt = now + 48 * 3600e3; target.sessions = [];
     log(state, actor, 'Senha provisória emitida', target.name, reason);
-    return { temporaryPassword: temporary };
+    return { temporaryPassword: temporary, targetPhone: target.phone || '', targetName: target.name || '' };
   }
   if (body.action === 'admin_announce') {
     adminOnly();

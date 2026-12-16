@@ -140,7 +140,7 @@ async function resetPassword(p) {
   if (!r || busy) return; busy = true;
   try {
     data = await api({ action: 'admin_reset_password', userKey: p.key, reason: r.reason }); render();
-    const d = el('dialog', undefined, 'adm-dialog'); d.append(el('h2', 'Senha provisória de ' + p.name), el('p', 'Passe à pessoa por um canal seguro. Ela não aparece de novo e vale por 48 horas.', 'adm-muted'));
+    const d = el('dialog', undefined, 'adm-dialog'); d.append(el('h2', 'Senha provisória de ' + p.name), el('p', data.whatsappSent ? 'Senha provisória enviada automaticamente para o WhatsApp cadastrado. Também exibida abaixo (vale por 48 horas).' : 'Passe à pessoa por um canal seguro. Ela não aparece de novo e vale por 48 horas.', 'adm-muted'));
     const code = el('output', data.temporaryPassword, 'adm-code'); d.append(code);
     const row = el('div', undefined, 'adm-dialog-actions');
     row.append(btn('Copiar', async () => { try { await navigator.clipboard.writeText(data.temporaryPassword); toast('Senha copiada.'); } catch { toast('Não foi possível copiar; anote a senha.', true); } }), btn('Fechar', () => d.close(), 'is-primary'));
@@ -506,7 +506,83 @@ const views = {
     if (!data.alerts.length) box.append(el('p', 'Nenhum alerta até agora.', 'adm-empty')); data.alerts.forEach(a => box.append(alertCard(a))); return box;
   },
   pessoas() {
-    const box = el('div'); const f = el('form', undefined, 'adm-search'); const i = el('input'); i.type = 'search'; i.placeholder = 'Buscar por nome ou @usuário'; i.value = query; i.setAttribute('aria-label', 'Buscar pessoas'); const sb = el('button', 'Buscar', 'adm-btn is-primary'); sb.type = 'submit'; f.append(i, sb);
+    const box = el('div');
+    if (data.role === 'admin') {
+      const waCard = el('section', undefined, 'adm-card');
+      const waHead = el('div', undefined, 'adm-card-head');
+      const waBadge = pill('Verificando…', 'is-muted');
+      waHead.append(el('h3', 'WhatsApp · Envio automático de senha provisória'), waBadge);
+      const waDesc = el('p', 'Conecte o WhatsApp oficial do Etnias por QR Code para que os usuários recebam códigos e senhas provisórias automaticamente na tela de login.', 'adm-muted');
+      const waQrSlot = el('div');
+      const waBtns = el('div', undefined, 'adm-actions');
+      const startBtn = btn('Gerar / Atualizar QR Code', () => runWa('admin_whatsapp_start'), 'is-primary');
+      const refreshBtn = btn('Atualizar status', () => runWa('admin_whatsapp_status'));
+      const logoutBtn = btn('Desconectar', () => runWa('admin_whatsapp_logout'), 'is-danger-ghost');
+      logoutBtn.hidden = true;
+      waBtns.append(startBtn, refreshBtn, logoutBtn);
+
+      const testForm = el('form', undefined, 'adm-inline');
+      const testPhone = el('input'); testPhone.type = 'tel'; testPhone.placeholder = 'Testar número (+55 11 99999-9999)'; testPhone.maxLength = 24;
+      const testSend = el('button', 'Testar envio', 'adm-btn'); testSend.type = 'submit';
+      testForm.append(testPhone, testSend);
+      testForm.hidden = true;
+      testForm.onsubmit = async e => {
+        e.preventDefault();
+        if (!testPhone.value.trim()) return toast('Informe o número com DDD.', true);
+        testSend.disabled = true;
+        try {
+          const r = await api({ action: 'admin_whatsapp_test', to: testPhone.value.trim() });
+          paintWa(r.whatsapp);
+          toast('Mensagem de teste enviada pelo WhatsApp!');
+        } catch (err) { toast(err.message, true); } finally { testSend.disabled = false; }
+      };
+
+      const paintWa = wa => {
+        waQrSlot.replaceChildren();
+        if (!wa || !wa.configured) {
+          waBadge.textContent = 'Não configurado'; waBadge.className = 'adm-pill is-muted';
+          logoutBtn.hidden = true; testForm.hidden = true;
+          return;
+        }
+        const st = String(wa.status || '').toUpperCase();
+        if (st === 'WORKING') {
+          waBadge.textContent = 'Conectado' + (wa.me?.id ? ' · ' + wa.me.id.replace(/@.*/, '') : '');
+          waBadge.className = 'adm-pill is-ok';
+          startBtn.textContent = 'Reconectar';
+          logoutBtn.hidden = false; testForm.hidden = false;
+        } else if (st === 'SCAN_QR_CODE') {
+          waBadge.textContent = 'Escaneie o QR Code'; waBadge.className = 'adm-pill is-warn';
+          logoutBtn.hidden = true; testForm.hidden = true;
+          if (wa.qrDataUrl) {
+            const img = el('img'); img.src = wa.qrDataUrl; img.alt = 'QR Code WhatsApp';
+            img.style.cssText = 'display:block;width:220px;max-width:100%;height:auto;border-radius:12px;margin:10px 0;background:#fff;padding:8px';
+            waQrSlot.append(el('p', 'Abra o WhatsApp no celular → Aparelhos conectados → Conectar aparelho:', 'adm-muted'), img);
+          }
+        } else {
+          waBadge.textContent = st === 'STOPPED' ? 'Desconectado' : st;
+          waBadge.className = 'adm-pill is-muted';
+          logoutBtn.hidden = true; testForm.hidden = true;
+        }
+      };
+
+      const runWa = async action => {
+        startBtn.disabled = true; refreshBtn.disabled = true; logoutBtn.disabled = true;
+        try {
+          const r = await api({ action });
+          paintWa(r.whatsapp);
+        } catch (err) {
+          waBadge.textContent = 'Indisponível'; waBadge.className = 'adm-pill is-danger';
+          toast(err.message, true);
+        } finally {
+          startBtn.disabled = false; refreshBtn.disabled = false; logoutBtn.disabled = false;
+        }
+      };
+
+      waCard.append(waHead, waDesc, waBtns, waQrSlot, testForm);
+      box.append(waCard);
+      api({ action: 'admin_whatsapp_status' }).then(r => paintWa(r.whatsapp)).catch(() => paintWa(null));
+    }
+    const f = el('form', undefined, 'adm-search'); const i = el('input'); i.type = 'search'; i.placeholder = 'Buscar por nome ou @usuário'; i.value = query; i.setAttribute('aria-label', 'Buscar pessoas'); const sb = el('button', 'Buscar', 'adm-btn is-primary'); sb.type = 'submit'; f.append(i, sb);
     f.onsubmit = async e => { e.preventDefault(); query = i.value.trim(); try { data = await api(); render(); } catch (err) { toast(err.message, true); } }; box.append(f);
     box.append(table(['Pessoa', 'Papel', 'Situação', 'Atividade', 'Publicações', 'Denúncias', 'Bloqueios', 'Ações'], data.people.map(p => {
       const who = el('div'); who.append(personLink(p.name, p.key), el('small', p.username ? ' @' + p.username : '', 'adm-muted'));

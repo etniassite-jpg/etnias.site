@@ -1481,6 +1481,13 @@ function render() {
     b.setAttribute('aria-current', tab === id ? 'page' : 'false');
     nav.append(b);
   });
+  const gr = data.guardiaoRole;
+  if (gr && (gr.isGeneralAdmin || (gr.isActive && (gr.role === 'lideranca' || gr.role === 'moderador')))) {
+    const admA = el('a', 'Painel & Auditoria', 'gf-tab');
+    admA.href = '/admin/#guardiao';
+    admA.title = 'Abrir curadoria, lideranças e auditoria do Guardião';
+    nav.append(admA);
+  }
 
   // Banner offline se houver itens pendentes ou sem rede
   if (!navigator.onLine || queue.length > 0) {

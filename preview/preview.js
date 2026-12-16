@@ -1593,10 +1593,10 @@ function renderProfile(){
  const head=make('div',undefined,'pf-head');
  const av=make('div',undefined,'pf-avatar');av.append(avatarNode(person.name,person.avatar,168));
  if(own){const b=button('',()=>$('#profile-avatar-input').click(),av);b.className='pf-avatar-btn';b.setAttribute('aria-label','Trocar foto do perfil');b.title='Trocar foto do perfil';}
- const id=make('div',undefined,'pf-id');const h1=make('h1',person.name);if(person.verified)h1.append(' ',verifiedBadge('Conta verificada'));if(person.plan){const chip=make('span',person.plan.nome,'pf-plan-chip');chip.style.setProperty('--plan',person.plan.cor);chip.title='Plano '+person.plan.nome;h1.append(' ',chip);}id.append(h1);
+ const id=make('div',undefined,'pf-id');const h1=make('h1',person.name);if(person.verified)h1.append(' ',verifiedBadge('Conta verificada'));if(person.plan){const chip=make('span',person.plan.nome,'pf-plan-chip');chip.style.setProperty('--plan',person.plan.cor);chip.title='Plano '+person.plan.nome;h1.append(' ',chip);}if(own&&state.me?.guardiaoRole?.canModerate&&state.me.guardiaoRole.role!=='admin_geral'){const gChip=make('span',(state.me.guardiaoRole.role==='lideranca'?'Liderança':'Moderador')+(state.me.guardiaoRole.povoNome?' · '+state.me.guardiaoRole.povoNome:''),'pf-plan-chip');gChip.style.setProperty('--plan','#1d4d32');h1.append(' ',gChip);}id.append(h1);
  const blockPerson=!own&&key.startsWith('id:')?async()=>{if(!confirm('Bloquear '+person.name+'? Vocês deixam de se ver na rede, a amizade e o seguir são desfeitos. A pessoa não é avisada. Dá para desbloquear em Configurações.'))return;try{await change({action:'block_set',key,blocked:true});toast(person.name+' foi bloqueado(a).');location.href='/';}catch(e){showError(e.message);}}:null;
  const actions=make('div',undefined,'pf-actions');
- if(own){const e=button('Editar perfil',openProfileEdit,actions);e.className='pf-pill pf-pill-brown';}
+ if(own){const e=button('Editar perfil',openProfileEdit,actions);e.className='pf-pill pf-pill-brown';if(state.me?.guardiaoRole?.canModerate){const gBtn=make('a','Painel do Guardião','pf-pill pf-pill-green');gBtn.href='/admin/#guardiao';gBtn.title='Acessar curadoria e auditoria do Guardião da Floresta';actions.append(gBtn);}}
  else{
   window.OpyConexao?.recordVisitOnce?.(key);
   const liveOn=(state.lives||[]).find(l=>l.authorKey===key);if(liveOn){const w=button('Assistir ao vivo',()=>openLiveViewer({id:liveOn.postId,author:person.name,avatar:person.avatar,live:{format:liveOn.format}}),actions);w.className='pf-pill pf-pill-live live-profile-btn';}

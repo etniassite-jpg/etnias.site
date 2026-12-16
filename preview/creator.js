@@ -467,8 +467,9 @@ function cancelRecording() {
 }
 
 shutter.addEventListener('pointerdown', e => {
-  if (mode === 'live' || step !== 'camera') return;
+  if (step !== 'camera') return;
   e.preventDefault();
+  if (mode === 'live') { if (!isLive()) pressAt = performance.now(); return; }
   if (mode === 'momento' && recStyle === 'tap') {
     // 1 toque: inicia ou finaliza a gravação imediatamente
     if (isRecording()) stopRecording();
@@ -484,7 +485,8 @@ shutter.addEventListener('pointerdown', e => {
 });
 
 const shutterUp = () => {
-  if (mode === 'live' || step !== 'camera') return;
+  if (step !== 'camera') return;
+  if (mode === 'live') { if (!pressAt) return; pressAt = 0; if (!isLive()) startLive(); return; }
   if (mode === 'momento' && recStyle === 'tap') return;
   if (!pressAt) return;
   pressAt = 0;
@@ -494,15 +496,15 @@ const shutterUp = () => {
 shutter.addEventListener('pointerup', shutterUp);
 shutter.addEventListener('pointercancel', () => {
   clearTimeout(holdTimer); holdTimer = 0; pressAt = 0;
-  if (!(mode === 'momento' && recStyle === 'tap')) stopRecording();
+  if (mode !== 'live' && !(mode === 'momento' && recStyle === 'tap')) stopRecording();
 });
 shutter.addEventListener('click', e => {
   // Teclado (Enter/Espaço) chega como clique sem ponteiro; o toque já foi tratado acima.
   if (e.detail === 0 && step === 'camera') {
-    if (mode === 'momento') { if (isRecording()) stopRecording(); else startRecording(); }
-    else if (mode !== 'live') takePhoto();
+    if (mode === 'live') { if (!isLive()) startLive(); }
+    else if (mode === 'momento') { if (isRecording()) stopRecording(); else startRecording(); }
+    else takePhoto();
   }
-  if (mode === 'live' && !isLive()) startLive();
 });
 
 recCancelBtn?.addEventListener('click', () => cancelRecording());

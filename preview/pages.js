@@ -308,7 +308,7 @@ async function paintPage(id) {
     const nextBar = make('div', undefined, 'pg-next-event');
     const nextInfo = make('div', undefined, 'pg-next-event-info');
     nextInfo.append(
-      make('span', '📅 Próximo na agenda', 'pg-next-badge'),
+      make('span', 'Próximo na agenda', 'pg-next-badge'),
       make('strong', nextEv.title),
       make('small', [fmtDate(nextEv.startsAt), nextEv.place || nextEv.city || (nextEv.modality === 'online' ? 'Online' : '')].filter(Boolean).join(' · '))
     );
@@ -321,13 +321,13 @@ async function paintPage(id) {
 
   // Navegação visual da Página (Posts · Agenda · Loja · Vagas · Coletas · Sobre · Gerenciar)
   const tabList = [
-    ['feed', 'Posts', '📝'],
-    ['agenda', `Agenda${upcomingEvents.length ? ' (' + upcomingEvents.length + ')' : ''}`, '📅'],
-    ...(pg.shopEnabled ? [['loja', `Loja (${pg.products.length})`, '🛍️']] : []),
-    ...(pg.jobs?.length || pg.canEdit ? [['vagas', `Vagas${pg.jobs?.length ? ' (' + pg.jobs.length + ')' : ''}`, '💼']] : []),
-    ...(pg.coletas?.length || pg.canEdit ? [['coletas', `Coletas${pg.coletas?.length ? ' (' + pg.coletas.length + ')' : ''}`, '🤝']] : []),
-    ['sobre', 'Sobre', 'ℹ️'],
-    ...(pg.stats ? [['gerenciar', 'Gerenciar', '⚙️']] : [])
+    ['feed', 'Posts'],
+    ['agenda', `Agenda${upcomingEvents.length ? ' (' + upcomingEvents.length + ')' : ''}`],
+    ...(pg.shopEnabled ? [['loja', `Loja (${pg.products.length})`]] : []),
+    ...(pg.jobs?.length || pg.canEdit ? [['vagas', `Vagas${pg.jobs?.length ? ' (' + pg.jobs.length + ')' : ''}`]] : []),
+    ...(pg.coletas?.length || pg.canEdit ? [['coletas', `Coletas${pg.coletas?.length ? ' (' + pg.coletas.length + ')' : ''}`]] : []),
+    ['sobre', 'Sobre'],
+    ...(pg.stats ? [['gerenciar', 'Gerenciar']] : [])
   ];
   if (!tabList.some(t => t[0] === activeTab)) activeTab = 'feed';
   const nav = make('nav', undefined, 'pg-visual-tabs');
@@ -346,9 +346,9 @@ async function paintPage(id) {
     else if (activeTab === 'gerenciar') contentSlot.append(manageSection(pg));
   };
 
-  for (const [k, l, ico] of tabList) {
+  for (const [k, l] of tabList) {
     const b = make('button', undefined, 'pg-vtab'); b.type = 'button'; b.dataset.tab = k;
-    b.append(make('span', ico, 'pg-vtab-ico'), make('span', l, 'pg-vtab-lbl'));
+    b.append(make('span', l, 'pg-vtab-lbl'));
     b.onclick = () => { activeTab = k; paintActiveTab(); };
     nav.append(b);
   }

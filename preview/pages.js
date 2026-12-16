@@ -233,8 +233,6 @@ async function paintPage(id) {
   const h1 = make('h1', pg.name);
   if (pg.shopEnabled) h1.append(' ', make('span', 'Loja', 'pg-shop-tag'));
   idc.append(h1);
-  const subMeta = [pg.category, pg.theme, pg.activityType, pg.city].filter(Boolean).join(' · ');
-  if (subMeta) idc.append(make('p', subMeta, 'pf-meta pg-submeta'));
 
   const actions = make('div', undefined, 'pf-actions pg-actions');
   if (pg.isPublic && pg.role !== 'owner') {
@@ -281,6 +279,8 @@ async function paintPage(id) {
 
   head.append(av, idc);
   top.append(cover, head);
+  const subMeta = [pg.category, pg.theme, pg.activityType, pg.city].filter(Boolean).join(' · ');
+  if (subMeta) top.append(make('p', subMeta, 'pf-meta pg-submeta'));
   if (pg.tagline) top.append(make('p', pg.tagline, 'pf-top-bio pg-top-desc'));
   top.append(counts);
   page.append(top);

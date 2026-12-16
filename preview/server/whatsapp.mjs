@@ -62,6 +62,14 @@ export async function getWahaStatus(env = process.env, fetchImpl = fetch) {
 export async function startWahaSession(env = process.env, fetchImpl = fetch) {
   const { baseUrl, apiKey, session, configured } = wahaConfig(env);
   if (!configured) throw Object.assign(new Error('Módulo WhatsApp ainda não configurado no servidor.'), { status: 503 });
+  const cur = await getWahaStatus(env, fetchImpl);
+  if (cur.status === 'FAILED' || cur.status === 'SCAN_QR_CODE') {
+    await fetchImpl(`${baseUrl}/api/sessions/${encodeURIComponent(session)}/stop`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(8000),
+      headers: wahaHeaders(apiKey)
+    }).catch(() => {});
+  }
   const startRes = await fetchImpl(`${baseUrl}/api/sessions/${encodeURIComponent(session)}/start`, {
     method: 'POST',
     signal: AbortSignal.timeout(10000),
@@ -75,7 +83,11 @@ export async function startWahaSession(env = process.env, fetchImpl = fetch) {
       body: JSON.stringify({ name: session, start: true })
     });
   }
-  await new Promise(r => setTimeout(r, 1200));
+  for (let i = 0; i < 6; i++) {
+    await new Promise(r => setTimeout(r, 800));
+    const st = await getWahaStatus(env, fetchImpl);
+    if (st.status === 'SCAN_QR_CODE' || st.status === 'WORKING') return st;
+  }
   return getWahaStatus(env, fetchImpl);
 }
 

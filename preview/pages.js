@@ -233,10 +233,10 @@ async function paintPage(id) {
   const h1 = make('h1', pg.name);
   if (pg.shopEnabled) h1.append(' ', make('span', 'Loja', 'pg-shop-tag'));
   idc.append(h1);
-  if (pg.tagline) idc.append(make('p', pg.tagline, 'pf-meta'));
-  idc.append(make('p', [pg.category, pg.theme, pg.activityType, pg.city].filter(Boolean).join(' · '), 'pf-meta'));
+  const subMeta = [pg.category, pg.theme, pg.activityType, pg.city].filter(Boolean).join(' · ');
+  if (subMeta) idc.append(make('p', subMeta, 'pf-meta pg-submeta'));
 
-  const actions = make('div', undefined, 'pf-actions');
+  const actions = make('div', undefined, 'pf-actions pg-actions');
   if (pg.isPublic && pg.role !== 'owner') {
     const follow = make('button', pg.following ? 'Seguindo' : 'Seguir', 'pf-pill pf-pill-green');
     follow.type = 'button'; follow.setAttribute('aria-pressed', String(pg.following));
@@ -278,10 +278,11 @@ async function paintPage(id) {
   counts.append(c1);
   if (pg.events.length) { const c2 = make('span', undefined, 'pf-count'); c2.append(make('strong', String(pg.events.filter(e => !e.past).length)), make('small', 'eventos futuros')); counts.append(c2); }
   if (pg.shopEnabled) { const c3 = make('span', undefined, 'pf-count'); c3.append(make('strong', String(pg.products.length)), make('small', 'produtos')); counts.append(c3); }
-  idc.append(counts);
 
   head.append(av, idc);
   top.append(cover, head);
+  if (pg.tagline) top.append(make('p', pg.tagline, 'pf-top-bio pg-top-desc'));
+  top.append(counts);
   page.append(top);
 
   // Navegação interna da Página (Feed · Sobre · Agenda · Vagas · Loja · Minha Página)
@@ -295,12 +296,17 @@ async function paintPage(id) {
     ...(pg.stats ? [['gerenciar', 'Minha Página']] : [])
   ];
   if (!tabList.some(t => t[0] === activeTab)) activeTab = 'feed';
-  const nav = make('nav', undefined, 'pg-subtabs');
-  nav.setAttribute('aria-label', 'Seções da página');
+  const nav = make('div', undefined, 'pg-subtabs pg-subtabs-select');
+  const tabSel = make('select', undefined, 'pg-cat-select pg-tab-select');
+  tabSel.setAttribute('aria-label', 'Seções da página');
+  for (const [k, l] of tabList) {
+    tabSel.append(new Option(l, k));
+  }
+  tabSel.value = activeTab;
   const contentSlot = make('div', undefined, 'pg-body');
 
   const paintActiveTab = () => {
-    for (const b of nav.children) b.setAttribute('aria-current', String(b.dataset.tab === activeTab));
+    tabSel.value = activeTab;
     contentSlot.replaceChildren();
     if (activeTab === 'feed') contentSlot.append(feedSection(pg));
     else if (activeTab === 'sobre') contentSlot.append(aboutSection(pg));
@@ -311,11 +317,8 @@ async function paintPage(id) {
     else if (activeTab === 'gerenciar') contentSlot.append(manageSection(pg));
   };
 
-  for (const [k, l] of tabList) {
-    const b = make('button', l, 'pg-chip'); b.type = 'button'; b.dataset.tab = k;
-    b.onclick = () => { activeTab = k; paintActiveTab(); };
-    nav.append(b);
-  }
+  tabSel.onchange = () => { activeTab = tabSel.value; paintActiveTab(); };
+  nav.append(tabSel);
 
   page.append(nav, contentSlot);
   root.replaceChildren(page);

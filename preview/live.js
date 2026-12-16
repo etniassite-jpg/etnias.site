@@ -51,9 +51,15 @@ function coverDraw(ctx,video,x,y,w,h){
 function startComposite(format){
  const canvas=$('#live-canvas');const portrait=format==='portrait';canvas.width=portrait?720:1280;canvas.height=portrait?1280:720;
  const ctx=canvas.getContext('2d');
- const audioCtx=new (window.AudioContext||window.webkitAudioContext)();const dest=audioCtx.createMediaStreamDestination();
- const hostAudio=S.cameraStream.getAudioTracks().length?audioCtx.createMediaStreamSource(new MediaStream(S.cameraStream.getAudioTracks())):null;hostAudio?.connect(dest);
- const stream=canvas.captureStream(LIVE_FPS);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+ let audioCtx=null,dest=null;
+ const stream=canvas.captureStream(LIVE_FPS);
+ try{
+  audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  dest=audioCtx.createMediaStreamDestination();
+  const hostAudio=S.cameraStream.getAudioTracks().length?audioCtx.createMediaStreamSource(new MediaStream(S.cameraStream.getAudioTracks())):null;
+  hostAudio?.connect(dest);
+  dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+ }catch{S.cameraStream.getAudioTracks().forEach(t=>stream.addTrack(t));}
  comp={canvas,ctx,audioCtx,dest,stream,hostVideo:$('#live-preview'),guestVideo:null,guestSource:null,cameraOff:false,raf:0,portrait};
  const draw=()=>{if(!comp)return;const {width:W,height:H}=canvas;
   if(comp.guestVideo){if(portrait){coverDraw(ctx,comp.cameraOff?null:comp.hostVideo,0,0,W,H/2);coverDraw(ctx,comp.guestVideo,0,H/2,W,H/2);}else{coverDraw(ctx,comp.cameraOff?null:comp.hostVideo,0,0,W/2,H);coverDraw(ctx,comp.guestVideo,W/2,0,W/2,H);}}
@@ -73,7 +79,7 @@ function compositeGuest(stream){
  comp.guestVideo=v;if(stream.getAudioTracks().length){comp.guestSource=comp.audioCtx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));comp.guestSource.connect(comp.dest);}
  if(comp.audioCtx.state==='suspended')comp.audioCtx.resume().catch(()=>{});
 }
-function stopComposite(){document.querySelector('.live-unmute')?.remove();if(!comp)return;cancelAnimationFrame(comp.raf);compositeGuest(null);comp.stream.getTracks().forEach(t=>t.stop());comp.audioCtx.close().catch(()=>{});comp=null;}
+function stopComposite(){document.querySelector('.live-unmute')?.remove();if(!comp)return;cancelAnimationFrame(comp.raf);compositeGuest(null);comp.stream.getTracks().forEach(t=>t.stop());comp.audioCtx?.close().catch(()=>{});comp=null;}
 
 // ---------- Anfitrião ----------
 async function publishWhip(postId,key,stream){
@@ -87,9 +93,8 @@ async function goLive(opts={}){
  // Título e destino vêm da tela Criar (opts) ou, no estúdio clássico, do texto e do destino do compositor.
  await change({action:'live_start',text:String(opts.title??$('#preview-text').value).trim().slice(0,300),format:liveFormat,communityId:opts.communityId??($('#preview-community-target')?.value||'')});
  const {postId,key}=S.state.live||{};
- const stream=startComposite(liveFormat);
  S.liveSession={postId,key,format:liveFormat,pc:null,location:'',since:0,guestPc:null,guestCandidates:0,timers:[],attempts:0,chat:new Map()};
- try{const out=await publishWhip(postId,key,stream);S.liveSession.pc=out.pc;S.liveSession.location=out.location;}
+ try{const stream=startComposite(liveFormat);const out=await publishWhip(postId,key,stream);S.liveSession.pc=out.pc;S.liveSession.location=out.location;}
  catch(error){S.liveSession=null;stopComposite();await change({action:'delete',postId}).catch(()=>{});throw error;}
  watchPublisher();
  liveUi('live');status.textContent='Você está ao vivo. Quem segue você foi avisado.';

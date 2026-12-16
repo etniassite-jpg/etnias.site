@@ -242,7 +242,7 @@ async function paintPage(id) {
     actions.append(follow);
   }
   if (pg.chatEnabled !== false && (pg.isPublic || pg.canEdit)) {
-    const chatBtn = make('button', 'Participar do bate-papo', 'pf-pill pf-pill-brown');
+    const chatBtn = make('button', 'Bate-papo', 'pf-pill pf-pill-brown');
     chatBtn.type = 'button';
     chatBtn.onclick = async () => {
       chatBtn.disabled = true;
@@ -254,28 +254,48 @@ async function paintPage(id) {
     actions.append(chatBtn);
   }
   if (pg.canEdit) {
-    const e = make('button', 'Editar página', 'pf-pill pf-pill-brown'); e.type = 'button'; e.onclick = () => openForm(pg, pg);
+    const e = make('button', 'Editar', 'pf-pill pf-pill-brown'); e.type = 'button'; e.onclick = () => openForm(pg, pg);
     actions.append(e);
   }
-  const share = make('button', 'Compartilhar', 'pf-pill pf-pill-line'); share.type = 'button';
+  const morePop = make('details', undefined, 'opy-pop pg-more-pop');
+  const moreSum = make('summary', '⋯', 'pf-pill pf-pill-line pg-more-btn');
+  moreSum.setAttribute('aria-label', 'Mais ações da página');
+  moreSum.title = 'Compartilhar e mais ações';
+  const moreMenu = make('div', undefined, 'opy-account-menu pg-more-menu');
+  moreMenu.setAttribute('role', 'menu');
+  const share = make('button', 'Compartilhar página', 'pg-more-item'); share.type = 'button'; share.setAttribute('role', 'menuitem');
   share.onclick = async () => {
+    morePop.open = false;
     const url = location.origin + '/paginas/?p=' + pg.id;
     if (navigator.share) { try { await navigator.share({ title: pg.name + ' no Etnias', url }); } catch {} return; }
     try { await navigator.clipboard.writeText(url); toast('Link da página copiado.'); } catch { window.prompt('Copie o link:', url); }
   };
-  actions.append(share);
+  moreMenu.append(share);
   if (pg.isPublic && pg.role !== 'owner') {
-    const rep = make('button', 'Denunciar', 'pf-pill pf-pill-line'); rep.type = 'button';
-    rep.onclick = () => openReportDialog(pg);
-    actions.append(rep);
+    const rep = make('button', 'Denunciar página', 'pg-more-item is-danger'); rep.type = 'button'; rep.setAttribute('role', 'menuitem');
+    rep.onclick = () => { morePop.open = false; openReportDialog(pg); };
+    moreMenu.append(rep);
   }
+  morePop.append(moreSum, moreMenu);
+  actions.append(morePop);
   idc.append(actions);
 
-  const counts = make('p', undefined, 'pf-counts');
+  const upcomingEvents = (pg.events || []).filter(e => !e.past).sort((a, b) => Number(a.startsAt || 0) - Number(b.startsAt || 0));
+  const counts = make('p', undefined, 'pf-counts pg-counts');
   const c1 = make('span', undefined, 'pf-count'); c1.append(make('strong', compact.format(pg.followers)), make('small', pg.followers === 1 ? 'seguidor' : 'seguidores'));
   counts.append(c1);
-  if (pg.events.length) { const c2 = make('span', undefined, 'pf-count'); c2.append(make('strong', String(pg.events.filter(e => !e.past).length)), make('small', 'eventos futuros')); counts.append(c2); }
-  if (pg.shopEnabled) { const c3 = make('span', undefined, 'pf-count'); c3.append(make('strong', String(pg.products.length)), make('small', 'produtos')); counts.append(c3); }
+  if (pg.events.length || pg.canEvents) {
+    const c2 = make('button', undefined, 'pf-count pg-count-btn'); c2.type = 'button';
+    c2.append(make('strong', String(upcomingEvents.length)), make('small', upcomingEvents.length === 1 ? 'evento na agenda' : 'eventos na agenda'));
+    c2.onclick = () => { activeTab = 'agenda'; paintActiveTab(); };
+    counts.append(c2);
+  }
+  if (pg.shopEnabled) {
+    const c3 = make('button', undefined, 'pf-count pg-count-btn'); c3.type = 'button';
+    c3.append(make('strong', String(pg.products.length)), make('small', pg.products.length === 1 ? 'produto' : 'produtos'));
+    c3.onclick = () => { activeTab = 'loja'; paintActiveTab(); };
+    counts.append(c3);
+  }
 
   head.append(av, idc);
   top.append(cover, head);
@@ -283,30 +303,39 @@ async function paintPage(id) {
   if (subMeta) top.append(make('p', subMeta, 'pf-meta pg-submeta'));
   if (pg.tagline) top.append(make('p', pg.tagline, 'pf-top-bio pg-top-desc'));
   top.append(counts);
+  if (upcomingEvents.length) {
+    const nextEv = upcomingEvents[0];
+    const nextBar = make('div', undefined, 'pg-next-event');
+    const nextInfo = make('div', undefined, 'pg-next-event-info');
+    nextInfo.append(
+      make('span', '📅 Próximo na agenda', 'pg-next-badge'),
+      make('strong', nextEv.title),
+      make('small', [fmtDate(nextEv.startsAt), nextEv.place || nextEv.city || (nextEv.modality === 'online' ? 'Online' : '')].filter(Boolean).join(' · '))
+    );
+    const nextBtn = make('button', 'Ver agenda', 'pf-pill pf-pill-brown pg-next-btn'); nextBtn.type = 'button';
+    nextBtn.onclick = () => { activeTab = 'agenda'; paintActiveTab(); };
+    nextBar.append(nextInfo, nextBtn);
+    top.append(nextBar);
+  }
   page.append(top);
 
-  // Navegação interna da Página (Feed · Sobre · Agenda · Vagas · Loja · Minha Página)
+  // Navegação visual da Página (Posts · Agenda · Loja · Vagas · Coletas · Sobre · Gerenciar)
   const tabList = [
-    ['feed', 'Publicações'],
-    ['sobre', 'Sobre'],
-    ['agenda', 'Agenda e eventos'],
-    ['vagas', `Vagas${pg.jobs?.length ? ' (' + pg.jobs.length + ')' : ''}`],
-    ['coletas', `Coletas${pg.coletas?.length ? ' (' + pg.coletas.length + ')' : ''}`],
-    ...(pg.shopEnabled ? [['loja', `Loja (${pg.products.length})`]] : []),
-    ...(pg.stats ? [['gerenciar', 'Minha Página']] : [])
+    ['feed', 'Posts', '📝'],
+    ['agenda', `Agenda${upcomingEvents.length ? ' (' + upcomingEvents.length + ')' : ''}`, '📅'],
+    ...(pg.shopEnabled ? [['loja', `Loja (${pg.products.length})`, '🛍️']] : []),
+    ...(pg.jobs?.length || pg.canEdit ? [['vagas', `Vagas${pg.jobs?.length ? ' (' + pg.jobs.length + ')' : ''}`, '💼']] : []),
+    ...(pg.coletas?.length || pg.canEdit ? [['coletas', `Coletas${pg.coletas?.length ? ' (' + pg.coletas.length + ')' : ''}`, '🤝']] : []),
+    ['sobre', 'Sobre', 'ℹ️'],
+    ...(pg.stats ? [['gerenciar', 'Gerenciar', '⚙️']] : [])
   ];
   if (!tabList.some(t => t[0] === activeTab)) activeTab = 'feed';
-  const nav = make('div', undefined, 'pg-subtabs pg-subtabs-select');
-  const tabSel = make('select', undefined, 'pg-cat-select pg-tab-select');
-  tabSel.setAttribute('aria-label', 'Seções da página');
-  for (const [k, l] of tabList) {
-    tabSel.append(new Option(l, k));
-  }
-  tabSel.value = activeTab;
+  const nav = make('nav', undefined, 'pg-visual-tabs');
+  nav.setAttribute('aria-label', 'Seções da página');
   const contentSlot = make('div', undefined, 'pg-body');
 
   const paintActiveTab = () => {
-    tabSel.value = activeTab;
+    for (const b of nav.children) b.setAttribute('aria-current', String(b.dataset.tab === activeTab));
     contentSlot.replaceChildren();
     if (activeTab === 'feed') contentSlot.append(feedSection(pg));
     else if (activeTab === 'sobre') contentSlot.append(aboutSection(pg));
@@ -317,8 +346,12 @@ async function paintPage(id) {
     else if (activeTab === 'gerenciar') contentSlot.append(manageSection(pg));
   };
 
-  tabSel.onchange = () => { activeTab = tabSel.value; paintActiveTab(); };
-  nav.append(tabSel);
+  for (const [k, l, ico] of tabList) {
+    const b = make('button', undefined, 'pg-vtab'); b.type = 'button'; b.dataset.tab = k;
+    b.append(make('span', ico, 'pg-vtab-ico'), make('span', l, 'pg-vtab-lbl'));
+    b.onclick = () => { activeTab = k; paintActiveTab(); };
+    nav.append(b);
+  }
 
   page.append(nav, contentSlot);
   root.replaceChildren(page);

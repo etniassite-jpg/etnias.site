@@ -980,7 +980,8 @@ body.opy-enabled{--opy-focus:var(--color-terracotta-text,#963b1f)}
 .post-react-main.is-heart{color:#b84a27}.post-react-main.is-laugh{color:#8a5a12}.post-react-main.is-wow{color:#176b87}.post-react-main.is-sad{color:var(--color-text-secondary)}
 .preview-post-actions .post-react-main[aria-pressed=true]{color:#b84a27}.preview-post-actions .post-react-main.is-laugh[aria-pressed=true]{color:#8a5a12}.preview-post-actions .post-react-main.is-wow[aria-pressed=true]{color:#176b87}.preview-post-actions .post-react-main.is-sad[aria-pressed=true]{color:var(--color-text-secondary)}
 .opy-verified{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-left:5px;border-radius:0;background:transparent;color:inherit;vertical-align:-4px;flex:0 0 auto;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18))}
-.opy-verified svg,.opy-verified img{width:100%;height:100%;display:block;object-fit:contain}
+.opy-verified svg,.opy-verified img{width:100%;height:100%;display:block;object-fit:contain;transform-origin:50% 80%;will-change:transform;animation:cocar-balanco 3.2s ease-in-out infinite}
+@keyframes cocar-balanco{0%,58%,100%{transform:rotate(0deg) scale(1)}66%{transform:rotate(-8deg) scale(1.05)}74%{transform:rotate(8deg) scale(1.06)}82%{transform:rotate(-5deg) scale(1.04)}90%{transform:rotate(4deg) scale(1.02)}}
 /* Comentários com foto */
 .community-post .preview-comment{grid-template-columns:44px minmax(0,1fr);gap:4px}
 .community-post .preview-comment.is-reply{margin-left:40px}
@@ -3528,7 +3529,7 @@ body.opy-preview .preview-post-actions .post-react-main .react-img{width:32px;he
 .post-react-main[aria-pressed=true] .react-img,.ig-cmt-like-btn.is-on .react-img{animation:maraca-chacoalho .55s cubic-bezier(.36,.07,.19,.97) 1,etnia-emoji-vibe 2.2s ease-in-out .6s infinite!important;transform-origin:35% 85%}
 .post-react-choice:hover .react-img,.ig-cmt-like-btn:hover .react-img{animation:maraca-chacoalho .48s cubic-bezier(.36,.07,.19,.97) infinite!important;transform-origin:35% 85%}
 @media (prefers-reduced-motion:reduce){
-  .opy-maraca-icon,.post-react-main[aria-pressed=true] .react-img,.ig-cmt-like-btn.is-on .react-img{animation:none!important}
+  .opy-maraca-icon,.opy-verified img,.opy-verified svg,.post-react-main[aria-pressed=true] .react-img,.ig-cmt-like-btn.is-on .react-img{animation:none!important}
 }
 .opy-thread-send{border:0;background:transparent!important;padding:0!important;width:40px;height:40px;min-height:40px!important;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 40px;transition:transform .12s ease}
 .opy-thread-send:hover:not(:disabled){transform:scale(1.06)}

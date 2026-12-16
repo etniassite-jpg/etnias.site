@@ -466,6 +466,7 @@ function cancelRecording() {
   }
 }
 
+let liveTapAt = 0;
 shutter.addEventListener('pointerdown', e => {
   if (step !== 'camera') return;
   e.preventDefault();
@@ -486,7 +487,7 @@ shutter.addEventListener('pointerdown', e => {
 
 const shutterUp = () => {
   if (step !== 'camera') return;
-  if (mode === 'live') { if (!pressAt) return; pressAt = 0; if (!isLive()) startLive(); return; }
+  if (mode === 'live') { if (!pressAt) return; pressAt = 0; liveTapAt = Date.now(); if (!isLive()) startLive(); return; }
   if (mode === 'momento' && recStyle === 'tap') return;
   if (!pressAt) return;
   pressAt = 0;
@@ -499,10 +500,13 @@ shutter.addEventListener('pointercancel', () => {
   if (mode !== 'live' && !(mode === 'momento' && recStyle === 'tap')) stopRecording();
 });
 shutter.addEventListener('click', e => {
-  // Teclado (Enter/Espaço) chega como clique sem ponteiro; o toque já foi tratado acima.
+  // Teclado (Enter/Espaço) ou toque caso pointerup tenha sido cancelado.
+  if (mode === 'live' && step === 'camera') {
+    if (!isLive() && Date.now() - liveTapAt > 400) startLive();
+    return;
+  }
   if (e.detail === 0 && step === 'camera') {
-    if (mode === 'live') { if (!isLive()) startLive(); }
-    else if (mode === 'momento') { if (isRecording()) stopRecording(); else startRecording(); }
+    if (mode === 'momento') { if (isRecording()) stopRecording(); else startRecording(); }
     else takePhoto();
   }
 });
@@ -696,9 +700,10 @@ async function openLiveCamera() {
 function paintFormat() { const f = L()?.format || 'portrait'; const b = el('creator-format'); b.textContent = f === 'portrait' ? '9:16' : '16:9'; b.setAttribute('aria-label', 'Formato da live: ' + (f === 'portrait' ? 'vertical 9:16' : 'horizontal 16:9')); dlg.dataset.format = f; }
 el('creator-format').addEventListener('click', () => { if (isLive()) return; L().setFormat(L().format === 'portrait' ? 'landscape' : 'portrait'); paintFormat(); });
 async function startLive() {
-  shutter.disabled = true; msg.hidden = true; say('Conectando…');
+  shutter.disabled = true; msg.textContent = 'Conectando à live…'; msg.hidden = false; say('Conectando…');
   try {
     await L().goLive({ title: title.value, communityId: el('creator-audience').value });
+    msg.hidden = true;
     setStep('live'); say('Você está ao vivo.');
     const watch = setInterval(() => { if (!isLive()) { clearInterval(watch); if (dlg.open && step === 'live') { closeCreator(true); toast('Live encerrada. A gravação fica na sua publicação.'); } } }, 1000);
   } catch (e) { msg.textContent = e.message; msg.hidden = false; say(''); showError(e.message); }

@@ -35,7 +35,7 @@ async function waitIce(pc){if(pc.iceGatheringState==='complete')return;await new
 // Oferta SDP completa (sem trickle) → resposta do MediaMTX. Devolve o endereço da sessão, usado para encerrar (DELETE).
 async function sdpExchange(pc,url,headers){await pc.setLocalDescription(await pc.createOffer());await waitIce(pc);const response=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/sdp',...headers},body:pc.localDescription.sdp});if(response.status!==201)throw Error(response.status===401||response.status===404?'Esta live não está mais no ar.':'Não foi possível conectar ao servidor de vídeo. Tente de novo em instantes.');await pc.setRemoteDescription({type:'answer',sdp:await response.text()});return response.headers.get('Location')||'';}
 // H.264 primeiro: é o que o MP4 da gravação aceita e o que o iPhone toca depois.
-function preferH264(pc){const t=pc.getTransceivers().find(x=>x.sender?.track?.kind==='video');if(!t?.setCodecPreferences||!window.RTCRtpSender?.getCapabilities)return;const rank=c=>/h264/i.test(c.mimeType)?0:/vp9/i.test(c.mimeType)?1:/vp8/i.test(c.mimeType)?2:3;t.setCodecPreferences([...RTCRtpSender.getCapabilities('video').codecs].sort((a,b)=>rank(a)-rank(b)));}
+function preferH264(pc){try{const t=pc.getTransceivers().find(x=>x.sender?.track?.kind==='video');if(!t?.setCodecPreferences||!window.RTCRtpSender?.getCapabilities)return;const codecs=RTCRtpSender.getCapabilities('video')?.codecs;if(!codecs?.length)return;const rank=c=>/h264/i.test(c.mimeType)?0:/vp9/i.test(c.mimeType)?1:/vp8/i.test(c.mimeType)?2:3;t.setCodecPreferences([...codecs].sort((a,b)=>rank(a)-rank(b)));}catch{}}
 function liveApi(body){return api(body);}
 
 // ---------- Composição do quadro (anfitrião) ----------
@@ -52,7 +52,7 @@ function startComposite(format){
  const canvas=$('#live-canvas');const portrait=format==='portrait';canvas.width=portrait?720:1280;canvas.height=portrait?1280:720;
  const ctx=canvas.getContext('2d');
  let audioCtx=null,dest=null;
- const stream=canvas.captureStream(LIVE_FPS);
+ const stream=canvas.captureStream?canvas.captureStream(LIVE_FPS):null;if(!stream)throw Error('Este navegador não suporta transmissão ao vivo.');
  try{
   audioCtx=new (window.AudioContext||window.webkitAudioContext)();
   dest=audioCtx.createMediaStreamDestination();

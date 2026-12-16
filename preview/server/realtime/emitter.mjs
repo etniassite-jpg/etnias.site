@@ -80,13 +80,15 @@ export async function emitRealtimeAfterAction({
   const isChatDm = action === 'dm' || action === 'story_reply';
   const notices = [pushNotice, mentionNotice].filter(Boolean);
   if (!isChatDm && notices.length) {
+    const accountsById = new Map((data.accounts || []).map(a => [a.id, a]));
     const notified = new Set();
+    let processed = 0;
     for (const notice of notices) {
       for (const recipientId of notice.to || []) {
         if (!recipientId || recipientId === me.id && action !== 'password_change') continue;
         if (notified.has(`${recipientId}:${notice.payload?.tag || action}`)) continue;
         notified.add(`${recipientId}:${notice.payload?.tag || action}`);
-        const acc = (data.accounts || []).find(a => a.id === recipientId);
+        const acc = accountsById.get(recipientId);
         if (!acc) continue;
         const unread = unreadNotificationsCount(data, acc, helpers);
         const ch = userNotificationsChannel(recipientId);
@@ -109,6 +111,7 @@ export async function emitRealtimeAfterAction({
             payload: { user_id: recipientId, unread_count: unread }
           })
         );
+        if (++processed % 15 === 0) await new Promise(r => setImmediate(r));
       }
     }
   }

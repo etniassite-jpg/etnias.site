@@ -2116,7 +2116,7 @@ export default async function handler(req, res) {
     photoUploads = [];
     // Eventos em tempo real (pós-persistência): para ações interativas de chat, dispara sem bloquear a resposta HTTP ao remetente.
     const FAST_ASYNC_RT_ACTIONS = new Set(['dm', 'chat_read', 'chat_react', 'chat_edit', 'chat_delete', 'live_start', 'live_stop', 'live_chat', 'live_react']);
-    const emitRtPromise = emitRealtimeAfterAction({
+    const runEmitRt = () => emitRealtimeAfterAction({
       rt: getRealtime(),
       action: body.action,
       data,
@@ -2130,18 +2130,22 @@ export default async function handler(req, res) {
       etniaRt,
       helpers: { member, feedContext, notificationItems, chatSnapshot, chatUnreadCount }
     }).catch(error => console.error('realtime:', error.message));
-    if (!FAST_ASYNC_RT_ACTIONS.has(body.action)) {
-      await emitRtPromise;
+    if (FAST_ASYNC_RT_ACTIONS.has(body.action)) {
+      setImmediate(runEmitRt);
+    } else {
+      await runEmitRt();
     }
-    // Entrega Web Push em segundo plano (setImmediate): nunca trava a resposta HTTP do envio de mensagens!
-    const wants = (notice, cat) => notice && { ...notice, to: notice.to.filter(id => wantsPush(data.accounts.find(a => a.id === id), notice.payload.tag, cat)) };
+    // Entrega Web Push em segundo plano (setImmediate + yield): nunca trava o event loop nem a resposta HTTP!
+    const accountsById = new Map((data.accounts || []).map(a => [a.id, a]));
+    const wants = (notice, cat) => notice && { ...notice, to: notice.to.filter(id => wantsPush(accountsById.get(id), notice.payload.tag, cat)) };
     const pushJobs = [wants(pushNotice), wants(mentionNotice, 'mentions')].filter(n => n?.to?.length);
     if (pushJobs.length) {
-      setImmediate(() => {
+      setImmediate(async () => {
         try {
+          let count = 0;
           for (const notice of pushJobs) {
             for (const recipientId of [...new Set(notice.to)]) {
-              const acc = data.accounts.find(a => a.id === recipientId);
+              const acc = accountsById.get(recipientId);
               let unread;
               if (acc) {
                 const rm = member(acc);
@@ -2150,6 +2154,7 @@ export default async function handler(req, res) {
                 unread = notificationItems(data, rm, rCtx).filter(i => i.unread).length + chatUnread;
               }
               sendPush({ readState, transact }, [recipientId], { ...notice.payload, ...(Number.isFinite(unread) ? { unread } : {}) }).catch(error => console.error('push:', error.message));
+              if (++count % 15 === 0) await new Promise(r => setImmediate(r));
             }
           }
         } catch (error) { console.error('push-bg:', error.message); }

@@ -18,9 +18,35 @@ function wahaHeaders(apiKey, extra = {}) {
 }
 
 export function phoneToChatId(rawPhone) {
-  const digits = String(rawPhone || '').replace(/\D/g, '');
-  if (!digits || digits.length < 8) throw Object.assign(new Error('Número de WhatsApp inválido.'), { status: 400 });
+  let digits = String(rawPhone || '').replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if ((digits.length === 10 || digits.length === 11) && !digits.startsWith('55')) digits = '55' + digits;
+  if (!digits || digits.length < 10) throw Object.assign(new Error('Número de WhatsApp inválido. Informe com DDI e DDD.'), { status: 400 });
   return `${digits}@c.us`;
+}
+
+async function resolveChatId(rawPhone, { baseUrl, apiKey, session }, fetchImpl = fetch) {
+  const fallbackChatId = phoneToChatId(rawPhone);
+  const digits = fallbackChatId.replace(/@.*/, '');
+  const candidates = [digits];
+  if (digits.startsWith('55') && digits.length === 13 && digits[4] === '9') {
+    candidates.push(digits.slice(0, 4) + digits.slice(5));
+  } else if (digits.startsWith('55') && digits.length === 12) {
+    candidates.push(digits.slice(0, 4) + '9' + digits.slice(4));
+  }
+  for (const cand of candidates) {
+    try {
+      const res = await fetchImpl(`${baseUrl}/api/contacts/check-exists?phone=${encodeURIComponent(cand)}&session=${encodeURIComponent(session)}`, {
+        signal: AbortSignal.timeout(6000),
+        headers: wahaHeaders(apiKey)
+      });
+      if (res.ok) {
+        const info = await res.json().catch(() => null);
+        if (info?.numberExists && info?.chatId) return info.chatId;
+      }
+    } catch {}
+  }
+  return fallbackChatId;
 }
 
 export async function getWahaStatus(env = process.env, fetchImpl = fetch) {
@@ -118,9 +144,10 @@ export async function handleWhatsAppAdminAction({ body, env = process.env, fetch
 }
 
 export async function sendWahaText(phoneE164, text, env = process.env, fetchImpl = fetch) {
-  const { baseUrl, apiKey, session, configured } = wahaConfig(env);
+  const cfg = wahaConfig(env);
+  const { baseUrl, apiKey, session, configured } = cfg;
   if (!configured) throw Object.assign(new Error('Módulo WhatsApp ainda não configurado no servidor.'), { status: 503 });
-  const chatId = phoneToChatId(phoneE164);
+  const chatId = await resolveChatId(phoneE164, cfg, fetchImpl);
   const res = await fetchImpl(`${baseUrl}/api/sendText`, {
     method: 'POST',
     signal: AbortSignal.timeout(10000),

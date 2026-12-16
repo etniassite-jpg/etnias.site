@@ -480,10 +480,12 @@ function notificationCard(i){
      }
     });
    }
-   card.append(avatarNode(i.text.split(' ')[0],i.avatar,44));
+   const notifText=String(i.text||i.title||i.body||'Aviso');
+   const notifPreview=i.preview||(i.title&&i.body?i.body:'');
+   card.append(avatarNode(notifText.split(' ')[0]||'E',i.avatar,44));
    const body=make('div',undefined,'notification-body');
-   body.append(make('p',i.text));
-   if(i.preview&&!i.text.includes(i.preview))body.append(make('small',i.preview,'notif-preview'));
+   body.append(make('p',notifText));
+   if(notifPreview&&!notifText.includes(notifPreview))body.append(make('small',notifPreview,'notif-preview'));
    if(!i.actionable&&i.createdAt)body.append(make('small',date(i.createdAt)));
    if(i.kind==='friend'){const acts=make('div',undefined,'community-member-actions');const acc=button('Aceitar amizade',async()=>{await change({action:'friend',authorKey:i.key});dismissNotif(i.id);loadNotifications(true);toast('Pedido aceito: agora vocês são amigos.');},acts);acc.className='opy-primary';acc.dataset.keepOpen='1';const dec=button('Recusar',async()=>{await change({action:'friend_decline',authorKey:i.key});dismissNotif(i.id);loadNotifications(true);toast('Pedido recusado.');},acts);dec.dataset.keepOpen='1';const vp=button('Ver perfil',()=>{const pop=$('.opy-notifs');if(pop)pop.open=false;openProfile(i.key);},acts);vp.dataset.keepOpen='1';body.append(acts);}
    else if(i.kind==='invite'){const acts=make('div',undefined,'community-member-actions');const acc=button('Aceitar convite',async()=>{await change({action:'community_accept_invite',communityId:i.communityId});dismissNotif(i.id);loadNotifications(true);toast('Convite aceito.');},acts);acc.className='opy-primary';acc.dataset.keepOpen='1';const dec=button('Recusar',async()=>{await change({action:'community_decline_invite',communityId:i.communityId});dismissNotif(i.id);loadNotifications(true);toast('Convite recusado.');},acts);dec.dataset.keepOpen='1';body.append(acts);}

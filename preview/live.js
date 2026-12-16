@@ -31,7 +31,7 @@ function liveBlock(item){
 }
 
 // ---------- WebRTC utilitários ----------
-async function waitIce(pc){if(pc.iceGatheringState==='complete')return;await new Promise(resolve=>{const timer=setTimeout(resolve,2500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timer);resolve();}});});}
+async function waitIce(pc){if(pc.iceGatheringState==='complete')return;await new Promise(resolve=>{let settled=false,fastT=0;const done=()=>{if(settled)return;settled=true;clearTimeout(maxT);clearTimeout(fastT);resolve();};const maxT=setTimeout(done,900);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete')done();});pc.addEventListener('icecandidate',e=>{if(!e.candidate)done();else if(!fastT)fastT=setTimeout(done,200);});});}
 // Oferta SDP completa (sem trickle) → resposta do MediaMTX. Devolve o endereço da sessão, usado para encerrar (DELETE).
 async function sdpExchange(pc,url,headers){await pc.setLocalDescription(await pc.createOffer());await waitIce(pc);const response=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/sdp',...headers},body:pc.localDescription.sdp});if(response.status!==201)throw Error(response.status===401||response.status===404?'Esta live não está mais no ar.':'Não foi possível conectar ao servidor de vídeo. Tente de novo em instantes.');await pc.setRemoteDescription({type:'answer',sdp:await response.text()});return response.headers.get('Location')||'';}
 // H.264 primeiro: é o que o MP4 da gravação aceita e o que o iPhone toca depois.

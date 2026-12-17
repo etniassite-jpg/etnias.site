@@ -50,13 +50,20 @@ sensíveis.
   2. `npm ci --omit=dev --ignore-scripts` em `preview/`
   3. `tests/node_modules` → link para `preview/node_modules`
   4. `node --test tests/opy/*.mjs`
-- **Playwright:** `tests/opy/*.cjs` (ex.: `browser.cjs`, `chat-browser.cjs`, `journeys-mobile.cjs`);
-  job `playwright` do CI depende de `unit` e `build`.
+- **Playwright:** `tests/opy/*.cjs` (ex.: `browser.cjs`, `chat-browser.cjs`, `journeys-mobile.cjs`).
+  Cada `.cjs` espera um servidor já no ar numa porta fixa (8101, 8117, 8097, 8098, 8140, 8191). Ainda **não** há
+  job no CI (UTAC 036, R18-e: fica para UTAC próprio).
 - **Testes PHP:** `php tests/opy/navigation.php`
 - **Lint:** `node --check` em `preview/`, `scripts/`, `tests/` (`*.mjs`, `*.js`, `*.cjs`), salvo se
   `preview/package.json` tiver script `lint`. Workflows: `actionlint`.
-- **Baseline esperado:** 126 unit passando (`tests/opy/*.mjs`); 45 falhas de ambiente esperadas na
-  máquina local (`bcryptjs` e `web-push` ausentes — passam no CI). Actualizar só com medição.
+- **Baseline esperado:** declarado pelo operador: 126 unit passando, 45 falhas de ambiente (`bcryptjs` e
+  `web-push` ausentes). **Medido no UTAC 036 (2026-12-17, Windows, Node 26, depois de `npm ci` em `preview/`):**
+  179 testes · 145 pass · 29 fail · 5 skipped em `origin/main` 41037673 — falhas de ambiente Windows (EBUSY/EPERM
+  no sqlite temporário, ffmpeg ausente). Os testes deixam uma pasta `data/` não ignorada na raiz. Actualizar só com medição.
+  **Medido no CI (Ubuntu, Node 22, run 49927584104 em `main` 41037673):** 179 · 155 pass · **19 fail** · 5 skipped —
+  o `unit` já falha na `main` (falhas reais de testes, não de ambiente).
+- **CI (UTAC 036):** jobs `unit`, `lint`, `build` candidatos a obrigatórios; `audit` bloqueante mas fora dos
+  obrigatórios (R18-d). Só tornar `unit` obrigatório depois de sanear as 19 falhas.
 - **Portões de recurso:** Docker/WSL2 indisponíveis nesta máquina (sem admin) — o build em
   container do `publicar.sh` é validado só no CI.
 - **Como se prova a mutação (GATE 7):** não existe script centralizado; cada UTAC define a mutação

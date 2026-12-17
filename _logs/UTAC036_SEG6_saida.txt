@@ -1,0 +1,12 @@
+﻿PASS escopo: so os 5 arquivos autorizados  [[]]
+PASS controlo positivo: o script distingue escopo errado
+PASS deploy.yml fora da branch
+PASS nenhum PDF novo de docs/etnias-*
+PASS page.php igual a main
+PASS testes.yml parseavel com jobs unit/audit/lint/build  [['unit', 'audit', 'lint', 'build']]
+PASS main nao mudou (41037673)
+PASS development intacta (a32a7b15)
+PASS PR #2 aberto e so com bootstrap.php
+PASS PR #3 aberto feat/ci-cd -> main  [{'baseRefName': 'main', 'headRefName': 'feat/ci-cd', 'state': 'OPEN'}]
+
+PASS 10 / FAIL 0

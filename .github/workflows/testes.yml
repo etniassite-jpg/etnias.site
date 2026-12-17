@@ -1,24 +1,84 @@
-# S-26: testes automáticos e auditoria de dependências a cada envio. A auditoria só avisa (não bloqueia) para não travar por
-# vulnerabilidades sem correção publicada.
+# Gates de CI bloqueantes para PRs e merges na main (UTAC 036).
 name: testes
+
 on:
-  push:
-    branches: ['**']
   pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions: {}
+
 jobs:
-  testes:
+  unit:
+    name: unit
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with:
+          node-version: 22
       - uses: shivammathur/setup-php@v2
-        with: { php-version: '8.2' }
+        with:
+          php-version: '8.2'
       - run: php scripts/export-opy-preview.php
       - run: npm ci --omit=dev --ignore-scripts
         working-directory: preview
       - run: ln -s ../preview/node_modules tests/node_modules
       - run: node --test tests/opy/*.mjs
+
+  # Bloqueante (sem continue-on-error), mas FORA dos checks obrigatórios da main até um UTAC de dependências
+  # corrigir as 5 vulnerabilidades medidas em 2026-12-17 (UTAC 036, R18-d). Depois, incluir `audit` na proteção.
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: npm audit --omit=dev --audit-level=high
         working-directory: preview
-        continue-on-error: true
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Lint ou verificação de sintaxe JS/MJS/CJS
+        run: |
+          if grep -q '"lint"' preview/package.json; then
+            npm --prefix preview run lint
+          else
+            find preview scripts tests -type f \( -name '*.mjs' -o -name '*.js' -o -name '*.cjs' \) \
+              ! -path '*/node_modules/*' ! -path '*/dist/*' ! -path '*/vendor/*' \
+              -print0 | xargs -0 -n1 node --check
+          fi
+
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+      - run: php scripts/export-opy-preview.php
+      - name: Verificar geração da prévia
+        run: |
+          test -s preview/dist/public/index.html
+          test -s preview/dist/public/assets/preview.css
+
+  # Playwright (tests/opy/*.cjs) fica para um UTAC próprio (UTAC 036, R18-e): cada .cjs espera um servidor já no ar
+  # numa porta fixa diferente (8101, 8117, 8097, 8098, 8140, 8191) e o job precisa subi-los antes.

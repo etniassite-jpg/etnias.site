@@ -42,7 +42,7 @@ COMPOSE='docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .en
 
 echo "4/5 Subindo os containers…"
 "${SSH[@]}" "set -e; cd ${APP}/deploy/opy; echo ${COMMIT} > ${APP}/COMMIT_NO_AR
-${COMPOSE} up -d --build
+COMMIT_NO_AR=${COMMIT} ${COMPOSE} up -d --build
 cmp -s turnserver.conf ${APP}/deploys/${STAMP}/turnserver.conf || ${COMPOSE} restart turn
 docker ps --format '{{.Names}} {{.Status}}' | grep -E 'casa-opy|etnias-caddy'"
 

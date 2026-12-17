@@ -149,7 +149,21 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8'); res.setHeader('Cache-Control', 'public, max-age=86400');
     return res.end(`Contact: ${process.env.OPY_SECURITY_CONTACT || 'https://etnias.site/privacidade/#contato'}\nExpires: ${expires}\nPreferred-Languages: pt, en\nCanonical: https://etnias.site/.well-known/security.txt\n`);
   }
-  if (path === '/api/health') { res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store'); return res.end('{"ok":true}'); }
+  if (path === '/api/health') {
+    let commit = null;
+    const envCommit = (process.env.COMMIT_NO_AR || '').trim();
+    if (envCommit) {
+      try { commit = (await readFile(envCommit, 'utf8')).trim() || null; }
+      catch { commit = envCommit; }
+    } else {
+      for (const p of ['/srv/casa-opy/COMMIT_NO_AR', resolve('COMMIT_NO_AR')]) {
+        try { const v = (await readFile(p, 'utf8')).trim(); if (v) { commit = v; break; } } catch {}
+      }
+    }
+    res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store');
+    // Só um SHA de git sai no health público: um COMMIT_NO_AR mal configurado nunca expõe o conteúdo de outro arquivo.
+    return res.end(JSON.stringify({ ok: true, commit: /^[0-9a-f]{7,40}$/i.test(commit || '') ? commit : null }));
+  }
   // Etnias Pagamentos 2.0 — Endpoints internos privados autenticados (§11)
   if (pathname.startsWith('/internal/payments/') || pathname.startsWith('/internal/financial/') || pathname.startsWith('/internal/payouts/')) {
     return await handlePaymentsInternalHttp(req, res, {

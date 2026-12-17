@@ -44,6 +44,7 @@ function Etnias_OpyItems() {
         'musica' => array('Músicas', 'musica', 'musica', '', 'O catálogo de artistas, cantos e faixas está sendo preparado e chega em uma próxima atualização. Por enquanto, você pode compartilhar áudio em uma publicação.'),
         'empregos' => array('Empregos', 'jobs', 'empregos', 'job_system', 'As vagas estão desativadas neste ambiente.'),
         'coletas' => array('Coleta', 'funding', 'coletas', 'funding_system', 'As campanhas de arrecadação estão desativadas neste ambiente.'),
+        'jogo-onca' => array('Jogo da Onça', '', 'jogos', '', 'Jogue o tradicional Jogo da Onça no Tupi-Guarani Play Hub.'),
         'sobre' => array('Sobre', 'terms', 'sobre', '', 'Conheça o Etnias.'),
         'etnia' => array('Iara', '', 'etnia', '', 'A experiência de inteligência do Etnias ainda não está disponível nesta atualização.'),
         'doar' => array('Doe para o Etnias', 'doar', 'heart', '', 'O canal de contribuição ao Etnias ainda não foi configurado. Nenhum pagamento é solicitado por esta tela.')
@@ -71,7 +72,11 @@ function Etnias_OpyItems() {
                 $url = $configuredUrl;
             }
         }
-        $result[$id] = array('label' => $item[0], 'route' => $item[1], 'icon' => $item[2], 'url' => $isSoon ? '' : $url, 'description' => $item[4], 'state' => $isSoon ? 'Em breve' : 'Ainda não disponível');
+        $external = $id === 'jogo-onca';
+        if ($external) {
+            $url = 'https://tupi-guarani-play-hub.lovable.app/';
+        }
+        $result[$id] = array('label' => $item[0], 'route' => $item[1], 'icon' => $item[2], 'url' => $isSoon ? '' : $url, 'external' => $external, 'ariaLabel' => $external ? 'Abrir Jogo da Onça em nova aba' : '', 'description' => $item[4], 'state' => $isSoon ? 'Em breve' : 'Ainda não disponível');
     }
     return $result;
 }
@@ -156,7 +161,10 @@ function Etnias_OpyItem($id, $item, $class = '') {
     $attrs = ' class="opy-nav-item ' . Etnias_OpyEscape($class) . '" data-opy-destination="' . Etnias_OpyEscape($id) . '"';
     $content = Etnias_OpyIcon($item['icon']) . '<span>' . Etnias_OpyEscape($item['label']) . '</span>';
     if ($item['url'] !== '') {
-        return '<a' . $attrs . ' href="' . Etnias_OpyEscape($item['url']) . '"' . ($active ? ' aria-current="page"' : '') . '>' . $content . '</a>';
+        $ext = !empty($item['external']);
+        $extra = $ext ? ' target="_blank" rel="noopener noreferrer"' : ($active ? ' aria-current="page"' : '');
+        if (!empty($item['ariaLabel'])) $extra .= ' aria-label="' . Etnias_OpyEscape($item['ariaLabel']) . '"';
+        return '<a' . $attrs . ' href="' . Etnias_OpyEscape($item['url']) . '"' . $extra . '>' . $content . '</a>';
     }
     $state = isset($item['state']) ? $item['state'] : 'Ainda não disponível';
     $mark = $state === 'Em breve' ? '<span class="opy-soon">Em breve</span>' : '<span class="opy-pending" aria-label="Ainda não disponível"></span>';

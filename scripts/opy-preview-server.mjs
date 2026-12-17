@@ -161,7 +161,8 @@ const server = http.createServer(async (req, res) => {
       }
     }
     res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store');
-    return res.end(JSON.stringify({ ok: true, commit }));
+    // Só um SHA de git sai no health público: um COMMIT_NO_AR mal configurado nunca expõe o conteúdo de outro arquivo.
+    return res.end(JSON.stringify({ ok: true, commit: /^[0-9a-f]{7,40}$/i.test(commit || '') ? commit : null }));
   }
   // Etnias Pagamentos 2.0 — Endpoints internos privados autenticados (§11)
   if (pathname.startsWith('/internal/payments/') || pathname.startsWith('/internal/financial/') || pathname.startsWith('/internal/payouts/')) {

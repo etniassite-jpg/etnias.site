@@ -80,30 +80,5 @@ jobs:
           test -s preview/dist/public/index.html
           test -s preview/dist/public/assets/preview.css
 
-  playwright:
-    name: playwright
-    needs: [unit, build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.2'
-      - run: php scripts/export-opy-preview.php
-      - run: npm ci --omit=dev --ignore-scripts
-        working-directory: preview
-      - run: npm install --no-save playwright && npx playwright install chromium
-        working-directory: preview
-      - name: Rodar suíte Playwright
-        env:
-          PLAYWRIGHT_MODULE: ${{ github.workspace }}/preview/node_modules/playwright
-        run: |
-          for f in tests/opy/*.cjs; do
-            echo "Running $f"
-            node "$f"
-          done
+  # Playwright (tests/opy/*.cjs) fica para um UTAC próprio (UTAC 036, R18-e): cada .cjs espera um servidor já no ar
+  # numa porta fixa diferente (8101, 8117, 8097, 8098, 8140, 8191) e o job precisa subi-los antes.

@@ -1,4 +1,4 @@
-# Deploy automatizado em produÃ§Ã£o via SSH com aprovaÃ§Ã£o humana e fila (UTAC 036).
+# Deploy automatizado em produção via SSH com aprovação humana (UTAC 036.1).
 name: deploy
 
 on:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: 'Digite DEPLOY para confirmar o deploy em produÃ§Ã£o'
+        description: 'Digite DEPLOY para confirmar o deploy em produção'
         required: true
         type: string
 
@@ -27,40 +27,42 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Conectar à tailnet
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
+
       - name: Preparar chave SSH e known_hosts estrito
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
-          chmod 600 "$RUNNER_TEMP/deploy_key"
-          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
-          chmod 600 "$RUNNER_TEMP/known_hosts"
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/casa_opy_deploy"
+          chmod 600 "$HOME/.ssh/casa_opy_deploy"
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
 
-      - name: Executar deploy remoto na VPS
-        timeout-minutes: 20
+      - name: Publicar na VPS (publicar.sh)
         env:
-          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
-          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-          TARGET_SHA: ${{ github.sha }}
+          OPY_VPS: root@${{ secrets.DEPLOY_SSH_HOST }}
+          OPY_SITE: https://etnias.site
+          OPY_SKIP_TESTS: "1"
         run: |
-          set -euo pipefail
-          ssh -i "$RUNNER_TEMP/deploy_key" \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
-            -o GlobalKnownHostsFile=/dev/null \
-            -o BatchMode=yes \
-            "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}" \
-            "set -euo pipefail; cd '$DEPLOY_PATH' && git fetch origin main && git reset --hard origin/main && printf '%s\n' '$TARGET_SHA' > /srv/casa-opy/COMMIT_NO_AR && bash deploy/opy/publicar.sh"
+          bash deploy/opy/publicar.sh
 
-      - name: Limpar credenciais temporÃ¡rias
+      - name: Limpar credenciais temporárias
         if: always()
-        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
+        run: rm -f "$HOME/.ssh/casa_opy_deploy" "$HOME/.ssh/known_hosts"

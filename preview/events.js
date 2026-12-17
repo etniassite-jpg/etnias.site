@@ -285,14 +285,19 @@ async function openCreateModal(opts = {}) {
     lChat
   );
 
+  const formErr = make('p', undefined, 'preview-feedback');
+  formErr.setAttribute('role', 'alert');
+  formErr.hidden = true;
   const foot = make('div', undefined, 'ev-form-actions');
   const cancelBtn = make('button', 'Cancelar', 'preview-secondary'); cancelBtn.type = 'button'; cancelBtn.onclick = () => dlg.close();
   const submitBtn = make('button', ev ? 'Salvar alterações' : 'Publicar evento', 'opy-primary'); submitBtn.type = 'submit';
   foot.append(cancelBtn, submitBtn);
-  form.append(foot);
+  form.append(formErr, foot);
 
   form.onsubmit = async e => {
     e.preventDefault();
+    formErr.hidden = true;
+    formErr.textContent = '';
     submitBtn.disabled = true;
     try {
       let coverId = '';
@@ -337,6 +342,9 @@ async function openCreateModal(opts = {}) {
       }
       if (typeof opts.onSaved === 'function') await opts.onSaved(res);
     } catch (err) {
+      formErr.textContent = err?.message || 'Não foi possível salvar o evento.';
+      formErr.hidden = false;
+      formErr.scrollIntoView?.({ block: 'nearest' });
       showError(err.message);
       submitBtn.disabled = false;
     }

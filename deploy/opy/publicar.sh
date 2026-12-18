@@ -50,18 +50,23 @@ if (mode === 'backup') {
 }
 const file = mode === 'backup' ? b : a;
 let r;
+// SEG4: abrir um caminho inexistente criaria um banco vazio com integrity_check=ok; ausente ou vazio é falha.
+if (!fs.existsSync(file) || fs.statSync(file).size === 0) { console.log(file + ': integrity_check=ausente ou vazio'); process.exit(2); }
 try { const db = new DatabaseSync(file); try { r = db.prepare('PRAGMA integrity_check').get().integrity_check; } finally { db.close(); } } catch (e) { r = 'erro: ' + e.message; }
 console.log(file + ': integrity_check=' + r);
 process.exit(r === 'ok' ? 0 : 2);
 JS
 )"
 "${SSH[@]}" "set -e; D=${APP}/deploys/${STAMP}; T=/tmp/opy-rollback-${STAMP}.sqlite
-docker exec -i casa-opy-opy-1 node --no-warnings - backup /data/community.sqlite \$T
-if docker exec casa-opy-opy-1 test -f \$T; then
+if docker exec casa-opy-opy-1 test -f /data/community.sqlite; then
+  docker exec -i casa-opy-opy-1 node --no-warnings - backup /data/community.sqlite \$T | grep ': integrity_check=ok\$'
+  docker exec casa-opy-opy-1 test -s \$T
   (umask 077; docker exec casa-opy-opy-1 cat \$T > \$D/community.sqlite)
   H=\$(docker exec casa-opy-opy-1 sha256sum \$T | cut -d' ' -f1); docker exec casa-opy-opy-1 rm -f \$T
   [ \"\$H\" = \"\$(sha256sum \$D/community.sqlite | cut -d' ' -f1)\" ]
   echo \"   community.sqlite guardado: \$(du -h \$D/community.sqlite | cut -f1), integrity_check=ok, sha256 igual\"
+else
+  echo '   sem /data/community.sqlite (engine json): só o community.json'
 fi" <<<"$SQLITE_JS" || { echo "A cópia do community.sqlite falhou; nada foi publicado." >&2; exit 1; }
 
 echo "3/5 Enviando ${COMMIT} para ${HOST}…"
@@ -93,7 +98,7 @@ docker run --rm --user root --entrypoint sh -v casa-opy_opy-data:/data -v \$D:/b
 # UTAC 037: o banco que o app lê. O -wal/-shm de agora seria reaplicado por cima da cópia, então saem junto (guardados como .depois-<stamp>).
 if [ -f \$D/community.sqlite ]; then
   docker run --rm --user root --entrypoint sh -v casa-opy_opy-data:/data -v \$D:/b:ro casa-opy:antes-${STAMP} -c 'for x in community.sqlite community.sqlite-wal community.sqlite-shm; do if [ -f /data/\$x ]; then mv /data/\$x /data/\$x.depois-${STAMP}; fi; done; cp /b/community.sqlite /data/community.sqlite && chown node:node /data/community.sqlite'
-  docker run --rm -i --user node --entrypoint node -v casa-opy_opy-data:/data casa-opy:antes-${STAMP} --no-warnings - check /data/community.sqlite \
+  docker run --rm -i --user node --entrypoint node -v casa-opy_opy-data:/data casa-opy:antes-${STAMP} --no-warnings - check /data/community.sqlite | grep -q ': integrity_check=ok\$' \
     || { echo 'integrity_check do community.sqlite restaurado FALHOU: o opy fica parado. Cópia em '\$D'; o banco de antes do restauro está em /data/community.sqlite*.depois-${STAMP}.' >&2; exit 3; }
 fi
 ${COMPOSE} up -d --no-build --force-recreate opy turn" <<<"$SQLITE_JS"

@@ -69,6 +69,8 @@ test('seguir direto (community.mjs) usa o mesmo caminho: nenhum escritor com sli
   for (const file of ['account.mjs', 'community.mjs']) {
     const src = await readFile(new URL(`../../preview/server/${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /state\.followEvents\s*=\s*\[/, `${file} não reatribui followEvents com teto próprio`);
+    // SEG4 (B-M2): nem reatribuição de qualquer forma, nem corte direto na lista — só o appendFollowEvent mexe nela.
+    assert.doesNotMatch(src, /followEvents\s*(?:=(?!=)|\.\s*(?:splice|slice|shift|pop|filter|length\s*=))/, `${file} não corta followEvents por conta própria`);
   }
   const community = await readFile(new URL('../../preview/server/community.mjs', import.meta.url), 'utf8');
   assert.match(community, /appendFollowEvent\(state, \{ from: me\.id, to: key, at: Date\.now\(\) \}\)/);

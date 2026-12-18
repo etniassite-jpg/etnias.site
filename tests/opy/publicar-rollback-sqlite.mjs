@@ -92,7 +92,28 @@ test('check recusa um banco corrompido; backup sem community.sqlite (engine json
     assert.match(none.stdout, /nada a copiar/);
     assert.equal(existsSync(join(dir, 'out.sqlite')), false);
     assert.equal(node('apagar', bad).status, 64);
+    // SEG4 (A2): abrir um caminho inexistente criava um banco vazio e respondia integrity_check=ok.
+    const ausente = join(dir, 'restaurado-que-nao-chegou.sqlite');
+    const m = node('check', ausente);
+    assert.equal(m.status, 2, m.stdout + m.stderr);
+    assert.doesNotMatch(m.stdout, /integrity_check=ok/);
+    assert.equal(existsSync(ausente), false, 'o check não cria o arquivo');
+    const vazio = join(dir, 'vazio.sqlite');
+    await writeFile(vazio, '');
+    assert.equal(node('check', vazio).status, 2, 'arquivo de 0 bytes não passa');
   } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+});
+
+// SEG4 (A1/A2/A3): o JS só corre se o docker receber o stdin (-i). Sem ele o node sai 0 sem fazer nada, por isso o shell
+// decide pela existência do banco em /data e exige «integrity_check=ok» na saída. Estas linhas são o que impede o fail-open.
+test('publicar.sh: guardas do shell — -i, grep do integrity_check=ok, sha256 e exit 3', () => {
+  assert.match(script, /\nif docker exec casa-opy-opy-1 test -f \/data\/community\.sqlite; then\n  docker exec -i casa-opy-opy-1 node --no-warnings - backup \/data\/community\.sqlite \\\$T \| grep ': integrity_check=ok\\\$'\n  docker exec casa-opy-opy-1 test -s \\\$T\n/,
+    'backup obrigatório quando há community.sqlite, com -i e integrity_check=ok exigido na saída');
+  assert.match(script, /\n  \[ \\"\\\$H\\" = \\"\\\$\(sha256sum \\\$D\/community\.sqlite \| cut -d' ' -f1\)\\" \]\n/, 'sha256 da cópia conferido');
+  assert.doesNotMatch(script, /if docker exec casa-opy-opy-1 test -f \\\$T; then/, 'a existência do \$T não pode decidir se há backup');
+  const restoreBlock = script.slice(script.indexOf('Voltando para'));
+  assert.match(restoreBlock, /\n  docker run --rm -i --user node --entrypoint node -v casa-opy_opy-data:\/data casa-opy:antes-\$\{STAMP\} --no-warnings - check \/data\/community\.sqlite \| grep -q ': integrity_check=ok\\\$' \\\n    \|\| \{ echo 'integrity_check do community\.sqlite restaurado FALHOU[^\n]*' >&2; exit 3; \}\n/,
+    'check do restauro com -i, integrity_check=ok exigido e exit 3 (o opy fica parado)');
 });
 
 test('publicar.sh: cópia obrigatória antes do envio; restauro tira -wal/-shm antes de copiar e confere a integridade', () => {

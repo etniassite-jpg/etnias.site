@@ -33,6 +33,36 @@ docker cp casa-opy-opy-1:/data/community.json \$D/community.json
 chmod 600 \$D/community.json; ls -t ${APP}/deploys | tail -n +8 | while read old; do rm -rf ${APP}/deploys/\$old; done
 echo \$S")"
 echo "   ponto de volta: ${STAMP} (imagem casa-opy:antes-${STAMP})"
+# UTAC 037: desde 04/12 o app lê o community.sqlite (UTAC 041.1); o community.json acima é cópia velha.
+# Cópia consistente com VACUUM INTO (o mesmo método do payments-db.mjs) pelo node da própria imagem (não há sqlite3),
+# conferida com integrity_check e sha256. Sem esta cópia não se publica. O /tmp do container é tmpfs: sai por cat, não docker cp.
+SQLITE_JS="$(cat <<'JS'
+// node - backup <origem> <destino>  |  node - check <arquivo>   (UTAC 037)
+const { DatabaseSync } = require('node:sqlite');
+const fs = require('node:fs');
+const [mode, a, b] = process.argv.slice(2);
+if (mode !== 'backup' && mode !== 'check') { console.error('modo desconhecido: ' + mode); process.exit(64); }
+if (mode === 'backup') {
+  if (!fs.existsSync(a)) { console.log('sem ' + a + ' (engine json): nada a copiar'); process.exit(0); }
+  fs.rmSync(b, { force: true });
+  const src = new DatabaseSync(a);
+  try { src.exec('PRAGMA busy_timeout = 10000'); src.exec("VACUUM INTO '" + b.replace(/'/g, "''") + "'"); } finally { src.close(); }
+}
+const file = mode === 'backup' ? b : a;
+let r;
+try { const db = new DatabaseSync(file); try { r = db.prepare('PRAGMA integrity_check').get().integrity_check; } finally { db.close(); } } catch (e) { r = 'erro: ' + e.message; }
+console.log(file + ': integrity_check=' + r);
+process.exit(r === 'ok' ? 0 : 2);
+JS
+)"
+"${SSH[@]}" "set -e; D=${APP}/deploys/${STAMP}; T=/tmp/opy-rollback-${STAMP}.sqlite
+docker exec -i casa-opy-opy-1 node --no-warnings - backup /data/community.sqlite \$T
+if docker exec casa-opy-opy-1 test -f \$T; then
+  (umask 077; docker exec casa-opy-opy-1 cat \$T > \$D/community.sqlite)
+  H=\$(docker exec casa-opy-opy-1 sha256sum \$T | cut -d' ' -f1); docker exec casa-opy-opy-1 rm -f \$T
+  [ \"\$H\" = \"\$(sha256sum \$D/community.sqlite | cut -d' ' -f1)\" ]
+  echo \"   community.sqlite guardado: \$(du -h \$D/community.sqlite | cut -f1), integrity_check=ok, sha256 igual\"
+fi" <<<"$SQLITE_JS" || { echo "A cópia do community.sqlite falhou; nada foi publicado." >&2; exit 1; }
 
 echo "3/5 Enviando ${COMMIT} para ${HOST}…"
 rsync -az -e "ssh -i ${KEY}" --relative preview/package.json preview/package-lock.json preview/server preview/middleware.js preview/public-posts.json preview/i18n preview/dist/public scripts/opy-preview-server.mjs scripts/opy-import-legacy.mjs deploy/opy/Dockerfile deploy/opy/Dockerfile.dockerignore deploy/opy/compose.yaml deploy/opy/compose.vps-caddy.yaml deploy/opy/mediamtx.yml deploy/opy/turnserver.conf deploy/opy/backup deploy/opy/monitor "${HOST}:${APP}/"
@@ -60,7 +90,13 @@ for f in compose.yaml compose.vps-caddy.yaml Dockerfile mediamtx.yml turnserver.
 docker tag casa-opy:antes-${STAMP} casa-opy:local
 ${COMPOSE} stop opy
 docker run --rm --user root --entrypoint sh -v casa-opy_opy-data:/data -v \$D:/b:ro casa-opy:antes-${STAMP} -c 'cp /b/community.json /data/community.json && chown node:node /data/community.json'
-${COMPOSE} up -d --no-build --force-recreate opy turn"
+# UTAC 037: o banco que o app lê. O -wal/-shm de agora seria reaplicado por cima da cópia, então saem junto (guardados como .depois-<stamp>).
+if [ -f \$D/community.sqlite ]; then
+  docker run --rm --user root --entrypoint sh -v casa-opy_opy-data:/data -v \$D:/b:ro casa-opy:antes-${STAMP} -c 'for x in community.sqlite community.sqlite-wal community.sqlite-shm; do if [ -f /data/\$x ]; then mv /data/\$x /data/\$x.depois-${STAMP}; fi; done; cp /b/community.sqlite /data/community.sqlite && chown node:node /data/community.sqlite'
+  docker run --rm -i --user node --entrypoint node -v casa-opy_opy-data:/data casa-opy:antes-${STAMP} --no-warnings - check /data/community.sqlite \
+    || { echo 'integrity_check do community.sqlite restaurado FALHOU: o opy fica parado. Cópia em '\$D'; o banco de antes do restauro está em /data/community.sqlite*.depois-${STAMP}.' >&2; exit 3; }
+fi
+${COMPOSE} up -d --no-build --force-recreate opy turn" <<<"$SQLITE_JS"
   echo "Voltou para a versão anterior (banco restaurado da cópia de ${STAMP}). Veja ${SITE}/ e os logs." >&2; exit 1
 fi
 echo "Pronto: ${COMMIT} no ar. Confira ${SITE}/ (ponto de volta ${STAMP})."

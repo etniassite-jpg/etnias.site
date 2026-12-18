@@ -636,7 +636,7 @@ function defaultAvatar(name,size=42){const img=make('img',undefined,'preview-ava
 const mediaVariantUrl=(u,w)=>typeof u==='string'&&/^\/api\/media\?id=[a-f0-9-]{36}$/.test(u)?`${u}&w=${w}`:u;
 function avatarNode(name, url, size=42){
  const fallback=()=>defaultAvatar(name,size);
- if(url&&(/^\/assets\/archive\/avatar-[a-f0-9]{20}\.(jpg|jpeg|png|webp|gif)$/.test(url)||/^\/api\/media\?id=[a-f0-9-]{36}$/.test(url)||/^\/legado\/upload\/[\w./%-]+\.(jpg|jpeg|png|webp|gif)$/i.test(url))){
+ if(url&&(/^\/assets\/archive\/avatar-[a-f0-9]{20}\.(jpg|jpeg|png|webp|gif)$/.test(url)||/^\/assets\/opy\/[\w.-]+\.(jpg|jpeg|png|webp|gif)$/i.test(url)||/^\/api\/media\?id=[a-f0-9-]{36}$/.test(url)||/^\/legado\/upload\/[\w./%-]+\.(jpg|jpeg|png|webp|gif)$/i.test(url))){
   const img=make('img',undefined,'preview-avatar preview-avatar-image');img.src=mediaVariantUrl(url,size<=96?128:480);img.alt='Foto de '+name;img.width=size;img.height=size;img.loading='lazy';img.decoding='async';
   img.addEventListener('error',()=>img.replaceWith(fallback()),{once:true});return img;
  }

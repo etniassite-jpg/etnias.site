@@ -42,21 +42,21 @@ function LocalGame() {
   };
 
   return (
-    <div className="min-h-screen">
-      <header className="mx-auto flex max-w-4xl items-center justify-between px-4 py-6">
-        <Link to="/" className="flex items-center gap-2 font-display text-xl font-semibold">
-          <span className="text-2xl">🦜</span>
+    <div className="min-h-screen overflow-x-hidden">
+      <header className="mx-auto flex max-w-4xl items-center justify-between px-3 py-3 sm:px-4 sm:py-6">
+        <Link to="/" className="flex items-center gap-2 font-display text-lg sm:text-xl font-semibold">
+          <span className="text-xl sm:text-2xl">🦜</span>
           <span>
             Tupan<span className="text-accent">.</span>
           </span>
         </Link>
-        <span className="text-xs uppercase tracking-widest text-muted-foreground">
+        <span className="text-[11px] sm:text-xs uppercase tracking-wider sm:tracking-widest text-muted-foreground">
           Partida local
         </span>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 pb-16">
-        <div className="mb-4">
+      <main className="mx-auto max-w-4xl px-2.5 sm:px-4 pb-10 sm:pb-16">
+        <div className="mb-3 sm:mb-4">
           <GameStatus state={state} />
         </div>
 
@@ -68,16 +68,16 @@ function LocalGame() {
           canPlay={!state.winner}
         />
 
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <div className="mt-4 sm:mt-6 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
           <button
             onClick={reset}
-            className="rounded-xl bg-primary px-5 py-2.5 font-semibold text-primary-foreground transition hover:opacity-90"
+            className="rounded-xl bg-primary px-4 py-2 text-xs sm:text-sm sm:px-5 sm:py-2.5 font-semibold text-primary-foreground transition hover:opacity-90"
           >
             Nova partida
           </button>
           <Link
             to="/"
-            className="rounded-xl border border-border px-5 py-2.5 font-semibold hover:bg-card"
+            className="rounded-xl border border-border px-4 py-2 text-xs sm:text-sm sm:px-5 sm:py-2.5 font-semibold hover:bg-card"
           >
             Voltar
           </Link>

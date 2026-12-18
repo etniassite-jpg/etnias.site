@@ -34,11 +34,11 @@ export function GameStatus({ state, perspective = "both", playerNames }: Props) 
   }
 
   return (
-    <div className="rounded-2xl border border-border bg-card/60 p-4 backdrop-blur">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+    <div className="rounded-xl sm:rounded-2xl border border-border bg-card/60 px-3 py-2.5 sm:p-4 backdrop-blur">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <span
-            className={`inline-block h-3 w-3 rounded-full ${
+            className={`inline-block h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0 rounded-full ${
               accent === "end"
                 ? "bg-accent"
                 : accent === "onca"
@@ -46,9 +46,9 @@ export function GameStatus({ state, perspective = "both", playerNames }: Props) 
                   : "bg-[color:var(--piece-cachorro)] ring-1 ring-border"
             } ${state.winner ? "" : "animate-pulse"}`}
           />
-          <span className="font-medium">{statusText}</span>
+          <span className="text-xs sm:text-base font-medium leading-snug">{statusText}</span>
         </div>
-        <div className="text-right text-sm text-muted-foreground">
+        <div className="shrink-0 text-right text-xs sm:text-sm text-muted-foreground">
           <div>
             Capturados: <span className="font-semibold text-foreground">{state.captured}/5</span>
           </div>

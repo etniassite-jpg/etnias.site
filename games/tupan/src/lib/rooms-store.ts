@@ -13,10 +13,12 @@ export interface RoomRecord {
   state: GameState;
   status: "waiting" | "playing" | "finished";
   winner: Side | null;
+  forfeit_by?: Side | null;
+  result_announced?: boolean;
   updated_at: number;
 }
 
-const TTL_MS = 24 * 60 * 60 * 1000;
+const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const ROOMS_FILE = process.env.TUPAN_ROOMS_FILE || join(tmpdir(), "tupan-rooms.json");
 
 const rooms = new Map<string, RoomRecord>();
@@ -102,6 +104,8 @@ export async function handleRoomsApi(request: Request): Promise<Response | null>
       state: body.state,
       status: "waiting",
       winner: null,
+      forfeit_by: null,
+      result_announced: false,
       updated_at: Date.now(),
     };
     rooms.set(code, room);
@@ -181,6 +185,8 @@ export async function handleRoomsApi(request: Request): Promise<Response | null>
         ...(patch.state !== undefined ? { state: patch.state } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(patch.winner !== undefined ? { winner: patch.winner } : {}),
+        ...(patch.forfeit_by !== undefined ? { forfeit_by: patch.forfeit_by } : {}),
+        ...(patch.result_announced !== undefined ? { result_announced: patch.result_announced } : {}),
         updated_at: Date.now(),
       };
       rooms.set(code, updated);

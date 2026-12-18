@@ -802,7 +802,11 @@ function linkified(text,mentions){
  text=stripMarkup(text);
  const solo=/^(?:\s*:etnia_\d{2}:\s*)+$/.test(text);
  const frag=document.createDocumentFragment();let last=0;
- for(const m of text.matchAll(URL_RE)){
+ const COMBINED_RE=new RegExp(URL_RE.source+'|\\/eventos\\/\\?e=[a-f0-9-]{36}','gi');
+ for(const m of text.matchAll(COMBINED_RE)){
+  if(m[0].startsWith('/eventos/')){
+   frag.append(tagged(text.slice(last,m.index),mentions,solo));const a=make('a','Ver evento no Etnias →','post-inline-link');a.href=m[0];frag.append(a);last=m.index+m[0].length;continue;
+  }
   let ok=false;try{ok=['http:','https:'].includes(new URL(m[0]).protocol);}catch{}
   if(!ok)continue;
   frag.append(tagged(text.slice(last,m.index),mentions,solo));const a=make('a',m[0].length>60?m[0].slice(0,57)+'…':m[0],'post-inline-link');a.href=m[0];a.target='_blank';a.rel='noopener noreferrer nofollow';frag.append(a);last=m.index+m[0].length;
@@ -875,7 +879,7 @@ function appendPostBody(item, parent, opts={}){
  const urls=item.images&&item.images.length>1?item.images.filter(safeImage):safeImage(item.image)?[item.image]:item.media&&item.media.kind==='image'?[item.media.url]:[];
  if(urls.length)parent.append(mediaBlock(item,urls));
  else if(!item.media&&!item.live){const yt=youtubeId(item.text);if(yt)parent.append(youtubeCard(yt,item.author));else if(!item.file&&!item.link)appendLinkPreview(item.text,parent);}
- if(item.link&&item.link.url){const a=make('a',undefined,'post-link');a.href=item.link.url;a.target='_blank';a.rel='noopener noreferrer';let host='';try{host=new URL(item.link.url).hostname.replace(/^www\./,'');}catch{}a.append(make('strong',item.link.title||host||item.link.url),make('small',host));parent.append(a);}
+ if(item.link&&item.link.url){if(item.link.kind==='event'){const a=make('a',undefined,'post-link-card post-event-card');a.href=item.link.url;if(item.link.image){const img=make('img');img.src=item.link.image;img.alt=item.link.title||'Evento';img.loading='lazy';img.decoding='async';img.addEventListener('error',()=>img.remove(),{once:true});a.append(img);}const body=make('span',undefined,'post-link-body');const meta=['📅 EVENTO',item.link.when,item.link.place?'📍 '+item.link.place:''].filter(Boolean).join(' · ');body.append(make('small',meta),make('strong',item.link.title||'Evento'));if(item.link.description)body.append(make('em',item.link.description));body.append(make('span','Ver evento e participar →','post-event-cta'));a.append(body);parent.append(a);}else{const a=make('a',undefined,'post-link');a.href=item.link.url;a.target='_blank';a.rel='noopener noreferrer';let host='';try{host=new URL(item.link.url).hostname.replace(/^www\./,'');}catch{}a.append(make('strong',item.link.title||host||item.link.url),make('small',host));parent.append(a);}}
  if(item.live?.active)parent.append(liveBlock(item));
  else if(item.live&&!item.media)parent.append(make('small',item.live.recording==='none'?'A live terminou e a gravação não ficou disponível.':'A live terminou. A gravação está sendo preparada.','post-live-note'));
  if(item.media&&item.media.kind==='audio')mountAudio(item.media,parent);
@@ -4018,4 +4022,96 @@ labelBottomBar();
 window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError,emptyState,youtubeCard,linkified,openLightbox,avatarNode,openProfile,plural,startCamera,stopCamera,getCameraZoomInfo,setCameraZoom,render:()=>render(),refresh:()=>refresh(),isSeen:id=>seenStories.has(id),markSeen:id=>markStorySeen(id),snapPhoto,shrinkPhoto,recorderMime,createVideoRecorder,isVideoFile,inspectVideo,clipClock,maxVideoMbNow,maxVideoSecNow,readSlot,verifiedBadge,
  get state(){return state;},get cameraStream(){return cameraStream;},get cameraFacing(){return cameraFacing;},set cameraFacing(v){cameraFacing=v;},
  get liveSession(){return liveSession;},set liveSession(v){liveSession=v;},get liveMode(){return liveMode;},set liveMode(v){liveMode=v;},get liveViewer(){return liveViewer;},set liveViewer(v){liveViewer=v;}};
+(()=>{
+ const shell=document.querySelector('.opy-game-shell');
+ if(!shell)return;
+ const splash=shell.querySelector('.opy-game-splash');
+ const frame=shell.querySelector('.opy-game-frame');
+ const buildGameUrl=(salaCode)=>{
+  const base=(frame?.dataset.src||'https://tupan.179-66-136-125.sslip.io/').replace(/\/$/,'');
+  const myName=state?.me?.name?('?name='+encodeURIComponent(state.me.name)):'';
+  return salaCode?`${base}/sala/${encodeURIComponent(salaCode)}${myName}`:`${base}/${myName}`;
+ };
+ const openGame=(salaCode)=>{
+  if(frame&&!frame.getAttribute('src'))frame.src=buildGameUrl(salaCode);
+  if(splash)splash.hidden=true;
+  if(frame)frame.hidden=false;
+ };
+ const salaParam=new URLSearchParams(location.search).get('sala');
+ if(salaParam)openGame(salaParam.trim().toUpperCase());
+ shell.querySelector('[data-opy-game-start]')?.addEventListener('click',()=>openGame(''));
+ const openDmPicker=(shareText)=>{
+  document.querySelector('.opy-tupan-dm-modal')?.remove();
+  const members=(state?.members||[]).filter(m=>m&&m.id&&m.id!==state?.me?.id);
+  const modal=make('div','opy-tupan-dm-modal');
+  modal.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:12px;';
+  const box=make('div','preview-card');
+  box.style.cssText='width:100%;max-width:400px;max-height:80vh;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:16px;';
+  const head=make('div');
+  head.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;';
+  head.innerHTML='<strong>Enviar convite por mensagem</strong>';
+  const closeBtn=button('Fechar','preview-secondary',()=>modal.remove());
+  head.append(closeBtn);
+  const search=make('input');
+  search.type='search';
+  search.placeholder='Buscar pessoa no Etnias...';
+  search.style.cssText='width:100%;padding:8px 12px;border-radius:10px;border:1px solid var(--color-border-subtle);background:var(--color-bg-input);color:inherit;';
+  const list=make('div');
+  list.style.cssText='display:flex;flex-direction:column;gap:6px;overflow-y:auto;max-height:280px;';
+  const renderList=(q='')=>{
+   list.innerHTML='';
+   const term=q.trim().toLowerCase();
+   const filtered=members.filter(m=>!term||(m.name||'').toLowerCase().includes(term)||(m.handle||'').toLowerCase().includes(term)).slice(0,25);
+   if(!filtered.length){list.innerHTML='<p class="pf-empty" style="margin:8px 0">Nenhuma pessoa encontrada.</p>';return;}
+   filtered.forEach(m=>{
+    const row=make('div');
+    row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.04);';
+    const info=make('span');
+    info.textContent=m.name||m.handle||'Membro';
+    info.style.cssText='font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    const sendBtn=button('Enviar','opy-primary',async()=>{
+     sendBtn.disabled=true;sendBtn.textContent='Enviando...';
+     try{
+      await api('dm',{toId:m.id,text:shareText});
+      toast('Convite enviado por mensagem!');
+      modal.remove();
+     }catch(err){showError(err);sendBtn.disabled=false;sendBtn.textContent='Enviar';}
+    });
+    sendBtn.style.cssText='padding:4px 12px;font-size:12px;min-height:30px;';
+    row.append(info,sendBtn);
+    list.append(row);
+   });
+  };
+  search.addEventListener('input',()=>renderList(search.value));
+  renderList('');
+  modal.addEventListener('click',e=>{if(e.target===modal)modal.remove();});
+  box.append(head,search,list);
+  modal.append(box);
+  document.body.append(modal);
+ };
+ window.addEventListener('message',async ev=>{
+  if(ev.origin!=='https://tupan.179-66-136-125.sslip.io')return;
+  const msg=ev.data||{};
+  if(msg.type==='etnias:tupan-share'&&msg.code){
+   const link=`${location.origin}/jogos/?sala=${encodeURIComponent(msg.code)}`;
+   const sideTxt=msg.side==='onca'?'com o Papagaio-Canindé 🦜':'com os Macacos 🐒';
+   const inviteText=`🦜 Vamos jogar Tupan, Papagaio, Canindé x1!\nEstou esperando na sala #${msg.code} (${sideTxt}).\nEntre direto na partida: ${link}`;
+   if(msg.mode==='dm'){openDmPicker(inviteText);return;}
+   try{
+    await api('post',{text:inviteText,audience:'public'});
+    toast('Desafio publicado no seu perfil e no feed! A sala continua aberta.');
+   }catch(err){showError(err);}
+  }else if(msg.type==='etnias:tupan-result'&&msg.code&&msg.winnerName){
+   const key=`tupan:announced:${msg.code}`;
+   if(sessionStorage.getItem(key))return;
+   sessionStorage.setItem(key,'1');
+   const reason=msg.forfeitBy?'por desistência':(msg.winnerSide==='onca'?`capturando ${msg.captured||5} macacos`:'encurralando o Papagaio-Canindé');
+   const resultText=`🏆 Competição de Tupan, Papagaio, Canindé (Sala #${msg.code}):\n${msg.winnerName} venceu ${msg.loserName} (${reason})!\nJogue você também no Etnias: ${location.origin}/jogos/`;
+   try{
+    await api('post',{text:resultText,audience:'public'});
+    toast('Resultado da partida publicado no feed!');
+   }catch(_){}
+  }
+ });
+})();
 })();

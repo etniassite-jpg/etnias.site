@@ -66,63 +66,119 @@ function Token({ index, jaguar, selected, lastFrom, materials }: { index: number
       <meshStandardMaterial color={jaguar ? p.gold : p.edge} metalness={.45} roughness={.28} />
     </mesh>
     {jaguar ? (
-      /* Peça Rei: Papagaio-Canindé */
-      <group position-y={.49}>
-        <mesh castShadow position={[0, -.04, .045]}>
+      /* Peça Rei: Papagaio-Canindé esculpido estilo xadrez */
+      <group position-y={.50}>
+        {/* Corpo azul-cobalto */}
+        <mesh castShadow position={[0, .01, -.01]}>
+          <sphereGeometry args={[.165, 28, 24]} />
+          <meshStandardMaterial color="#1565c0" roughness={.30} metalness={.12} />
+        </mesh>
+        {/* Peito amarelo-ouro vibrante */}
+        <mesh castShadow position={[0, -.035, .075]}>
           <sphereGeometry args={[.125, 24, 20]} />
-          <meshStandardMaterial color="#facc15" roughness={.38} />
+          <meshStandardMaterial color="#facc15" roughness={.34} />
         </mesh>
-        <mesh castShadow position={[0, .04, 0]}>
-          <sphereGeometry args={[.155, 28, 24]} />
-          <meshStandardMaterial color="#1d70b8" roughness={.35} />
+        {/* Asas abertas nas laterais */}
+        <mesh castShadow position={[-.145, -.01, -.03]} rotation-z={.35} rotation-y={-.2}>
+          <sphereGeometry args={[.075, 18, 16]} />
+          <meshStandardMaterial color="#0284c7" roughness={.32} metalness={.1} />
         </mesh>
-        <mesh castShadow position={[0, .035, .105]}>
-          <sphereGeometry args={[.105, 20, 16]} />
-          <meshStandardMaterial color="#fef3c7" roughness={.45} />
+        <mesh castShadow position={[.145, -.01, -.03]} rotation-z={-.35} rotation-y={.2}>
+          <sphereGeometry args={[.075, 18, 16]} />
+          <meshStandardMaterial color="#0284c7" roughness={.32} metalness={.1} />
         </mesh>
-        <mesh castShadow position={[0, .02, .19]} rotation-x={Math.PI * 0.58}>
-          <coneGeometry args={[.045, .12, 16]} />
-          <meshStandardMaterial color="#1f2937" roughness={.3} metalness={.2} />
+        {/* Cauda longa atrás */}
+        <mesh castShadow position={[0, -.08, -.16]} rotation-x={-.85}>
+          <coneGeometry args={[.065, .24, 16]} />
+          <meshStandardMaterial color="#1d4ed8" roughness={.35} />
         </mesh>
-        <mesh castShadow position={[0, .20, -.02]} rotation-x={-.22}>
-          <coneGeometry args={[.055, .13, 16]} />
-          <meshStandardMaterial color="#10b981" roughness={.4} />
+        {/* Cabeça e máscara facial */}
+        <mesh castShadow position={[0, .145, .025]}>
+          <sphereGeometry args={[.115, 24, 20]} />
+          <meshStandardMaterial color="#0ea5e9" roughness={.32} />
         </mesh>
-        <mesh position={[-.068, .06, .125]}>
-          <sphereGeometry args={[.024, 12, 12]} />
-          <meshStandardMaterial color="#111827" roughness={.2} />
+        <mesh castShadow position={[0, .135, .095]}>
+          <sphereGeometry args={[.078, 18, 16]} />
+          <meshStandardMaterial color="#fef9c3" roughness={.42} />
         </mesh>
-        <mesh position={[.068, .06, .125]}>
-          <sphereGeometry args={[.024, 12, 12]} />
-          <meshStandardMaterial color="#111827" roughness={.2} />
+        {/* Bico curvo de arara */}
+        <mesh castShadow position={[0, .125, .175]} rotation-x={Math.PI * 0.62}>
+          <coneGeometry args={[.044, .12, 16]} />
+          <meshStandardMaterial color="#1e293b" roughness={.25} metalness={.25} />
+        </mesh>
+        {/* Topete esmeralda */}
+        <mesh castShadow position={[0, .255, .01]} rotation-x={-.25}>
+          <coneGeometry args={[.052, .12, 16]} />
+          <meshStandardMaterial color="#10b981" roughness={.35} />
+        </mesh>
+        {/* Olhos brilhantes */}
+        <mesh position={[-.056, .16, .115]}>
+          <sphereGeometry args={[.022, 12, 12]} />
+          <meshStandardMaterial color="#0f172a" roughness={.15} />
+        </mesh>
+        <mesh position={[.056, .16, .115]}>
+          <sphereGeometry args={[.022, 12, 12]} />
+          <meshStandardMaterial color="#0f172a" roughness={.15} />
         </mesh>
       </group>
     ) : (
-      /* Peões: Macacos */
+      /* Peões: Macacos esculpidos estilo xadrez */
       <group position-y={.46}>
-        <mesh castShadow>
+        {/* Corpo castanho */}
+        <mesh castShadow position={[0, -.02, 0]}>
           <sphereGeometry args={[.14, 24, 20]} />
-          <meshStandardMaterial color="#8b5a2b" roughness={.45} />
+          <meshStandardMaterial color="#7c4a24" roughness={.42} />
         </mesh>
-        <mesh castShadow position={[0, -.025, .072]}>
-          <sphereGeometry args={[.092, 20, 16]} />
-          <meshStandardMaterial color="#e7c89c" roughness={.5} />
+        {/* Barriga clara */}
+        <mesh castShadow position={[0, -.045, .068]}>
+          <sphereGeometry args={[.092, 18, 16]} />
+          <meshStandardMaterial color="#ead2ac" roughness={.48} />
         </mesh>
-        <mesh castShadow position={[-.135, .02, 0]}>
-          <sphereGeometry args={[.052, 16, 12]} />
-          <meshStandardMaterial color="#8b5a2b" roughness={.45} />
+        {/* Rabinho curvado atrás */}
+        <mesh castShadow position={[0, .02, -.15]} rotation-x={.55}>
+          <torusGeometry args={[.07, .018, 10, 20, Math.PI * 1.25]} />
+          <meshStandardMaterial color="#6b3e1d" roughness={.45} />
         </mesh>
-        <mesh castShadow position={[.135, .02, 0]}>
-          <sphereGeometry args={[.052, 16, 12]} />
-          <meshStandardMaterial color="#8b5a2b" roughness={.45} />
+        {/* Cabeça */}
+        <mesh castShadow position={[0, .115, .015]}>
+          <sphereGeometry args={[.115, 24, 20]} />
+          <meshStandardMaterial color="#8b5a2b" roughness={.4} />
         </mesh>
-        <mesh position={[-.048, .03, .125]}>
-          <sphereGeometry args={[.02, 10, 10]} />
-          <meshStandardMaterial color="#111827" roughness={.2} />
+        {/* Focinho bege */}
+        <mesh castShadow position={[0, .092, .085]}>
+          <sphereGeometry args={[.074, 18, 16]} />
+          <meshStandardMaterial color="#f3dcb8" roughness={.48} />
         </mesh>
-        <mesh position={[.048, .03, .125]}>
-          <sphereGeometry args={[.02, 10, 10]} />
-          <meshStandardMaterial color="#111827" roughness={.2} />
+        {/* Orelhas arredondadas */}
+        <mesh castShadow position={[-.118, .125, .01]}>
+          <sphereGeometry args={[.046, 16, 12]} />
+          <meshStandardMaterial color="#8b5a2b" roughness={.42} />
+        </mesh>
+        <mesh position={[-.122, .125, .028]}>
+          <sphereGeometry args={[.028, 12, 10]} />
+          <meshStandardMaterial color="#f3dcb8" roughness={.5} />
+        </mesh>
+        <mesh castShadow position={[.118, .125, .01]}>
+          <sphereGeometry args={[.046, 16, 12]} />
+          <meshStandardMaterial color="#8b5a2b" roughness={.42} />
+        </mesh>
+        <mesh position={[.122, .125, .028]}>
+          <sphereGeometry args={[.028, 12, 10]} />
+          <meshStandardMaterial color="#f3dcb8" roughness={.5} />
+        </mesh>
+        {/* Detalhe dourado no topo (peça de xadrez) */}
+        <mesh castShadow position={[0, .23, .01]}>
+          <sphereGeometry args={[.034, 14, 12]} />
+          <meshStandardMaterial color={p.gold} roughness={.3} metalness={.4} />
+        </mesh>
+        {/* Olhos */}
+        <mesh position={[-.044, .135, .118]}>
+          <sphereGeometry args={[.019, 10, 10]} />
+          <meshStandardMaterial color="#111827" roughness={.18} />
+        </mesh>
+        <mesh position={[.044, .135, .118]}>
+          <sphereGeometry args={[.019, 10, 10]} />
+          <meshStandardMaterial color="#111827" roughness={.18} />
         </mesh>
       </group>
     )}

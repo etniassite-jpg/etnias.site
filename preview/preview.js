@@ -4027,6 +4027,9 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
  if(!shell)return;
  const splash=shell.querySelector('.opy-game-splash');
  const frame=shell.querySelector('.opy-game-frame');
+ const fullBtn=shell.querySelector('.opy-game-head a[target="_blank"]');
+ if(fullBtn)fullBtn.href='https://tupan.179-66-136-125.sslip.io/';
+ if(frame)frame.dataset.src='https://tupan.179-66-136-125.sslip.io/';
  const buildGameUrl=(salaCode)=>{
   const base=(frame?.dataset.src||'https://tupan.179-66-136-125.sslip.io/').replace(/\/$/,'');
   const myName=state?.me?.name?('?name='+encodeURIComponent(state.me.name)):'';
@@ -4072,7 +4075,7 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
     const sendBtn=button('Enviar','opy-primary',async()=>{
      sendBtn.disabled=true;sendBtn.textContent='Enviando...';
      try{
-      await api('dm',{toId:m.id,text:shareText});
+      await api({action:'dm',toId:m.id,text:shareText});
       toast('Convite enviado por mensagem!');
       modal.remove();
      }catch(err){showError(err);sendBtn.disabled=false;sendBtn.textContent='Enviar';}
@@ -4098,7 +4101,7 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
    const inviteText=`🦜 Vamos jogar Tupan, Papagaio, Canindé x1!\nEstou esperando na sala #${msg.code} (${sideTxt}).\nEntre direto na partida: ${link}`;
    if(msg.mode==='dm'){openDmPicker(inviteText);return;}
    try{
-    await api('post',{text:inviteText,audience:'public'});
+    await api({action:'post',text:inviteText,audience:'public'});
     toast('Desafio publicado no seu perfil e no feed! A sala continua aberta.');
    }catch(err){showError(err);}
   }else if(msg.type==='etnias:tupan-result'&&msg.code&&msg.winnerName){
@@ -4108,7 +4111,7 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
    const reason=msg.forfeitBy?'por desistência':(msg.winnerSide==='onca'?`capturando ${msg.captured||5} macacos`:'encurralando o Papagaio-Canindé');
    const resultText=`🏆 Competição de Tupan, Papagaio, Canindé (Sala #${msg.code}):\n${msg.winnerName} venceu ${msg.loserName} (${reason})!\nJogue você também no Etnias: ${location.origin}/jogos/`;
    try{
-    await api('post',{text:resultText,audience:'public'});
+    await api({action:'post',text:resultText,audience:'public'});
     toast('Resultado da partida publicado no feed!');
    }catch(_){}
   }

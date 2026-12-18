@@ -85,10 +85,10 @@ window.OpyAdminEventsView = function renderOpyEventsAdmin(ctx) {
       wrap.append(btn('Suspender', decide(item.id, 'suspender', 'Motivo da suspensão:', true), 'preview-secondary'));
     }
     if (ev.canConfigure) {
-      wrap.append(btn('Remover', async () => {
-        if (!window.confirm(`Remover permanentemente o evento "${item.title}"?`)) return;
-        await act({ action: 'admin_event_decision', eventId: item.id, decision: 'remover', reason: 'Removido pela administração' });
-        toast('Evento removido.');
+      wrap.append(btn('Excluir', async () => {
+        if (!window.confirm(`Excluir permanentemente o evento "${item.title}"?`)) return;
+        await act({ action: 'admin_event_decision', eventId: item.id, decision: 'remover', reason: 'Excluído pela administração' });
+        toast('Evento excluído.');
       }, 'preview-secondary pg-danger'));
     }
     return wrap;

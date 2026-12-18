@@ -238,14 +238,18 @@ function projectEventSummary(state, ev, me, accountsById, pagesById, now = Date.
   const myReg = me ? regs.find(r => r.userId === me.id) : null;
   const going = Array.isArray(ev.going) ? ev.going : [];
   const cap = Number(ev.capacity || 0);
-  const placeLabel = [ev.address || ev.place, ev.city, ev.uf].filter(Boolean).join(', ');
+  const placeParts = [];
+  for (const p of [ev.address || ev.place, ev.city, ev.uf]) {
+    if (p && !placeParts.some(x => String(x).toLowerCase() === String(p).toLowerCase())) placeParts.push(p);
+  }
+  const placeLabel = placeParts.join(', ');
   const cover = mediaUrl(ev.coverId) || (ev.pageId && pagesById.get(ev.pageId)?.coverId ? mediaUrl(pagesById.get(ev.pageId).coverId) : '');
   const manage = me ? canManageEvent(state, ev, accountsById.get(me.id)) : false;
 
   return {
     id: ev.id,
     title: ev.title,
-    excerpt: clean(ev.description || '', 220).replace(/\s+/g, ' '),
+    excerpt: String(ev.description || '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220),
     category: ev.category || 'Outro',
     theme: ev.theme || '',
     modality: ev.modality || 'presencial',
@@ -1188,20 +1192,31 @@ export function eventAction(state, account, body, upload = null, env = process.e
       ev.sharesCount = (ev.sharesCount || 0) + 1;
       if (body.toFeed) {
         const note = clean(body.text || '', 400);
-        const whenStr = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ev.startsAt));
-        const feedText = [
-          note,
-          `📅 Evento: ${ev.title} (${whenStr})`,
-          ev.address || ev.city ? `📍 ${[ev.address || ev.place, ev.city, ev.uf].filter(Boolean).join(' · ')}` : '',
-          `Veja e participe: /eventos/?e=${ev.id}`
-        ].filter(Boolean).join('\n');
+        const whenStr = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date(ev.startsAt));
+        const placeParts = [];
+        for (const p of [ev.address || ev.place, ev.city, ev.uf]) {
+          if (p && !placeParts.some(x => String(x).toLowerCase() === String(p).toLowerCase())) placeParts.push(p);
+        }
+        const placeStr = placeParts.join(', ') || (ev.modality === 'online' ? 'Evento online' : '');
+        const excerpt = String(ev.description || '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+        const pageCoverId = ev.pageId ? (state.pages || []).find(p => p.id === ev.pageId)?.coverId : '';
+        const coverId = ev.coverId || pageCoverId || '';
         state.posts ||= [];
         state.posts.unshift({
           id: randomUUID(),
           authorId: account.id,
           author: account.name,
           avatar: avatarOf(account),
-          text: feedText,
+          text: note || 'Compartilhou um evento no Etnias:',
+          link: {
+            url: `/eventos/?e=${ev.id}`,
+            kind: 'event',
+            title: ev.title,
+            when: whenStr,
+            place: placeStr,
+            description: excerpt,
+            image: coverId ? `/api/media?id=${coverId}` : ''
+          },
           audience: 'public',
           origin: 'preview',
           eventId: ev.id,

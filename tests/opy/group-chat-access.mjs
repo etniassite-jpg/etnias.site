@@ -83,7 +83,8 @@ test('páginas: page_chat entra no grupo da página, dono controla chatEnabled e
   const visitante = mk('20000000-0000-4000-8000-000000000002', 'taina', 'Tainá');
   const state = initialState();
   state.accounts = [dono, visitante];
-  state.opyPagesConfig = { settings: { requireApproval: false, autoApproveAdmins: true, maxPagesPerUser: 5 }, categories: [] };
+  // UTAC 037: sem requireApprovalMigratedV3 a «Migração v3» (opy-pages-admin.mjs:86-90) repõe requireApproval=true.
+  state.opyPagesConfig = { settings: { requireApproval: false, autoApproveAdmins: true, maxPagesPerUser: 5 }, categories: [], requireApprovalMigratedV3: true };
 
   const created = pageAction(state, dono, {
     action: 'page_create',

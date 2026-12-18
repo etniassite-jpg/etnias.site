@@ -21,7 +21,7 @@ registerHooks({
     return next(specifier, context);
   },
   load(url, context, next) {
-    if (url === 'opy-test:modules-store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyModulesStore;', shortCircuit: true };
+    if (url === 'opy-test:modules-store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyModulesStore;export const mediaFile=async()=>null;export const localDataDir=()=>"";', shortCircuit: true };
     return next(url, context);
   }
 });

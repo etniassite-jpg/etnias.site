@@ -17,7 +17,9 @@ test('normalizeVariantWidth: ajusta larguras nos degraus seguros', () => {
   assert.equal(normalizeVariantWidth('4000'), 1280);
 });
 
-test('image-variants com FFmpeg real: gera miniatura WebP 128px, JPEG para compartilhamento e limpa cache', async () => {
+// UTAC 037: o runner ubuntu do CI não tem ffmpeg (ambiente). Sem ffmpeg o teste salta, declarado; com ffmpeg corre igual.
+const semFfmpeg = spawnSync('ffmpeg', ['-version']).status !== 0;
+test('image-variants com FFmpeg real: gera miniatura WebP 128px, JPEG para compartilhamento e limpa cache', { skip: semFfmpeg && 'ffmpeg ausente neste ambiente' }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'opy-imgvar-'));
   try {
     const id = randomUUID();

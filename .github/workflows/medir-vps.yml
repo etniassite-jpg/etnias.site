@@ -1,0 +1,192 @@
+# Medição SÓ DE LEITURA da VPS de produção (UTAC 041.1).
+# - Só dispara à mão (workflow_dispatch). Não há gatilho de push nem de pull_request,
+#   por isso código vindo de um fork nunca chega aos secrets.
+# - Os comandos estão fixos neste arquivo e não há input livre: mudar um comando exige PR.
+# - Nada é escrito na VPS. A ligação ao SQLite abre em readOnly. Não há restart, pull nem deploy.
+# - Nenhum valor de secret vai para o log:
+#     · do .env e do printenv saem só NOMES de chaves;
+#     · valores só de uma lista fechada de variáveis que não são segredo;
+#     · o compose da VPS sai só como sha256 e linhas selecionadas.
+# - O repo é PÚBLICO. A saída vai para um artifact com retenção de 1 dia e não para o log.
+#   Num repo público o artifact é baixável por qualquer conta GitHub logada: o conteúdo é tratado como público.
+#   O resumo do job leva só conclusões (engine, tamanhos, contagens).
+name: medir-vps
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: medir-vps
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    name: medir-vps (só leitura)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Os secrets SSH/Tailscale são secrets do ambiente production (revisor obrigatório, só o branch main).
+    environment: production
+    permissions:
+      contents: read
+    env:
+      OUT: ${{ github.workspace }}/medicao-vps.txt
+    steps:
+      - name: Checkout (só o compose, para comparar o sha256)
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/opy/compose.yaml
+          sparse-checkout-cone-mode: false
+
+      - name: Conectar à tailnet
+        id: ts
+        continue-on-error: true
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Preparar chave SSH e known_hosts estrito
+        id: ssh
+        continue-on-error: true
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/medir_key"
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/medir_known_hosts"
+          chmod 600 "$RUNNER_TEMP/medir_key" "$RUNNER_TEMP/medir_known_hosts"
+
+      - name: Escrever scripts remotos (fixos, só leitura)
+        id: scripts
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          # Script de shell executado na VPS (lido por stdin: nada é gravado lá).
+          cat > "$RUNNER_TEMP/remoto.sh" <<'REMOTO'
+          C=casa-opy-opy-1
+          APP=/srv/casa-opy
+          sec() { printf '\n===== %s =====\n' "$1"; }
+          run() { "$@" 2>&1; rc=$?; [ $rc -eq 0 ] || echo "[falhou rc=$rc]"; }
+          sec 'docker ps'
+          run docker ps --format '{{.Names}}\t{{.Status}}\t{{.Image}}'
+          sec 'env do container: NOMES (OPY_*, NODE_ENV, PORT)'
+          docker exec "$C" printenv 2>&1 | cut -d= -f1 | grep -E '^(OPY_|NODE_ENV$|PORT$)' | sort
+          sec 'env do container: VALORES só da lista fechada (nada secreto)'
+          for k in OPY_STORAGE_ENGINE OPY_STORE_FLUSH_MS OPY_LOCAL_DATA_DIR OPY_BEHIND_PROXY OPY_REALTIME_PROVIDER NODE_ENV PORT; do
+            printf '%s=%s\n' "$k" "$(docker exec "$C" printenv "$k" 2>/dev/null || echo '<não definida>')"
+          done
+          sec 'arquivos de estado em /data (dentro do container)'
+          run docker exec "$C" sh -c 'ls -la /data/community.* /data/payments.sqlite* /data/shipping.sqlite* 2>&1'
+          sec 'tamanhos'
+          run docker exec "$C" sh -c 'du -sh /data/community.json /data/community.json.pre-sqlite-backup /data/community.sqlite /data/community.sqlite-wal /data/payments.sqlite /data/shipping.sqlite 2>&1; du -sh /data 2>&1'
+          sec "ls $APP"
+          run ls -la "$APP/"
+          sec '.env: só NOMES de chaves (linhas de comentário são ignoradas)'
+          for f in "$APP/deploy/opy/.env" "$APP/.env"; do
+            if [ -f "$f" ]; then
+              echo "# $f"
+              grep -E '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=' "$f" | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//' | cut -d= -f1 | grep -E '^[A-Z][A-Z0-9_]*$' | sort
+            else
+              echo "# $f: não existe"
+            fi
+          done
+          sec 'compose da VPS: sha256 + linhas selecionadas (sem valores)'
+          for f in "$APP/deploy/opy/compose.yaml" "$APP/deploy/opy/compose.vps-caddy.yaml"; do
+            [ -f "$f" ] && run sha256sum "$f" || echo "$f: não existe"
+          done
+          run grep -nE 'OPY_STORAGE_ENGINE|OPY_STORE_FLUSH_MS|OPY_LOCAL_DATA_DIR|^[[:space:]]+image:|opy-data' "$APP/deploy/opy/compose.yaml"
+          sec 'legado MariaDB / WoWonder / recovery'
+          docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Image}}' | grep -iE 'mariadb|mysql|wowonder|etnias-recovery' || echo '(nenhum container)'
+          sec 'backup: agendamento (só nomes de arquivos que citam opy-backup)'
+          grep -ls 'opy-backup' /etc/cron.d/* /etc/crontab /var/spool/cron/crontabs/* 2>/dev/null || echo '(nenhum cron cita opy-backup)'
+          run ls -la "$APP/deploy/opy/backup/"
+          REMOTO
+          # Script Node executado dentro do container: abre o SQLite em readOnly e só faz SELECT/PRAGMA de consulta.
+          cat > "$RUNNER_TEMP/contar.js" <<'CONTAR'
+          const fs = require('node:fs');
+          const p = '/data/community.sqlite';
+          if (!fs.existsSync(p)) { console.log('community.sqlite: NÃO EXISTE (engine provavelmente json)'); process.exit(0); }
+          // Sem -wal/-shm não há conexão viva; abrir um banco WAL (mesmo readOnly) CRIARIA community.sqlite-wal/-shm em /data.
+          if (!fs.existsSync(p + '-wal') || !fs.existsSync(p + '-shm')) { console.log('community.sqlite SEM -wal/-shm (nenhuma conexão aberta): não abro, para não criar arquivos em /data'); process.exit(0); }
+          const { DatabaseSync } = require('node:sqlite');
+          const db = new DatabaseSync(p, { readOnly: true });
+          db.exec('PRAGMA query_only = 1'); // segunda trava, caso a versão do Node ignore a opção readOnly
+          const q = (sql) => { try { return db.prepare(sql).all(); } catch (e) { return 'ERRO: ' + e.message; } };
+          const out = {
+            meta: q('SELECT key, value FROM meta ORDER BY key'),
+            list_items: q('SELECT collection, COUNT(*) AS n, SUM(length(json)) AS bytes FROM list_items GROUP BY collection ORDER BY n DESC'),
+            map_entries: q('SELECT collection, COUNT(*) AS n FROM map_entries GROUP BY collection ORDER BY n DESC'),
+            kv_root_top: q('SELECT key, length(json) AS bytes FROM kv_root ORDER BY bytes DESC LIMIT 25'),
+            kv_root_keys: q('SELECT COUNT(*) AS n FROM kv_root'),
+            ids_sinteticos: q("SELECT collection, COUNT(*) AS n FROM list_items WHERE substr(item_id, 1, 6) = '__idx_' GROUP BY collection"),
+            journal_mode: q('PRAGMA journal_mode'),
+            page_count: q('PRAGMA page_count'),
+            page_size: q('PRAGMA page_size'),
+            quick_check: q('PRAGMA quick_check')
+          };
+          db.close();
+          const n = (c) => Array.isArray(out.list_items) ? ((out.list_items.find(r => r.collection === c) || {}).n ?? 0) : '?';
+          const m = (k) => Array.isArray(out.meta) ? ((out.meta.find(r => r.key === k) || {}).value ?? '?') : '?';
+          const qc = Array.isArray(out.quick_check) ? Object.values(out.quick_check[0] || {})[0] : out.quick_check;
+          console.log(`RESUMO accounts=${n('accounts')} posts=${n('posts')} dms=${n('dms')} initialized=${m('initialized')} schema_version=${m('schema_version')} quick_check=${qc}`);
+          console.log(JSON.stringify(out, null, 1));
+          CONTAR
+
+      - name: Medir (SSH, só leitura)
+        id: medir
+        continue-on-error: true
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          SSH=(ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+               -o UserKnownHostsFile="$RUNNER_TEMP/medir_known_hosts" -o GlobalKnownHostsFile=/dev/null \
+               -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
+          {
+            echo "medição UTAC 041.1 — $(date -u +%FT%TZ) — commit do workflow ${GITHUB_SHA}"
+            echo "repo compose.yaml sha256 (para comparar): $(sha256sum deploy/opy/compose.yaml 2>/dev/null | cut -d' ' -f1 || echo 'sem checkout')"
+            "${SSH[@]}" 'bash -s' < "$RUNNER_TEMP/remoto.sh" || echo "[ssh do script de shell falhou rc=$?]"
+            printf '\n===== community.sqlite (node:sqlite, readOnly) =====\n'
+            "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node -' < "$RUNNER_TEMP/contar.js" || echo "[ssh/contagem falhou rc=$?]"
+          } > "$OUT" 2>&1
+          # O GitHub não mascara secrets dentro do artifact: tira o host (secret) das mensagens de erro do ssh.
+          [ -n "${DEPLOY_SSH_HOST:-}" ] && perl -pi -e 's/\Q$ENV{DEPLOY_SSH_HOST}\E/<host>/g' "$OUT"
+          echo "linhas na medição: $(wc -l < "$OUT")"
+
+      - name: Resumo (só conclusões)
+        if: always()
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          [ -f "$OUT" ] || { echo "Sem medição (SSH/Tailscale falhou antes)." >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          {
+            echo "## medir-vps (UTAC 041.1)"
+            echo '```'
+            grep -E '^OPY_STORAGE_ENGINE=|^OPY_STORE_FLUSH_MS=|^NODE_ENV=' "$OUT" || echo 'engine: não lido'
+            sed -n '/===== tamanhos =====/,/===== ls/p' "$OUT" | grep -vE '^=====' || true
+            grep -E '^RESUMO|NÃO EXISTE|SEM -wal|falhou' "$OUT" | head -20 || true
+            echo '```'
+            echo "Detalhe completo: artifact medicao-vps (retenção 1 dia)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar artifact
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: medicao-vps
+          path: medicao-vps.txt
+          retention-days: 1
+          if-no-files-found: warn
+
+      - name: Limpar credenciais temporárias
+        if: always()
+        run: rm -f "$RUNNER_TEMP/medir_key" "$RUNNER_TEMP/medir_known_hosts" "$RUNNER_TEMP/remoto.sh" "$RUNNER_TEMP/contar.js"

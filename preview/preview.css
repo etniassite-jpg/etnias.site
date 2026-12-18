@@ -1537,7 +1537,8 @@ html.sv-lock,html.sv-lock body{overflow:hidden;overscroll-behavior:none}
 }
 
 /* Campo de comentário (feed e perfil): uma pílula larga; emoji e enviar dentro; resposta em linha discreta acima. */
-.preview-comment-form{display:flex!important;flex-direction:column;align-items:stretch;gap:6px;margin-top:10px}
+.preview-comment-form{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin-top:10px}
+.preview-comment-form[hidden]{display:none!important}
 .preview-comment-form .comment-reply-chip{display:flex;align-items:center;gap:6px;margin:0 0 0 4px;color:var(--color-text-secondary);font-size:13px}
 .preview-comment-form .comment-reply-chip span{font-weight:600}
 .preview-comment-form .comment-reply-cancel{min-height:32px;padding:0 6px;border:0;border-radius:8px;background:transparent;color:var(--color-text-secondary);font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:2px}
@@ -3423,7 +3424,7 @@ body.opy-preview .preview-post-actions .post-react-main .react-img{width:32px;he
 .ig-cmt-text{margin:0;font-size:14px;line-height:1.4;color:#f5f0eb;word-break:break-word}
 .ig-cmt-sticker{width:68px;height:68px;object-fit:contain;margin-top:2px}
 .ig-cmt-sub{display:flex;align-items:center;gap:14px;margin-top:2px}
-.ig-cmt-rep{border:0;background:transparent;padding:0;font-size:12px;font-weight:600;color:rgba(255,255,255,.55);cursor:pointer}
+.ig-cmt-rep{display:inline-flex;align-items:center;border:0;background:transparent;padding:8px 10px;margin:-6px 0 -6px -10px;min-height:36px;font-size:12px;font-weight:600;color:rgba(255,255,255,.55);cursor:pointer;touch-action:manipulation}
 .ig-cmt-rep:hover{color:#fff}
 .ig-cmt-like-col{display:flex;flex-direction:column;align-items:center;gap:2px;padding-top:4px;min-width:28px}
 .ig-cmt-like-btn{border:0;background:transparent;padding:4px;cursor:pointer;display:flex;align-items:center;justify-content:center}

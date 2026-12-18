@@ -231,6 +231,10 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
  let pendingPhoto=null, preparingPhoto=false;
  const photoPreview=make('div',undefined,'ig-cmt-photo-preview');photoPreview.hidden=true;
  const sendBtn=make('button',undefined,'ig-send-btn');sendBtn.type='submit';sendBtn.setAttribute('aria-label','Enviar comentário');sendBtn.hidden=true;
+ const preventCmtBlur=e=>e.preventDefault();
+ sendBtn.addEventListener('mousedown',preventCmtBlur);
+ sendBtn.addEventListener('pointerdown',preventCmtBlur);
+ sendBtn.addEventListener('touchstart',preventCmtBlur,{passive:false});
  sendBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z" fill="currentColor"/></svg>';
  const syncSendBtn=()=>{sendBtn.hidden=!(inp.value.trim()||pendingPhoto)||preparingPhoto;};
  const paintPhotoPreview=()=>{
@@ -303,6 +307,7 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
     replyTargets.set(post.id,{id:threadId,author:c.author});
     expandedReplies.add(threadId);
     updateReplyBar();
+    requestAnimationFrame(()=>{row.scrollIntoView({block:'nearest'});});
     inp.focus();
    },sub);
    repB.className='ig-cmt-rep';

@@ -1090,10 +1090,7 @@ function buildOptionsMenu(){
 
 $('#chat-back').onclick=()=>choose('');
 window.addEventListener('popstate',()=>{const next=new URLSearchParams(location.search).get('p')||'';pushed=!!history.state?.chat;if($('#chat-dialog').open)$('#chat-dialog').close();closeInlineMenus();if(next!==key)choose(next,true);});
-const preventSendBlur=e=>e.preventDefault();
-$('#chat-send').addEventListener('mousedown',preventSendBlur);
-$('#chat-send').addEventListener('pointerdown',preventSendBlur);
-$('#chat-send').addEventListener('touchstart',preventSendBlur,{passive:false});
+$('#chat-send').addEventListener('mousedown',e=>e.preventDefault());
 $('#chat-text').addEventListener('input',ready);
 $('#chat-rec-cancel').onclick=()=>{recordingDiscard=recordingGeneration;stopRecording();status('Gravação descartada.');};
 if($('#chat-rec-stop'))$('#chat-rec-stop').onclick=()=>stopRecording();

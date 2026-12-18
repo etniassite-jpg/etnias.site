@@ -230,13 +230,10 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
  const inp=make('input');inp.maxLength=500;inp.placeholder='O que você acha disso?';inp.setAttribute('aria-label','Escreva um comentário');inp.dataset.mentions='';inp.autocomplete='off';
  let pendingPhoto=null, preparingPhoto=false;
  const photoPreview=make('div',undefined,'ig-cmt-photo-preview');photoPreview.hidden=true;
- const sendBtn=make('button',undefined,'ig-send-btn');sendBtn.type='submit';sendBtn.setAttribute('aria-label','Enviar comentário');sendBtn.hidden=true;
- const preventCmtBlur=e=>e.preventDefault();
- sendBtn.addEventListener('mousedown',preventCmtBlur);
- sendBtn.addEventListener('pointerdown',preventCmtBlur);
- sendBtn.addEventListener('touchstart',preventCmtBlur,{passive:false});
+ const sendBtn=make('button',undefined,'ig-send-btn');sendBtn.type='submit';sendBtn.setAttribute('aria-label','Enviar comentário');sendBtn.disabled=true;
+ sendBtn.addEventListener('mousedown',e=>e.preventDefault());
  sendBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z" fill="currentColor"/></svg>';
- const syncSendBtn=()=>{sendBtn.hidden=!(inp.value.trim()||pendingPhoto)||preparingPhoto;};
+ const syncSendBtn=()=>{const ready=!!(inp.value.trim()||pendingPhoto)&&!preparingPhoto;sendBtn.disabled=!ready;sendBtn.classList.toggle('is-ready',ready);};
  const paintPhotoPreview=()=>{
   photoPreview.replaceChildren();
   if(preparingPhoto){photoPreview.append(make('span','Preparando foto para o comentário…'));photoPreview.hidden=false;syncSendBtn();return;}
@@ -248,6 +245,9 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
   photoPreview.prepend(im,nm,sendNow);photoPreview.hidden=false;syncSendBtn();
  };
  inp.addEventListener('input',syncSendBtn);
+ inp.addEventListener('keyup',syncSendBtn);
+ inp.addEventListener('change',syncSendBtn);
+ inp.addEventListener('compositionend',syncSendBtn);
 
  const photoLab=make('label',undefined,'ig-tool-btn');photoLab.title='Enviar foto no comentário';photoLab.setAttribute('aria-label','Enviar foto no comentário');
  photoLab.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="M4 17l5-4 3 2 3-3 5 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
@@ -441,8 +441,8 @@ async function readCommentPhoto(file){
    const media=pendingPhoto?{name:pendingPhoto.name,data:pendingPhoto.data}:undefined;
    await change({action:'comment',postId:post.id,text:txt,...(media?{media}:{}),...(replyTo?{replyTo}:{})});
    pendingPhoto=null;paintPhotoPreview();
-   inp.value='';sendBtn.hidden=true;syncPostRef();renderList();list.scrollTop=list.scrollHeight;
-  }catch(err){showError(err.message);}finally{sendBtn.disabled=false;if(previewBtn)previewBtn.disabled=false;}
+   inp.value='';syncSendBtn();syncPostRef();renderList();list.scrollTop=list.scrollHeight;
+  }catch(err){showError(err.message);}finally{syncSendBtn();if(previewBtn)previewBtn.disabled=false;}
  };
 
  const canComment=!post.commentsClosed&&!(communityContext?.commentsOff&&!communityContext.canModerate&&post.communityId===communityContext.id);

@@ -3447,7 +3447,9 @@ body.opy-preview .preview-post-actions .post-react-main .react-img{width:32px;he
 .ig-input-pill input::placeholder{color:rgba(255,255,255,.5)}
 .ig-tool-btn,.ig-send-btn{border:0;background:transparent;color:rgba(255,255,255,.8);padding:6px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .ig-tool-btn svg,.ig-send-btn svg{width:20px;height:20px}
-.ig-send-btn{color:#C85A32}
+.ig-send-btn{color:#C85A32;transition:opacity .15s ease}
+.ig-send-btn:disabled{opacity:.38;cursor:not-allowed}
+.ig-send-btn.is-ready{opacity:1}
 .ig-sticker-box{max-height:190px;overflow-y:auto;background:#262422;border-radius:12px}
 
 /* Minifoto menor e perfeitamente redonda do autor que curtiu o comentário */

@@ -124,7 +124,7 @@ import { soundUploadActions, soundsPrepareUpload, soundsRuntimeView, soundMedia 
 import { effectiveLevel, activeTeamEntry, hasPerm } from './rbac.mjs';
 import { markStaffUsername, EMOJI_CATEGORIES, extrasActions, extrasUploadActions, extrasAction, extrasPrepareUpload, extrasMedia, reactionConfig, reactionIds, reactionSet, reactionAllowed, defaultReactionId, usernameCheck, usernameCheckAllowed, usernameInfo, reverseGeocode, stickerCatalog, stickerById } from './extras.mjs';
 import { verifyCode, useBackup, createTwoFactorChallenge, verifyTwoFactorChallenge } from './totp.mjs';
-import { accountActions, accountAction, accountView, profileAccess, isBlockedPair, isInactive, stampSession, reactivateOnLogin, canComment, canSeeStory, canReplyStory, followNeedsApproval, wantsNotice, wantsPush, recordSecurityEvent } from './account.mjs';
+import { accountActions, accountAction, accountView, profileAccess, isBlockedPair, isInactive, stampSession, reactivateOnLogin, canComment, canSeeStory, canReplyStory, followNeedsApproval, wantsNotice, wantsPush, recordSecurityEvent, appendFollowEvent } from './account.mjs';
 import { communityActions, communityUploadActions, ensureCommunities, canViewCommunityContent, canPostInCommunity, projectCommunities, communityAction, communitiesPrepareUpload, communityMedia, communityStatsView, hasModPerm, isMemberSuspended, MOD_PERMISSION_GROUPS, MOD_PRESETS, syncCommunityChat } from './communities.mjs';
 import { ensureCommunitiesConfig, activeCommunityCategoriesOf } from './communities-admin.mjs';
 import { conexaoActions, conexaoUploadActions, conexaoAction, conexaoPrepareUpload, conexaoDiscoveryView, conexaoMedia, conexaoPrefsOf, profilePhotosOf, conexaoMaracaItems } from './conexao.mjs';
@@ -2012,7 +2012,7 @@ export default async function handler(req, res) {
           }
           state.follows[me.id] = want ? (was ? list : [...list, key].slice(-2000)) : list.filter(item => item !== key);
           if (want && !was && key.startsWith('id:')) {
-            state.followEvents = [...(state.followEvents || []), { from: me.id, to: key, at: Date.now() }].slice(-5000);
+            appendFollowEvent(state, { from: me.id, to: key, at: Date.now() });
             pushNotice = { to: [key.slice(3)], payload: { title: 'Novo seguidor', body: `${me.name} começou a seguir você`, href: `/perfil/?u=id:${me.id}`, tag: `follow-${me.id}` } };
           }
           break;

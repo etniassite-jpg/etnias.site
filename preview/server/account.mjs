@@ -175,12 +175,34 @@ export function accountView(state, account, currentSessionId, now = Date.now()) 
   };
 }
 
+// UTAC 037: histórico de «novo seguidor» (lido pelas notificações). O antigo slice(-5000) apagava em silêncio e já estava no teto.
+// Push no próprio array: o sqlite-store grava 1 linha em vez de comparar a lista inteira. Passar de 80% avisa no log
+// (uma vez por processo) e cada descarte no teto também fica no log — nunca em silêncio. A tabela própria é o UTAC 039.
+export const FOLLOW_EVENTS_MAX = 50000;
+export const FOLLOW_EVENTS_WARN_AT = FOLLOW_EVENTS_MAX * 0.8;
+let followEventsWarned = false;
+export const _resetFollowEventsWarn = () => { followEventsWarned = false; };
+export function appendFollowEvent(state, event, log = console.warn) {
+  state.followEvents ||= [];
+  if (!Array.isArray(state.followEvents)) throw new TypeError('followEvents corrompido: não é uma lista.');
+  const list = state.followEvents;
+  list.push(event);
+  const over = list.length - FOLLOW_EVENTS_MAX;
+  if (over > 0) {
+    list.splice(0, over);
+    log(`[followEvents] teto de ${FOLLOW_EVENTS_MAX} atingido: ${over} evento(s) mais antigo(s) descartado(s) (UTAC 039).`);
+  } else if (!followEventsWarned && list.length >= FOLLOW_EVENTS_WARN_AT) {
+    followEventsWarned = true;
+    log(`[followEvents] ${list.length} de ${FOLLOW_EVENTS_MAX} (80%): o teto está próximo (UTAC 039).`);
+  }
+}
+
 function approveFollow(state, fromKey, toKey) {
   const id = fromKey.slice(3);
   state.follows ||= {};
   const list = Array.isArray(state.follows[id]) ? state.follows[id] : [];
   if (!list.includes(toKey)) state.follows[id] = [...list, toKey].slice(-2000);
-  state.followEvents = [...(state.followEvents || []), { from: id, to: toKey, at: Date.now() }].slice(-5000);
+  appendFollowEvent(state, { from: id, to: toKey, at: Date.now() });
 }
 
 // Ao entrar de novo, a conta desativada volta. Um pedido de exclusão só é cancelado se a pessoa confirmar (o login recusa antes disso).

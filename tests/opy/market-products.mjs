@@ -32,17 +32,18 @@ function makeState() {
   };
 }
 
-describe('Mercado — Produtos com até 5 fotos, preço promocional e disponibilidade', () => {
-  it('aceita de 1 a 5 fotos, rejeita 6 fotos e reordena foto principal', () => {
-    assert.equal(MAX_MARKET_PHOTOS, 5);
+// UTAC 037: o teto passou de 5 para 10 fotos (mercado.mjs:17, MEGA-UTAC4); o teste segue o valor exportado.
+describe('Mercado — Produtos com até MAX_MARKET_PHOTOS fotos, preço promocional e disponibilidade', () => {
+  it('aceita de 1 a MAX_MARKET_PHOTOS fotos, rejeita uma a mais e reordena foto principal', () => {
+    assert.equal(MAX_MARKET_PHOTOS, 10);
     const state = makeState();
     const seller = state.accounts[0];
     const buyer = state.accounts[1];
     const pageId = state.pages[0].id;
 
-    const mkUploads = n => Array.from({ length: n }, (_, i) => ({ id: `00000000-0000-4000-8000-00000000000${i + 1}`, kind: 'image', name: `f${i + 1}.webp` }));
+    const mkUploads = n => Array.from({ length: n }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, kind: 'image', name: `f${i + 1}.webp` }));
 
-    // Rejeita 6 fotos
+    // Rejeita MAX_MARKET_PHOTOS + 1 fotos
     assert.throws(() => marketAction(state, seller, {
       action: 'market_save',
       pageId,
@@ -51,7 +52,7 @@ describe('Mercado — Produtos com até 5 fotos, preço promocional e disponibil
       category: 'Artesanato',
       priceCents: 15000,
       stock: 5
-    }, mkUploads(6)), /até 5 fotos/i);
+    }, mkUploads(MAX_MARKET_PHOTOS + 1)), /até 10 fotos/i);
 
     // Aceita 5 fotos + preço promocional + extraInfo
     const created = marketAction(state, seller, {
@@ -92,9 +93,12 @@ describe('Mercado — Produtos com até 5 fotos, preço promocional e disponibil
       keepPhotos: ['00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000001']
     }, []);
 
+    // UTAC 037: produto indisponível agora sai da vitrine do hub (estoque automático); a reordenação confere-se no detalhe.
     const hubAfter = marketHubView(state, buyer);
-    assert.equal(hubAfter.catalog[0].images.length, 2);
-    assert.ok(hubAfter.catalog[0].images[0].endsWith('000000000005'));
-    assert.equal(hubAfter.catalog[0].available, false);
+    assert.equal(hubAfter.catalog.length, 0, 'indisponível sai da vitrine');
+    const detailAfter = marketDetail(state, buyer, created.id);
+    assert.equal(detailAfter.item.images.length, 2);
+    assert.ok(detailAfter.item.images[0].endsWith('000000000005'), 'foto escolhida passa a ser a principal');
+    assert.equal(detailAfter.item.available, false);
   });
 });

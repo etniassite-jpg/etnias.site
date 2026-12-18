@@ -29,8 +29,11 @@ test('quem não é do grupo não começa, não entra e não vê', () => {
   assert.equal(view(s, caio, 1000).calls.length, 0);
 });
 
-test('sinais só chegam ao destinatário, em ordem, e o limite de 6 pessoas vale', () => {
-  const s = fresh();
+// UTAC 037: o limite passou de 6 para 10 em 13567d6a (15/12); o grupo do teste ganha mais 4 pessoas só aqui.
+test('sinais só chegam ao destinatário, em ordem, e o limite de GCALL_MAX pessoas vale', () => {
+  assert.equal(gc.GCALL_MAX, 10);
+  const extra = ['Hana', 'Ivo', 'Juri', 'Kai'].map((name, i) => ({ id: 'abcd'[i].repeat(8) + '-1111-4111-8111-111111111111', name }));
+  const s = fresh(); s.accounts = [...people, ...extra]; s.chatGroups[0].members.push(...extra.map(key));
   const { callId } = gc.groupCallAction(s, ana, { action: 'gcall_start', groupKey, kind: 'video' }, 1000);
   gc.groupCallAction(s, beto, { action: 'gcall_join', callId }, 1001);
   rejects(() => gc.groupCallAction(s, caio, { action: 'gcall_signal', callId, to: key(ana), type: 'offer', sdp }, 1002), 409);
@@ -40,7 +43,8 @@ test('sinais só chegam ao destinatário, em ordem, e o limite de 6 pessoas vale
   assert.equal(forAna.length, 1); assert.equal(forAna[0].from, key(beto));
   assert.equal(view(s, beto, 1004).calls[0].signals.length, 0);
   assert.equal(view(s, ana, 1004, forAna[0].seq).calls[0].signals.length, 0);
-  for (const p of people.slice(2, 6)) gc.groupCallAction(s, p, { action: 'gcall_join', callId }, 1005);
+  for (const p of [...people.slice(2, 6), ...extra]) gc.groupCallAction(s, p, { action: 'gcall_join', callId }, 1005);
+  assert.equal(view(s, ana, 1005).calls[0].members.length, gc.GCALL_MAX);
   rejects(() => gc.groupCallAction(s, gui, { action: 'gcall_join', callId }, 1006), 409);
 });
 

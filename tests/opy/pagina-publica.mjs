@@ -5,7 +5,8 @@ import { initialState } from '../../preview/server/store.mjs';
 // Exercise the real handler without any remote storage or recovered database.
 let state = initialState();
 // Este teste cobre o que a Página publica, não a fila de aprovação (coberta em opy-pages.mjs): aprovação automática.
-state.opyPagesConfig = { settings: { requireApproval: false, autoApproveAdmins: true, maxPagesPerUser: 5 }, categories: [] };
+// UTAC 037: sem requireApprovalMigratedV3 a «Migração v3» (opy-pages-admin.mjs:86-90) repõe requireApproval=true.
+state.opyPagesConfig = { settings: { requireApproval: false, autoApproveAdmins: true, maxPagesPerUser: 5 }, categories: [], requireApprovalMigratedV3: true };
 const media = new Map();
 globalThis.opyIntegrationStore = {
   readState: async () => ({ data: structuredClone(state) }),
@@ -21,7 +22,7 @@ registerHooks({
     return next(specifier, context);
   },
   load(url, context, next) {
-    if (url === 'opy-test:store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyIntegrationStore;', shortCircuit: true };
+    if (url === 'opy-test:store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyIntegrationStore;export const mediaFile=async()=>null;export const localDataDir=()=>"";', shortCircuit: true };
     return next(url, context);
   }
 });

@@ -7,13 +7,18 @@ export interface RoomRecord {
   code: string;
   host_id: string;
   host_name: string;
+  host_user_id?: string | null;
+  host_avatar?: string | null;
   host_side: Side;
   guest_id: string | null;
   guest_name: string | null;
+  guest_user_id?: string | null;
+  guest_avatar?: string | null;
   state: GameState;
   status: "waiting" | "playing" | "finished";
   winner: Side | null;
   forfeit_by?: Side | null;
+  start_announced?: boolean;
   result_announced?: boolean;
   updated_at: number;
 }
@@ -111,13 +116,18 @@ export async function handleRoomsApi(request: Request): Promise<Response | null>
       code,
       host_id: body.host_id,
       host_name: body.host_name,
+      host_user_id: body.host_user_id ?? null,
+      host_avatar: body.host_avatar ?? null,
       host_side: body.host_side,
       guest_id: null,
       guest_name: null,
+      guest_user_id: null,
+      guest_avatar: null,
       state: body.state,
       status: "waiting",
       winner: null,
       forfeit_by: null,
+      start_announced: false,
       result_announced: false,
       updated_at: Date.now(),
     };
@@ -195,10 +205,13 @@ export async function handleRoomsApi(request: Request): Promise<Response | null>
         ...existing,
         ...(patch.guest_id !== undefined ? { guest_id: patch.guest_id } : {}),
         ...(patch.guest_name !== undefined ? { guest_name: patch.guest_name } : {}),
+        ...(patch.guest_user_id !== undefined ? { guest_user_id: patch.guest_user_id } : {}),
+        ...(patch.guest_avatar !== undefined ? { guest_avatar: patch.guest_avatar } : {}),
         ...(patch.state !== undefined ? { state: patch.state } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(patch.winner !== undefined ? { winner: patch.winner } : {}),
         ...(patch.forfeit_by !== undefined ? { forfeit_by: patch.forfeit_by } : {}),
+        ...(patch.start_announced !== undefined ? { start_announced: patch.start_announced } : {}),
         ...(patch.result_announced !== undefined ? { result_announced: patch.result_announced } : {}),
         updated_at: Date.now(),
       };

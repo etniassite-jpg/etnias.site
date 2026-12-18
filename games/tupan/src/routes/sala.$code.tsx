@@ -16,13 +16,18 @@ interface RoomRow {
   code: string;
   host_id: string;
   host_name: string;
+  host_user_id?: string | null;
+  host_avatar?: string | null;
   host_side: Side;
   guest_id: string | null;
   guest_name: string | null;
+  guest_user_id?: string | null;
+  guest_avatar?: string | null;
   state: GameState;
   status: "waiting" | "playing" | "finished" | "abandoned";
   winner: Side | null;
   forfeit_by?: Side | null;
+  start_announced?: boolean;
   result_announced?: boolean;
 }
 
@@ -60,6 +65,10 @@ function RoomPage() {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const fromQuery = params.get("name")?.trim();
+      const fromUid = params.get("uid")?.trim();
+      const fromAvatar = params.get("avatar")?.trim();
+      if (fromUid) window.localStorage.setItem("tupan:player-uid", fromUid);
+      if (fromAvatar) window.localStorage.setItem("tupan:player-avatar", fromAvatar);
       const fromSession = window.sessionStorage.getItem("onca:pending-name")?.trim();
       const fromStorage = window.localStorage.getItem("tupan:player-name")?.trim();
       setJoinName((fromQuery || fromSession || fromStorage || "").slice(0, 24));
@@ -110,12 +119,16 @@ function RoomPage() {
     }
     setJoiningRoom(true);
     try {
+      const uid = typeof window !== "undefined" ? window.localStorage.getItem("tupan:player-uid") : null;
+      const avatar = typeof window !== "undefined" ? window.localStorage.getItem("tupan:player-avatar") : null;
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           guest_id: playerId,
           guest_name: finalName,
+          guest_user_id: uid || null,
+          guest_avatar: avatar || null,
           status: "playing",
           onlyIfNoGuest: true,
         }),
@@ -351,6 +364,33 @@ function RoomPage() {
     }
   };
 
+  // Anunciar início da partida x1 no feed do Etnias pelo perfil do Papagaio-Canindé
+  useEffect(() => {
+    if (typeof window === "undefined" || !room || room.status !== "playing" || !room.guest_id || room.start_announced) return;
+    if (mySide === "spectator") return;
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        {
+          type: "etnias:tupan-started",
+          code: room.code,
+          hostName: room.host_name,
+          guestName: room.guest_name || "Convidado",
+          hostSide: room.host_side,
+          hostUserId: room.host_user_id ?? null,
+          guestUserId: room.guest_user_id ?? null,
+          hostAvatar: room.host_avatar ?? null,
+          guestAvatar: room.guest_avatar ?? null,
+        },
+        "*",
+      );
+    }
+    fetch(`/api/rooms/${encodeURIComponent(code)}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ start_announced: true }),
+    }).catch(() => {});
+  }, [room, mySide, code]);
+
   // Publicar resultado automaticamente no feed do Etnias ao finalizar
   useEffect(() => {
     if (typeof window === "undefined" || !room || !room.winner || room.result_announced) return;
@@ -365,6 +405,13 @@ function RoomPage() {
           winnerSide: room.winner,
           winnerName,
           loserName,
+          hostName: room.host_name,
+          guestName: room.guest_name || "Macacos",
+          hostSide: room.host_side,
+          hostUserId: room.host_user_id ?? null,
+          guestUserId: room.guest_user_id ?? null,
+          hostAvatar: room.host_avatar ?? null,
+          guestAvatar: room.guest_avatar ?? null,
           forfeitBy: room.forfeit_by ?? null,
           captured: room.state.captured,
         },

@@ -41,6 +41,10 @@ function LobbyPage() {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const paramName = params.get("name")?.trim();
+    const paramUid = params.get("uid")?.trim();
+    const paramAvatar = params.get("avatar")?.trim();
+    if (paramUid) window.localStorage.setItem("tupan:player-uid", paramUid);
+    if (paramAvatar) window.localStorage.setItem("tupan:player-avatar", paramAvatar);
     const storedName = window.localStorage.getItem("tupan:player-name")?.trim();
     if (paramName) {
       setName(paramName.slice(0, 24));
@@ -73,6 +77,8 @@ function LobbyPage() {
     const playerId = getOrCreatePlayerId();
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = generateCode();
+      const uid = typeof window !== "undefined" ? window.localStorage.getItem("tupan:player-uid") : null;
+      const avatar = typeof window !== "undefined" ? window.localStorage.getItem("tupan:player-avatar") : null;
       const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -80,6 +86,8 @@ function LobbyPage() {
           code,
           host_id: playerId,
           host_name: trimmed,
+          host_user_id: uid || null,
+          host_avatar: avatar || null,
           host_side: side,
           state: initialState(),
         }),

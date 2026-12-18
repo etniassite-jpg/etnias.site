@@ -926,6 +926,31 @@ function renderPost(post, communityContext=null){
   appendPostBody(orig,rep);card.append(rep);
  }
  if(post.attachmentMissing)card.append(make('small','O anexo original ainda não foi recuperado.'));
+ if(post.tupanScoreboard){
+  const sb=post.tupanScoreboard;
+  const sideCard=(p)=>{
+   const box=make('div',undefined,'opy-tupan-sb-player'+(p.isWinner?' is-winner':''));
+   const av=p.avatar?make('img',undefined,'opy-tupan-sb-avatar'):make('span',(p.name||'J').slice(0,1).toUpperCase(),'opy-tupan-sb-avatar opy-tupan-sb-fallback');
+   if(p.avatar){av.src=p.avatar;av.alt=p.name||'Jogador';av.loading='lazy';}
+   const nm=make('strong',p.name||'Jogador','opy-tupan-sb-name');
+   const sd=make('small',p.side==='onca'?'🦜 Papagaio-Canindé':'🐒 Macacos','opy-tupan-sb-side');
+   box.append(av,nm,sd);
+   if(p.isWinner){const crown=make('span','🏆 Vencedor','opy-tupan-sb-win');box.append(crown);}
+   return box;
+  };
+  const board=make('div',undefined,'opy-tupan-scoreboard');
+  const head=make('div',undefined,'opy-tupan-sb-head');
+  head.append(make('span',`🦜 Tupan, Papagaio, Canindé · Sala #${sb.code||''}`),make('span',sb.status==='finished'?'PLACAR FINAL':'AO VIVO','opy-tupan-sb-badge'+(sb.status==='finished'?'':' is-live')));
+  const vsRow=make('div',undefined,'opy-tupan-sb-row');
+  const mid=make('div',undefined,'opy-tupan-sb-mid');
+  const scoreTxt=sb.status==='finished'?(sb.left?.isWinner?'1 × 0':(sb.right?.isWinner?'0 × 1':'FIM')):'VS';
+  mid.append(make('div',scoreTxt,'opy-tupan-sb-score'),make('small',sb.reason||'','opy-tupan-sb-reason'));
+  vsRow.append(sideCard(sb.left||{}),mid,sideCard(sb.right||{}));
+  const foot=make('a',sb.status==='finished'?'🎮 Jogar Tupan no Etnias →':`🎮 Acompanhar partida #${sb.code||''} →`,'opy-tupan-sb-link');
+  foot.href=sb.status==='finished'?'/jogos/':`/jogos/?sala=${encodeURIComponent(sb.code||'')}`;
+  board.append(head,vsRow,foot);
+  card.append(board);
+ }
  if(post.poll){const poll=make('div',undefined,'post-poll');post.poll.options.forEach((option,i)=>{const b=button(option+' · '+post.poll.counts[i]+' voto(s)',()=>change({action:'vote',postId:post.id,option:i}),poll);b.setAttribute('aria-pressed',String(post.poll.voted===i));});card.append(poll);}
  const reacted=reactions.filter(([id])=>post.reactions[id]);
  const total=reacted.reduce((sum,[id])=>sum+post.reactions[id],0);
@@ -4032,8 +4057,12 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
  if(frame)frame.dataset.src='https://tupan.179-66-136-125.sslip.io/';
  const buildGameUrl=(salaCode)=>{
   const base=(frame?.dataset.src||'https://tupan.179-66-136-125.sslip.io/').replace(/\/$/,'');
-  const myName=state?.me?.name?('?name='+encodeURIComponent(state.me.name)):'';
-  return salaCode?`${base}/sala/${encodeURIComponent(salaCode)}${myName}`:`${base}/${myName}`;
+  const q=new URLSearchParams();
+  if(state?.me?.name)q.set('name',state.me.name);
+  if(state?.me?.id)q.set('uid',state.me.id);
+  if(state?.me?.avatar)q.set('avatar',state.me.avatar);
+  const qs=q.toString()?('?'+q.toString()):'';
+  return salaCode?`${base}/sala/${encodeURIComponent(salaCode)}${qs}`:`${base}/${qs}`;
  };
  const openGame=(salaCode)=>{
   if(frame&&!frame.getAttribute('src'))frame.src=buildGameUrl(salaCode);
@@ -4121,15 +4150,51 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
    }
   }else if(msg.type==='etnias:tupan-turn'&&msg.code){
    toast(msg.message||`🎯 ${msg.opponentName||'Seu oponente'} jogou na sala #${msg.code} — é a sua vez!`);
+  }else if(msg.type==='etnias:tupan-started'&&msg.code){
+   const key=`tupan:started:${msg.code}`;
+   if(sessionStorage.getItem(key))return;
+   sessionStorage.setItem(key,'1');
+   const hostSide=msg.hostSide==='cachorros'?'cachorros':'onca';
+   const guestSide=hostSide==='onca'?'cachorros':'onca';
+   const startText=`🦜 Partida ao vivo de Tupan, Papagaio, Canindé!\n${msg.hostName||'Jogador 1'} vs ${msg.guestName||'Jogador 2'} estão jogando agora na sala #${msg.code}!`;
+   try{
+    await change({
+     action:'tupan_announce',
+     dedupKey:`start-${msg.code}`,
+     text:startText,
+     notifText:`🦜 ${msg.hostName||'Jogador 1'} e ${msg.guestName||'Jogador 2'} estão jogando Tupan, Papagaio, Canindé agora!`,
+     scoreboard:{
+      code:msg.code,
+      status:'playing',
+      reason:'Em andamento',
+      left:{name:msg.hostName||'Jogador 1',side:hostSide,userId:msg.hostUserId||'',avatar:msg.hostAvatar||'',isWinner:false},
+      right:{name:msg.guestName||'Jogador 2',side:guestSide,userId:msg.guestUserId||'',avatar:msg.guestAvatar||'',isWinner:false}
+     }
+    });
+   }catch(_){}
   }else if(msg.type==='etnias:tupan-result'&&msg.code&&msg.winnerName){
    const key=`tupan:announced:${msg.code}`;
    if(sessionStorage.getItem(key))return;
    sessionStorage.setItem(key,'1');
    const reason=msg.forfeitBy?'por desistência':(msg.winnerSide==='onca'?`capturando ${msg.captured||5} macacos`:'encurralando o Papagaio-Canindé');
-   const resultText=`🏆 Competição de Tupan, Papagaio, Canindé (Sala #${msg.code}):\n${msg.winnerName} venceu ${msg.loserName} (${reason})!\nJogue você também no Etnias: ${location.origin}/jogos/`;
+   const hostSide=msg.hostSide==='cachorros'?'cachorros':'onca';
+   const guestSide=hostSide==='onca'?'cachorros':'onca';
+   const resultText=`🏆 Competição de Tupan, Papagaio, Canindé (Sala #${msg.code}):\n${msg.winnerName} venceu ${msg.loserName} (${reason})!`;
    try{
-    await change({action:'publish',text:resultText,audience:'public',communityId:''});
-    toast('Resultado da partida publicado no feed!');
+    await change({
+     action:'tupan_announce',
+     dedupKey:`end-${msg.code}`,
+     text:resultText,
+     notifText:`🏆 ${msg.winnerName} venceu ${msg.loserName} no Tupan, Papagaio, Canindé!`,
+     scoreboard:{
+      code:msg.code,
+      status:'finished',
+      reason:msg.forfeitBy?'Desistência':(msg.winnerSide==='onca'?`${msg.captured||5} capturas`:'Encurralado'),
+      left:{name:msg.hostName||msg.winnerName,side:hostSide,userId:msg.hostUserId||'',avatar:msg.hostAvatar||'',isWinner:msg.winnerSide===hostSide},
+      right:{name:msg.guestName||msg.loserName,side:guestSide,userId:msg.guestUserId||'',avatar:msg.guestAvatar||'',isWinner:msg.winnerSide===guestSide}
+     }
+    });
+    toast('Placar da partida publicado no feed!');
    }catch(_){}
   }
  });

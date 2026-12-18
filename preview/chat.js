@@ -133,8 +133,18 @@ function fitMessenger() {
  m.style.minHeight=tight?'0':'';
  m.style.height=Math.max(tight?200:320,Math.floor(full-(m.getBoundingClientRect().top+scrollY)-barH-(tight?4:22)))+'px';
 }
-window.addEventListener('resize',fitMessenger);
-window.visualViewport?.addEventListener('resize',()=>{fitMessenger();setTimeout(fitMessenger,120);if(document.body.classList.contains('opy-keyboard-open')||innerHeight-window.visualViewport.height>160){scrollTo(0,0);const log=$('#chat-log');log.scrollTop=log.scrollHeight;}});
+const logElInit=$('#chat-log');
+let pinBottom=true;
+function syncPinBottom(){const log=$('#chat-log');if(!log)return;pinBottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;}
+function keepLogPinned(){const log=$('#chat-log');if(!log||!pinBottom)return;log.scrollTop=log.scrollHeight;}
+if(logElInit){
+ logElInit.addEventListener('scroll',syncPinBottom,{passive:true});
+ logElInit.addEventListener('load',()=>keepLogPinned(),true);
+ logElInit.addEventListener('loadedmetadata',()=>keepLogPinned(),true);
+ if(typeof ResizeObserver==='function'){new ResizeObserver(()=>keepLogPinned()).observe(logElInit);}
+}
+window.addEventListener('resize',()=>{fitMessenger();keepLogPinned();});
+window.visualViewport?.addEventListener('resize',()=>{fitMessenger();keepLogPinned();setTimeout(()=>{fitMessenger();keepLogPinned();},120);if(document.body.classList.contains('opy-keyboard-open')||innerHeight-window.visualViewport.height>160){scrollTo(0,0);const log=$('#chat-log');log.scrollTop=log.scrollHeight;}});
 syncMobileView();
 
 function button(label, fn, parent) {
@@ -304,7 +314,7 @@ async function choose(next, fromPop) {
  const saved=drafts.get(key);$('#chat-text').value=saved?.text || '';reply=saved?.reply || null;attachment=saved?.attachment || null;grow();
  const url='/chat/'+(key?'?p='+encodeURIComponent(key):'');
  if(!fromPop){if(key&&!previous&&history.pushState){history.pushState({chat:1},'',url);pushed=true;}else if(!key&&pushed){pushed=false;history.back();}else history.replaceState(history.state||null,'',url);}
- $('#chat-form').hidden=true;$('#chat-send').disabled=true;$('#chat-name').textContent=key?'Carregando conversa…':'Escolha uma conversa';$('#chat-log').replaceChildren();$('#chat-log').dataset.signature='';
+ $('#chat-form').hidden=true;$('#chat-send').disabled=true;$('#chat-name').textContent=key?'Carregando conversa…':'Escolha uma conversa';$('#chat-log').replaceChildren();$('#chat-log').dataset.signature='';pinBottom=true;
  syncChatRtSubscription();
  await refresh(true);if(key)$('#chat-text').focus();
 }
@@ -606,6 +616,7 @@ function paintDraft() {
   button('Cancelar tentativa',()=>{pending.delete(key);paintDraft();},retry);
  }
  $('#chat-send').disabled=sending||!!job||!!data?.selected?.blocked||data?.selected?.key!==key;ready();
+ if(pinBottom)requestAnimationFrame(keepLogPinned);
 }
 
 function ready() { const b=$('#chat-send');b.classList.toggle('is-ready',!!$('#chat-text').value.trim()||!!attachment);b.classList.toggle('is-sending',sending); }
@@ -678,13 +689,18 @@ function render() {
  if($('#chat-main-toolbar'))$('#chat-main-toolbar').hidden=textOnly;
  if($('#chat-voice'))$('#chat-voice').hidden=textOnly;
  const log=$('#chat-log');const signature=JSON.stringify(data.messages);
- if(log.dataset.signature!==signature){const nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;const scroll=log.scrollTop,height=log.scrollHeight;log.dataset.signature=signature;const existing=new Map([...document.querySelectorAll('#chat-log [data-message]')].map(el=>[el.dataset.message,el]));
+ const shouldScrollBottom=pinBottom||(log.scrollHeight-log.scrollTop-log.clientHeight<60);
+ const scroll=log.scrollTop,height=log.scrollHeight;
+ paintContext();
+ paintDraft();
+ if(log.dataset.signature!==signature){log.dataset.signature=signature;const existing=new Map([...document.querySelectorAll('#chat-log [data-message]')].map(el=>[el.dataset.message,el]));
  const ids=new Set(data.messages.map(m=>m.id));for(const [id,el] of existing)if(!ids.has(id))el.remove();
  for(const empty of document.querySelectorAll('#chat-log .chat-empty'))empty.remove();
  data.messages.forEach((m,index)=>{const showDay=index===0||dayKey(data.messages[index-1].createdAt)!==dayKey(m.createdAt);let el=existing.get(m.id);const value=JSON.stringify([m,showDay,!!selected?.group]);if(!el||el.dataset.value!==value){const next=message(m,showDay);next.dataset.value=value;if(el){const playing=el.querySelector('audio,video'),replacement=next.querySelector('audio,video');if(playing&&replacement&&playing.src===replacement.src)replacement.replaceWith(playing);el.replaceWith(next);}el=next;}if(log.children[index]!==el)log.insertBefore(el,log.children[index]||null);});
- if(!data.messages.length)log.append(node('p',query?'Nenhuma mensagem encontrada.':data.selected?'A conversa começa com sua primeira mensagem.':'Escolha uma conversa ao lado ou toque em Conversar ou Grupo para começar.','chat-empty'));if(older)log.scrollTop=scroll+log.scrollHeight-height;else if(nearBottom)log.scrollTop=log.scrollHeight;}
- paintContext();
- paintDraft();
+ if(!data.messages.length)log.append(node('p',query?'Nenhuma mensagem encontrada.':data.selected?'A conversa começa com sua primeira mensagem.':'Escolha uma conversa ao lado ou toque em Conversar ou Grupo para começar.','chat-empty'));
+ if(older)log.scrollTop=scroll+log.scrollHeight-height;
+ else if(shouldScrollBottom){pinBottom=true;log.scrollTop=log.scrollHeight;requestAnimationFrame(keepLogPinned);}
+ }
 }
 
 async function markRead(){
@@ -1074,7 +1090,10 @@ function buildOptionsMenu(){
 
 $('#chat-back').onclick=()=>choose('');
 window.addEventListener('popstate',()=>{const next=new URLSearchParams(location.search).get('p')||'';pushed=!!history.state?.chat;if($('#chat-dialog').open)$('#chat-dialog').close();closeInlineMenus();if(next!==key)choose(next,true);});
-$('#chat-send').addEventListener('mousedown',e=>e.preventDefault());
+const preventSendBlur=e=>e.preventDefault();
+$('#chat-send').addEventListener('mousedown',preventSendBlur);
+$('#chat-send').addEventListener('pointerdown',preventSendBlur);
+$('#chat-send').addEventListener('touchstart',preventSendBlur,{passive:false});
 $('#chat-text').addEventListener('input',ready);
 $('#chat-rec-cancel').onclick=()=>{recordingDiscard=recordingGeneration;stopRecording();status('Gravação descartada.');};
 if($('#chat-rec-stop'))$('#chat-rec-stop').onclick=()=>stopRecording();

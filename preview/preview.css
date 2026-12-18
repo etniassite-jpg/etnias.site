@@ -464,7 +464,7 @@ button.opy-primary:active,button.opy-primary.opy-pressed{background:var(--color-
 .chat-search-bar{display:flex;gap:8px;padding:8px 12px;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle)}
 #chat-workspace .chat-search-bar input{flex:1;min-width:0;padding:8px 12px;border:1px solid var(--color-border-strong);border-radius:999px;font-size:16px}
 .chat-older{align-self:center;min-height:36px;margin:8px;padding:6px 14px;border:1px solid var(--color-border-subtle);border-radius:999px;background:var(--color-surface);font-size:13px}
-#chat-workspace #chat-log{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px}
+#chat-workspace #chat-log{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px}
 .chat-row{display:flex;flex-direction:column;align-items:flex-start;width:100%}
 .chat-row.is-mine{align-items:flex-end}
 .chat-row.is-call{align-items:center}
@@ -528,7 +528,7 @@ button.opy-primary:active,button.opy-primary.opy-pressed{background:var(--color-
 .pay-history-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 @media(max-width:600px){.pay-user-kpis{grid-template-columns:1fr}}
 .chat-reactions{padding:1px 8px;border:1px solid var(--color-border-subtle);border-radius:999px;background:var(--color-surface)}
-.chat-bubble-more{min-width:32px;min-height:32px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--color-text-secondary);font-size:18px;line-height:1}
+.chat-bubble-more{min-width:38px;min-height:38px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--color-text-secondary);font-size:18px;line-height:1}
 .chat-bubble-more:hover{background:var(--color-surface-muted)}
 .chat-call-pill{display:inline-flex;align-items:center;gap:8px;margin:8px 0;padding:6px 14px;border:1px solid var(--color-border-subtle);border-radius:999px;background:var(--color-surface);font-size:13px}
 .chat-call-pill small{color:var(--color-text-secondary)}
@@ -602,7 +602,7 @@ body[data-preview-route=messages] .preview-page>h1{display:none}
  #chat-workspace .chat-head{padding:8px}
  #chat-workspace .chat-head-actions{gap:4px}
  #chat-workspace .chat-head-identity .preview-avatar{width:40px;height:40px;flex-basis:40px}
- #chat-workspace #chat-log{padding:8px 10px}
+ #chat-workspace #chat-log{padding:8px 10px 18px}
  .chat-bubble{max-width:86%}
  .chat-context{width:100%}
  .communities-grid{grid-template-columns:1fr}

@@ -104,9 +104,10 @@ const cleanBlock = (value, max, required = false, label = 'campo') => {
   return v;
 };
 const safeUrl = (value, label = 'link') => {
-  const raw = String(value || '').trim();
+  let raw = String(value || '').trim();
   if (!raw) return '';
   if (raw.startsWith('/')) return raw.slice(0, 240);
+  if (!/^[a-z]+:\/\//i.test(raw) && /\./.test(raw) && !/\s/.test(raw)) raw = `https://${raw}`;
   try {
     const u = new URL(raw);
     if (!['http:', 'https:'].includes(u.protocol)) fail(400, `O ${label} deve começar com http:// ou https://.`);

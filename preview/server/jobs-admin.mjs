@@ -3,6 +3,7 @@ import { activeTeamEntry, effectiveLevel, isEnvAdmin } from './rbac.mjs';
 
 export const jobsAdminActions = [
   'admin_job_decision',
+  'admin_rh_create',
   'admin_rh_decision',
   'admin_job_report_resolve',
   'admin_jobs_config',
@@ -348,6 +349,68 @@ export function jobsAdminAction(state, actor, body, env = process.env, now = Dat
     }
     recordAdminLog(state, actor, 'Área profissional salva', name, '');
     return { categoryId: cat.id };
+  }
+
+  if (body.action === 'admin_rh_create') {
+    if (role !== 'admin') fail(403, 'Apenas administradores cadastram empresas de RH diretamente.');
+    const companyName = clean(body.companyName, 120, true, 'a razão social ou nome da empresa');
+    const tradeName = clean(body.tradeName || companyName, 100);
+    const cnpj = clean(body.cnpj || '', 24);
+    const rawEmail = String(body.email || '').trim().toLowerCase();
+    if (rawEmail && (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail) || rawEmail.length > 100)) {
+      fail(400, 'Informe um e-mail institucional válido.');
+    }
+    const phone = clean(body.phone || '', 30);
+    let site = String(body.site || '').trim();
+    if (site && !/^[a-z]+:\/\//i.test(site) && /\./.test(site) && !/\s/.test(site)) site = `https://${site}`;
+    if (site) {
+      try {
+        const u = new URL(site);
+        if (!['http:', 'https:'].includes(u.protocol)) fail(400, 'O site deve começar com http:// ou https://.');
+        site = u.toString().slice(0, 240);
+      } catch (e) {
+        if (e.status) throw e;
+        fail(400, 'Informe um site válido.');
+      }
+    }
+    const city = clean(body.city || '', 60);
+    const uf = clean(body.uf || '', 4).toUpperCase();
+    const area = clean(body.area || '', 60);
+    const description = clean(body.description || '', 800);
+    const handle = String(body.ownerHandle || '').trim().replace(/^@/, '').toLowerCase();
+    const ownerAcc = handle
+      ? (state.accounts || []).find(a => (a.username || '').toLowerCase() === handle) || fail(404, `Usuário @${handle} não encontrado.`)
+      : actor;
+    const authorizeNow = body.authorized !== false;
+    const rh = {
+      id: randomUUID(),
+      ownerId: ownerAcc.id,
+      companyName,
+      tradeName,
+      cnpj,
+      responsibleName: ownerAcc.name || 'Administração',
+      email: rawEmail || ownerAcc.email || '',
+      phone,
+      site,
+      city,
+      uf,
+      area,
+      description,
+      docMediaId: '',
+      docFileName: '',
+      status: authorizeNow ? 'autorizada' : 'pendente',
+      reason: '',
+      authorizedAt: authorizeNow ? now : 0,
+      authorizedBy: authorizeNow ? (actor.name || 'Administração') : '',
+      createdAt: now,
+      updatedAt: now
+    };
+    state.rhAgencies.unshift(rh);
+    if (authorizeNow && ownerAcc.id !== actor.id) {
+      pushJobNotice(state, ownerAcc.id, 'Empresa cadastrada e autorizada', `${tradeName} foi cadastrada e autorizada para divulgar vagas no Etnias.`, '/empregos/', 'job_rh');
+    }
+    recordAdminLog(state, actor, authorizeNow ? 'Empresa / RH cadastrada e autorizada' : 'Empresa / RH cadastrada', tradeName, cnpj || rawEmail || '');
+    return { rhId: rh.id };
   }
 
   if (body.action === 'admin_rh_decision') {

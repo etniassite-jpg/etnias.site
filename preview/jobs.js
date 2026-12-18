@@ -732,10 +732,11 @@ async function renderProfessionalPortal(root) {
         cvRow.prepend(link);
         form.append(cvRow);
       }
+      const st = make('p', '', 'preview-feedback');
       const sv = make('button', 'Salvar Perfil Profissional', 'opy-primary'); sv.type = 'submit';
-      form.append(sv);
+      form.append(st, sv);
       form.onsubmit = async e => {
-        e.preventDefault(); sv.disabled = true;
+        e.preventDefault(); sv.disabled = true; st.textContent = 'Salvando perfil profissional…';
         try {
           const cvMedia = iCv.files?.[0] ? await readFileAsData(iCv.files[0], 5) : undefined;
           const parseLines = (txt, keys) => txt.split('\n').map(l => l.trim()).filter(Boolean).map(line => {
@@ -763,10 +764,14 @@ async function renderProfessionalPortal(root) {
             allowCvPublic: cPubCv.checked,
             ...(cvMedia ? { cvMedia } : {})
           });
+          st.textContent = 'Perfil profissional salvo!';
           toast('Perfil profissional salvo!');
           renderProfessionalPortal(root);
         } catch (er) {
-          showError(er.message); sv.disabled = false;
+          st.textContent = er?.message || 'Não foi possível salvar o perfil profissional.';
+          showError(st.textContent);
+        } finally {
+          sv.disabled = false;
         }
       };
       slot.append(form);

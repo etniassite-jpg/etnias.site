@@ -4098,7 +4098,17 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
   if(msg.type==='etnias:tupan-share'&&msg.code){
    const link=`${location.origin}/jogos/?sala=${encodeURIComponent(msg.code)}`;
    const sideTxt=msg.side==='onca'?'com o Papagaio-Canindé 🦜':'com os Macacos 🐒';
-   const inviteText=`🦜 Vamos jogar Tupan, Papagaio, Canindé x1!\nEstou esperando na sala #${msg.code} (${sideTxt}).\nEntre direto na partida: ${link}`;
+   const who=msg.hostName?`${msg.hostName} está te esperando`:'Estou esperando';
+   const inviteText=`🦜 Convite para jogar Tupan, Papagaio, Canindé x1!\n${who} na sala #${msg.code} (${sideTxt}).\nAceite o desafio e entre direto na partida: ${link}`;
+   if(msg.mode==='copy'){
+    try{
+     await navigator.clipboard.writeText(inviteText);
+     toast('Mensagem de convite e link copiados!');
+    }catch(_){
+     window.prompt('Copie a mensagem de convite para jogar:',inviteText);
+    }
+    return;
+   }
    if(msg.mode==='dm'){openDmPicker(inviteText);return;}
    try{
     await change({action:'publish',text:inviteText,audience:'public',communityId:''});

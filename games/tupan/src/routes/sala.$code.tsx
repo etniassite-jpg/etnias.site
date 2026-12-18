@@ -283,7 +283,7 @@ function RoomPage() {
     }).catch(() => {});
   }, [room, mySide, oncaName, cachorrosName, code]);
 
-  const shareInEtnias = (mode: "feed" | "dm") => {
+  const shareInEtnias = (mode: "feed" | "dm" | "copy") => {
     if (!room || typeof window === "undefined") return;
     if (window.parent && window.parent !== window) {
       window.parent.postMessage(
@@ -296,16 +296,26 @@ function RoomPage() {
         },
         "*",
       );
+      if (mode === "copy") {
+        toast.success("Convite copiado para compartilhar!");
+      }
       return;
     }
     copyLink();
   };
 
   const copyLink = async () => {
-    const url = typeof window !== "undefined" ? window.location.href : "";
+    if (!room || typeof window === "undefined") return;
+    if (window.parent && window.parent !== window) {
+      shareInEtnias("copy");
+      return;
+    }
+    const url = window.location.href;
+    const sideTxt = room.host_side === "onca" ? "Papagaio-Canindé 🦜" : "Macacos 🐒";
+    const inviteMsg = `🦜 Convite para jogar Tupan, Papagaio, Canindé x1!\n${room.host_name} está te esperando na sala #${room.code} (${sideTxt}).\nEntre direto na partida: ${url}`;
     try {
-      await navigator.clipboard.writeText(url);
-      toast.success("Link copiado!");
+      await navigator.clipboard.writeText(inviteMsg);
+      toast.success("Mensagem de convite e link copiados!");
     } catch {
       toast.error("Não foi possível copiar. Copie manualmente.");
     }

@@ -23,7 +23,8 @@ test('troca durante atualização bloqueia envio até confirmar o destinatário 
 });
 // UTAC 037 — PENDÊNCIA: o chat.js passou a enviar de forma otimista (e90ef6a1, 05/12); o harness vm deste teste espera o pedido
 // HTTP antigo (requests vazio) e o stub não tem os campos novos do snapshot. Refazer o harness é trabalho próprio.
-test('sucesso do envio preserva texto escrito depois de apertar Enviar',{ todo: 'UTAC 037: harness anterior ao envio otimista (e90ef6a1)' },async()=>{
+// skip (não todo): correr o corpo deixa atividade assíncrona depois do fim e o node --test sai com 1 mesmo com fail 0 (CI do PR #10).
+test('sucesso do envio preserva texto escrito depois de apertar Enviar',{ skip: 'UTAC 037: harness anterior ao envio otimista (e90ef6a1)' },async()=>{
  const h=setup();h.resolve(snapshot('id:B'));await tick();h.get('#chat-text').value='primeira';const sending=h.check.send();
  h.get('#chat-text').value='rascunho novo';h.resolve(snapshot('id:B'));await sending;
  assert.equal(h.get('#chat-text').value,'rascunho novo');

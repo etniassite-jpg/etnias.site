@@ -4114,6 +4114,13 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
     await change({action:'publish',text:inviteText,audience:'public',communityId:''});
     toast('Desafio publicado no seu perfil e no feed! A sala continua aberta.');
    }catch(err){showError(err?.message||err);}
+  }else if(msg.type==='etnias:tupan-watch'&&msg.code){
+   if(msg.status==='finished')localStorage.removeItem('etnias:tupan-watch');
+   else if(msg.mySide&&msg.mySide!=='spectator'){
+    localStorage.setItem('etnias:tupan-watch',JSON.stringify({code:msg.code,mySide:msg.mySide,opponentName:msg.opponentName||'Oponente',moveKey:msg.moveKey||''}));
+   }
+  }else if(msg.type==='etnias:tupan-turn'&&msg.code){
+   toast(msg.message||`🎯 ${msg.opponentName||'Seu oponente'} jogou na sala #${msg.code} — é a sua vez!`);
   }else if(msg.type==='etnias:tupan-result'&&msg.code&&msg.winnerName){
    const key=`tupan:announced:${msg.code}`;
    if(sessionStorage.getItem(key))return;
@@ -4126,5 +4133,50 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
    }catch(_){}
   }
  });
+})();
+(()=>{
+ const WATCH_KEY='etnias:tupan-watch';
+ const showTurnBanner=(code,text)=>{
+  document.querySelector('.opy-tupan-turn-toast')?.remove();
+  const bar=make('div','opy-tupan-turn-toast');
+  bar.style.cssText='position:fixed;right:14px;bottom:76px;z-index:9998;max-width:340px;padding:12px 14px;border-radius:14px;background:var(--color-bg-card,#1b241d);border:1px solid rgba(250,204,21,.55);box-shadow:0 12px 30px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:8px;';
+  const p=make('div');
+  p.textContent=text;
+  p.style.cssText='font-size:13px;font-weight:600;line-height:1.35;';
+  const row=make('div');
+  row.style.cssText='display:flex;align-items:center;gap:8px;';
+  const go=make('a','Jogar agora →');
+  go.href='/jogos/?sala='+encodeURIComponent(code);
+  go.className='opy-primary';
+  go.style.cssText='padding:5px 12px;font-size:12px;min-height:30px;text-decoration:none;border-radius:999px;';
+  const close=button('Fechar','preview-secondary',()=>bar.remove());
+  close.style.cssText='padding:5px 10px;font-size:12px;min-height:30px;';
+  row.append(go,close);
+  bar.append(p,row);
+  document.body.append(bar);
+ };
+ const checkTurn=async()=>{
+  if(location.pathname.startsWith('/jogos'))return;
+  let watch=null;
+  try{watch=JSON.parse(localStorage.getItem(WATCH_KEY)||'null');}catch{}
+  if(!watch||!watch.code||!watch.mySide)return;
+  try{
+   const res=await fetch('https://tupan.179-66-136-125.sslip.io/api/rooms/'+encodeURIComponent(watch.code),{cache:'no-store'});
+   if(!res.ok){if(res.status===404)localStorage.removeItem(WATCH_KEY);return;}
+   const room=await res.json();
+   if(!room||room.status==='finished'||room.winner){localStorage.removeItem(WATCH_KEY);return;}
+   const moveKey=room.state?.lastMove?`${room.state.lastMove.from}-${room.state.lastMove.to}-${room.state.captured}-${room.state.turn}`:`start-${room.state?.turn}`;
+   if(room.status==='playing'&&room.state?.turn===watch.mySide&&moveKey!==watch.moveKey){
+    watch.moveKey=moveKey;
+    localStorage.setItem(WATCH_KEY,JSON.stringify(watch));
+    const opp=watch.opponentName||(watch.mySide==='onca'?(room.guest_name||room.host_name||'Macacos'):(room.host_name||room.guest_name||'Papagaio-Canindé'));
+    const txt=`🎯 ${opp} fez um movimento na sala #${watch.code} — é a sua vez!`;
+    toast(txt);
+    showTurnBanner(watch.code,txt);
+   }
+  }catch(_){}
+ };
+ setTimeout(checkTurn,2500);
+ setInterval(checkTurn,12000);
 })();
 })();

@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdugoBoard } from "@/components/AdugoBoard";
 import { GameStatus } from "@/components/GameStatus";
 import {
@@ -176,6 +176,101 @@ function RoomPage() {
     !room.winner &&
     mySide !== "spectator" &&
     room.state.turn === mySide;
+
+  const prevSnapshotRef = useRef<{
+    moveKey: string;
+    status: string;
+    turn: Side;
+  } | null>(null);
+
+  const playTurnChime = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      [523.25, 659.25].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.11 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.11);
+        osc.stop(now + idx * 0.11 + 0.24);
+      });
+      setTimeout(() => ctx.close().catch(() => {}), 700);
+    } catch {
+      // Ignora restrição de áudio automático
+    }
+  }, []);
+
+  // Notificação de movimento do oponente / sua vez + sincronização com o Etnias
+  useEffect(() => {
+    if (typeof window === "undefined" || !room) return;
+    const moveKey = room.state.lastMove
+      ? `${room.state.lastMove.from}-${room.state.lastMove.to}-${room.state.captured}-${room.state.turn}`
+      : `start-${room.state.turn}`;
+    const opponentName = mySide === "onca" ? cachorrosName || "Macacos" : oncaName;
+
+    if (mySide !== "spectator" && window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        {
+          type: "etnias:tupan-watch",
+          code: room.code,
+          mySide,
+          opponentName,
+          status: room.status,
+          turn: room.state.turn,
+          moveKey,
+        },
+        "*",
+      );
+    }
+
+    const prev = prevSnapshotRef.current;
+    prevSnapshotRef.current = { moveKey, status: room.status, turn: room.state.turn };
+
+    if (typeof document !== "undefined") {
+      document.title =
+        room.status === "playing" && !room.winner && mySide !== "spectator" && room.state.turn === mySide
+          ? `🔔 Sua vez! · Sala #${room.code}`
+          : "Sala · Tupan, Papagaio, Canindé";
+    }
+
+    if (!prev || mySide === "spectator" || room.winner || room.status !== "playing") return;
+
+    const justStarted = prev.status === "waiting" && room.status === "playing";
+    const opponentMoved = prev.moveKey !== moveKey && room.state.turn === mySide;
+
+    if (room.state.turn === mySide && (opponentMoved || justStarted)) {
+      const msg = justStarted
+        ? `🎮 ${opponentName} entrou na partida! É a sua vez na sala #${room.code}.`
+        : `🎯 ${opponentName} fez um movimento — é a sua vez!`;
+      toast.info(msg);
+      playTurnChime();
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(
+          {
+            type: "etnias:tupan-turn",
+            code: room.code,
+            opponentName,
+            mySide,
+            message: msg,
+          },
+          "*",
+        );
+      } else if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
+        new Notification("Tupan, Papagaio, Canindé", {
+          body: msg,
+          icon: "/favicon.png?v=2",
+        });
+      }
+    }
+  }, [room, mySide, oncaName, cachorrosName, playTurnChime]);
 
   const play = useCallback(
     async (move: Move) => {

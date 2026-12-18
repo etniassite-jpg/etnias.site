@@ -121,7 +121,7 @@ const port = Number(process.env.PORT) || 8101;
 const host = process.env.HOST || '127.0.0.1';
 function buildCsp() {
   const extraConnect = getRealtime().cspConnectHosts().join(' ');
-  const connectSrc = extraConnect ? `'self' ${extraConnect}` : "'self'";
+  const connectSrc = extraConnect ? `'self' https://tupan.179-66-136-125.sslip.io ${extraConnect}` : "'self' https://tupan.179-66-136-125.sslip.io";
   return `default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; media-src 'self' blob: data:; connect-src ${connectSrc}; frame-src https://www.youtube-nocookie.com https://tupan.179-66-136-125.sslip.io; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'`;
 }
 // Mesmos cabeçalhos de preview/dist/vercel.json, mais câmera e microfone só para o próprio site (chamadas e gravação de áudio).

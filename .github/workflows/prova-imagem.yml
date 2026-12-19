@@ -29,7 +29,7 @@ jobs:
       - name: Casos
         working-directory: deploy/opy
         run: |
-          set -u
+          set +e -u
           C='docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .env'
           R="$GITHUB_WORKSPACE/resumo.txt"; : > "$R"
           health() { local i r; for i in $(seq 1 60); do r="$(docker exec casa-opy-opy-1 wget -qO- http://127.0.0.1:8101/api/health 2>/dev/null)" && [ -n "$r" ] && { echo "$r"; return; }; sleep 1; done; echo '<sem resposta>'; }
@@ -40,7 +40,7 @@ jobs:
             printf '%-5s %-66s GIT_COMMIT=%-12s env COMMIT_NO_AR=%-28s health=%s (esperado %s)\n' "$v" "$1" "${e:-\"\"}" "$(docker exec casa-opy-opy-1 printenv COMMIT_NO_AR 2>/dev/null || echo '<indef>')" "$h" "$2" | tee -a "$R"
           }
           # P1: o pipeline (publicar.sh passo 4, comandos iguais)
-          $C build --build-arg GIT_COMMIT=abc1234f opy >/dev/null 2>&1 || echo "BUILD P1 FALHOU" | tee -a "$R"
+          $C build --build-arg GIT_COMMIT=abc1234f opy 2>&1 | tail -25; [ "${PIPESTATUS[0]}" = 0 ] || echo "BUILD P1 FALHOU" | tee -a "$R"
           COMMIT_NO_AR=abc1234f $C up -d opy >/dev/null 2>&1
           caso "P1 pipeline: build --build-arg GIT_COMMIT=abc1234f + up -d (arquivo=deadbee1)" abc1234f
           # P2: recriação externa sem build e sem COMMIT_NO_AR (o caso do verify-health-robustness)

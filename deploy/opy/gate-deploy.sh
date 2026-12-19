@@ -95,7 +95,7 @@ if [[ "$CMD" =~ ^rsync[[:space:]]+--server[[:space:]]+ ]] && [[ "$CMD" =~ $CHARS
   esac
   a[$((n-1))]="$new"
   log rsync quarantine 0
-  exec rsync "${a[@]}"
+  exec "${a[@]}"
 fi
 
 # ---------------------------------------------------------------- 3b) scp -t

@@ -4045,6 +4045,18 @@ labelBottomBar();
    img.decoding='async';
    el.replaceChildren(img);
   });
+  document.querySelectorAll('aside.opy-sidebar').forEach(sidebar=>{
+   if(sidebar.querySelector('a[data-opy-destination="jogos"]'))return;
+   const coleta=sidebar.querySelector('a[data-opy-destination="coletas"]');
+   if(!coleta)return;
+   const a=document.createElement('a');
+   a.className='opy-nav-item';
+   a.setAttribute('data-opy-destination','jogos');
+   a.href='/jogos/';
+   if(location.pathname.startsWith('/jogos'))a.setAttribute('aria-current','page');
+   a.innerHTML='<img class="opy-icon opy-picture" src="/assets/opy/icons/jogos.png?v=20261110.1" alt="" width="64" height="64" loading="lazy" decoding="async"><span>Jogos</span>';
+   coleta.insertAdjacentElement('afterend',a);
+  });
  };
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',swapRecursosIcon,{once:true});
  else swapRecursosIcon();

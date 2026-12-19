@@ -110,6 +110,29 @@ jobs:
           sec 'estado do gate: /srv/casa-opy-gate'
           run ls -la /srv/casa-opy-gate /srv/casa-opy-gate/upload 2>&1
           run sh -c 'cd /srv/casa-opy-gate/main 2>/dev/null && git log --oneline -1 && git remote -v || echo "(sem clone)"'
+          sec 'cron.d: conteudo (nomes de ficheiros e comandos)'
+          for f in /etc/cron.d/casa-opy-backup /etc/cron.d/casa-opy-monitor /etc/cron.d/etnias; do echo "--- $f"; sed 's/root/ROOTUSER/g' "$f" 2>&1; done
+          sec 'usuarios uid>=997 (nomes; root->ROOTUSER)'
+          getent passwd | awk -F: '$3>=997' | sed 's/root/ROOTUSER/g'
+          sec 'uid 1000: passwd e grupos'
+          getent passwd 1000 || echo '(sem entrada para uid 1000)'
+          getent group | grep -E '1000|docker' | sed 's/root/ROOTUSER/g'
+          sec 'sudoers (root->ROOTUSER)'
+          sed 's/root/ROOTUSER/g' /etc/sudoers.d/90-cloud-init-users
+          sec 'processos node: detalhe (cwd e cgroup)'
+          for pid in $(ps -eo pid,args | awk '/[n]ode /{print $1}'); do
+            u=$(ps -o user= -p $pid | tr -d ' '); a=$(ps -o args= -p $pid | cut -c1-90); c=$(readlink /proc/$pid/cwd 2>/dev/null); g=$(head -1 /proc/$pid/cgroup 2>/dev/null | cut -c1-16)
+            echo "NODE user=$u pid=$pid cwd=$c cgroup=$g args=$a" | sed 's/root/ROOTUSER/g'
+          done
+          sec 'quem usa /srv/casa-opy/preview/preview.js (grep no Dockerfile e compose)'
+          grep -rn 'preview/preview.js\|preview.js' /srv/casa-opy/deploy/opy/Dockerfile /srv/casa-opy/deploy/opy/compose*.yaml 2>/dev/null || echo '(nenhuma referencia)'
+          sec 'rsync remanescente: dono e modo de /srv/casa-opy/preview'
+          stat -c '%U:%G %a %n' /srv/casa-opy/preview /srv/casa-opy/preview/preview.js /srv/casa-opy 2>&1 | sed 's/root/ROOTUSER/g'
+          sec 'sshd: ForceCommand/PermitRootLogin/AllowUsers'
+          grep -rnE 'ForceCommand|PermitRootLogin|AllowUsers|PasswordAuthentication|PubkeyAuthentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/ 2>/dev/null | sed 's/root/ROOTUSER/g'
+          sec 'usuarios com processos vivos (nao-root)'
+          ps -eo user= | sort -u | tr '
+' ' '; echo
           sec 'contentores'
           run docker ps --format '{{.Names}}\t{{.Status}}\t{{.Image}}'
           sec 'ultimos logins/aceites'

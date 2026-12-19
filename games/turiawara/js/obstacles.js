@@ -224,6 +224,10 @@
           o.y += (o.vy || 0) * dt;
           o.vy = (o.vy || 0) + 650 * dt;
         } else if (TW.physics.intersects(playerBox, TW.physics.insetBox(o, 12, 8))) {
+          if (o.type === 'piranha' && player.onVine) {
+            o.cleared = true;
+            continue;
+          }
           var playerBottom = player.y + player.h;
           var landingOnTop = (o.type === 'capivara' || o.type === 'jacare') && player.vy >= -40 && (playerBottom - player.vy * dt <= o.y + 20);
           if (landingOnTop) {

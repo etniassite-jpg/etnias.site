@@ -68,7 +68,20 @@ resistiram; o que falha é a verificação de estado final em produção e a exa
 | ℹ️8 | `preview.js` de produção era do branch TURIAWARA (mtime 03:35:36Z) | Confirmou a deriva; resolvido com o redeploy |
 | ℹ️9–12 | Núcleos A/B/C/H confirmados; 47 `.png.webp` = 273 186 B; negociador `:329-337`; logo/blogs/PNG ok; números do feed batem ao dígito | Aceite |
 
-## D.5 O que NÃO foi medido (declarado)
+## D.7 Segunda observação de `commit:null` (03:54–03:55Z, pós-redeploy)
+
+Depois do redeploy verde (`50439887383`, health `f1c91c14` às 03:53:04 e 03:53:27), às **03:54:46Z**
+o `/api/health` voltou a `{"ok":true,"commit":null}` **com o `preview.js` certo a ser servido**
+(385 521 B, `cta=1`, `autoplay=0`, sonda das 03:55:08/03:55:31/03:55:53). Ou seja: os ficheiros de
+`main` estão lá, mas o contentor `opy` foi recriado por fora **sem `COMMIT_NO_AR`** (o compose usa
+`${COMMIT_NO_AR:-}`; só o `publicar.sh` o passa). Só um `docker compose up -d` externo a
+`deploy/opy` explica isto — o mesmo tipo de ação que às 03:38–03:43Z trouxe o branch dos jogos.
+
+Não repito o deploy (entraria em ping-pong com a outra trilha). Fica declarado como pendência
+aberta: enquanto houver `up -d` fora do pipeline, `/api/health` volta a `null` e pode voltar a
+servir outro código; o critério "health com commit novo" só se sustenta com publicação só por `main`.
+
+## D.8 O que NÃO foi medido (declarado)
 
 - **Feed em produção com sessão**: não há conta de produção nesta máquina; o número do feed é
   prod-equivalent (medido no local × tamanhos reais de produção), não uma medição no browser em

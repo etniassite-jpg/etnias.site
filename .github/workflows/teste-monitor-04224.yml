@@ -1,7 +1,7 @@
 # UTAC 042.2.4 (Frente B) — prova do monitor: chave NOVA sem command= e apanhada e portada.
 # Temporario (sai da main depois de correr). Gera o par de chaves NO RUNNER (nunca vai para o repo),
-# acrescenta a publica a authorized_keys, corre o monitor (o que o cron faz), testa o portao com a chave
-# nova, e RETIRA a chave de teste no fim (verifica que voltou a 5 linhas e que a chave deixou de entrar).
+# acrescenta a publica a authorized_keys, corre o monitor (o que o cron */15 faz), testa o portao com a
+# chave nova e RETIRA a chave de teste no fim.
 name: teste-monitor-04224
 
 on:
@@ -44,77 +44,82 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/t_known_hosts"
           chmod 600 "$RUNNER_TEMP/t_key" "$RUNNER_TEMP/t_known_hosts"
 
-      - name: Teste (chave nova -> monitor -> portao -> remover)
+      - name: Teste v2 (limpar resto, chave nova -> monitor -> portao -> remover)
         id: teste
         env:
           DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
           DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
         run: |
+          set +e
           set -uo pipefail
           SSH=(ssh -i "$RUNNER_TEMP/t_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
                -o UserKnownHostsFile="$RUNNER_TEMP/t_known_hosts" -o GlobalKnownHostsFile=/dev/null \
                -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
 
-          echo "== 0) gerar chave de teste no runner (comentario utac04224-teste-monitor) =="
-          ssh-keygen -q -t ed25519 -N '' -C 'utac04224-teste-monitor' -f "$RUNNER_TEMP/tk"
-          PUB="$(cat "$RUNNER_TEMP/tk.pub")"
-          FP="$(printf '%s\n' "$PUB" | ssh-keygen -lf - | awk '{print $2}')"
-          echo "FP_TESTE=$FP"
-
-          echo "== 1) acrescentar a chave nova SEM opcoes a authorized_keys =="
-          "${SSH[@]}" "printf '%s\n' '$PUB' >> /root/.ssh/authorized_keys && sshd -t && echo append_ok"
-          "${SSH[@]}" 'wc -l < /root/.ssh/authorized_keys'
-
-          echo "== 2) correr o monitor (o mesmo que o cron */15 faz) =="
-          "${SSH[@]}" '/usr/local/bin/monitor-authorized-keys.sh; echo rc_interno=$?'
-          echo "== 2b) a chave de teste ficou com command= ? =="
-          "${SSH[@]}" "awk 'index(\$0,\"utac04224-teste-monitor\")>0 {print (\$0 ~ /command=/) ? \"TESTE_COM_COMMAND=sim\" : \"TESTE_COM_COMMAND=nao\"}' /root/.ssh/authorized_keys"
-          "${SSH[@]}" 'wc -l < /root/.ssh/authorized_keys'
-
-          echo "== 2c) idempotencia: segunda corrida do monitor nao muda nada =="
-          "${SSH[@]}" '/usr/local/bin/monitor-authorized-keys.sh'
-          echo "== 2d) log do monitor =="
-          "${SSH[@]}" 'tail -n 5 /var/log/monitor-authorized-keys.log'
-
-          echo "== 3) usar a chave de teste: o portao tem de estar ativo =="
-          SSH2=(ssh -i "$RUNNER_TEMP/tk" -o BatchMode=yes -o StrictHostKeyChecking=yes \
-                -o UserKnownHostsFile="$RUNNER_TEMP/t_known_hosts" -o GlobalKnownHostsFile=/dev/null \
-                -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
-          echo "--- docker ps (leitura: permitido)"
-          "${SSH2[@]}" 'docker ps --format "{{.Names}}" | head -3'; echo "rc=$?"
-          echo "--- docker compose ps (leitura: permitido)"
-          "${SSH2[@]}" 'cd /srv/casa-opy/deploy/opy && docker compose ps --format "{{.Name}}"' 2>&1 | head -3; echo "rc=$?"
-          echo "--- id (fora da lista: negado)"
-          "${SSH2[@]}" 'id' 2>&1 | head -3; echo "rc=$?"
-          echo "--- cat /etc/shadow (negado)"
-          "${SSH2[@]}" 'cat /etc/shadow' 2>&1 | head -3; echo "rc=$?"
-          echo "--- log do portao (ultimas linhas)"
-          "${SSH[@]}" 'tail -n 4 /var/log/gate-deploy.log'
-
-          echo "== 4) remover a chave de teste (por fingerprint) =="
           cat > "$RUNNER_TEMP/rm.sh" <<'REMOTO'
           set -u
-          FP="$1"
+          PADRAO="$1"
           AK=/root/.ssh/authorized_keys
           out="$(mktemp /root/.ssh/ak.XXXXXX)"; chmod 600 "$out"
           while IFS= read -r linha || [ -n "${linha:-}" ]; do
             case "$linha" in ''|\#*) printf '%s\n' "$linha" >> "$out"; continue;; esac
             lfp="$(printf '%s\n' "$linha" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')"
-            if [ "${lfp:-}" = "$FP" ]; then echo "REMOVIDA fp=$lfp"; else printf '%s\n' "$linha" >> "$out"; fi
+            case "$linha" in
+              *"$PADRAO"*) echo "REMOVIDA fp=${lfp:-?}" ;;
+              *) printf '%s\n' "$linha" >> "$out" ;;
+            esac
           done < "$AK"
           install -m 600 -o root -g root "$out" "$AK.tmp" && mv -f "$AK.tmp" "$AK"
           rm -f "$out"
           sshd -t && systemctl reload ssh && echo reload_ok
           echo "LINHAS_AGORA=$(grep -cve '^[[:space:]]*$' -e '^#' "$AK")"
           REMOTO
-          "${SSH[@]}" "bash -s -- '$FP'" < "$RUNNER_TEMP/rm.sh"
 
-          echo "== 5) a chave de teste ja nao entra =="
-          "${SSH2[@]}" 'id' 2>&1 | head -2; echo "rc=$?"
+          echo "== 0) limpar chaves de teste de corridas anteriores (comentario) =="
+          "${SSH[@]}" "bash -s -- 'utac04224-teste-monitor'" < "$RUNNER_TEMP/rm.sh"
 
-          echo "== 6) estado final =="
+          echo "== 1) gerar chave de teste nova no runner =="
+          ssh-keygen -q -t ed25519 -N '' -C 'utac04224-teste-monitor' -f "$RUNNER_TEMP/tk"
+          PUB="$(cat "$RUNNER_TEMP/tk.pub")"
+          FP="$(printf '%s\n' "$PUB" | ssh-keygen -lf - | awk '{print $2}')"
+          echo "FP_TESTE=$FP"
+
+          echo "== 2) acrescentar SEM opcoes (simula chave nova criada por fora) =="
+          "${SSH[@]}" "printf '%s\n' '$PUB' >> /root/.ssh/authorized_keys && sshd -t && echo append_ok"
           "${SSH[@]}" 'grep -cve "^[[:space:]]*$" -e "^#" /root/.ssh/authorized_keys'
-          "${SSH[@]}" 'ls -1 /root/.ssh/ | sed "s/^/SSH_FILE=/"'
+
+          echo "== 3) correr o monitor (o mesmo que o cron */15 faz) =="
+          "${SSH[@]}" '/usr/local/bin/monitor-authorized-keys.sh; echo rc_interno=$?'
+          "${SSH[@]}" "awk 'index(\$0,\"utac04224-teste-monitor\")>0 {print (\$0 ~ /command=/) ? \"TESTE_COM_COMMAND=sim\" : \"TESTE_COM_COMMAND=nao\"}' /root/.ssh/authorized_keys"
+
+          echo "== 4) idempotencia =="
+          "${SSH[@]}" '/usr/local/bin/monitor-authorized-keys.sh'
+
+          echo "== 5) usar a chave de teste: o portao tem de interceptar =="
+          SSH2=(ssh -i "$RUNNER_TEMP/tk" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+                -o UserKnownHostsFile="$RUNNER_TEMP/t_known_hosts" -o GlobalKnownHostsFile=/dev/null \
+                -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
+          echo "--- docker ps (leitura permitida)"
+          "${SSH2[@]}" 'docker ps' 2>&1 | head -4
+          echo "--- docker compose ps (leitura permitida)"
+          "${SSH2[@]}" 'cd /srv/casa-opy/deploy/opy && docker compose ps' 2>&1 | head -4
+          echo "--- id (negado)"
+          "${SSH2[@]}" 'id' 2>&1 | head -2
+          echo "--- cat /etc/shadow (negado)"
+          "${SSH2[@]}" 'cat /etc/shadow' 2>&1 | head -2
+          echo "--- log do portao"
+          "${SSH[@]}" 'tail -n 5 /var/log/gate-deploy.log'
+
+          echo "== 6) remover a chave de teste =="
+          "${SSH[@]}" "bash -s -- 'utac04224-teste-monitor'" < "$RUNNER_TEMP/rm.sh"
+
+          echo "== 7) a chave de teste ja nao entra =="
+          "${SSH2[@]}" 'docker ps' 2>&1 | head -2
+
+          echo "== 8) log do monitor e alerta =="
+          "${SSH[@]}" 'tail -n 6 /var/log/monitor-authorized-keys.log'
+          "${SSH[@]}" 'tail -n 3 /var/log/casa-opy-alertas.log 2>/dev/null || echo "(sem alertas)"'
+          "${SSH[@]}" 'ls -la /root/.ssh/authorized_keys.bak-monitor-* 2>/dev/null | tail -3 || echo "(sem backup do monitor)"'
 
       - name: Limpar credenciais temporárias
         if: always()

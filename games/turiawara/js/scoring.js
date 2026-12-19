@@ -7,8 +7,8 @@
     obstaclesCleared: 0,
     huntersNeutralized: 0,
     bonusPoints: 0,
-    lives: 3,
-    maxLives: 3,
+    lives: 4,
+    maxLives: 4,
 
     reset: function () {
       this.distanceMeters = 0;

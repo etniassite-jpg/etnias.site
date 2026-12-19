@@ -52,7 +52,7 @@
             cleared: false
           });
         }
-        this.spawnTimer = 2.2 / speedScale;
+        this.spawnTimer = 2.8 / speedScale;
         return;
       }
 
@@ -68,17 +68,18 @@
           h: 34,
           cleared: false
         });
-        this.spawnTimer = 1.9 / speedScale;
+        this.spawnTimer = 2.5 / speedScale;
         return;
       }
 
       if (this.spawnCount === 3 || biomeId === 'macacos' || (roll >= 0.36 && roll < 0.58)) {
         if (this.spawnCount === 3 || Math.random() < 0.65) {
-          // Monkey hanging on a cipó (vine) throwing a coconut
+          // Monkey hanging on a branch (galho) throwing a coconut
           this.list.push({
             type: 'monkey_tree',
             x: x,
             y: groundY - 158,
+            branchY: groundY - 158,
             w: 58,
             h: 58,
             threw: false,
@@ -95,7 +96,7 @@
             cleared: false
           });
         }
-        this.spawnTimer = 1.7 / speedScale;
+        this.spawnTimer = 2.4 / speedScale;
         return;
       }
 
@@ -108,7 +109,7 @@
         h: 48,
         cleared: false
       });
-      this.spawnTimer = (1.5 + Math.random() * 0.7) / speedScale;
+      this.spawnTimer = (2.2 + Math.random() * 0.9) / speedScale;
     },
 
     triggerJaguarChase: function (groundY) {
@@ -197,7 +198,7 @@
         if (vine.anchorX < -120) this.vines.splice(v, 1);
       }
 
-      var playerBox = TW.physics.insetBox(player.getHitbox(), 10, 8);
+      var playerBox = TW.physics.insetBox(player.getHitbox(), 14, 12);
 
       // Update obstacles
       for (var i = this.list.length - 1; i >= 0; i--) {
@@ -219,9 +220,20 @@
           });
         }
 
-        if (TW.physics.intersects(playerBox, TW.physics.insetBox(o, 8, 6))) {
-          callbacks.onHit();
-          o.cleared = true;
+        if (o.knocked) {
+          o.y += (o.vy || 0) * dt;
+          o.vy = (o.vy || 0) + 650 * dt;
+        } else if (TW.physics.intersects(playerBox, TW.physics.insetBox(o, 12, 10))) {
+          if (o.type === 'monkey_tree') {
+            // Knock monkey off the branch without taking damage
+            o.knocked = true;
+            o.vy = -140;
+            o.cleared = true;
+            callbacks.onCleared();
+          } else {
+            callbacks.onHit();
+            o.cleared = true;
+          }
         }
 
         if (!o.cleared && o.x + o.w < player.x) {
@@ -229,7 +241,7 @@
           callbacks.onCleared();
         }
 
-        if (o.x + o.w < -80) {
+        if ((o.knocked && o.y > groundY + 80) || o.x + o.w < -80) {
           this.list.splice(i, 1);
         }
       }
@@ -336,19 +348,20 @@
           }
         } else if (o.type === 'monkey_tree') {
           // Sturdy tree branch (galho) with leaves + monkey holding onto the branch
+          var by = o.branchY != null ? o.branchY : o.y;
           ctx.save();
           // Branch bark
           ctx.fillStyle = '#5c3a21';
           ctx.beginPath();
-          ctx.roundRect(o.x - 16, o.y + o.h - 14, 110, 14, 6);
+          ctx.roundRect(o.x - 16, by + o.h - 14, 110, 14, 6);
           ctx.fill();
           ctx.fillStyle = '#784c2a';
-          ctx.fillRect(o.x - 12, o.y + o.h - 12, 102, 4);
+          ctx.fillRect(o.x - 12, by + o.h - 12, 102, 4);
           // Branch leaves
           ctx.fillStyle = '#2f8f46';
           ctx.beginPath();
-          ctx.arc(o.x + 76, o.y + o.h - 18, 12, 0, Math.PI * 2);
-          ctx.arc(o.x + 90, o.y + o.h - 12, 10, 0, Math.PI * 2);
+          ctx.arc(o.x + 76, by + o.h - 18, 12, 0, Math.PI * 2);
+          ctx.arc(o.x + 90, by + o.h - 12, 10, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
 

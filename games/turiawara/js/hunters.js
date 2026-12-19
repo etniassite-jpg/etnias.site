@@ -11,7 +11,7 @@
     },
 
     spawn: function (canvasW, groundY, distanceMeters) {
-      var count = distanceMeters > 450 && Math.random() < 0.4 ? 2 : 1;
+      var count = distanceMeters > 650 && Math.random() < 0.35 ? 2 : 1;
       for (var i = 0; i < count; i++) {
         this.list.push({
           x: canvasW + 70 + i * 74,
@@ -27,13 +27,13 @@
 
     update: function (dt, speedPx, canvasW, groundY, distanceMeters, biomeId, player, arrows, callbacks) {
       this.timer -= dt;
-      var rate = biomeId === 'cacadores' ? 2.4 : 4.2;
+      var rate = biomeId === 'cacadores' ? 3.5 : 5.4;
       if (this.timer <= 0) {
         this.spawn(canvasW, groundY, distanceMeters);
-        this.timer = rate + Math.random() * 1.6;
+        this.timer = rate + Math.random() * 1.8;
       }
 
-      var pBox = TW.physics.insetBox(player.getHitbox(), 10, 8);
+      var pBox = TW.physics.insetBox(player.getHitbox(), 14, 12);
 
       for (var i = this.list.length - 1; i >= 0; i--) {
         var h = this.list[i];
@@ -53,7 +53,7 @@
           }
         }
 
-        if (!h.neutralized && TW.physics.intersects(pBox, TW.physics.insetBox(h, 8, 6))) {
+        if (!h.neutralized && TW.physics.intersects(pBox, TW.physics.insetBox(h, 12, 10))) {
           callbacks.onHit();
           h.neutralized = true;
           h.flash = 0.25;

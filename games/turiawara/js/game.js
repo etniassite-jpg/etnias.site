@@ -163,16 +163,16 @@
     var h = canvas.height / dpr;
     var groundY = getGroundY(h);
 
-    // Progressive base speed + speed mode
-    var baseSpeed = Math.min(540, 290 + TW.scoring.distanceMeters * 0.14);
+    // Gentle progressive base speed + speed mode
+    var baseSpeed = Math.min(410, 215 + TW.scoring.distanceMeters * 0.08);
     var speedMode = 'normal';
     var speedPx = baseSpeed;
     if (TW.controls.state.fast) {
       speedMode = 'fast';
-      speedPx = baseSpeed * 1.48;
+      speedPx = baseSpeed * 1.42;
     } else if (TW.controls.state.slow) {
       speedMode = 'slow';
-      speedPx = baseSpeed * 0.62;
+      speedPx = baseSpeed * 0.58;
     }
 
     TW.scoring.addDistance((speedPx * dt) / 38);

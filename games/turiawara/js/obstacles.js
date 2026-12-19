@@ -28,8 +28,8 @@
       var roll = Math.random();
       var x = canvasW + 80;
 
-      // Guarantee early piranha river with rope on 2nd spawn and frequently across biomes
-      if (this.spawnCount === 2 || biomeId === 'piranhas' || roll < 0.24 || (biomeId === 'rios' && roll < 0.5)) {
+      // Guarantee early piranha river with rope (2nd) and monkey on vine throwing coconut (3rd)
+      if (this.spawnCount === 2 || biomeId === 'piranhas' || roll < 0.22 || (biomeId === 'rios' && roll < 0.45)) {
         // River with piranhas and overhead rope/vine
         var segW = 240;
         this.waterSegments.push({ x: x, w: segW, y: groundY, hazard: true, hitDone: false });
@@ -72,13 +72,13 @@
         return;
       }
 
-      if (biomeId === 'macacos' || (roll >= 0.18 && roll < 0.38)) {
-        if (Math.random() < 0.5) {
-          // Monkey in tree throwing coconut
+      if (this.spawnCount === 3 || biomeId === 'macacos' || (roll >= 0.36 && roll < 0.58)) {
+        if (this.spawnCount === 3 || Math.random() < 0.65) {
+          // Monkey hanging on a cipó (vine) throwing a coconut
           this.list.push({
             type: 'monkey_tree',
             x: x,
-            y: groundY - 155,
+            y: groundY - 158,
             w: 58,
             h: 58,
             threw: false,
@@ -316,11 +316,28 @@
             ctx.fillRect(o.x, o.y, o.w, o.h);
           }
         } else if (o.type === 'monkey_tree') {
-          // Branch
-          ctx.fillStyle = '#5c3a21';
-          ctx.fillRect(o.x - 10, o.y + o.h - 8, 86, 12);
+          // Hanging cipó from canopy with monkey clinging and throwing coconut
+          var vineSway = Math.sin(nowSec * 3.5 + i) * 6;
+          ctx.save();
+          ctx.strokeStyle = '#65a30d';
+          ctx.lineWidth = 5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(o.x + o.w * 0.52, 0);
+          ctx.quadraticCurveTo(o.x + o.w * 0.52 + vineSway, (o.y + 18) * 0.5, o.x + o.w * 0.5 + vineSway * 0.6, o.y + 22);
+          ctx.stroke();
+          ctx.restore();
           if (TW.assets.macaco) {
-            ctx.drawImage(TW.assets.macaco, o.x, o.y + bob * 0.4, o.w, o.h);
+            ctx.drawImage(TW.assets.macaco, o.x + vineSway * 0.5, o.y + bob * 0.4, o.w, o.h);
+          }
+          if (!o.threw) {
+            // Coconut in monkey's hand before throw
+            ctx.save();
+            ctx.fillStyle = '#5c3a21';
+            ctx.beginPath();
+            ctx.arc(o.x + 12 + vineSway * 0.5, o.y + 38, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
           }
         } else if (o.type === 'monkey_pack') {
           drawShadow(ctx, o.x + o.w * 0.5, groundY + 2, o.w * 0.45);
@@ -475,34 +492,92 @@
 
   function drawJacare(ctx, x, y, w, h) {
     ctx.save();
-    // Body
-    ctx.fillStyle = '#15803d';
+    var waterLine = y + h * 0.58;
+
+    // Submerged legs & lower body
+    ctx.fillStyle = '#0b3012';
+    // Back & front submerged legs
     ctx.beginPath();
-    ctx.roundRect(x + 18, y + 10, w - 22, h - 12, 10);
+    ctx.moveTo(x + w * 0.72, waterLine);
+    ctx.lineTo(x + w * 0.84, y + h + 6);
+    ctx.lineTo(x + w * 0.74, y + h + 6);
+    ctx.lineTo(x + w * 0.64, waterLine);
+    ctx.closePath();
     ctx.fill();
-    // Scales
-    ctx.fillStyle = '#166534';
-    for (var sx = x + 28; sx < x + w - 16; sx += 14) {
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.36, waterLine);
+    ctx.lineTo(x + w * 0.44, y + h + 6);
+    ctx.lineTo(x + w * 0.34, y + h + 6);
+    ctx.lineTo(x + w * 0.28, waterLine);
+    ctx.closePath();
+    ctx.fill();
+
+    // Main angular alligator silhouette facing left
+    ctx.fillStyle = '#0f3f17';
+    ctx.beginPath();
+    // Tail tip on right -> dorsal ridges -> head -> snout on left -> lower jaw
+    ctx.moveTo(x + w + 8, waterLine + 2);
+    ctx.lineTo(x + w * 0.86, y + h * 0.38);
+    // Dorsal spikes
+    for (var s = 0; s < 5; s++) {
+      var sx = x + w * (0.82 - s * 0.1);
+      ctx.lineTo(sx - 5, y + h * 0.14);
+      ctx.lineTo(sx - 11, y + h * 0.36);
+    }
+    // Brow ridge & snout facing left
+    ctx.lineTo(x + w * 0.32, y + h * 0.06);
+    ctx.lineTo(x + w * 0.22, y + h * 0.24);
+    ctx.lineTo(x - 4, y + h * 0.32);
+    ctx.lineTo(x - 2, waterLine - 2);
+    // Mouth opening
+    ctx.lineTo(x + w * 0.3, waterLine - 1);
+    ctx.lineTo(x + w * 0.3, waterLine + 6);
+    ctx.lineTo(x, waterLine + 5);
+    ctx.lineTo(x + 2, waterLine + 11);
+    ctx.lineTo(x + w * 0.92, waterLine + 11);
+    ctx.closePath();
+    ctx.fill();
+
+    // Black dorsal triangles
+    ctx.fillStyle = '#050b06';
+    for (var t = 0; t < 4; t++) {
+      var tx = x + w * (0.76 - t * 0.1);
       ctx.beginPath();
-      ctx.moveTo(sx, y + 10);
-      ctx.lineTo(sx + 6, y + 3);
-      ctx.lineTo(sx + 12, y + 10);
+      ctx.moveTo(tx - 1, y + h * 0.36);
+      ctx.lineTo(tx - 5, y + h * 0.2);
+      ctx.lineTo(tx - 9, y + h * 0.36);
+      ctx.closePath();
       ctx.fill();
     }
-    // Snout & teeth facing left
-    ctx.fillStyle = '#22c55e';
-    ctx.fillRect(x, y + 14, 28, 12);
-    ctx.fillStyle = '#fff';
-    for (var tx = x + 3; tx < x + 24; tx += 6) {
-      ctx.fillRect(tx, y + 23, 3, 4);
+
+    // Sharp white teeth
+    ctx.fillStyle = '#f8fafc';
+    for (var kx = x + 3; kx < x + w * 0.28; kx += 7) {
+      ctx.beginPath();
+      ctx.moveTo(kx, waterLine - 2);
+      ctx.lineTo(kx + 3, waterLine + 4);
+      ctx.lineTo(kx + 6, waterLine - 2);
+      ctx.closePath();
+      ctx.fill();
     }
-    // Eye
-    ctx.fillStyle = '#facc15';
+
+    // Fierce white angled eye
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(x + 26, y + 12, 4, 0, Math.PI * 2);
+    ctx.moveTo(x + w * 0.24, y + h * 0.2);
+    ctx.lineTo(x + w * 0.32, y + h * 0.18);
+    ctx.lineTo(x + w * 0.29, y + h * 0.31);
+    ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#000';
-    ctx.fillRect(x + 25, y + 10, 2, 4);
+
+    // Crisp white water-line ripple
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.78)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 10, waterLine + 1);
+    ctx.lineTo(x + w + 12, waterLine + 1);
+    ctx.stroke();
+
     ctx.restore();
   }
 })(window.Turiawara = window.Turiawara || {});

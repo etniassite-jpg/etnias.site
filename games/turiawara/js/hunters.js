@@ -84,59 +84,92 @@
           ctx.globalAlpha = Math.max(0, h.flash * 2.5);
         }
         // Ground shadow
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
         ctx.beginPath();
-        ctx.ellipse(h.x + h.w * 0.5, h.y + h.h, 20, 5, 0, 0, Math.PI * 2);
+        ctx.ellipse(h.x + h.w * 0.5, h.y + h.h, 22, 6, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Backpack
-        ctx.fillStyle = '#5c4033';
+        // Backpack with rolled tarp
+        ctx.fillStyle = '#4a3222';
         ctx.beginPath();
-        ctx.roundRect(h.x + 28, h.y + 22, 12, 22, 4);
+        ctx.roundRect(h.x + 28, h.y + 21, 14, 24, 5);
+        ctx.fill();
+        ctx.fillStyle = '#713f12';
+        ctx.beginPath();
+        ctx.roundRect(h.x + 29, h.y + 18, 12, 6, 3);
         ctx.fill();
 
         // Legs (animated stride)
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = '#3f3f46';
         ctx.beginPath();
-        ctx.roundRect(h.x + 11 + step, h.y + 45, 9, 23, 4);
-        ctx.roundRect(h.x + 24 - step, h.y + 45, 9, 23, 4);
+        ctx.roundRect(h.x + 11 + step, h.y + 45, 9, 21, 4);
+        ctx.roundRect(h.x + 24 - step, h.y + 45, 9, 21, 4);
         ctx.fill();
-        // Boots
-        ctx.fillStyle = '#1e1b18';
-        ctx.fillRect(h.x + 9 + step, h.y + 63, 12, 5);
-        ctx.fillRect(h.x + 22 - step, h.y + 63, 12, 5);
-
-        // Vest / Torso
-        ctx.fillStyle = '#3f6212';
+        // Rugged boots
+        ctx.fillStyle = '#18181b';
         ctx.beginPath();
-        ctx.roundRect(h.x + 9, h.y + 21, 26, 26, 6);
+        ctx.roundRect(h.x + 8 + step, h.y + 61, 13, 7, 2);
+        ctx.roundRect(h.x + 21 - step, h.y + 61, 13, 7, 2);
         ctx.fill();
-        ctx.fillStyle = '#65a30d';
-        ctx.fillRect(h.x + 11, h.y + 24, 9, 14);
 
-        // Head
-        ctx.fillStyle = '#fed7aa';
+        // Camo / Khaki Jacket
+        var vestGrad = ctx.createLinearGradient(h.x, h.y + 20, h.x, h.y + 46);
+        vestGrad.addColorStop(0, '#65a30d');
+        vestGrad.addColorStop(1, '#365314');
+        ctx.fillStyle = vestGrad;
+        ctx.beginPath();
+        ctx.roundRect(h.x + 8, h.y + 20, 28, 27, 6);
+        ctx.fill();
+        // Ammo belt & buckle
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(h.x + 8, h.y + 39, 28, 5);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(h.x + 14, h.y + 39, 5, 5);
+
+        // Head & beard
+        ctx.fillStyle = '#fdba74';
         ctx.beginPath();
         ctx.arc(h.x + 21, h.y + 13, 10, 0, Math.PI * 2);
         ctx.fill();
-        // Eye & brow
+        // Stubble / beard
+        ctx.fillStyle = '#451a03';
+        ctx.beginPath();
+        ctx.arc(h.x + 18, h.y + 16, 7, 0.2, Math.PI - 0.1);
+        ctx.fill();
+        // Angry brow & eye
         ctx.fillStyle = '#1e293b';
-        ctx.fillRect(h.x + 14, h.y + 10, 5, 2);
-        ctx.fillRect(h.x + 15, h.y + 13, 3, 3);
+        ctx.beginPath();
+        ctx.moveTo(h.x + 12, h.y + 8);
+        ctx.lineTo(h.x + 19, h.y + 11);
+        ctx.lineTo(h.x + 19, h.y + 13);
+        ctx.lineTo(h.x + 12, h.y + 10);
+        ctx.fill();
+        ctx.fillRect(h.x + 14, h.y + 11, 3, 3);
 
-        // Hat
+        // Safari / Hunter Hat with red band
         ctx.fillStyle = '#78350f';
         ctx.beginPath();
-        ctx.roundRect(h.x + 6, h.y + 2, 30, 6, 3);
-        ctx.roundRect(h.x + 11, h.y - 8, 20, 11, 4);
+        ctx.roundRect(h.x + 4, h.y + 2, 34, 6, 3);
+        ctx.roundRect(h.x + 10, h.y - 9, 22, 12, 4);
         ctx.fill();
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(h.x + 10, h.y, 22, 3);
 
-        // Rifle pointing left
-        ctx.fillStyle = '#1e293b';
-        ctx.fillRect(h.x - 14, h.y + 28, 28, 5);
+        // Detailed Rifle pointing left
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(h.x - 18, h.y + 28, 30, 4);
+        // Scope
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(h.x - 4, h.y + 24, 14, 3);
+        // Wooden stock
         ctx.fillStyle = '#92400e';
         ctx.beginPath();
-        ctx.roundRect(h.x + 10, h.y + 27, 14, 7, 2);
+        ctx.roundRect(h.x + 8, h.y + 27, 16, 7, 2);
+        ctx.fill();
+        // Arm holding rifle
+        ctx.fillStyle = '#fdba74';
+        ctx.beginPath();
+        ctx.arc(h.x + 12, h.y + 32, 4, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }

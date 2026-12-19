@@ -56,7 +56,7 @@
     els.hudDistance.textContent = Math.floor(TW.scoring.distanceMeters) + ' m';
     els.hudCoins.textContent = String(TW.scoring.coins);
     els.hudScore.textContent = String(TW.scoring.getTotalScore());
-    els.hudBiome.textContent = TW.environments.current().name;
+    els.hudBiome.textContent = TW.environments.getHudLabel();
     els.hudSpeed.dataset.mode = speedMode;
     els.hudSpeed.textContent = speedMode === 'fast' ? '⚡ Acelerado' : speedMode === 'slow' ? '🐢 Reduzido' : '⚡ Normal';
   }

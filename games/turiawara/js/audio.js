@@ -67,6 +67,9 @@
     },
     gameover: function () {
       tone(300, 110, 0.45, 'triangle', 0.16);
+    },
+    thunder: function () {
+      tone(95, 38, 0.55, 'sawtooth', 0.11);
     }
   };
 })(window.Turiawara = window.Turiawara || {});

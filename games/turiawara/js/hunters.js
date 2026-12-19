@@ -75,31 +75,69 @@
     },
 
     draw: function (ctx) {
+      var t = performance.now() * 0.008;
       for (var i = 0; i < this.list.length; i++) {
         var h = this.list[i];
+        var step = Math.sin(t + i) * 3;
         ctx.save();
         if (h.neutralized) {
           ctx.globalAlpha = Math.max(0, h.flash * 2.5);
         }
-        // Hat
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(h.x + 8, h.y, 28, 7);
-        ctx.fillRect(h.x + 12, h.y - 8, 20, 9);
+        // Ground shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(h.x + h.w * 0.5, h.y + h.h, 20, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Backpack
+        ctx.fillStyle = '#5c4033';
+        ctx.beginPath();
+        ctx.roundRect(h.x + 28, h.y + 22, 12, 22, 4);
+        ctx.fill();
+
+        // Legs (animated stride)
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.roundRect(h.x + 11 + step, h.y + 45, 9, 23, 4);
+        ctx.roundRect(h.x + 24 - step, h.y + 45, 9, 23, 4);
+        ctx.fill();
+        // Boots
+        ctx.fillStyle = '#1e1b18';
+        ctx.fillRect(h.x + 9 + step, h.y + 63, 12, 5);
+        ctx.fillRect(h.x + 22 - step, h.y + 63, 12, 5);
+
+        // Vest / Torso
+        ctx.fillStyle = '#3f6212';
+        ctx.beginPath();
+        ctx.roundRect(h.x + 9, h.y + 21, 26, 26, 6);
+        ctx.fill();
+        ctx.fillStyle = '#65a30d';
+        ctx.fillRect(h.x + 11, h.y + 24, 9, 14);
+
         // Head
         ctx.fillStyle = '#fed7aa';
-        ctx.fillRect(h.x + 13, h.y + 7, 18, 15);
-        // Vest
-        ctx.fillStyle = '#4d7c0f';
-        ctx.fillRect(h.x + 9, h.y + 22, 26, 24);
-        // Legs
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(h.x + 10, h.y + 46, 9, 22);
-        ctx.fillRect(h.x + 25, h.y + 46, 9, 22);
+        ctx.beginPath();
+        ctx.arc(h.x + 21, h.y + 13, 10, 0, Math.PI * 2);
+        ctx.fill();
+        // Eye & brow
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(h.x + 14, h.y + 10, 5, 2);
+        ctx.fillRect(h.x + 15, h.y + 13, 3, 3);
+
+        // Hat
+        ctx.fillStyle = '#78350f';
+        ctx.beginPath();
+        ctx.roundRect(h.x + 6, h.y + 2, 30, 6, 3);
+        ctx.roundRect(h.x + 11, h.y - 8, 20, 11, 4);
+        ctx.fill();
+
         // Rifle pointing left
         ctx.fillStyle = '#1e293b';
-        ctx.fillRect(h.x - 10, h.y + 28, 26, 5);
+        ctx.fillRect(h.x - 14, h.y + 28, 28, 5);
         ctx.fillStyle = '#92400e';
-        ctx.fillRect(h.x + 10, h.y + 28, 12, 7);
+        ctx.beginPath();
+        ctx.roundRect(h.x + 10, h.y + 27, 14, 7, 2);
+        ctx.fill();
         ctx.restore();
       }
     }

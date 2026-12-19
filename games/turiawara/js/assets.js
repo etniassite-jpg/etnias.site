@@ -19,9 +19,12 @@
     g.drawImage(img, 0, 0);
     var data = g.getImageData(0, 0, c.width, c.height);
     var d = data.data;
-    var t = threshold || 236;
+    var t = threshold || 212;
     for (var i = 0; i < d.length; i += 4) {
-      if (d[i] >= t && d[i + 1] >= t && d[i + 2] >= t) {
+      var r = d[i], gr = d[i + 1], b = d[i + 2];
+      var minC = Math.min(r, gr, b);
+      var maxC = Math.max(r, gr, b);
+      if ((r >= t && gr >= t && b >= t) || (minC >= 200 && (maxC - minC) <= 28)) {
         d[i + 3] = 0;
       }
     }

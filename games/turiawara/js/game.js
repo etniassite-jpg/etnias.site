@@ -337,6 +337,16 @@
       applySettings();
     });
 
+    var touchToggleBtn = document.getElementById('btn-touch-toggle');
+    if (touchToggleBtn) {
+      touchToggleBtn.addEventListener('click', function () {
+        var tc = document.getElementById('touch-controls');
+        var nextShow = tc ? tc.hidden : true;
+        touchSel.value = nextShow ? 'always' : 'off';
+        applySettings();
+      });
+    }
+
     window.addEventListener('resize', function () {
       if (state === 'playing' || state === 'paused') {
         resizeCanvas();

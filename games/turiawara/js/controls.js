@@ -85,7 +85,7 @@
       } else if (this.touchMode === 'off') {
         el.hidden = true;
       } else {
-        var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.innerWidth <= 900;
+        var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.innerWidth <= 1024;
         el.hidden = !isTouch;
       }
     }

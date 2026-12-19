@@ -395,6 +395,12 @@ body {
   border-color: #fde68a;
 }
 
+.tw-touch-btn.fast {
+  border-color: rgba(245, 194, 73, 0.85);
+  background: rgba(180, 83, 9, 0.85);
+  color: #fef3c7;
+}
+
 .tw-touch-btn.shoot {
   border-color: rgba(245, 194, 73, 0.6);
   background: rgba(146, 64, 14, 0.78);

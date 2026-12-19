@@ -10,6 +10,8 @@
     spawnTimer: 1.4,
     jaguarCooldown: 14,
 
+    spawnCount: 0,
+
     reset: function () {
       this.list = [];
       this.waterSegments = [];
@@ -17,37 +19,40 @@
       this.coconuts = [];
       this.jaguar = null;
       this.spawnTimer = 1.4;
-      this.jaguarCooldown = 14;
+      this.jaguarCooldown = 10;
+      this.spawnCount = 0;
     },
 
     spawn: function (canvasW, groundY, biomeId, speedScale) {
+      this.spawnCount += 1;
       var roll = Math.random();
       var x = canvasW + 80;
 
-      if (biomeId === 'piranhas' || (biomeId === 'rios' && roll < 0.45)) {
-        // River with piranhas and overhead vine
-        var segW = 220;
-        this.waterSegments.push({ x: x, w: segW, y: groundY });
+      // Guarantee early piranha river with rope on 2nd spawn and frequently across biomes
+      if (this.spawnCount === 2 || biomeId === 'piranhas' || roll < 0.24 || (biomeId === 'rios' && roll < 0.5)) {
+        // River with piranhas and overhead rope/vine
+        var segW = 240;
+        this.waterSegments.push({ x: x, w: segW, y: groundY, hazard: true, hitDone: false });
         this.vines.push({
-          anchorX: x + segW * 0.42,
-          anchorY: 18,
-          length: Math.max(95, groundY - 145),
+          anchorX: x + segW * 0.44,
+          anchorY: 16,
+          length: Math.max(95, groundY - 140),
           angle: 0.35,
           grabbed: false
         });
-        for (var p = 0; p < 2; p++) {
+        for (var p = 0; p < 3; p++) {
           this.list.push({
             type: 'piranha',
-            x: x + 48 + p * 86,
+            x: x + 36 + p * 74,
             y: groundY - 12,
             baseY: groundY - 12,
             w: 44,
             h: 34,
-            phase: p * 1.6,
+            phase: p * 1.4,
             cleared: false
           });
         }
-        this.spawnTimer = 2.1 / speedScale;
+        this.spawnTimer = 2.2 / speedScale;
         return;
       }
 
@@ -162,21 +167,30 @@
         this.spawn(canvasW, groundY, biomeId, speedScale);
       }
 
-      // Move water segments
+      // Move water segments & check piranha river fall hazard
       for (var w = this.waterSegments.length - 1; w >= 0; w--) {
         var seg = this.waterSegments[w];
         seg.x -= speedPx * dt;
+        if (seg.hazard && !seg.hitDone && player.grounded && !player.onVine) {
+          var pcx = player.x + player.w * 0.5;
+          if (pcx > seg.x + 14 && pcx < seg.x + seg.w - 14) {
+            seg.hitDone = true;
+            callbacks.onHit();
+            player.vy = -440;
+            player.grounded = false;
+          }
+        }
         if (seg.x + seg.w < -80) this.waterSegments.splice(w, 1);
       }
 
-      // Move vines & check vine grab
+      // Move vines & check vine grab (generous radius for smooth rope jump)
       for (var v = this.vines.length - 1; v >= 0; v--) {
         var vine = this.vines[v];
         vine.anchorX -= speedPx * dt;
         vine.angle = Math.sin(performance.now() * 0.004) * 0.45;
         var tipX = vine.anchorX + Math.sin(vine.angle) * vine.length;
         var tipY = vine.anchorY + Math.cos(vine.angle) * vine.length;
-        if (!player.onVine && !player.grounded && Math.abs(player.x + player.w * 0.5 - tipX) < 44 && Math.abs(player.y - tipY) < 52) {
+        if (!player.onVine && !player.grounded && Math.abs(player.x + player.w * 0.5 - tipX) < 64 && Math.abs(player.y - tipY) < 78) {
           player.grabVine(vine);
           TW.audio.vine();
         }
@@ -240,31 +254,56 @@
     },
 
     draw: function (ctx, groundY) {
-      // Draw vines
+      // Draw vines / ropes
       for (var v = 0; v < this.vines.length; v++) {
         var vine = this.vines[v];
         var tipX = vine.anchorX + Math.sin(vine.angle) * vine.length;
         var tipY = vine.anchorY + Math.cos(vine.angle) * vine.length;
         ctx.save();
-        ctx.strokeStyle = '#65a30d';
-        ctx.lineWidth = 6;
+        // Rope shadow
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.lineWidth = 9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(vine.anchorX + 3, 0);
+        ctx.quadraticCurveTo(vine.anchorX + 14, vine.length * 0.5, tipX + 3, tipY + 2);
+        ctx.stroke();
+
+        // Main braided forest rope
+        ctx.strokeStyle = '#a16207';
+        ctx.lineWidth = 7;
         ctx.beginPath();
         ctx.moveTo(vine.anchorX, 0);
         ctx.quadraticCurveTo(vine.anchorX + 10, vine.length * 0.5, tipX, tipY);
         ctx.stroke();
-        ctx.fillStyle = '#bef264';
+
+        // Vine leaves accent
+        ctx.strokeStyle = '#65a30d';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([8, 10]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing grip knot
+        ctx.fillStyle = '#facc15';
         ctx.beginPath();
-        ctx.arc(tipX, tipY, 7, 0, Math.PI * 2);
+        ctx.arc(tipX, tipY, 9, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 2;
+        ctx.stroke();
         ctx.restore();
       }
 
       // Draw obstacles
+      var nowSec = performance.now() * 0.001;
       for (var i = 0; i < this.list.length; i++) {
         var o = this.list[i];
+        var bob = Math.sin(nowSec * 9 + i) * 2.5;
         if (o.type === 'capivara') {
+          drawShadow(ctx, o.x + o.w * 0.5, groundY + 2, o.w * 0.42);
           if (TW.assets.capivara) {
-            ctx.drawImage(TW.assets.capivara, o.x, o.y, o.w, o.h);
+            ctx.drawImage(TW.assets.capivara, o.x, o.y + bob * 0.6, o.w, o.h);
           } else {
             ctx.fillStyle = '#92400e';
             ctx.fillRect(o.x, o.y, o.w, o.h);
@@ -281,15 +320,16 @@
           ctx.fillStyle = '#5c3a21';
           ctx.fillRect(o.x - 10, o.y + o.h - 8, 86, 12);
           if (TW.assets.macaco) {
-            ctx.drawImage(TW.assets.macaco, o.x, o.y, o.w, o.h);
+            ctx.drawImage(TW.assets.macaco, o.x, o.y + bob * 0.4, o.w, o.h);
           }
         } else if (o.type === 'monkey_pack') {
+          drawShadow(ctx, o.x + o.w * 0.5, groundY + 2, o.w * 0.45);
           if (TW.assets.macaco) {
-            ctx.drawImage(TW.assets.macaco, o.x, o.y, 48, 52);
-            ctx.drawImage(TW.assets.macaco, o.x + 42, o.y + 4, 48, 48);
+            ctx.drawImage(TW.assets.macaco, o.x, o.y + bob, 48, 52);
+            ctx.drawImage(TW.assets.macaco, o.x + 42, o.y + 4 - bob, 48, 48);
           }
         } else if (o.type === 'jacare') {
-          drawJacare(ctx, o.x, o.y, o.w, o.h);
+          drawJacare(ctx, o.x, o.y + Math.sin(nowSec * 4) * 1.5, o.w, o.h);
         }
       }
 
@@ -310,29 +350,128 @@
       // Draw jaguar if active
       if (this.jaguar) {
         var j = this.jaguar;
-        ctx.save();
-        if (TW.assets.onca) {
-          // Flip horizontally to face right while chasing
-          ctx.translate(j.x + j.w, j.y);
-          ctx.scale(-1, 1);
-          ctx.drawImage(TW.assets.onca, 0, 0, j.w, j.h);
-        } else {
-          ctx.fillStyle = '#f59e0b';
-          ctx.fillRect(j.x, j.y, j.w, j.h);
-        }
-        ctx.restore();
+        drawOncaPintada(ctx, j.x, j.y, j.w, j.h, groundY, nowSec);
 
         // Warning badge
         ctx.save();
-        ctx.fillStyle = 'rgba(220, 38, 38, 0.9)';
-        ctx.fillRect(14, groundY - 140, 210, 28);
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(14, groundY - 144, 232, 30, 8);
+        ctx.fill();
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 12px sans-serif';
-        ctx.fillText('🐆 ONÇA! Segure ACELERAR!', 24, groundY - 121);
+        ctx.fillText('🐆 ONÇA! Segure ⚡ ACELERAR!', 24, groundY - 125);
         ctx.restore();
       }
     }
   };
+
+  function drawShadow(ctx, cx, cy, rx) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawOncaPintada(ctx, x, y, w, h, groundY, t) {
+    var stride = Math.sin(t * 18);
+    var bounce = Math.abs(Math.cos(t * 18)) * 4;
+    var cy = y - bounce;
+
+    drawShadow(ctx, x + w * 0.5, groundY + 2, w * 0.44);
+
+    ctx.save();
+    // Dust particles behind paws
+    ctx.fillStyle = 'rgba(217, 179, 130, 0.45)';
+    for (var d = 0; d < 3; d++) {
+      var dx = x - 8 - d * 12 + (t * 40 % 10);
+      var dy = groundY - 4 - d * 3;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 4 - d * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Swaying tail
+    ctx.strokeStyle = '#d98a26';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + 14, cy + 22);
+    ctx.quadraticCurveTo(x - 10, cy + 10 + stride * 8, x - 16, cy + 24 + stride * 6);
+    ctx.stroke();
+
+    // Back legs
+    ctx.fillStyle = '#b86d14';
+    ctx.beginPath();
+    ctx.roundRect(x + 16 - stride * 8, cy + 36, 12, 24, 5);
+    ctx.roundRect(x + 70 + stride * 8, cy + 36, 12, 24, 5);
+    ctx.fill();
+
+    // Muscular torso
+    var bodyGrad = ctx.createLinearGradient(x, cy + 12, x, cy + 48);
+    bodyGrad.addColorStop(0, '#f5a623');
+    bodyGrad.addColorStop(0.7, '#d98218');
+    bodyGrad.addColorStop(1, '#fbe4b8');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(x + 48, cy + 28, 36, 16, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Front legs
+    ctx.fillStyle = '#e5921c';
+    ctx.beginPath();
+    ctx.roundRect(x + 26 + stride * 9, cy + 38, 12, 24, 5);
+    ctx.roundRect(x + 76 - stride * 9, cy + 36, 12, 26, 5);
+    ctx.fill();
+
+    // Head & snout facing right
+    ctx.fillStyle = '#f5a623';
+    ctx.beginPath();
+    ctx.ellipse(x + 88, cy + 20, 17, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Ears
+    ctx.beginPath();
+    ctx.arc(x + 77, cy + 8, 6, 0, Math.PI * 2);
+    ctx.arc(x + 92, cy + 7, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Snout & jaw
+    ctx.fillStyle = '#fbe4b8';
+    ctx.beginPath();
+    ctx.ellipse(x + 101, cy + 23, 8, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Nose
+    ctx.fillStyle = '#1f140e';
+    ctx.beginPath();
+    ctx.arc(x + 106, cy + 20, 3, 0, Math.PI * 2);
+    ctx.fill();
+    // Fierce eye
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(x + 94, cy + 16, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#000';
+    ctx.fillRect(x + 94, cy + 14.5, 1.5, 3);
+
+    // Jaguar rosettes (characteristic spots)
+    var spots = [
+      [x + 26, cy + 24], [x + 40, cy + 20], [x + 54, cy + 23], [x + 66, cy + 21],
+      [x + 33, cy + 32], [x + 48, cy + 33], [x + 62, cy + 31]
+    ];
+    for (var s = 0; s < spots.length; s++) {
+      ctx.strokeStyle = '#3b210b';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(spots[s][0], spots[s][1], 4.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#783f12';
+      ctx.beginPath();
+      ctx.arc(spots[s][0], spots[s][1], 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   function drawJacare(ctx, x, y, w, h) {
     ctx.save();

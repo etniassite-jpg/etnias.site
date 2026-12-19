@@ -4,8 +4,8 @@
   TW.player = {
     x: 90,
     y: 0,
-    w: 58,
-    h: 72,
+    w: 66,
+    h: 82,
     vy: 0,
     grounded: true,
     ducking: false,
@@ -18,8 +18,8 @@
 
     reset: function (groundY) {
       this.x = 90;
-      this.w = 58;
-      this.h = 72;
+      this.w = 66;
+      this.h = 82;
       this.y = groundY - this.h;
       this.vy = 0;
       this.grounded = true;
@@ -142,6 +142,13 @@
         var drawY = this.ducking ? this.y + (this.h - drawH) : this.y;
         var aspect = sprite.width / Math.max(1, sprite.height);
         var drawW = drawH * aspect;
+        // Ground shadow when running or jumping
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(this.x + drawW * 0.48, drawY + drawH - 2, drawW * 0.36, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
         ctx.drawImage(sprite, this.x, drawY, drawW, drawH);
       } else {
         ctx.fillStyle = '#d97706';

@@ -126,6 +126,36 @@ jobs:
           REMOTO
           "${SSH[@]}" 'bash -s' < "$RUNNER_TEMP/final.sh"
 
+          echo "== 9) limpar chave de teste utac04224-teste-rsync (resto do run cancelado 50543116734) =="
+          cat > "$RUNNER_TEMP/limpa.sh" <<'REMOTO'
+          set -u
+          PADRAO="$1"
+          AK=/root/.ssh/authorized_keys
+          stamp="$(date -u +%Y%m%d-%H%M%S)"
+          antes="$(grep -cve '^[[:space:]]*$' -e '^#' "$AK" || true)"
+          comteste="$(grep -c -- "$PADRAO" "$AK" || true)"
+          echo "ANTES linhas=$antes com_padrao=$comteste"
+          if [ "$comteste" -gt 0 ]; then
+            cp -p "$AK" "/root/.ssh/authorized_keys.bak-limpeza-$stamp" || { echo "ERRO backup falhou; nada alterado"; exit 1; }
+            out="$(mktemp /root/.ssh/ak.XXXXXX)"; chmod 600 "$out"
+            while IFS= read -r linha || [ -n "${linha:-}" ]; do
+              case "$linha" in
+                *"$PADRAO"*) echo "REMOVIDA fp=$(printf '%s\n' "$linha" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')";;
+                *) printf '%s\n' "$linha" >> "$out";;
+              esac
+            done < "$AK"
+            install -m 600 -o root -g root "$out" "$AK.tmp" && mv -f "$AK.tmp" "$AK"
+            rm -f "$out"
+            sshd -t && systemctl reload ssh && echo reload_ok
+          else
+            echo "nada_a_remover"
+          fi
+          echo "DEPOIS linhas=$(grep -cve '^[[:space:]]*$' -e '^#' "$AK" || true) com_padrao=$(grep -c -- "$PADRAO" "$AK" || true)"
+          ls -1 /root/.ssh/authorized_keys.bak-* | sed 's#.*/##'
+          REMOTO
+          "${SSH[@]}" "bash -s -- 'utac04224-teste-rsync'" < "$RUNNER_TEMP/limpa.sh"
+          echo "[rc=$?]"
+
       - name: Limpar credenciais temporárias
         if: always()
-        run: rm -f "$RUNNER_TEMP/ap_key" "$RUNNER_TEMP/ap_known_hosts" "$RUNNER_TEMP/final.sh"
+        run: rm -f "$RUNNER_TEMP/ap_key" "$RUNNER_TEMP/ap_known_hosts" "$RUNNER_TEMP/final.sh" "$RUNNER_TEMP/limpa.sh"

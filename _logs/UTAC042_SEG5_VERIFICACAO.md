@@ -60,7 +60,28 @@ RTT ~380 ms) · `transact` ao nível HTTP com estado grande.
 
 Nenhum destes foi estimado ou arredondado para "parecer medido".
 
-## 5.6 Custo
+## 5.7 Reconfirmação da VPS (run 50428449176, `success`, artifact 17287666399)
+
+Aprovada em `production` e concluída às 02:54:53Z. Artifact descarregado para
+`C:/Users/Moltbot/utac042/out/run50428449176/medicao-vps/medicao-vps.txt` (9 265 B). Confirma o que
+o 041.1 dizia, sem nada de novo (não traz os comandos do PR 042.0):
+
+| Item | Valor reconfirmado |
+|---|---|
+| `OPY_STORAGE_ENGINE` / `OPY_STORE_FLUSH_MS` | `sqlite` / `1500` (no container; **ausente das 30 chaves do `.env`** — vem do default do compose `:57`) |
+| `OPY_REALTIME_PROVIDER` | **`pusher`** (valor do env do container) e `PUSHER_*` presentes no `.env` (9 chaves) |
+| `NODE_ENV` / `PORT` / `OPY_BEHIND_PROXY` | `production` / `8101` / `1` |
+| `journal_mode` / `quick_check` | **`wal`** / **`ok`** |
+| `community.sqlite` / `-wal` | 24 035 328 B (22,9M) / 6 184 152 B (5,9M) |
+| Linhas | accounts 9 013 · posts 7 875 · dms 2 240 · followEvents 5 029 · communities 77 · chatGroups 34 |
+| `page_count` × `page_size` | 5 868 × 4 096 · `kv_root` 83 chaves |
+| Imagens em produção | `casa-opy-opy-1` Up About an hour (healthy) · `casa-opy-soketi-1` + `redis` Up 2 weeks · `etnias-caddy-1` Up 2 weeks |
+
+Nota: com `OPY_REALTIME_PROVIDER=pusher` lido no env do container (e não só na CSP), o
+"há WebSocket em produção" deixa de ser só indício de configuração — o que continua **não** medido
+é a taxa de ligações activas.
+
+## 5.8 Custo
 
 Não medido: a sessão do 042 correu noutra sessão e não há leitura de saldo no início dela.
 Saldo DeepSeek lido agora: **USD 3,40** (topped_up 3,40 · granted 0,00). Delta fiável ⇒ não medido.

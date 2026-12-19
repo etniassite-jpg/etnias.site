@@ -1,0 +1,135 @@
+# Verificação TEMPORÁRIA (UTAC 042.2.1, Frente C): o /api/health continua a dar o commit depois de um
+# `docker compose up -d` feito FORA do pipeline (sem COMMIT_NO_AR)?
+# - Só dispara à mão e pede a palavra RECRIAR. Corre no ambiente production (revisor obrigatório, só main),
+#   com o mesmo SSH do deploy.yml.
+# - Faz UMA coisa na VPS: recria o contentor opy com o comando usado fora do pipeline, sem COMMIT_NO_AR no ambiente:
+#     cd /srv/casa-opy/deploy/opy && docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .env up -d --force-recreate opy
+#   Mesma imagem (sem build); não toca no banco nem nos outros serviços. Fica fora do ar só enquanto o opy reinicia.
+# - Partilha o grupo de concorrência do deploy.yml: nunca corre ao mesmo tempo que um publicar.sh.
+# - Nenhum segredo vai para o log: do .env sai só QUANTAS linhas definem COMMIT_NO_AR (nunca valores); do contentor
+#   sai só o valor de COMMIT_NO_AR (um sha ou um caminho), o mount desse arquivo, o id e a hora de arranque.
+# - Remover depois da prova (pendência declarada no fecho do UTAC 042.2).
+name: verify-health-robustness
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Digite RECRIAR para recriar o contentor opy em produção sem COMMIT_NO_AR'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: verify-health-robustness (recria o opy sem COMMIT_NO_AR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    if: inputs.confirm == 'RECRIAR'
+    permissions:
+      contents: read
+    env:
+      SITE: https://etnias.site
+      R: ${{ github.workspace }}/resumo.txt
+    steps:
+      - name: Checkout (só o compose, para comparar o sha256)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/opy/compose.yaml
+          sparse-checkout-cone-mode: false
+
+      - name: Conectar à tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Preparar chave SSH e known_hosts estrito
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/verify_key"
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/verify_known_hosts"
+          chmod 600 "$RUNNER_TEMP/verify_key" "$RUNNER_TEMP/verify_known_hosts"
+
+      - name: Health ANTES
+        run: |
+          set -euo pipefail
+          a="$(curl -s --max-time 10 "$SITE/api/health" || true)"
+          {
+            echo "workflow em ${GITHUB_SHA::8}"
+            echo "repo compose.yaml sha256: $(sha256sum deploy/opy/compose.yaml | cut -d' ' -f1)"
+            echo "ANTES  $(date -u +%H:%M:%SZ) ${a:-<sem resposta>}"
+            echo "ANTES_COMMIT=$(jq -r '.commit // "null"' <<<"${a:-null}" 2>/dev/null || echo null)"
+          } | tee -a "$R"
+
+      - name: Recriar o opy sem COMMIT_NO_AR (o comando de fora do pipeline)
+        env:
+          HOST: root@${{ secrets.DEPLOY_SSH_HOST }}
+        run: |
+          set -euo pipefail
+          SSH=(ssh -i "$RUNNER_TEMP/verify_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+               -o UserKnownHostsFile="$RUNNER_TEMP/verify_known_hosts" -o GlobalKnownHostsFile=/dev/null \
+               -o ConnectTimeout=20 "$HOST")
+          "${SSH[@]}" 'bash -s' <<'REMOTO' | tee -a "$R"
+          set -euo pipefail
+          C=casa-opy-opy-1
+          estado() {
+            echo "  $1_ID=$(docker inspect -f '{{.Id}}' $C | cut -c1-12) $1_ARRANQUE=$(docker inspect -f '{{.State.StartedAt}}' $C)"
+            echo "  $1_ENV=$(docker exec $C printenv COMMIT_NO_AR 2>/dev/null || echo '<não definida>')"
+            echo "  $1_MOUNT=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/srv/casa-opy/COMMIT_NO_AR"}}{{.Source}}:{{.Destination}}:rw={{.RW}}{{end}}{{end}}' $C)"
+          }
+          cd /srv/casa-opy/deploy/opy
+          echo "VPS compose.yaml sha256: $(sha256sum compose.yaml | cut -d' ' -f1)"
+          echo "ARQUIVO=$(cat /srv/casa-opy/COMMIT_NO_AR 2>/dev/null || echo '<ausente>') ($(stat -c '%F %a' /srv/casa-opy/COMMIT_NO_AR 2>/dev/null || echo '?'))"
+          echo "ENVFILE_LINHAS_COMMIT_NO_AR=$(grep -cE '^[[:space:]]*(export[[:space:]]+)?COMMIT_NO_AR=' .env || true)"
+          estado ANTES
+          unset COMMIT_NO_AR
+          docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .env up -d --force-recreate opy
+          estado DEPOIS
+          REMOTO
+
+      - name: Health DEPOIS (espera o app voltar, como o teste de fumaça) e veredito
+        # Corre mesmo se o passo anterior falhar: o estado do app depois do up -d tem de ficar no log.
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          ok=0; h=; e=; c=
+          for i in $(seq 1 24); do
+            sleep 5
+            h="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$SITE/api/health" || true)"
+            e="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$SITE/entrar/" || true)"
+            c="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$SITE/api/community" || true)"
+            if [ "$h" = 200 ] && [ "$e" = 200 ] && [ "$c" = 401 ]; then ok=1; break; fi
+          done
+          d="$(curl -s --max-time 10 "$SITE/api/health" || true)"
+          dc="$(jq -r '.commit // "null"' <<<"${d:-null}" 2>/dev/null || echo null)"
+          ac="$(sed -n 's/^ANTES_COMMIT=//p' "$R")"
+          arq="$(sed -n 's/^ARQUIVO=\([^ ]*\).*/\1/p' "$R")"
+          denv="$(sed -n 's/^ *DEPOIS_ENV=//p' "$R")"
+          aid="$(sed -n 's/^ *ANTES_ID=\([^ ]*\).*/\1/p' "$R")"; did="$(sed -n 's/^ *DEPOIS_ID=\([^ ]*\).*/\1/p' "$R")"
+          {
+            echo "app de volta: ok=$ok (tentativa $i: health=$h entrar=$e community=$c)"
+            echo "DEPOIS $(date -u +%H:%M:%SZ) ${d:-<sem resposta>}"
+            echo "ANTES=$ac DEPOIS=$dc ARQUIVO=$arq ENV_NO_CONTENTOR_DEPOIS=$denv CONTENTOR=$aid->$did"
+          } | tee -a "$R"
+          v=REPROVADO
+          if [ "$ok" = 1 ] && [ "$dc" != null ] && [ "$dc" = "$ac" ] && [ "$dc" = "$arq" ] && [ "$denv" = /srv/casa-opy/COMMIT_NO_AR ] && [ -n "$did" ] && [ "$did" != "$aid" ]; then v=APROVADO; fi
+          echo "VEREDITO=$v" | tee -a "$R"
+          { echo '### verify-health-robustness (UTAC 042.2.1)'; echo '```'; cat "$R"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$v" = APROVADO ]
+
+      - name: Limpar credenciais temporárias
+        if: always()
+        run: rm -f "$RUNNER_TEMP/verify_key" "$RUNNER_TEMP/verify_known_hosts"

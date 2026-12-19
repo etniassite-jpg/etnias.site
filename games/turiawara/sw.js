@@ -1,4 +1,4 @@
-const CACHE_NAME = 'turiwara-offline-v8';
+const CACHE_NAME = 'turiwara-offline-v9';
 const ASSETS = [
   './',
   './index.html',

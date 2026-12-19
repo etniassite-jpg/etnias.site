@@ -81,11 +81,10 @@
   function sliceGridCell(sheet, col, row, cols, rows, padTopPct) {
     var cw = Math.floor(sheet.width / cols);
     var ch = Math.floor(sheet.height / rows);
-    var padTop = Math.floor(ch * (padTopPct || 0.1));
-    var padBot = Math.floor(ch * 0.04);
+    var padTop = Math.floor(ch * (padTopPct !== undefined ? padTopPct : 0.05));
     var c = document.createElement('canvas');
     c.width = cw;
-    c.height = ch - padTop - padBot;
+    c.height = ch - padTop;
     c.getContext('2d').drawImage(sheet, col * cw, row * ch + padTop, cw, c.height, 0, 0, cw, c.height);
     return trimCanvas(c);
   }
@@ -142,7 +141,7 @@
           var rows = 5;
           var c;
           for (c = 0; c < 6; c++) {
-            self.heroFrames.run.push(sliceGridCell(sheet, c, 1, cols, rows));
+            self.heroFrames.run.push(sliceGridCell(sheet, c, 1, cols, rows, 0.05));
           }
           for (c = 0; c < 4; c++) {
             self.heroFrames.shoot.push(sliceGridCell(sheet, c, 2, cols, rows, 0.16));
@@ -156,11 +155,11 @@
           }
         }
         if (imgs[6]) {
-          var hSheet = chromaKeyWhite(imgs[6], 220);
+          var hSheet = chromaKeyWhite(imgs[6], 205);
           if (hSheet) {
             for (var hc = 0; hc < 8; hc++) {
-              self.hunterFrames.walk.push(sliceGridCell(hSheet, hc, 0, 8, 6, 0.08));
-              self.hunterFrames.aim.push(sliceGridCell(hSheet, hc, 1, 8, 6, 0.08));
+              self.hunterFrames.walk.push(sliceGridCell(hSheet, hc, 0, 8, 6, 0.02));
+              self.hunterFrames.aim.push(sliceGridCell(hSheet, hc, 1, 8, 6, 0.02));
             }
           }
         }

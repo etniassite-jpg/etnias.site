@@ -336,33 +336,39 @@
             ctx.fillRect(o.x, o.y, o.w, o.h);
           }
         } else if (o.type === 'monkey_tree') {
-          // Hanging cipó from canopy with monkey clinging and throwing coconut
-          var vineSway = Math.sin(nowSec * 3.5 + i) * 6;
+          // Sturdy tree branch (galho) with leaves + monkey holding onto the branch
           ctx.save();
-          ctx.strokeStyle = '#65a30d';
-          ctx.lineWidth = 5;
-          ctx.lineCap = 'round';
+          // Branch bark
+          ctx.fillStyle = '#5c3a21';
           ctx.beginPath();
-          ctx.moveTo(o.x + o.w * 0.52, 0);
-          ctx.quadraticCurveTo(o.x + o.w * 0.52 + vineSway, (o.y + 18) * 0.5, o.x + o.w * 0.5 + vineSway * 0.6, o.y + 22);
-          ctx.stroke();
+          ctx.roundRect(o.x - 16, o.y + o.h - 14, 110, 14, 6);
+          ctx.fill();
+          ctx.fillStyle = '#784c2a';
+          ctx.fillRect(o.x - 12, o.y + o.h - 12, 102, 4);
+          // Branch leaves
+          ctx.fillStyle = '#2f8f46';
+          ctx.beginPath();
+          ctx.arc(o.x + 76, o.y + o.h - 18, 12, 0, Math.PI * 2);
+          ctx.arc(o.x + 90, o.y + o.h - 12, 10, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
+
           var mtFrames = TW.assets.monkeyFrames && TW.assets.monkeyFrames.throw;
           if (mtFrames && mtFrames.length) {
             var mf = mtFrames[Math.floor(nowSec * 7 + i) % mtFrames.length];
             ctx.save();
-            ctx.translate(o.x + o.w + vineSway * 0.5, o.y + bob * 0.4);
+            ctx.translate(o.x + o.w, o.y + 4);
             ctx.scale(-1, 1);
             ctx.drawImage(mf, 0, 0, o.w, o.h);
             ctx.restore();
           } else if (TW.assets.macaco) {
-            ctx.drawImage(TW.assets.macaco, o.x + vineSway * 0.5, o.y + bob * 0.4, o.w, o.h);
+            ctx.drawImage(TW.assets.macaco, o.x, o.y + 4, o.w, o.h);
           }
           if (!o.threw) {
             ctx.save();
             ctx.fillStyle = '#5c3a21';
             ctx.beginPath();
-            ctx.arc(o.x + 12 + vineSway * 0.5, o.y + 38, 8, 0, Math.PI * 2);
+            ctx.arc(o.x + 10, o.y + 34, 8, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
           }
@@ -444,98 +450,118 @@
   }
 
   function drawOncaPintada(ctx, x, y, w, h, groundY, t) {
-    var stride = Math.sin(t * 18);
-    var bounce = Math.abs(Math.cos(t * 18)) * 4;
+    var stride = Math.sin(t * 20);
+    var bounce = Math.abs(Math.cos(t * 20)) * 5;
     var cy = y - bounce;
 
-    drawShadow(ctx, x + w * 0.5, groundY + 2, w * 0.44);
+    drawShadow(ctx, x + w * 0.52, groundY + 2, w * 0.46);
 
     ctx.save();
     // Dust particles behind paws
-    ctx.fillStyle = 'rgba(217, 179, 130, 0.45)';
-    for (var d = 0; d < 3; d++) {
-      var dx = x - 8 - d * 12 + (t * 40 % 10);
-      var dy = groundY - 4 - d * 3;
+    ctx.fillStyle = 'rgba(217, 179, 130, 0.48)';
+    for (var d = 0; d < 4; d++) {
+      var dx = x - 6 - d * 11 + ((t * 45) % 10);
+      var dy = groundY - 4 - d * 2.5;
       ctx.beginPath();
-      ctx.arc(dx, dy, 4 - d * 0.8, 0, Math.PI * 2);
+      ctx.arc(dx, dy, 4.5 - d * 0.8, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Swaying tail
-    ctx.strokeStyle = '#d98a26';
-    ctx.lineWidth = 8;
+    // Long spotted tail curving gracefully
+    ctx.strokeStyle = '#d98218';
+    ctx.lineWidth = 7.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(x + 14, cy + 22);
-    ctx.quadraticCurveTo(x - 10, cy + 10 + stride * 8, x - 16, cy + 24 + stride * 6);
+    ctx.moveTo(x + 14, cy + 20);
+    ctx.bezierCurveTo(x - 8, cy + 6 + stride * 7, x - 18, cy + 26 + stride * 6, x - 24, cy + 16 + stride * 5);
     ctx.stroke();
 
-    // Back legs
-    ctx.fillStyle = '#b86d14';
+    // Far-side legs (darker)
+    ctx.fillStyle = '#a35b10';
     ctx.beginPath();
-    ctx.roundRect(x + 16 - stride * 8, cy + 36, 12, 24, 5);
-    ctx.roundRect(x + 70 + stride * 8, cy + 36, 12, 24, 5);
+    ctx.roundRect(x + 16 - stride * 9, cy + 34, 11, 26, 5);
+    ctx.roundRect(x + 70 + stride * 9, cy + 34, 11, 26, 5);
     ctx.fill();
 
-    // Muscular torso
-    var bodyGrad = ctx.createLinearGradient(x, cy + 12, x, cy + 48);
+    // Sleek muscular torso with cream underbelly
+    var bodyGrad = ctx.createLinearGradient(x, cy + 10, x, cy + 46);
     bodyGrad.addColorStop(0, '#f5a623');
-    bodyGrad.addColorStop(0.7, '#d98218');
-    bodyGrad.addColorStop(1, '#fbe4b8');
+    bodyGrad.addColorStop(0.68, '#d97e16');
+    bodyGrad.addColorStop(1, '#fef0d1');
     ctx.fillStyle = bodyGrad;
     ctx.beginPath();
-    ctx.ellipse(x + 48, cy + 28, 36, 16, -0.05, 0, Math.PI * 2);
+    ctx.moveTo(x + 14, cy + 24);
+    ctx.bezierCurveTo(x + 26, cy + 8, x + 64, cy + 8, x + 84, cy + 18);
+    ctx.bezierCurveTo(x + 88, cy + 34, x + 68, cy + 44, x + 46, cy + 42);
+    ctx.bezierCurveTo(x + 24, cy + 42, x + 12, cy + 34, x + 14, cy + 24);
     ctx.fill();
 
-    // Front legs
-    ctx.fillStyle = '#e5921c';
+    // Near-side legs with paws
+    ctx.fillStyle = '#eb9820';
     ctx.beginPath();
-    ctx.roundRect(x + 26 + stride * 9, cy + 38, 12, 24, 5);
-    ctx.roundRect(x + 76 - stride * 9, cy + 36, 12, 26, 5);
+    ctx.roundRect(x + 25 + stride * 10, cy + 36, 12, 26, 5);
+    ctx.roundRect(x + 75 - stride * 10, cy + 35, 12, 27, 5);
+    ctx.fill();
+    ctx.fillStyle = '#fef0d1';
+    ctx.beginPath();
+    ctx.ellipse(x + 32 + stride * 10, cy + 61, 7, 3.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 82 - stride * 10, cy + 61, 7, 3.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Head & snout facing right
+    // Detailed Head, Ears, Snout, Fangs & Fierce Eyes
     ctx.fillStyle = '#f5a623';
     ctx.beginPath();
-    ctx.ellipse(x + 88, cy + 20, 17, 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 90, cy + 19, 17, 13, 0.08, 0, Math.PI * 2);
     ctx.fill();
-    // Ears
+    // Rounded ears with dark tips
+    ctx.fillStyle = '#d97e16';
     ctx.beginPath();
-    ctx.arc(x + 77, cy + 8, 6, 0, Math.PI * 2);
-    ctx.arc(x + 92, cy + 7, 5.5, 0, Math.PI * 2);
+    ctx.arc(x + 79, cy + 7, 5.5, 0, Math.PI * 2);
+    ctx.arc(x + 94, cy + 6, 5, 0, Math.PI * 2);
     ctx.fill();
-    // Snout & jaw
-    ctx.fillStyle = '#fbe4b8';
+    // Muzzle
+    ctx.fillStyle = '#fef0d1';
     ctx.beginPath();
-    ctx.ellipse(x + 101, cy + 23, 8, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 102, cy + 22, 8.5, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Open mouth & fang
+    ctx.fillStyle = '#7f1d1d';
+    ctx.beginPath();
+    ctx.ellipse(x + 101, cy + 26, 6, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.moveTo(x + 103, cy + 23);
+    ctx.lineTo(x + 105, cy + 27);
+    ctx.lineTo(x + 107, cy + 23);
     ctx.fill();
     // Nose
     ctx.fillStyle = '#1f140e';
     ctx.beginPath();
-    ctx.arc(x + 106, cy + 20, 3, 0, Math.PI * 2);
+    ctx.arc(x + 108, cy + 19, 3, 0, Math.PI * 2);
     ctx.fill();
-    // Fierce eye
+    // Fierce glowing amber eye
     ctx.fillStyle = '#fef08a';
     ctx.beginPath();
-    ctx.arc(x + 94, cy + 16, 3.2, 0, Math.PI * 2);
+    ctx.ellipse(x + 95, cy + 15, 3.6, 2.4, -0.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#000';
-    ctx.fillRect(x + 94, cy + 14.5, 1.5, 3);
+    ctx.fillRect(x + 95, cy + 13.5, 1.5, 3.2);
 
-    // Jaguar rosettes (characteristic spots)
+    // Rich jaguar rosettes
     var spots = [
-      [x + 26, cy + 24], [x + 40, cy + 20], [x + 54, cy + 23], [x + 66, cy + 21],
-      [x + 33, cy + 32], [x + 48, cy + 33], [x + 62, cy + 31]
+      [x + 24, cy + 22, 4.4], [x + 38, cy + 18, 4.6], [x + 52, cy + 20, 4.8], [x + 66, cy + 18, 4.4],
+      [x + 31, cy + 31, 4.2], [x + 46, cy + 31, 4.5], [x + 60, cy + 29, 4.2], [x + 74, cy + 28, 3.8]
     ];
     for (var s = 0; s < spots.length; s++) {
-      ctx.strokeStyle = '#3b210b';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#3b1f09';
+      ctx.lineWidth = 2.3;
       ctx.beginPath();
-      ctx.arc(spots[s][0], spots[s][1], 4.2, 0, Math.PI * 2);
+      ctx.arc(spots[s][0], spots[s][1], spots[s][2], 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = '#783f12';
+      ctx.fillStyle = '#854414';
       ctx.beginPath();
-      ctx.arc(spots[s][0], spots[s][1], 1.5, 0, Math.PI * 2);
+      ctx.arc(spots[s][0], spots[s][1], 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();

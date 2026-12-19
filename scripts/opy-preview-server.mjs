@@ -152,7 +152,12 @@ const server = http.createServer(async (req, res) => {
   if (path === '/api/health') {
     let commit = null;
     const envCommit = (process.env.COMMIT_NO_AR || '').trim();
-    if (envCommit) {
+    // UTAC 042.2.2 (P-1): o commit gravado na imagem (Dockerfile: ARG/ENV GIT_COMMIT) vem primeiro. Definido e vazio
+    // (build sem --build-arg) dá null, sem cair no arquivo. Só uma imagem sem a variável (anterior a este UTAC) usa o
+    // caminho de transição abaixo (COMMIT_NO_AR por env ou pelo arquivo montado).
+    if (process.env.GIT_COMMIT !== undefined) {
+      commit = process.env.GIT_COMMIT.trim() || null;
+    } else if (envCommit) {
       try { commit = (await readFile(envCommit, 'utf8')).trim() || null; }
       catch { commit = envCommit; }
     } else {

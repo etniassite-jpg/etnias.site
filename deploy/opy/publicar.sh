@@ -80,9 +80,14 @@ echo "4/5 Subindo os containers…"
 # UTAC 042.2.1: o COMMIT_NO_AR é montado (só leitura) no opy e é dele que o health lê depois de um `up -d` feito fora daqui.
 # Tem de existir antes do up (senão o docker cria uma pasta no lugar) e só recebe o commit novo depois de o up dar certo:
 # um build que falha não pode deixar o health a anunciar um commit que não subiu.
+# UTAC 042.2.2 (P-1): o commit vai para DENTRO da imagem (Dockerfile: ARG/ENV GIT_COMMIT) e o health lê-o de lá primeiro.
+# O `up --build` do compose não aceita --build-arg; por isso o build é um passo à parte e o `up -d` usa a imagem acabada
+# de construir (recria o opy e o video-worker porque a imagem mudou, como antes).
 "${SSH[@]}" "set -e; cd ${APP}/deploy/opy; [ -e ${APP}/COMMIT_NO_AR ] || : > ${APP}/COMMIT_NO_AR
-COMMIT_NO_AR=${COMMIT} ${COMPOSE} up -d --build
+${COMPOSE} build --build-arg GIT_COMMIT=${COMMIT} opy
+COMMIT_NO_AR=${COMMIT} ${COMPOSE} up -d
 echo ${COMMIT} > ${APP}/COMMIT_NO_AR
+echo \"   GIT_COMMIT gravado na imagem do opy: \$(docker exec casa-opy-opy-1 printenv GIT_COMMIT || echo '<não definida>')\"
 cmp -s turnserver.conf ${APP}/deploys/${STAMP}/turnserver.conf || ${COMPOSE} restart turn
 docker ps --format '{{.Names}} {{.Status}}' | grep -E 'casa-opy|etnias-caddy'"
 

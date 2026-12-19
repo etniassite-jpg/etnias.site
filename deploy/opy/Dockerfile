@@ -15,6 +15,11 @@ COPY scripts/opy-preview-server.mjs scripts/opy-import-legacy.mjs scripts/
 RUN apk add --no-cache ffmpeg
 RUN mkdir -p /data && chown node:node /data
 USER node
+# UTAC 042.2.2 (P-1): o commit fica gravado NA IMAGEM e é ele que o /api/health mostra.
+# O publicar.sh passa --build-arg GIT_COMMIT=<commit>. Um build sem o arg deixa GIT_COMMIT definido e VAZIO:
+# o health fica null (honesto), em vez de anunciar o commit de outro build. Fica no fim para não invalidar a cache do npm ci.
+ARG GIT_COMMIT=""
+ENV GIT_COMMIT=$GIT_COMMIT
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8101 OPY_LOCAL_DATA_DIR=/data
 EXPOSE 8101
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -q -O /dev/null http://127.0.0.1:8101/api/health || exit 1

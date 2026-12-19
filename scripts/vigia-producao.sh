@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # UTAC 042.2.2 (C.5): vigia da produção. Verifica duas coisas: o commit no ar está na história de main? O preview.js
-# servido é o blob desse commit?
+# servido é o blob desse commit? (UTAC 042.1: e o entrar.js, o bundle de entrada que o /entrar/ passou a carregar.)
 # Apanha um deploy feito por fora do pipeline (SSH) nos dois casos possíveis:
 # - o health está honesto e diz null ou um commit fora de main;
 # - o health mente, porque cai no arquivo de transição com uma imagem sem GIT_COMMIT. Aqui é o preview.js que denuncia.
@@ -23,16 +23,6 @@ else
   echo "HEALTH=<sem resposta>"; problemas+=("o /api/health não respondeu (3 tentativas)")
 fi
 
-servido=""
-if busca "$SITE/entrar/" "$t/entrar"; then
-  url="$(grep -o '/assets/preview\.js?v=[0-9A-Za-z]*' "$t/entrar" | head -1)"
-  if [ -z "$url" ]; then problemas+=("a página /entrar/ não referencia /assets/preview.js")
-  elif busca "$SITE$url" "$t/servido.js"; then servido="$t/servido.js"; echo "SERVIDO=$url $(tam "$servido") B sha256=$(sha "$servido")"
-  else problemas+=("$url não respondeu (3 tentativas)"); fi
-else
-  problemas+=("/entrar/ não respondeu (3 tentativas)")
-fi
-
 if [ -z "$commit" ]; then
   [ -s "$t/health" ] && problemas+=("o health não diz o commit (null): a imagem no ar não foi construída pelo publicar.sh com --build-arg GIT_COMMIT (P-1), ou seja, houve deploy por fora do pipeline")
   ref="$BASE"   # sem commit, compara com main só para informação
@@ -46,16 +36,43 @@ else
   ref="$commit"
 fi
 
-if [ -n "$servido" ]; then
-  if gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/preview/preview.js?ref=$ref" > "$t/esperado.js" 2>/dev/null && [ -s "$t/esperado.js" ]; then
-    echo "ESPERADO=preview/preview.js em $ref $(tam "$t/esperado.js") B sha256=$(sha "$t/esperado.js")"
-    if ! cmp -s "$servido" "$t/esperado.js"; then
-      if [ -n "$commit" ]; then problemas+=("o preview.js servido ($(tam "$servido") B) não é o de $commit ($(tam "$t/esperado.js") B): código no ar diferente do que o health anuncia")
-      else echo "INFO=o preview.js servido também difere do de $BASE"; fi
+# UTAC 042.1 (R18-8): desde o split, o /entrar/ carrega o bundle de entrada (preview/entrar.js) em vez do preview.js. A vigia
+# confere os dois contra o blob do commit no ar: o script que o /entrar/ referencia e o preview.js da app, pedido direto
+# (nenhuma página pública o referencia; as outras rotas pedem login). Num commit anterior ao split (sem preview/entrar.js)
+# o /entrar/ ainda tem de referenciar o preview.js, como antes.
+confere() { # url  caminho-no-repo
+  local url="$1" caminho="$2" nome f
+  nome="$(basename "$2")"; f="$t/servido-$nome"
+  if ! busca "$SITE$url" "$f"; then problemas+=("$url não respondeu (3 tentativas)"); return; fi
+  echo "SERVIDO=$url $(tam "$f") B sha256=$(sha "$f")"
+  if gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$caminho?ref=$ref" > "$t/esperado-$nome" 2>/dev/null && [ -s "$t/esperado-$nome" ]; then
+    echo "ESPERADO=$caminho em $ref $(tam "$t/esperado-$nome") B sha256=$(sha "$t/esperado-$nome")"
+    if ! cmp -s "$f" "$t/esperado-$nome"; then
+      if [ -n "$commit" ]; then problemas+=("o $nome servido ($(tam "$f") B) não é o de $commit ($(tam "$t/esperado-$nome") B): código no ar diferente do que o health anuncia")
+      else echo "INFO=o $nome servido também difere do de $BASE"; fi
     fi
   else
-    problemas+=("não consegui ler preview/preview.js em $ref pela API")
+    problemas+=("não consegui ler $caminho em $ref pela API")
   fi
+}
+
+script_entrar=""
+if resp="$(gh api "repos/$REPO/contents/preview/entrar.js?ref=$ref" --jq .sha 2>&1)"; then script_entrar=entrar.js
+elif printf '%s' "$resp" | grep -q 'HTTP 404'; then script_entrar=preview.js
+else problemas+=("não consegui ver pela API se $ref tem preview/entrar.js"); fi
+
+if busca "$SITE/entrar/" "$t/entrar"; then
+  if [ -n "$script_entrar" ]; then
+    url="$(grep -o "/assets/${script_entrar%.js}\.js?v=[0-9A-Za-z]*" "$t/entrar" | head -1)"
+    if [ -z "$url" ]; then problemas+=("a página /entrar/ não referencia /assets/$script_entrar")
+    else confere "$url" "preview/$script_entrar"; fi
+    if [ "$script_entrar" = entrar.js ]; then
+      if grep -q '/assets/preview\.js' "$t/entrar"; then problemas+=("a página /entrar/ ainda carrega o preview.js inteiro (o HTML no ar não é o do split)"); fi
+      confere "/assets/preview.js" "preview/preview.js"
+    fi
+  fi
+else
+  problemas+=("/entrar/ não respondeu (3 tentativas)")
 fi
 
 if [ "${#problemas[@]}" -gt 0 ]; then

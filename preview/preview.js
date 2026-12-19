@@ -976,6 +976,16 @@ function renderPost(post, communityContext=null){
   body.append(hd,make('div',statsTxt,'opy-game-feed-stats'),lnk);
   gCard.append(cov,body);
   card.append(gCard);
+ }else if(typeof post.text==='string'&&post.text.includes('/jogos/?jogo=turiawara')&&!post.turiawaraMatch){
+  const gCard=make('div',undefined,'opy-game-feed-card');
+  const cov=make('img',undefined,'opy-game-feed-cover');cov.src='/assets/opy/turiawara-capa.jpg';cov.alt='TURIWARA';cov.loading='lazy';
+  const body=make('div',undefined,'opy-game-feed-body');
+  const hd=make('div',undefined,'opy-game-feed-head');
+  hd.append(make('span','🏹 TURIWARA · Etnias'),make('span','JOGO','opy-tupan-sb-badge is-live'));
+  const lnk=make('a','▶ Jogar TURIWARA →','opy-game-feed-link');lnk.href='/jogos/?jogo=turiawara';
+  body.append(hd,make('div','Aventura indígena na Amazônia · Online e offline.','opy-game-feed-stats'),lnk);
+  gCard.append(cov,body);
+  card.append(gCard);
  }else if(typeof post.text==='string'&&(post.text.includes('/jogos/?sala=')||post.text.includes('tupan.179-66-136-125'))&&!post.tupanScoreboard){
   const mSala=post.text.match(/sala=([A-Za-z0-9]+)/);
   const gCard=make('div',undefined,'opy-game-feed-card');
@@ -4118,7 +4128,7 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
    title:'TURIWARA',
    desc:'Jogo indígena de aventura e corrida infinita · Online e offline.',
    img:'/assets/opy/turiawara-capa.jpg',
-   url:'/jogos/turiawara/?v=20261219i'
+   url:'/jogos/turiawara/?v=20261219j'
   }
  };
  let currentGame='tupan';

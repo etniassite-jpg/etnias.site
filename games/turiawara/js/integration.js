@@ -38,7 +38,7 @@
         fetch('/api/community?view=bootstrap', { credentials: 'same-origin' })
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (data) {
-            var u = data && (data.currentUser || data.user);
+            var u = data && (data.me || data.currentUser || data.user);
             if (u && (u.name || u.handle)) {
               self.playerName = u.name || u.handle;
               self.playerHandle = u.handle || '';
@@ -96,7 +96,7 @@
           return r.json();
         })
         .then(function (res) {
-          if (res && res.ok) {
+          if (res && !res.error) {
             TW.offline.clearPendingMatch(match.matchId);
             return { synced: true, data: res };
           }

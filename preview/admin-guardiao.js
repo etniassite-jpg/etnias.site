@@ -99,7 +99,7 @@
 
     // Sub-navegação respeitando permissões RBAC
     const tabsAvail = [
-      ['denuncias', `Denúncias (${(ga.denuncias || []).length})`],
+      ['denuncias', `Denúncias (${ga.denunciasTotal ?? (ga.denuncias || []).length})`],
       ...(canManageMods ? [['gestores', `Lideranças & Moderadores (${(ga.gestores || []).length})`]] : []),
       ...(canManageTerras ? [['terras', `Demarcação Territorial (${(ga.terras || []).length})`]] : []),
       ...(isGeneral ? [['povos', `Povos (${(ga.povos || []).length})`]] : []),
@@ -157,6 +157,21 @@
             card.append(el('p', `Distribuição: ${d.roteamentoMotivo}`, 'adm-muted'));
           }
           card.append(el('p', d.descricao));
+          if (d.descricaoTruncada || d.cosmovisaoTruncada) {
+            card.append(btn('Ler texto completo', async () => {
+              try {
+                const r = await fetch(`/api/community?view=guardiao_denuncia&id=${encodeURIComponent(d.id)}`, { credentials: 'same-origin', cache: 'no-store' });
+                const j = await r.json().catch(() => ({}));
+                if (!r.ok) throw Error(j.error || 'Não foi possível abrir a denúncia.');
+                const full = j.denuncia || {};
+                if (full.descricao) d.descricao = full.descricao;
+                d.descricaoTruncada = false;
+                if (full.cosmovisao) { d.cosmovisao = full.cosmovisao; d.cosmovisaoTruncada = false; }
+                if (Array.isArray(full.historico)) { d.historico = full.historico; d.historicoTotal = full.historicoTotal; }
+                render();
+              } catch (e) { toast(e.message || 'Não foi possível abrir a denúncia.', true); }
+            }, 'adm-btn'));
+          }
           if (d.cosmovisao) card.append(el('blockquote', `Cosmovisão: ${d.cosmovisao}`));
           card.append(el('p', `${d.comunidade || 'Comunidade não informada'} · ${d.anonimo ? 'Relato anônimo' : (d.autor_nome || 'Identificado')} · ${Number(d.latitude).toFixed(2)}, ${Number(d.longitude).toFixed(2)}`, 'adm-muted'));
           if (d.imagens?.length) {
@@ -171,7 +186,7 @@
           if (d.moderacaoNota) card.append(el('p', `Nota da curadoria: ${d.moderacaoNota}`, 'adm-muted'));
           if (d.historico?.length) {
             const hist = el('details');
-            hist.append(el('summary', `Histórico da ocorrência (${d.historico.length})`));
+            hist.append(el('summary', `Histórico da ocorrência (${d.historicoTotal ?? d.historico.length})`));
             d.historico.slice().reverse().forEach(h => {
               hist.append(el('p', `${fmtDate(h.at)} · ${h.byName || 'Sistema'}: ${h.resumo || h.acao}`, 'adm-muted'));
             });
@@ -236,6 +251,24 @@
           card.append(actions);
           box.append(card);
         });
+      }
+      const pgDen = ga.paginacao && ga.paginacao.allDenuncias;
+      if (pgDen && pgDen.hasMore) {
+        const restam = Math.max(0, (pgDen.total || 0) - ((pgDen.pagina || 1) * (pgDen.porPagina || 0)));
+        box.append(btn(`Carregar mais denúncias (${restam} restantes)`, async () => {
+          try {
+            const r = await fetch(`/api/community?view=guardiao_admin&todasDenunciasPagina=${(pgDen.pagina || 1) + 1}`, { credentials: 'same-origin', cache: 'no-store' });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) throw Error(j.error || 'Não foi possível carregar mais.');
+            const ga2 = j.guardiaoAdmin || {};
+            const cur = ga.denuncias || [];
+            const seen = new Set(cur.map(d => d.id));
+            ga.denuncias = [...cur, ...(ga2.denuncias || []).filter(d => !seen.has(d.id))];
+            ga.paginacao = ga2.paginacao || ga.paginacao;
+            ga.denunciasTotal = ga2.denunciasTotal ?? ga.denunciasTotal;
+            render();
+          } catch (e) { toast(e.message || 'Não foi possível carregar mais.', true); }
+        }, 'adm-btn'));
       }
       return box;
     }

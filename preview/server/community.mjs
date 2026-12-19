@@ -103,6 +103,8 @@ import {
   guardiaoAdminActions,
   guardiaoAdminAction,
   guardiaoAdminView,
+  guardiaoVegetacaoComentarios,
+  guardiaoDenunciaDetalhe,
   guardiaoMedia,
   guardiaoMaracaItems,
   guardiaoMapTile
@@ -953,7 +955,7 @@ export default async function handler(req, res) {
         return res.end(JSON.stringify(await getRealtime().health()));
       }
       if (path.searchParams.get('view') === 'map_tile' && path.pathname.replace(/\/$/, '') === '/api/community') {
-        const tile = await guardiaoMapTile(path.searchParams, localDataDir());
+        const tile = await guardiaoMapTile(path.searchParams, localDataDir(), account);
         res.setHeader('Content-Type', tile.type);
         res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
         res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -968,7 +970,7 @@ export default async function handler(req, res) {
         res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
         return res.end(file.buffer);
       }
-      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal', 'guardiao', 'guardiao_admin', 'fotografos', 'my_payments', 'my_deliveries', 'seller_deliveries', 'payment', 'payment_methods'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
+      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal', 'guardiao', 'guardiao_admin', 'guardiao_vegetacao_comentarios', 'guardiao_denuncia', 'fotografos', 'my_payments', 'my_deliveries', 'seller_deliveries', 'payment', 'payment_methods'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
         const view = path.searchParams.get('view');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         if (view === 'username_check') { if (!usernameCheckAllowed(me.id)) fail(429, 'Muitas verificações. Aguarde um minuto.'); const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ ...usernameCheck(state, acc, path.searchParams.get('u')), ...usernameInfo(acc, state) })); }
@@ -984,9 +986,11 @@ export default async function handler(req, res) {
         if (view === 'coletas') return res.end(JSON.stringify(coletaHomeView(state, me, path.searchParams)));
         if (view === 'coleta') return res.end(JSON.stringify(coletaDetailView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'coleta_portal') return res.end(JSON.stringify(coletaPortalView(state, me)));
-        if (view === 'guardiao') return res.end(JSON.stringify(guardiaoView(state, account)));
+        if (view === 'guardiao') return res.end(JSON.stringify(guardiaoView(state, account, process.env, path.searchParams)));
+        if (view === 'guardiao_vegetacao_comentarios') return res.end(JSON.stringify(guardiaoVegetacaoComentarios(state, account, path.searchParams)));
+        if (view === 'guardiao_denuncia') return res.end(JSON.stringify(guardiaoDenunciaDetalhe(state, account, path.searchParams)));
         if (view === 'guardiao_admin') {
-          const ga = guardiaoAdminView(state, account);
+          const ga = guardiaoAdminView(state, account, process.env, path.searchParams);
           if (!ga) { res.statusCode = 403; return res.end(JSON.stringify({ error: 'Acesso restrito à equipe do Guardião da Floresta.' })); }
           return res.end(JSON.stringify({ guardiaoAdmin: ga, role: ga.roleInfo?.role || 'guardiao', viewer: account ? { name: account.name } : null }));
         }
@@ -2176,7 +2180,10 @@ export default async function handler(req, res) {
     if (eventResult && eventActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...eventResult }));
     if (jobResult && jobActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...jobResult }));
     if (coletaResult && coletaActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...coletaResult }));
-    if (guardiaoResult && guardiaoActions.includes(body.action)) return res.end(JSON.stringify({ ok: true, ...guardiaoResult }));
+    if (guardiaoResult && guardiaoActions.includes(body.action)) {
+      const { removedIds: _guardiaoRemoved, ...guardiaoPublic } = guardiaoResult;
+      return res.end(JSON.stringify({ ok: true, ...guardiaoPublic }));
+    }
     if (fotogravosResult && fotogravosActions.has(body.action)) return res.end(JSON.stringify({ ok: true, ...fotogravosResult }));
     if (blogResult && blogActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...blogResult }));
     const CONEXAO_FAST_ACTIONS = new Set([

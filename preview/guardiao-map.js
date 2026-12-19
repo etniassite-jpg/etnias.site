@@ -1026,7 +1026,8 @@ function create(container, opts = {}) {
   const coordOut = el('span', 'Brasil · -14.20°, -53.20°', 'opy-gm-coords');
   const scaleOut = el('span', '', 'opy-gm-scale');
   const zoomOut = el('span', '🔍 1.0×', 'opy-gm-scale');
-  footBar.append(coordOut, scaleOut, zoomOut);
+  const attribOut = el('span', 'Mapa © OpenStreetMap (ODbL)', 'opy-gm-scale');
+  footBar.append(coordOut, scaleOut, zoomOut, attribOut);
 
   const viewport = el('div', undefined, 'opy-gm-viewport');
   stageBox.append(bgCanvas, svg);

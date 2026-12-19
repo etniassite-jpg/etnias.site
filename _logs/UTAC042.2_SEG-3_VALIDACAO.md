@@ -19,9 +19,9 @@ Todos com `[skip actions]` ⇒ o push **não** disparou o pipeline; o deploy foi
 | # | run | resultado | o que se viu |
 |---|---|---|---|
 | 1 | `50437039765` 03:20:58Z | **failure** | backup 037 ok (`22M, integrity_check=ok, sha256 igual`, cópia `20261219-032220`); containers subiram; **o teste de fumaça falhou 5 min** e o **rollback do 037 atuou sozinho**: "Voltou para a versão anterior (banco restaurado da cópia de 20261219-032220)". Produção voltou, health passou a `commit:null` |
-| 2 | `50437845028` 03:29:11Z | **success** | backup ok (`20261219-033001`); "Pronto: f1c91c14 no ar" às 03:30:15Z; sonda própria (59 amostras/5 min) viu `health=200 entrar=200 community=401` em todas, com `commit:"f1c91c14"` a partir das 03:36Z |
-| — | (sem run) ~03:38–03:43Z | **deriva** | produção passou a servir outro `preview.js` (404 924 B, com `vid.autoplay=true`, sem CTA) e `/api/health` → `commit:null`. `medir-vps` (run `50439263192`, read-only) mostrou `casa-opy-opy-1 Up About a minute`, `/srv/casa-opy/games` criado às 03:39 e `casa-opy-homolog` recriado. Corresponde ao commit `83b931c5` («feat(jogos): TURIAWARA»), que é o tip de `origin/fix/dockerfile-docs-realtime` e **não é ancestral de `f1c91c14`** (`git merge-base --is-ancestor` → NÃO): outra sessão/trilha fez deploy fora do pipeline em cima da minha |
-| 3 | `50439887383` 03:44Z | **success** | redeploy de `main`: `/api/health` → `f1c91c14`; `preview.js` servido 385 521 B com `cta=1`, `autoplay=0`; sonda 2× (03:53) estável |
+| 2 | `50437845028` 03:29:11Z | **success** | backup ok (`20261219-033001`); "Pronto: f1c91c14 no ar" às 03:30:15Z; sonda própria (59 amostras/5 min) viu `health=200 entrar=200 community=401` em todas, e **`commit:"f1c91c14"` já às 03:30:17Z** (1.ª amostra depois do deploy; não às 03:36Z) |
+| — | (sem run) ~03:38–03:43Z | **deriva** | produção passou a servir outro `preview.js` (404 924 B, com `vid.autoplay=true`, sem CTA) e `/api/health` → `commit:null`. `medir-vps` (run `50439263192`, read-only, 03:44:03–03:44:55Z) mostrou `casa-opy-opy-1 Up About a minute`, `/srv/casa-opy/games` criado às 03:39 e `casa-opy-homolog` recriado. Corresponde ao commit `83b931c5` («feat(jogos): TURIAWARA»), tip de `origin/fix/dockerfile-docs-realtime` e **não ancestral de `f1c91c14`** (`git merge-base --is-ancestor` → NÃO). Prova aritmética: blob `83b931c5:preview/preview.js` = 400 624 B / 4 300 linhas → em checkout Windows (CRLF) 400 624 + 4 300 = **404 924 B**, exatamente o servido (o rsync do runner serve LF: 385 521 = blob) ⇒ a deriva não veio do pipeline |
+| 3 | `50439887383` **03:50:42–03:51:57Z** | **success** | redeploy de `main`: "Pronto: f1c91c14 no ar" às 03:51:54Z; `/api/health` → `f1c91c14` às 03:53:04 e 03:53:27; `preview.js` 385 521 B com `cta=1`, `autoplay=0`. **A partir das 03:54:19Z o health volta a `commit:null`** (§D.7) |
 
 **Prova do rollback em produção (pedida na Frente D):** a tentativa 1 falhou e o 037 restaurou
 imagem e banco (`integrity_check=ok` no restauro) sem intervenção; o app voltou a responder
@@ -58,7 +58,7 @@ resistiram; o que falha é a verificação de estado final em produção e a exa
 
 | # | Achado | Tratamento |
 |---|---|---|
-| ⚠️1 | `/api/health` devolvia `commit:null` e o `preview.js` servido era o do branch `fix/dockerfile-docs-realtime` (autoplay) | **Verdadeiro no momento.** Causa: deploy concorrente fora do pipeline (§D.2). **Redeploy de `main` feito** (run `50439887383`): health `f1c91c14`, `cta=1`, `autoplay=0` |
+| ⚠️1 | `/api/health` devolvia `commit:null` e o `preview.js` servido era o do branch `fix/dockerfile-docs-realtime` (autoplay) | **Verdadeiro no momento.** Causa: deploy concorrente fora do pipeline (§D.2). Redeploy de `main` feito (run `50439887383`, 03:50:42–03:51:57Z): `f1c91c14`, `cta=1`, `autoplay=0` — **mas o health voltou a `null` às 03:54:19Z** (§D.7) ⇒ o critério "health com commit novo" **não** se mantém no estado final, por causa do `up -d` externo |
 | ⚠️2 | `mulher: 3 369 156 B` é errado; o ficheiro tem 5 170 516 B | **Corrigido.** O número era a captura parcial do stream; SEG-2 §C.3 passa a dar o tamanho do ficheiro (5 170 516) e a marcar o medido como parcial |
 | ⚠️3 | O total do mp4 não é determinístico (o validador re-mediu 5 171 390) | **Corrigido** em §C.3 ("o total transferido depende da janela") — o que é determinístico: 0 B antes do clique, URL certa, readyState 4, 720×1280, currentTime avança |
 | ⚠️4 | "worktree limpo" e suíte no worktree | **Corrigido** em §C.5: a suíte só corre no repo principal (falta `node_modules` na raiz do worktree) |
@@ -68,18 +68,42 @@ resistiram; o que falha é a verificação de estado final em produção e a exa
 | ℹ️8 | `preview.js` de produção era do branch TURIAWARA (mtime 03:35:36Z) | Confirmou a deriva; resolvido com o redeploy |
 | ℹ️9–12 | Núcleos A/B/C/H confirmados; 47 `.png.webp` = 273 186 B; negociador `:329-337`; logo/blogs/PNG ok; números do feed batem ao dígito | Aceite |
 
-## D.7 Segunda observação de `commit:null` (03:54–03:55Z, pós-redeploy)
+## D.7 Segunda observação de `commit:null` (desde 03:54:19Z, pós-redeploy)
 
-Depois do redeploy verde (`50439887383`, health `f1c91c14` às 03:53:04 e 03:53:27), às **03:54:46Z**
-o `/api/health` voltou a `{"ok":true,"commit":null}` **com o `preview.js` certo a ser servido**
-(385 521 B, `cta=1`, `autoplay=0`, sonda das 03:55:08/03:55:31/03:55:53). Ou seja: os ficheiros de
-`main` estão lá, mas o contentor `opy` foi recriado por fora **sem `COMMIT_NO_AR`** (o compose usa
+Depois do redeploy verde (`50439887383`, health `f1c91c14` às 03:53:04 e 03:53:27), **a partir das
+03:54:19Z** (header `Date` da resposta, medido pelo validador da 2.ª ronda) o `/api/health` voltou a
+`{"ok":true,"commit":null}` **com o `preview.js` certo a ser servido** (385 521 B, `cta=1`,
+`autoplay=0`; sonda das 03:55:08/03:55:31/03:55:53 e 03:59:15). Ou seja: os ficheiros de `main`
+estão lá, mas o contentor `opy` foi recriado por fora **sem `COMMIT_NO_AR`** (o compose usa
 `${COMMIT_NO_AR:-}`; só o `publicar.sh` o passa). Só um `docker compose up -d` externo a
-`deploy/opy` explica isto — o mesmo tipo de ação que às 03:38–03:43Z trouxe o branch dos jogos.
+`deploy/opy` explica isto — o mesmo tipo de ação que às 03:38–03:43Z trouxe o branch dos jogos
+(a trilha concorrente continuou a mover-se durante a revisão: `origin/fix/dockerfile-docs-realtime`
+`225b8df1` → `9de81a14` → `9e2248b6` → `21412952` em ~6 min).
 
-Não repito o deploy (entraria em ping-pong com a outra trilha). Fica declarado como pendência
-aberta: enquanto houver `up -d` fora do pipeline, `/api/health` volta a `null` e pode voltar a
-servir outro código; o critério "health com commit novo" só se sustenta com publicação só por `main`.
+Não repito o deploy (entraria em ping-pong com a outra trilha). **Critério `health` com commit novo:
+NÃO cumprido no estado final**, por causa desta recriação externa. O restante critério da Frente D
+está cumprido: `preview.js` de `main` servido, WebP negociado (6 568 / 41 321 / 6 994, agora com
+`Vary: Accept` confirmado no header), mp4 206, `/entrar/` 13 pedidos e 302–317 KiB, rollback 037
+provado.
+
+## D.9 Validador adversarial — 2.ª ronda (refutar o FIX)
+
+Subagente novo, read-only (`deleg_5d681dee`, 42 chamadas, 365 s). Sumário:
+`.../cache/delegation/subagent-summary-0-20261219_010024_921818.txt`.
+
+**Veredicto: REPROVADO no gate de produção** — 3 achados ⚠️, todos de estado/datas, e o resto
+confirmado sem refutação (código on-tap em produção, WebP 6 568/41 321/6 994, mp4 206 e `mulher`
+5 170 516, 47 `.png.webp` = 273 186 B, feed 6 590,1 → 538,1 KiB, 15 entradas do mapa corrigidas,
+`/entrar/` 13 pedidos 302/317 KiB, suíte 12/13, sem regressão de UX em `preview.js:3941-4015`).
+
+| # | Achado | Tratamento |
+|---|---|---|
+| ⚠️1 | `health=f1c91c14` não se confirma (04:00Z: `commit:null`); a linha ⚠️1 de §D.4 dizia "resolvido" | **Corrigido**: §D.4 ⚠️1 agora diz que só durou ~2 min e §D.7 fixa o início às 03:54:19Z; critério marcado como NÃO cumprido no estado final |
+| ⚠️2 | §D.2 dizia que `commit:"f1c91c14"` apareceu às 03:36Z; foi às **03:30:17Z** (1.ª amostra da sonda) | **Corrigido** |
+| ⚠️3 | run `50439887383` é 03:50:42–03:51:57Z, não "03:44Z" (esse é o `medir-vps` 50439263192) | **Corrigido** |
+| ℹ️4 | A deriva tem prova aritmética: 400 624 B / 4 300 linhas → 404 924 B com CRLF | **Acrescentado** em §D.2 |
+| ℹ️5 | `Vary: Accept` já está em produção | **Registado** em §D.2/D.7; a pendência deixa de existir |
+| ℹ️6 | Trilha concorrente continua ativa (branch a mover-se) | **Registado** em §D.7 |
 
 ## D.8 O que NÃO foi medido (declarado)
 
@@ -90,8 +114,8 @@ servir outro código; o critério "health com commit novo" só se sustenta com p
 - **Impacto do deploy concorrente**: quantos minutos e que escritas se perderam no rollback da
   tentativa 1 e na deriva do branch — não há registo de escrita para contar.
 - **A causa da falha da tentativa 1** (acima).
-- O `Vary: Accept` no negociador: está no código (`opy-preview-server.mjs:337`), não foi conferido
-  no header da resposta em produção (o validador também não o encontrou).
+- ~~O `Vary: Accept` no negociador~~ — **conferido** pela 2.ª ronda: `curl -sSI -H 'Accept: image/webp'`
+  a `/assets/opy/etnias-logo.png` devolve `Content-Type: image/webp` **e** `Vary: Accept` (cai a pendência).
 
 ## D.6 Pendências abertas (fora do escopo, declaradas)
 

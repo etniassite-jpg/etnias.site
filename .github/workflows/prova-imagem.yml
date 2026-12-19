@@ -22,7 +22,7 @@ jobs:
         run: |
           sudo mkdir -p /srv/casa-opy && printf 'deadbee1\n' | sudo tee /srv/casa-opy/COMMIT_NO_AR >/dev/null
           docker network create etnias_frontend
-          for k in OPY_PUBLIC_IP OPY_SESSION_SECRET OPY_TURN_REALM OPY_TURN_SECRET ; do printf '%s=prova-sem-valor-real\\n' "$k"; done > deploy/opy/.env
+          for k in OPY_PUBLIC_IP OPY_SESSION_SECRET OPY_TURN_REALM OPY_TURN_SECRET ; do printf '%s=prova-sem-valor-real\n' "$k"; done > deploy/opy/.env
           git show 8cb5e806:deploy/opy/Dockerfile > deploy/opy/Dockerfile.antigo
           cp deploy/opy/Dockerfile.dockerignore deploy/opy/Dockerfile.antigo.dockerignore
           grep -c GIT_COMMIT deploy/opy/Dockerfile.antigo || echo "Dockerfile de 8cb5e806 sem GIT_COMMIT (como esperado)"

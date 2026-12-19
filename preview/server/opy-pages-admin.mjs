@@ -2,6 +2,7 @@
 // Gestão central de solicitações (com pré-visualização e histórico), categorias e temas dinâmicos,
 // denúncias, advertências, suspensões com prazo, estatísticas gerais e configurações gerais.
 import { randomUUID } from 'node:crypto';
+import { capAdminLog } from './caps.mjs';
 import { activeTeamEntry, hasPerm, requirePerm, teamView } from './rbac.mjs';
 import { cleanupStoreDataOfPage } from './market-admin.mjs';
 import { deleteEventsOfPage } from './events.mjs';
@@ -150,7 +151,7 @@ function appendAudit(state, actor, action, target, reason = '', extra = {}) {
     scope: 'opy_pages',
     ...extra
   });
-  if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
+  capAdminLog(state);
 }
 
 const accountById = (state, id) => (state.accounts || []).find(a => a.id === id);

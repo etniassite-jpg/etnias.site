@@ -1,4 +1,5 @@
 import { randomUUID, randomBytes } from 'node:crypto';
+import { capAdminLog } from './caps.mjs';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadavg, totalmem, freemem, cpus } from 'node:os';
@@ -58,7 +59,7 @@ export function suspensionMessage(account) {
 export function log(state, actor, action, target, reason = '', extra = {}) {
   state.adminLog ||= [];
   state.adminLog.push({ id: randomUUID(), at: Date.now(), by: keyOf(actor), byName: actor.name, action, target, reason, ...extra });
-  if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
+  capAdminLog(state);
 }
 const accountByKey = (state, key) => (state.accounts || []).find(a => keyOf(a) === key);
 const between = (t, from, to) => t >= from && t < to;

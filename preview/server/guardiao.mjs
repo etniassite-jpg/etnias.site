@@ -1,6 +1,7 @@
 // Guardião da Floresta — Monitoramento Territorial, Denúncias, Coleta de Campo, Vegetação & Terras Indígenas
 // 100% soberano no Etnias.site (armazenamento local + mídia autenticada + curadoria integrada à Maloca dos Caciques).
 import { randomUUID } from 'node:crypto';
+import { capAdminLog } from './caps.mjs';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { activeTeamEntry, isEnvAdmin } from './rbac.mjs';
@@ -518,7 +519,7 @@ function appendAudit(state, actor, action, target, reason = '', now = Date.now()
   if (g.audit.length > GUARDIAO_LIMITES.audit) auditTrimPreservandoVerificadas(g);
   state.adminLog ||= [];
   state.adminLog.push({ ...entry, action: `Guardião: ${action}`, scope: 'guardiao' });
-  if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
+  capAdminLog(state);
 }
 
 function pushGuardiaoNotice(state, userId, title, body, href = '/guardiao/', now = Date.now()) {

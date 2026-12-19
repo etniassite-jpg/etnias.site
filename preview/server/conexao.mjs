@@ -2,6 +2,7 @@
 // Diretriz arquitetural (§1 e §19): O Perfil é a origem. O Conexão consulta, organiza e interage sem duplicar cadastros,
 // seguidores, amizades, chat ou notificações no Maracá.
 import { randomUUID } from 'node:crypto';
+import { capList, CONEXAO_LIKES_MAX } from './caps.mjs';
 import { isBlockedPair, isInactive, profileAccess, canMessage, areFriends } from './account.mjs';
 import { isSuspended } from './admin.mjs';
 import { chatAction, relationOf } from './chat.mjs';
@@ -752,7 +753,7 @@ export function conexaoAction(state, account, body, upload = null, now = Date.no
         else state.conexaoLikes.splice(idx, 1);
       } else if (body.like !== false) {
         state.conexaoLikes.push({ id: randomUUID(), fromId: myId, toId: targetId, at: now });
-        if (state.conexaoLikes.length > 20000) state.conexaoLikes = state.conexaoLikes.slice(-20000);
+        capList(state.conexaoLikes, CONEXAO_LIKES_MAX, { name: 'conexaoLikes' });
         liked = true;
       }
       return { liked };

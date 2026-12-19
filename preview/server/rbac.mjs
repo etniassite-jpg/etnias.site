@@ -1,6 +1,7 @@
 // RBAC administrativo (OPY Páginas v1.2 — Parte II §2.14 e §2.15):
 // 5 níveis hierárquicos + permissões individuais configuráveis + bloqueio administrativo independente da conta pessoal.
 import { randomUUID } from 'node:crypto';
+import { capAdminLog } from './caps.mjs';
 
 export const ADMIN_LEVELS = [
   { id: 'superadmin', label: 'Superadministrador', rank: 5, description: 'Controle total do painel central e da equipe administrativa.' },
@@ -357,7 +358,7 @@ function appendLog(state, actor, action, target, reason, extra = {}) {
     scope: 'team',
     ...extra
   });
-  if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
+  capAdminLog(state);
 }
 
 function sanitizeOverrides(raw, actorEntry) {

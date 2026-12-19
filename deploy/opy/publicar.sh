@@ -99,14 +99,17 @@ echo "5/5 Teste de fumaça (somente leitura)…"
 # UTAC 042.2.2 (P-3c): o health também tem de dizer o commit publicado (vem da imagem, P-1). Se o app responde mas o
 # commit não bate, a imagem no ar não é a que acabou de ser construída: o deploy falha SEM volta automática (o app está
 # de pé, e a volta restaura o banco e perderia as escritas da janela, P-5).
+# UTAC 042.2.2 (deploy 50453944767): com 000 o log passa a dizer o erro do curl (000e6 = DNS, 000e7 = recusada,
+# 000e28 = timeout, 000e35 = TLS).
 codigos() {
   local t v; t="$(mktemp -d)"
-  (curl -s -o "$t/hb" -w '%{http_code}' --max-time 8 "${SITE}/api/health" > "$t/h" || true) &
-  (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/entrar/" > "$t/e" || true) &
-  (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/api/community" > "$t/c" || true) &
+  (curl -s -o "$t/hb" -w '%{http_code}' --max-time 8 "${SITE}/api/health" > "$t/h"; echo $? > "$t/h.rc") &
+  (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/entrar/" > "$t/e"; echo $? > "$t/e.rc") &
+  (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/api/community" > "$t/c"; echo $? > "$t/c.rc") &
   wait
   v="$(sed -n 's/.*"commit":"\([0-9a-fA-F]\{7,40\}\)".*/\1/p' "$t/hb" 2>/dev/null | head -1)"
-  echo "$(cat "$t/h") $(cat "$t/e") $(cat "$t/c") ${v:-null}"; rm -rf "$t"
+  cod() { local x; x="$(cat "$t/$1" 2>/dev/null)"; [ "${x:-000}" = 000 ] && echo "000e$(cat "$t/$1.rc" 2>/dev/null)" || echo "$x"; }
+  echo "$(cod h) $(cod e) $(cod c) ${v:-null}"; rm -rf "$t"
 }
 ok=0; h=; e=; c=; v=; tentativas=
 for i in $(seq 1 24); do
@@ -128,7 +131,19 @@ if [ "$ok" = 2 ]; then
 fi
 if [ "$ok" != 1 ]; then
   falhou=; [ "$h" = 200 ] || falhou="${falhou} /api/health=${h:-?}"; [ "$e" = 200 ] || falhou="${falhou} /entrar/=${e:-?}"; [ "$c" = 401 ] || falhou="${falhou} /api/community=${c:-?}"
-  echo "O app novo não respondeu direito (na última tentativa:${falhou}). Voltando para ${STAMP}…" >&2
+  echo "O app novo não respondeu direito (na última tentativa:${falhou}). Diagnóstico antes da volta:" >&2
+  # UTAC 042.2.2 (deploy 50453944767): separa o app pendurado (o health direto no contentor também não responde) de um
+  # problema no caminho runner → Caddy (o direto responde). Só mostra estado, números e o health público. O log do app
+  # pode ter dados de pessoas, por isso fica só na VPS (deploys/<stamp>/opy-falhou.log, modo 600) e nunca neste log público.
+  curl -s -o /dev/null -w '   do runner: dns=%{time_namelookup}s conexão=%{time_connect}s tls=%{time_appconnect}s total=%{time_total}s http=%{http_code}\n' --max-time 8 "${SITE}/api/health" >&2 || true
+  "${SSH[@]}" "D=${APP}/deploys/${STAMP}
+docker inspect -f '   opy: estado={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{end}} oom={{.State.OOMKilled}} reinícios={{.RestartCount}} início={{.State.StartedAt}}' casa-opy-opy-1 || true
+echo \"   health direto no contentor (sem Caddy): \$(timeout 10 docker exec casa-opy-opy-1 wget -qO- -T 6 http://127.0.0.1:8101/api/health 2>&1 | head -c 120 || true)\"
+docker stats --no-stream --format '   opy: memória {{.MemUsage}} cpu {{.CPUPerc}}' casa-opy-opy-1 || true
+free -m | sed -n 2p | tr -s ' ' | cut -d' ' -f2,3,7 | sed 's/^/   host MiB (total usada disponível): /' || true
+(umask 077; docker logs --tail 300 casa-opy-opy-1 > \$D/opy-falhou.log 2>&1) || true
+echo \"   log do app guardado na VPS em \$D/opy-falhou.log\"" >&2 || true
+  echo "Voltando para ${STAMP}…" >&2
   "${SSH[@]}" "set -e; cd ${APP}/deploy/opy; D=${APP}/deploys/${STAMP}
 for f in compose.yaml compose.vps-caddy.yaml Dockerfile mediamtx.yml turnserver.conf; do [ -f \$D/\$f ] && cp -a \$D/\$f .; done
 # UTAC 042.2.1 (8.3): o health volta a dizer o commit de antes, guardado no passo 2. Sem essa cópia o arquivo fica vazio

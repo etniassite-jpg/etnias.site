@@ -4057,26 +4057,74 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
  if(!shell)return;
  const splash=shell.querySelector('.opy-game-splash');
  const frame=shell.querySelector('.opy-game-frame');
- const fullBtn=shell.querySelector('.opy-game-head a[target="_blank"]');
- if(fullBtn)fullBtn.href='https://tupan.179-66-136-125.sslip.io/';
- if(frame)frame.dataset.src='https://tupan.179-66-136-125.sslip.io/';
+ const fullBtn=shell.querySelector('#opy-game-full-link')||shell.querySelector('.opy-game-head a[target="_blank"]');
+ const thumbEl=shell.querySelector('#opy-game-active-thumb');
+ const titleEl=shell.querySelector('#opy-game-active-title');
+ const descEl=shell.querySelector('#opy-game-active-desc');
+ const posterEl=shell.querySelector('#opy-game-active-poster');
+ const GAMES={
+  tupan:{
+   title:'Tupan, Papagaio, Canindé',
+   desc:'Exclusivo em Etnias On-line · 2 jogadores (1v1) ou contra a máquina.',
+   img:'/assets/opy/tupan-capa.jpg',
+   url:'https://tupan.179-66-136-125.sslip.io/'
+  },
+  turiawara:{
+   title:'TURIAWARA',
+   desc:'Jogo indígena de aventura e corrida infinita · Online e offline.',
+   img:'/assets/opy/turiawara-capa.jpg',
+   url:'/jogos/turiawara/'
+  }
+ };
+ let currentGame='tupan';
+ const selectGame=(key)=>{
+  if(!GAMES[key])return;
+  currentGame=key;
+  const g=GAMES[key];
+  shell.querySelectorAll('[data-opy-game-select]').forEach(btn=>{
+   const active=btn.getAttribute('data-opy-game-select')===key;
+   btn.classList.toggle('is-active',active);
+   btn.setAttribute('aria-selected',active?'true':'false');
+  });
+  if(thumbEl){thumbEl.src=g.img;thumbEl.alt=g.title;}
+  if(titleEl)titleEl.textContent=g.title;
+  if(descEl)descEl.textContent=g.desc;
+  if(posterEl){posterEl.src=g.img;posterEl.alt='Abertura de '+g.title;}
+  if(fullBtn)fullBtn.href=g.url;
+  if(frame){frame.dataset.src=g.url;frame.title=g.title;frame.removeAttribute('src');frame.hidden=true;}
+  if(splash)splash.hidden=false;
+ };
  const buildGameUrl=(salaCode)=>{
-  const base=(frame?.dataset.src||'https://tupan.179-66-136-125.sslip.io/').replace(/\/$/,'');
+  const g=GAMES[currentGame]||GAMES.tupan;
+  const base=(frame?.dataset.src||g.url).replace(/\/$/,'');
   const q=new URLSearchParams();
-  if(state?.me?.name)q.set('name',state.me.name);
+  if(state?.me?.name)q.set(currentGame==='turiawara'?'player':'name',state.me.name);
   if(state?.me?.id)q.set('uid',state.me.id);
-  if(state?.me?.avatar)q.set('avatar',state.me.avatar);
+  if(currentGame==='tupan'&&state?.me?.avatar)q.set('avatar',state.me.avatar);
   const qs=q.toString()?('?'+q.toString()):'';
-  return salaCode?`${base}/sala/${encodeURIComponent(salaCode)}${qs}`:`${base}/${qs}`;
+  return (currentGame==='tupan'&&salaCode)?`${base}/sala/${encodeURIComponent(salaCode)}${qs}`:`${base}/${qs}`;
  };
  const openGame=(salaCode)=>{
   if(frame&&!frame.getAttribute('src'))frame.src=buildGameUrl(salaCode);
   if(splash)splash.hidden=true;
   if(frame)frame.hidden=false;
  };
- const salaParam=new URLSearchParams(location.search).get('sala');
- if(salaParam)openGame(salaParam.trim().toUpperCase());
+ shell.querySelectorAll('[data-opy-game-select]').forEach(btn=>{
+  btn.addEventListener('click',()=>selectGame(btn.getAttribute('data-opy-game-select')));
+ });
+ const qsParams=new URLSearchParams(location.search);
+ const salaParam=qsParams.get('sala');
+ const jogoParam=qsParams.get('jogo');
+ if(salaParam){selectGame('tupan');openGame(salaParam.trim().toUpperCase());}
+ else if(jogoParam==='turiawara'){selectGame('turiawara');openGame('');}
+ else{selectGame('tupan');}
  shell.querySelector('[data-opy-game-start]')?.addEventListener('click',()=>openGame(''));
+ window.addEventListener('message',ev=>{
+  if(ev?.data?.type==='turiawara_back'){
+   if(frame){frame.removeAttribute('src');frame.hidden=true;}
+   if(splash)splash.hidden=false;
+  }
+ });
  const openDmPicker=(shareText)=>{
   document.querySelector('.opy-tupan-dm-modal')?.remove();
   const members=(state?.members||[]).filter(m=>m&&m.id&&m.id!==state?.me?.id);

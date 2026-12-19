@@ -1,0 +1,20 @@
+{
+  "name": "TURIAWARA — Etnias.site",
+  "short_name": "TURIAWARA",
+  "description": "Jogo indígena de aventura e corrida infinita na Amazônia, exclusivo do Etnias.site.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1f14",
+  "theme_color": "#143320",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "./assets/interface/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

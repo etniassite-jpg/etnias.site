@@ -1,0 +1,68 @@
+@media (max-width: 780px) {
+  .tw-start-card {
+    grid-template-columns: 1fr;
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .tw-poster-wrap {
+    max-width: 210px;
+    margin: 0 auto;
+  }
+
+  .tw-hud {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .tw-stat {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+
+  .tw-biome-pill {
+    display: none;
+  }
+
+  .tw-touch {
+    bottom: 10px;
+    padding: 0 10px;
+  }
+
+  .tw-touch-cluster {
+    gap: 7px;
+  }
+
+  .tw-touch-btn {
+    min-width: 54px;
+    min-height: 54px;
+    border-radius: 14px;
+    font-size: 10px;
+  }
+
+  .tw-touch-btn.jump {
+    min-width: 64px;
+    min-height: 64px;
+  }
+
+  .tw-grid-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .tw-start-card {
+    grid-template-columns: 180px 1fr;
+    padding: 14px;
+  }
+
+  .tw-touch-btn {
+    min-width: 50px;
+    min-height: 50px;
+  }
+
+  .tw-touch-btn.jump {
+    min-width: 58px;
+    min-height: 58px;
+  }
+}

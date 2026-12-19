@@ -1,0 +1,141 @@
+(function (TW) {
+  'use strict';
+
+  function loadImage(src) {
+    return new Promise(function (resolve) {
+      var img = new Image();
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { resolve(null); };
+      img.src = src;
+    });
+  }
+
+  function chromaKeyWhite(img, threshold) {
+    if (!img) return null;
+    var c = document.createElement('canvas');
+    c.width = img.naturalWidth || img.width;
+    c.height = img.naturalHeight || img.height;
+    var g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    var data = g.getImageData(0, 0, c.width, c.height);
+    var d = data.data;
+    var t = threshold || 236;
+    for (var i = 0; i < d.length; i += 4) {
+      if (d[i] >= t && d[i + 1] >= t && d[i + 2] >= t) {
+        d[i + 3] = 0;
+      }
+    }
+    g.putImageData(data, 0, 0);
+    return trimCanvas(c);
+  }
+
+  function chromaKeyCorner(img, tolerance) {
+    if (!img) return null;
+    var c = document.createElement('canvas');
+    c.width = img.naturalWidth || img.width;
+    c.height = img.naturalHeight || img.height;
+    var g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    var data = g.getImageData(0, 0, c.width, c.height);
+    var d = data.data;
+    var br = d[0], bg = d[1], bb = d[2];
+    var tol = tolerance || 42;
+    for (var i = 0; i < d.length; i += 4) {
+      var dr = Math.abs(d[i] - br);
+      var dg = Math.abs(d[i + 1] - bg);
+      var db = Math.abs(d[i + 2] - bb);
+      if (dr <= tol && dg <= tol && db <= tol) {
+        d[i + 3] = 0;
+      }
+    }
+    g.putImageData(data, 0, 0);
+    return c;
+  }
+
+  function trimCanvas(src) {
+    var g = src.getContext('2d');
+    var w = src.width, h = src.height;
+    var data = g.getImageData(0, 0, w, h).data;
+    var minX = w, minY = h, maxX = -1, maxY = -1;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        if (data[(y * w + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) return src;
+    var out = document.createElement('canvas');
+    out.width = maxX - minX + 1;
+    out.height = maxY - minY + 1;
+    out.getContext('2d').drawImage(src, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+    return out;
+  }
+
+  function sliceGridCell(sheet, col, row, cols, rows) {
+    var cw = Math.floor(sheet.width / cols);
+    var ch = Math.floor(sheet.height / rows);
+    var c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    c.getContext('2d').drawImage(sheet, col * cw, row * ch, cw, ch, 0, 0, cw, ch);
+    return trimCanvas(c);
+  }
+
+  TW.assets = {
+    ready: false,
+    bgForest: null,
+    piranha: null,
+    onca: null,
+    capivara: null,
+    macaco: null,
+    heroFrames: {
+      run: [],
+      shoot: [],
+      duck: null,
+      vine: [],
+      hit: []
+    },
+    loadAll: function () {
+      var self = this;
+      return Promise.all([
+        loadImage('./assets/backgrounds/forest-bg.jpg'),
+        loadImage('./assets/animals/piranha.png'),
+        loadImage('./assets/animals/onca.jpg'),
+        loadImage('./assets/animals/capivara.png'),
+        loadImage('./assets/animals/macaco.jpg'),
+        loadImage('./assets/characters/hero-sheet.jpg')
+      ]).then(function (imgs) {
+        self.bgForest = imgs[0];
+        self.piranha = chromaKeyWhite(imgs[1], 235);
+        self.onca = chromaKeyWhite(imgs[2], 232);
+        self.capivara = chromaKeyWhite(imgs[3], 235);
+        self.macaco = chromaKeyWhite(imgs[4], 230);
+
+        if (imgs[5]) {
+          var sheet = chromaKeyCorner(imgs[5], 44);
+          var cols = 7;
+          var rows = 5;
+          var c;
+          for (c = 0; c < 6; c++) {
+            self.heroFrames.run.push(sliceGridCell(sheet, c, 1, cols, rows));
+          }
+          for (c = 0; c < 4; c++) {
+            self.heroFrames.shoot.push(sliceGridCell(sheet, c, 2, cols, rows));
+          }
+          self.heroFrames.duck = sliceGridCell(sheet, 5, 2, cols, rows);
+          for (c = 0; c < 4; c++) {
+            self.heroFrames.vine.push(sliceGridCell(sheet, c, 3, cols, rows));
+          }
+          for (c = 0; c < 4; c++) {
+            self.heroFrames.hit.push(sliceGridCell(sheet, c, 4, cols, rows));
+          }
+        }
+        self.ready = true;
+      });
+    }
+  };
+})(window.Turiawara = window.Turiawara || {});

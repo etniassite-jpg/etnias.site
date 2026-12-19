@@ -1028,6 +1028,12 @@ export default async function handler(req, res) {
         if (view === 'my_blog') return res.end(JSON.stringify(myBlogView(state, me)));
         if (view === 'organization') return res.end(JSON.stringify(orgPublicView(state)));
         if (view === 'sounds') return res.end(JSON.stringify(soundsRuntimeView(state, (state.accounts || []).find(a => a.id === me.id))));
+        if (view === 'turiawara_ranking') {
+          const ranking = Object.values(state.turiawaraRecords || {})
+            .sort((a, b) => (b.score || 0) - (a.score || 0))
+            .slice(0, 20);
+          return res.end(JSON.stringify({ ok: true, ranking }));
+        }
         if (view === 'my_payments') return res.end(JSON.stringify(userFinancialHistory({ baseDir: localDataDir(), userId: me.id })));
         if (view === 'my_deliveries') return res.end(JSON.stringify(buyerDeliveriesView({ baseDir: localDataDir(), state, userId: me.id })));
         if (view === 'seller_deliveries') {
@@ -1745,6 +1751,34 @@ export default async function handler(req, res) {
         if (communityResult.removedIds) removedIds.push(...communityResult.removedIds);
         const changed = (state.communities || []).find(c => c.id === body.communityId);
         if (changed) syncCommunityChat(state, changed);
+        return;
+      }
+      if (body.action === 'turiawara_score_save') {
+        const matchId = String(body.matchId || '').trim().slice(0, 64);
+        const distance = Math.max(0, Math.min(200000, Math.floor(Number(body.distance) || 0)));
+        const coins = Math.max(0, Math.min(20000, Math.floor(Number(body.coins) || 0)));
+        const hunters = Math.max(0, Math.min(5000, Math.floor(Number(body.hunters) || 0)));
+        const rawScore = Math.max(0, Math.floor(Number(body.score) || 0));
+        const maxPlausible = Math.floor(distance / 10) * 10 + coins * 20 + hunters * 50 + Math.max(50, Math.floor(distance / 15) * 10) + 500;
+        const score = Math.min(rawScore, maxPlausible);
+        state.turiawaraSeenMatches ||= {};
+        if (matchId && state.turiawaraSeenMatches[matchId]) return;
+        if (matchId) {
+          state.turiawaraSeenMatches[matchId] = Date.now();
+          const seenKeys = Object.keys(state.turiawaraSeenMatches);
+          if (seenKeys.length > 500) delete state.turiawaraSeenMatches[seenKeys[0]];
+        }
+        state.turiawaraRecords ||= {};
+        const prev = state.turiawaraRecords[me.id] || { id: me.id, name: me.name || me.handle || 'Guerreiro(a)', handle: me.handle || '', score: 0, distance: 0, coins: 0 };
+        state.turiawaraRecords[me.id] = {
+          id: me.id,
+          name: me.name || prev.name,
+          handle: me.handle || prev.handle,
+          score: Math.max(prev.score || 0, score),
+          distance: Math.max(prev.distance || 0, distance),
+          coins: Math.max(prev.coins || 0, coins),
+          updatedAt: Date.now()
+        };
         return;
       }
       const post = state.posts.find(p => p.id === body.postId);

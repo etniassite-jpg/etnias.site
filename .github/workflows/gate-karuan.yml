@@ -21,7 +21,7 @@ on:
         description: 'instalar | portao | verificar | redirecionar'
         required: true
         type: choice
-        options: [instalar, portao, verificar, redirecionar, testar-antiga]
+        options: [instalar, portao, verificar, redirecionar, testar-antiga, limpar]
       usar_proxima_chave:
         description: 'usar o secret DEPLOY_SSH_KEY_NEXT (chave nova do pipeline)?'
         required: true
@@ -186,6 +186,11 @@ jobs:
               chmod 600 "$AK"
               sec 'chave de teste acrescentada'; resumo_ak
               ;;
+            limpar)
+              set -e
+              rm -rf /srv/casa-opy-gate/upload/preview /srv/casa-opy-gate/upload/.in-* 2>/dev/null || true
+              sec 'quarentena depois de limpar'; find /srv/casa-opy-gate/upload -maxdepth 3 2>/dev/null | head
+              ;;
             deltest)
               set -e
               tmp=$(mktemp); chmod 600 "$tmp"
@@ -329,6 +334,18 @@ jobs:
           rsync -az -e "ssh -i $RUNNER_TEMP/k $SOM -o UserKnownHostsFile=$RUNNER_TEMP/kh" "$RUNNER_TEMP/up1/" "$U@$H:/srv/casa-opy/preview/" >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
           echo "===== fim =====" >> "$OUT"
           cat "$OUT"
+
+      - name: "[limpar] limpar quarentena antiga"
+        if: inputs.acao == 'limpar'
+        env:
+          H: ${{ secrets.DEPLOY_SSH_HOST }}
+          U: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          set +e
+          SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
+          SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
+          "${SSH[@]}" "bash -s -- limpar ''" < "$RUNNER_TEMP/remoto.sh" 2>&1
 
       - name: Limpar credenciais temporárias
         if: always()

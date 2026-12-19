@@ -83,12 +83,6 @@
         if (h.neutralized) {
           ctx.globalAlpha = Math.max(0, h.flash * 2.5);
         }
-        // Ground shadow
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
-        ctx.beginPath();
-        ctx.ellipse(h.x + h.w * 0.5, h.y + h.h, 22, 6, 0, 0, Math.PI * 2);
-        ctx.fill();
-
         var hFrames = TW.assets.hunterFrames && TW.assets.hunterFrames.walk;
         if (hFrames && hFrames.length) {
           var frame = hFrames[Math.floor(performance.now() * 0.008 + i) % hFrames.length];

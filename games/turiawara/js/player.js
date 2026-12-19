@@ -142,13 +142,6 @@
         var drawY = this.ducking ? this.y + (this.h - drawH) : this.y;
         var aspect = sprite.width / Math.max(1, sprite.height);
         var drawW = drawH * aspect;
-        // Ground shadow when running or jumping
-        ctx.save();
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-        ctx.beginPath();
-        ctx.ellipse(this.x + drawW * 0.48, drawY + drawH - 2, drawW * 0.36, 5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
         ctx.drawImage(sprite, this.x, drawY, drawW, drawH);
       } else {
         ctx.fillStyle = '#d97706';

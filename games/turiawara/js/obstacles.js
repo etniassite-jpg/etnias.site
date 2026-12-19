@@ -313,7 +313,6 @@
         var o = this.list[i];
         var bob = Math.sin(nowSec * 9 + i) * 2.5;
         if (o.type === 'capivara') {
-          drawShadow(ctx, o.x + o.w * 0.5, groundY + 2, o.w * 0.42);
           if (TW.assets.capivara) {
             ctx.drawImage(TW.assets.capivara, o.x, o.y + bob * 0.6, o.w, o.h);
           } else {
@@ -373,7 +372,6 @@
             ctx.restore();
           }
         } else if (o.type === 'monkey_pack') {
-          drawShadow(ctx, o.x + o.w * 0.5, groundY + 2, o.w * 0.45);
           var mrFrames = TW.assets.monkeyFrames && TW.assets.monkeyFrames.run;
           if (mrFrames && mrFrames.length) {
             var mrf1 = mrFrames[Math.floor(nowSec * 10) % mrFrames.length];
@@ -424,7 +422,13 @@
       // Draw jaguar if active
       if (this.jaguar) {
         var j = this.jaguar;
-        drawOncaPintada(ctx, j.x, j.y, j.w, j.h, groundY, nowSec);
+        var of = TW.assets.oncaFrames;
+        if (of && of.length) {
+          var oFrame = of[Math.floor(nowSec * 12) % of.length];
+          ctx.drawImage(oFrame, j.x, j.y - 6, j.w + 10, j.h + 8);
+        } else {
+          drawOncaPintada(ctx, j.x, j.y, j.w, j.h, groundY, nowSec);
+        }
 
         // Warning badge
         ctx.save();

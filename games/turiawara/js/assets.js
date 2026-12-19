@@ -114,6 +114,7 @@
     jacareFrames: [],
     piranhaFrames: [],
     treeFrames: [],
+    oncaFrames: [],
     loadAll: function () {
       var self = this;
       return Promise.all([
@@ -127,7 +128,8 @@
         loadImage('./assets/animals/monkey-sheet.jpg'),
         loadImage('./assets/animals/jacare-sheet.jpg'),
         loadImage('./assets/animals/piranha-sheet.jpg'),
-        loadImage('./assets/backgrounds/trees-sheet.jpg')
+        loadImage('./assets/backgrounds/trees-sheet.jpg'),
+        loadImage('./assets/animals/onca-sheet.jpg')
       ]).then(function (imgs) {
         self.bgForest = imgs[0];
         self.piranha = chromaKeyWhite(imgs[1], 235);
@@ -186,6 +188,12 @@
           var tSheet = chromaKeyWhite(imgs[10], 220);
           if (tSheet) {
             for (var tc = 0; tc < 6; tc++) self.treeFrames.push(sliceGridCell(tSheet, tc, 1, 8, 6, 0.05));
+          }
+        }
+        if (imgs[11]) {
+          var oSheet = chromaKeyWhite(imgs[11], 205);
+          if (oSheet) {
+            for (var oc = 0; oc < 7; oc++) self.oncaFrames.push(sliceGridCell(oSheet, oc, 2, 8, 6, 0.03));
           }
         }
         self.ready = true;

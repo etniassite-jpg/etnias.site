@@ -93,24 +93,28 @@ echo \"   GIT_COMMIT gravado na imagem do opy: \$(docker exec casa-opy-opy-1 pri
 cmp -s turnserver.conf ${APP}/deploys/${STAMP}/turnserver.conf || ${COMPOSE} restart turn
 docker ps --format '{{.Names}} {{.Status}}' | grep -E 'casa-opy|etnias-caddy'"
 
-echo "5/5 Teste de fumaça (somente leitura)…"
+echo "5/5 Teste de fumaça (somente leitura, na VPS pelo Caddy)…"
 # UTAC 042.2.1 (8.2): os três checks correm juntos em cada tentativa (a tentativa não fica mais lenta) e os três códigos
 # ficam no log; se falhar, diz qual caiu. 000 = sem status HTTP (8 s sem resposta, conexão recusada ou erro de TLS).
 # UTAC 042.2.2 (P-3c): o health também tem de dizer o commit publicado (vem da imagem, P-1). Se o app responde mas o
 # commit não bate, a imagem no ar não é a que acabou de ser construída: o deploy falha SEM volta automática (o app está
 # de pé, e a volta restaura o banco e perderia as escritas da janela, P-5).
-# UTAC 042.2.2 (deploy 50453944767): com 000 o log passa a dizer o erro do curl (000e6 = DNS, 000e7 = recusada,
-# 000e28 = timeout, 000e35 = TLS).
-codigos() {
-  local t v; t="$(mktemp -d)"
-  (curl -s -o "$t/hb" -w '%{http_code}' --max-time 8 "${SITE}/api/health" > "$t/h"; echo $? > "$t/h.rc") &
-  (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/entrar/" > "$t/e"; echo $? > "$t/e.rc") &
-  (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/api/community" > "$t/c"; echo $? > "$t/c.rc") &
-  wait
-  v="$(sed -n 's/.*"commit":"\([0-9a-fA-F]\{7,40\}\)".*/\1/p' "$t/hb" 2>/dev/null | head -1)"
-  cod() { local x; x="$(cat "$t/$1" 2>/dev/null)"; [ "${x:-000}" = 000 ] && echo "000e$(cat "$t/$1.rc" 2>/dev/null)" || echo "$x"; }
-  echo "$(cod h) $(cod e) $(cod c) ${v:-null}"; rm -rf "$t"
-}
+# UTAC 042.2.2 (deploys 50453944767 e 50455525234): as sondas correm NA VPS (pelo SSH, que funciona) e passam pelo
+# Caddy com o TLS real (--resolve <host>:443:127.0.0.1). Antes corriam no runner e, das duas vezes, o runner não conseguiu
+# abrir TCP para o IP público (dns ok, conexão=0, 000e28) com o app são (health direto = commit novo): a volta foi um
+# falso negativo e restaurou o banco à toa. A rede runner → site deixa de decidir o deploy.
+SITE_HOST="${SITE#*://}"; SITE_HOST="${SITE_HOST%%/*}"
+RESOLVE=; case "${SITE}" in https://*) RESOLVE="--resolve ${SITE_HOST}:443:127.0.0.1";; esac
+SONDA="$(cat <<'SH'
+site="$1"; resolve="$2"; t="$(mktemp -d)"
+s() { curl -s $resolve -o "$t/$1b" -w '%{http_code}' --max-time 8 "$site$2" > "$t/$1"; echo $? > "$t/$1.rc"; }
+s h /api/health & s e /entrar/ & s c /api/community & wait
+cod() { x="$(cat "$t/$1" 2>/dev/null)"; [ "${x:-000}" = 000 ] && echo "000e$(cat "$t/$1.rc" 2>/dev/null)" || echo "$x"; }
+v="$(sed -n 's/.*"commit":"\([0-9a-fA-F]\{7,40\}\)".*/\1/p' "$t/hb" 2>/dev/null | head -1)"
+echo "$(cod h) $(cod e) $(cod c) ${v:-null}"; rm -rf "$t"
+SH
+)"
+codigos() { "${SSH[@]}" "bash -s -- '${SITE}' '${RESOLVE}'" <<<"${SONDA}" 2>/dev/null || echo "000essh 000essh 000essh null"; }
 ok=0; h=; e=; c=; v=; tentativas=
 for i in $(seq 1 24); do
   sleep 5
@@ -135,7 +139,7 @@ if [ "$ok" != 1 ]; then
   # UTAC 042.2.2 (deploy 50453944767): separa o app pendurado (o health direto no contentor também não responde) de um
   # problema no caminho runner → Caddy (o direto responde). Só mostra estado, números e o health público. O log do app
   # pode ter dados de pessoas, por isso fica só na VPS (deploys/<stamp>/opy-falhou.log, modo 600) e nunca neste log público.
-  curl -s -o /dev/null -w '   do runner: dns=%{time_namelookup}s conexão=%{time_connect}s tls=%{time_appconnect}s total=%{time_total}s http=%{http_code}\n' --max-time 8 "${SITE}/api/health" >&2 || true
+  curl -s -o /dev/null -w '   do runner (só informação): ip=%{remote_ip} dns=%{time_namelookup}s conexão=%{time_connect}s tls=%{time_appconnect}s total=%{time_total}s http=%{http_code}\n' --max-time 8 "${SITE}/api/health" >&2 || true
   "${SSH[@]}" "D=${APP}/deploys/${STAMP}
 docker inspect -f '   opy: estado={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{end}} oom={{.State.OOMKilled}} reinícios={{.RestartCount}} início={{.State.StartedAt}}' casa-opy-opy-1 || true
 echo \"   health direto no contentor (sem Caddy): \$(timeout 10 docker exec casa-opy-opy-1 wget -qO- -T 6 http://127.0.0.1:8101/api/health 2>&1 | head -c 120 || true)\"

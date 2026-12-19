@@ -82,3 +82,31 @@ Retomar com: `cd ../wt-utac038.1 && git merge --no-ff --no-commit release/2026-1
 ## 6. Decisão pedida ao Ramon (R18)
 
 Pausa. Ver pergunta ao operador no relatório da sessão.
+
+---
+
+## 7. DECISÃO DO RAMON (R18, 19/12) — registada
+
+1. **`preview/server/events.mjs`: fica o da main** (OPY Eventos unificado, 1360 linhas, consumido por 6 módulos
+   + pagamentos). O do release (102 linhas, MEGA-UTAC4) é mais antigo e menor — substituí-lo seria regressão.
+   O recurso «eventos de membro» do release é portado num **UTAC próprio, depois**, sem bloquear o merge.
+   → No merge, `events.mjs` resolve por `--ours` (já aplicado e revertido com o abort; é o 1.º passo ao retomar).
+2. **OpyUI/ModalConfirme do release: PRESERVAR** (adição — design system que a main não tem). Conflitos em
+   `preview.js` / `preview.css` / `page.php` resolvem-se «manter ambos» (o que a main tem + o que o release traz).
+3. **Divisão do UTAC**: `038.1a` = o merge (esta branch); `038.1b` = Frente B (os 3 `slice(-N)`), em branch próprio.
+   HI5 estendido de 40 para 60–90 min no 038.1a.
+
+### Estado desta branch (`feat/utac038.1-release`)
+- Só o log do SEG-1 está commitado. O merge **não** está resolvido: 22 ficheiros / 81 blocos (20 estruturais).
+- Não há PR aberto: falta a resolução dos conflitos e a verificação de não-regressão.
+
+### Plano de retoma do 038.1a (medido, não estimado)
+1. `git merge --no-ff --no-commit release/2026-11-30` → `git checkout --ours preview/server/events.mjs`.
+2. Blocos triviais (47) — união direta; blocos estruturais (20), por ordem de risco:
+   `preview.css` (3241 vs 5 linhas, união + conferir duplicação de tokens), `lgpd.mjs` (theirs 114 + bloco Guardião
+   da main + `markStaffUsername`), `community.mjs` (18 blocos: hooks do Guardião + LGPD + moderação dos dois lados),
+   `preview.js` (18 blocos: adoptar OpyUI do release mantendo o que a main tem), `chat.js` (4 estruturais),
+   `pages.js` (2), `chat.mjs` (2), `mercado.mjs` (7), `areas.mjs` (importar `eventList` do release exige decidir
+   se `eventos` de membro entra: **depende do UTAC de portagem** — se não entrar, `areas.mjs` fica com `allPageEvents`).
+3. Testes: `node --test tests/opy/*.mjs` (precisa `php scripts/export-opy-preview.php` + `preview/node_modules`).
+4. Não-regressão (Frente D) + validador adversarial (Frente E) antes do PR.

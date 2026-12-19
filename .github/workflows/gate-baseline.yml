@@ -1,0 +1,28 @@
+# Gate de regressão sobre o CÓDIGO (UTAC 042.2.2, decisão do operador em _logs/UTAC042.2.2_SEG-1.md §4b).
+# É check obrigatório do ruleset da main, ao lado de lint/build/unit. Corre em ~10 s, sem browser e sem servidor.
+# Bloqueia o merge que religue o autoplay, tire o CTA «Ver a abertura», infle o preview.js/preview.css ou apague os
+# .png.webp ou os mp4 da abertura. A lógica está em scripts/gate-baseline.sh, que o deploy.yml também corre antes de publicar.
+# Olha para o git, nunca para a produção. A produção é vigiada pelo vigia-producao.yml.
+name: gate-baseline
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  gate-baseline:
+    name: gate-baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Limites do baseline (preview.js, preview.css, CTA, autoplay, .webp, mp4)
+        run: bash scripts/gate-baseline.sh

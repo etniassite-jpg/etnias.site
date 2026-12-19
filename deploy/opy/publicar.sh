@@ -80,10 +80,12 @@ echo "4/5 Subindo os containers…"
 # UTAC 042.2.1: o COMMIT_NO_AR é montado (só leitura) no opy e é dele que o health lê depois de um `up -d` feito fora daqui.
 # Tem de existir antes do up (senão o docker cria uma pasta no lugar) e só recebe o commit novo depois de o up dar certo:
 # um build que falha não pode deixar o health a anunciar um commit que não subiu.
+# UTAC 042.2.2 (P-3a): [ -f ] e não [ -e ]: se o docker tiver criado uma PASTA nesse caminho, o `: >` falha e o deploy
+# para aqui, em vez de montar uma pasta no lugar do arquivo.
 # UTAC 042.2.2 (P-1): o commit vai para DENTRO da imagem (Dockerfile: ARG/ENV GIT_COMMIT) e o health lê-o de lá primeiro.
 # O `up --build` do compose não aceita --build-arg; por isso o build é um passo à parte e o `up -d` usa a imagem acabada
 # de construir (recria o opy e o video-worker porque a imagem mudou, como antes).
-"${SSH[@]}" "set -e; cd ${APP}/deploy/opy; [ -e ${APP}/COMMIT_NO_AR ] || : > ${APP}/COMMIT_NO_AR
+"${SSH[@]}" "set -e; cd ${APP}/deploy/opy; [ -f ${APP}/COMMIT_NO_AR ] || : > ${APP}/COMMIT_NO_AR
 ${COMPOSE} build --build-arg GIT_COMMIT=${COMMIT} opy
 COMMIT_NO_AR=${COMMIT} ${COMPOSE} up -d
 echo ${COMMIT} > ${APP}/COMMIT_NO_AR
@@ -94,22 +96,36 @@ docker ps --format '{{.Names}} {{.Status}}' | grep -E 'casa-opy|etnias-caddy'"
 echo "5/5 Teste de fumaça (somente leitura)…"
 # UTAC 042.2.1 (8.2): os três checks correm juntos em cada tentativa (a tentativa não fica mais lenta) e os três códigos
 # ficam no log; se falhar, diz qual caiu. 000 = sem status HTTP (8 s sem resposta, conexão recusada ou erro de TLS).
+# UTAC 042.2.2 (P-3c): o health também tem de dizer o commit publicado (vem da imagem, P-1). Se o app responde mas o
+# commit não bate, a imagem no ar não é a que acabou de ser construída: o deploy falha SEM volta automática (o app está
+# de pé, e a volta restaura o banco e perderia as escritas da janela, P-5).
 codigos() {
-  local t; t="$(mktemp -d)"
-  (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/api/health" > "$t/h" || true) &
+  local t v; t="$(mktemp -d)"
+  (curl -s -o "$t/hb" -w '%{http_code}' --max-time 8 "${SITE}/api/health" > "$t/h" || true) &
   (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/entrar/" > "$t/e" || true) &
   (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/api/community" > "$t/c" || true) &
   wait
-  echo "$(cat "$t/h") $(cat "$t/e") $(cat "$t/c")"; rm -rf "$t"
+  v="$(sed -n 's/.*"commit":"\([0-9a-fA-F]\{7,40\}\)".*/\1/p' "$t/hb" 2>/dev/null | head -1)"
+  echo "$(cat "$t/h") $(cat "$t/e") $(cat "$t/c") ${v:-null}"; rm -rf "$t"
 }
-ok=0; h=; e=; c=; tentativas=
+ok=0; h=; e=; c=; v=; tentativas=
 for i in $(seq 1 24); do
   sleep 5
-  read -r h e c <<<"$(codigos)"
-  tentativas="${tentativas} ${i}:${h}/${e}/${c}"
-  if [ "$h" = 200 ] && [ "$e" = 200 ] && [ "$c" = 401 ]; then ok=1; break; fi
+  read -r h e c v <<<"$(codigos)"
+  tentativas="${tentativas} ${i}:${h}/${e}/${c}/${v}"
+  if [ "$h" = 200 ] && [ "$e" = 200 ] && [ "$c" = 401 ]; then
+    if [ "$v" = "${COMMIT}" ]; then ok=1; break; fi
+    ok=2
+  else
+    ok=0
+  fi
 done
-echo "   códigos por tentativa (health/entrar/community, esperado 200/200/401):${tentativas}"
+echo "   códigos por tentativa (health/entrar/community/commit, esperado 200/200/401/${COMMIT}):${tentativas}"
+if [ "$ok" = 2 ]; then
+  echo "O app novo responde, mas o /api/health diz commit=${v} e não ${COMMIT}: a imagem no ar não é a que este deploy construiu." >&2
+  echo "Sem volta automática (o app está de pé). Confira o build-arg GIT_COMMIT e o contentor casa-opy-opy-1; ponto de volta ${STAMP}." >&2
+  exit 1
+fi
 if [ "$ok" != 1 ]; then
   falhou=; [ "$h" = 200 ] || falhou="${falhou} /api/health=${h:-?}"; [ "$e" = 200 ] || falhou="${falhou} /entrar/=${e:-?}"; [ "$c" = 401 ] || falhou="${falhou} /api/community=${c:-?}"
   echo "O app novo não respondeu direito (na última tentativa:${falhou}). Voltando para ${STAMP}…" >&2

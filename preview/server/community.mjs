@@ -1481,7 +1481,7 @@ export default async function handler(req, res) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.end(JSON.stringify({ ok: true, ...result }));
     }
-    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'tupan_announce', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
+    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'tupan_announce', 'turiawara_score_save', 'turiawara_announce', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
       if (!['public', 'friends', 'private'].includes(body.audience)) fail(400, 'Escolha quem pode ver a publicação.');
@@ -1753,8 +1753,38 @@ export default async function handler(req, res) {
         if (changed) syncCommunityChat(state, changed);
         return;
       }
+      if (body.action === 'turiawara_announce') {
+        const dedupKey = String(body.dedupKey || '').trim().slice(0, 64);
+        state.turiawaraSeenMatches ||= {};
+        if (dedupKey && state.turiawaraSeenMatches[dedupKey]) return;
+        if (dedupKey) state.turiawaraSeenMatches[dedupKey] = Date.now();
+        const rec = (state.turiawaraRecords || {})[me.id] || { score: 0, distance: 0, coins: 0 };
+        const sorted = Object.values(state.turiawaraRecords || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
+        const rankPos = sorted.findIndex(r => r.id === me.id) + 1;
+        state.posts ||= [];
+        state.posts.unshift({
+          id: randomUUID(),
+          authorId: me.id,
+          author: me.name || me.handle || 'Guerreiro(a)',
+          text: `🏹 ${me.name || me.handle || 'Alguém'} começou a jogar TURIWARA online agora!${rec.score > 0 ? ` Recorde atual: ${rec.score} pts (${rec.distance} m).` : ''} Jogue em /jogos/?jogo=turiawara`,
+          origin: 'preview',
+          createdAt: Date.now(),
+          audience: 'public',
+          communityId: '',
+          communityName: '',
+          feeling: '',
+          location: '',
+          reactions: {},
+          comments: [],
+          saves: [],
+          shares: 0,
+          turiawaraMatch: { status: 'playing', score: rec.score || 0, distance: rec.distance || 0, coins: rec.coins || 0, bestScore: rec.score || 0, bestDistance: rec.distance || 0, rankPos }
+        });
+        return;
+      }
       if (body.action === 'turiawara_score_save') {
         const matchId = String(body.matchId || '').trim().slice(0, 64);
+        const manualShare = Boolean(body.manualShare);
         const distance = Math.max(0, Math.min(200000, Math.floor(Number(body.distance) || 0)));
         const coins = Math.max(0, Math.min(20000, Math.floor(Number(body.coins) || 0)));
         const hunters = Math.max(0, Math.min(5000, Math.floor(Number(body.hunters) || 0)));
@@ -1782,12 +1812,14 @@ export default async function handler(req, res) {
         state.turiawaraRecords[me.id] = nextRec;
         const sortedRanking = Object.values(state.turiawaraRecords).sort((a, b) => (b.score || 0) - (a.score || 0));
         const rankPos = sortedRanking.findIndex(r => r.id === me.id) + 1;
-        if (distance > 0 || score > 0) {
+        if (distance > 0 || score > 0 || manualShare) {
           const isNewBest = score > (prev.score || 0);
           const rankTag = rankPos > 0 ? ` · Ranking Etnias: #${rankPos}º` : '';
-          const feedText = isNewBest
-            ? `🏹 Novo recorde no TURIWARA! Corri ${distance} m, fiz ${score} pts e coletei ${coins} moedas. Recorde pessoal: ${nextRec.score} pts (${nextRec.distance} m)${rankTag}! Jogue em /jogos/?jogo=turiawara`
-            : `🏃 Corrida no TURIWARA: percorri ${distance} m e fiz ${score} pts (${coins} moedas). Recorde pessoal: ${nextRec.score} pts (${nextRec.distance} m)${rankTag}. Jogue em /jogos/?jogo=turiawara`;
+          const feedText = manualShare
+            ? `🏆 Meu recorde no TURIWARA: ${nextRec.score} pts e ${nextRec.distance} m percorridos${rankTag}! Venha jogar em /jogos/?jogo=turiawara`
+            : (isNewBest
+              ? `🏹 Novo recorde no TURIWARA! Corri ${distance} m, fiz ${score} pts e coletei ${coins} moedas. Recorde pessoal: ${nextRec.score} pts (${nextRec.distance} m)${rankTag}! Jogue em /jogos/?jogo=turiawara`
+              : `🏃 Corrida no TURIWARA: percorri ${distance} m e fiz ${score} pts (${coins} moedas). Recorde pessoal: ${nextRec.score} pts (${nextRec.distance} m)${rankTag}. Jogue em /jogos/?jogo=turiawara`);
           state.posts ||= [];
           state.posts.unshift({
             id: randomUUID(),
@@ -1805,7 +1837,7 @@ export default async function handler(req, res) {
             comments: [],
             saves: [],
             shares: 0,
-            turiawaraMatch: { score, distance, coins, bestScore: nextRec.score, bestDistance: nextRec.distance }
+            turiawaraMatch: { status: 'finished', score, distance, coins, bestScore: nextRec.score, bestDistance: nextRec.distance, rankPos }
           });
         }
         return;

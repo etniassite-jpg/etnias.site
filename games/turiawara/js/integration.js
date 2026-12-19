@@ -49,6 +49,27 @@
       }
     },
 
+    announceStart: function () {
+      if (!navigator.onLine) return Promise.resolve({ ok: false });
+      try {
+        if (sessionStorage.getItem('turiwara_announced_start')) {
+          return Promise.resolve({ ok: true, skipped: true });
+        }
+        sessionStorage.setItem('turiwara_announced_start', '1');
+      } catch (e) {}
+      return fetch('/api/community', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'turiawara_announce',
+          dedupKey: 'start_' + Date.now().toString(36)
+        })
+      })
+        .then(function (r) { return r.ok ? r.json() : { ok: false }; })
+        .catch(function () { return { ok: false }; });
+    },
+
     submitScore: function (match) {
       var self = this;
       if (!navigator.onLine) {
@@ -66,7 +87,8 @@
           distance: match.distance,
           coins: match.coins,
           hunters: match.hunters,
-          durationSec: match.durationSec
+          durationSec: match.durationSec,
+          manualShare: Boolean(match.manualShare)
         })
       })
         .then(function (r) {

@@ -945,7 +945,11 @@ function renderPost(post, communityContext=null){
   };
   const board=make('div',undefined,'opy-tupan-scoreboard');
   const head=make('div',undefined,'opy-tupan-sb-head');
-  head.append(make('span',`🦜 Tupan, Papagaio, Canindé · Sala #${sb.code||''}`),make('span',sb.status==='finished'?'PLACAR FINAL':'AO VIVO','opy-tupan-sb-badge'+(sb.status==='finished'?'':' is-live')));
+  const headLeft=make('span');
+  const tCover=make('img',undefined,'opy-tupan-sb-cover');tCover.src='/assets/opy/tupan-capa.jpg';tCover.alt='Tupan, Papagaio, Canindé';tCover.loading='lazy';
+  headLeft.style.cssText='display:inline-flex;align-items:center;gap:8px';
+  headLeft.append(tCover,make('span',`Tupan, Papagaio, Canindé · Sala #${sb.code||''}`));
+  head.append(headLeft,make('span',sb.status==='finished'?'PLACAR FINAL':'AO VIVO','opy-tupan-sb-badge'+(sb.status==='finished'?'':' is-live')));
   const vsRow=make('div',undefined,'opy-tupan-sb-row');
   const mid=make('div',undefined,'opy-tupan-sb-mid');
   const scoreTxt=sb.status==='finished'?(sb.left?.isWinner?'1 × 0':(sb.right?.isWinner?'0 × 1':'FIM')):'VS';
@@ -955,6 +959,35 @@ function renderPost(post, communityContext=null){
   foot.href=sb.status==='finished'?'/jogos/':`/jogos/?sala=${encodeURIComponent(sb.code||'')}`;
   board.append(head,vsRow,foot);
   card.append(board);
+ }
+ if(post.turiawaraMatch){
+  const tm=post.turiawaraMatch;
+  const gCard=make('div',undefined,'opy-game-feed-card');
+  const cov=make('img',undefined,'opy-game-feed-cover');cov.src='/assets/opy/turiawara-capa.jpg';cov.alt='TURIWARA';cov.loading='lazy';
+  const body=make('div',undefined,'opy-game-feed-body');
+  const hd=make('div',undefined,'opy-game-feed-head');
+  const badge=make('span',tm.status==='playing'?'AO VIVO':'RECORDE · RANKING','opy-tupan-sb-badge'+(tm.status==='playing'?' is-live':''));
+  hd.append(make('span','🏹 TURIWARA · Etnias'),badge);
+  const rankTxt=tm.rankPos?` · Ranking: #${tm.rankPos}º`:'';
+  const statsTxt=tm.status==='playing'
+   ?`Jogando online agora!${tm.bestScore?` Recorde: ${tm.bestScore} pts (${tm.bestDistance||0} m)`:''}${rankTxt}`
+   :`Distância: ${tm.distance||0} m · Pontos: ${tm.score||0} · Recorde: ${tm.bestScore||0} pts${rankTxt}`;
+  const lnk=make('a','▶ Jogar TURIWARA →','opy-game-feed-link');lnk.href='/jogos/?jogo=turiawara';
+  body.append(hd,make('div',statsTxt,'opy-game-feed-stats'),lnk);
+  gCard.append(cov,body);
+  card.append(gCard);
+ }else if(typeof post.text==='string'&&(post.text.includes('/jogos/?sala=')||post.text.includes('tupan.179-66-136-125'))&&!post.tupanScoreboard){
+  const mSala=post.text.match(/sala=([A-Za-z0-9]+)/);
+  const gCard=make('div',undefined,'opy-game-feed-card');
+  const cov=make('img',undefined,'opy-game-feed-cover');cov.src='/assets/opy/tupan-capa.jpg';cov.alt='Tupan, Papagaio, Canindé';cov.loading='lazy';
+  const body=make('div',undefined,'opy-game-feed-body');
+  const hd=make('div',undefined,'opy-game-feed-head');
+  hd.append(make('span','🦜 Tupan, Papagaio, Canindé'),make('span','CONVITE','opy-tupan-sb-badge is-live'));
+  const lnk=make('a','▶ Entrar na partida →','opy-game-feed-link');
+  lnk.href=mSala?`/jogos/?sala=${encodeURIComponent(mSala[1])}`:'/jogos/';
+  body.append(hd,make('div','Partida online de estratégia no Etnias.','opy-game-feed-stats'),lnk);
+  gCard.append(cov,body);
+  card.append(gCard);
  }
  if(post.poll){const poll=make('div',undefined,'post-poll');post.poll.options.forEach((option,i)=>{const b=button(option+' · '+post.poll.counts[i]+' voto(s)',()=>change({action:'vote',postId:post.id,option:i}),poll);b.setAttribute('aria-pressed',String(post.poll.voted===i));});card.append(poll);}
  const reacted=reactions.filter(([id])=>post.reactions[id]);
@@ -4085,7 +4118,7 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
    title:'TURIWARA',
    desc:'Jogo indígena de aventura e corrida infinita · Online e offline.',
    img:'/assets/opy/turiawara-capa.jpg',
-   url:'/jogos/turiawara/?v=20261219h'
+   url:'/jogos/turiawara/?v=20261219i'
   }
  };
  let currentGame='tupan';

@@ -1976,6 +1976,13 @@ body[data-preview-route=games] .rightcol{display:none}
 .opy-tupan-sb-reason{font-size:10px;color:#cbbba4}
 .opy-tupan-sb-link{display:inline-flex;align-items:center;justify-content:center;padding:7px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:#fef3c7;font-size:12px;font-weight:600;text-decoration:none}
 .opy-tupan-sb-link:hover{background:rgba(255,255,255,.14)}
+.opy-tupan-sb-cover{width:34px;height:42px;object-fit:cover;border-radius:6px;border:1px solid rgba(250,204,21,.4);flex:0 0 auto}
+.opy-game-feed-card{margin:10px 0 6px;padding:12px;border-radius:16px;background:linear-gradient(135deg,#12291b 0%,#1a1f16 100%);border:1px solid rgba(245,194,73,.38);display:flex;align-items:center;gap:12px;color:#f3f7f2}
+.opy-game-feed-cover{width:76px;height:94px;object-fit:cover;border-radius:12px;border:1.5px solid rgba(245,194,73,.55);flex:0 0 auto;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+.opy-game-feed-body{min-width:0;flex:1;display:flex;flex-direction:column;gap:5px}
+.opy-game-feed-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:800;color:#fde047}
+.opy-game-feed-stats{font-size:12.5px;color:#d1e5d6;line-height:1.35}
+.opy-game-feed-link{display:inline-flex;align-items:center;width:fit-content;margin-top:2px;padding:6px 12px;border-radius:10px;background:linear-gradient(135deg,#f5c249,#d97706);color:#1c1304;font-size:12px;font-weight:800;text-decoration:none}
 
 /* Anexos na publicação da comunidade */
 .community-attach{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}

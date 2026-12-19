@@ -85,6 +85,7 @@
 
     TW.controls.updateTouchVisibility(settings.touch);
     updateHud('normal');
+    TW.integration.announceStart();
 
     if (rafId) cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(loop);
@@ -334,6 +335,28 @@
 
     document.getElementById('btn-back-etnias').addEventListener('click', TW.integration.goBackToEtnias);
     document.getElementById('btn-gameover-etnias').addEventListener('click', TW.integration.goBackToEtnias);
+    var shareCurrentRecord = function (btnEl) {
+      var rec = TW.offline.getRecords();
+      if (btnEl) btnEl.textContent = 'Compartilhando...';
+      TW.integration.submitScore({
+        matchId: 'share_' + Date.now(),
+        score: rec.bestScore || 0,
+        distance: rec.bestDistance || 0,
+        coins: rec.bestCoins || 0,
+        hunters: 0,
+        durationSec: 1,
+        manualShare: true
+      }).then(function (res) {
+        if (btnEl) btnEl.textContent = res.synced ? '✓ Compartilhado no feed!' : 'Conecte-se para compartilhar';
+        setTimeout(function () {
+          if (btnEl) btnEl.textContent = '📢 Compartilhar recorde';
+        }, 2800);
+      });
+    };
+    var shareStartBtn = document.getElementById('btn-share-record');
+    if (shareStartBtn) shareStartBtn.addEventListener('click', function () { shareCurrentRecord(shareStartBtn); });
+    var shareGoBtn = document.getElementById('btn-gameover-share');
+    if (shareGoBtn) shareGoBtn.addEventListener('click', function () { shareCurrentRecord(shareGoBtn); });
     var hudBackBtn = document.getElementById('btn-hud-back');
     if (hudBackBtn) hudBackBtn.addEventListener('click', TW.integration.goBackToEtnias);
 

@@ -1,0 +1,45 @@
+schema: utac/1
+name: UTAC037
+title: "Rollback de dados do community.sqlite, teto do followEvents e 19 testes unit (infra + fix)"
+type: infra
+baseline: ea196e8b  # origin/main = merge do PR #9 (docs UTAC 041.1), medido no SEG-1
+motivo: >-
+  O UTAC 041.1 mediu a produção em SQLite desde 04/12, mas o rollback do publicar.sh só trata
+  o community.json (perda de dados num rollback). O followEvents está no teto de 5000 e o
+  slice(-5000) apaga eventos em silêncio. 19 testes unit falham na main e impedem o gate.
+frentes:
+  - id: B
+    nome: Teto do followEvents sem apagar em silêncio + alerta
+    entrega: [preview/server/account.mjs, tests/opy/ (teste novo + mutação)]
+  - id: A
+    nome: Backup/restauro do community.sqlite no rollback do publicar.sh
+    entrega: [deploy/opy/publicar.sh, tests/opy/ (teste de rollback local)]
+  - id: C
+    nome: 19 testes unit (classificar e corrigir ou justificar)
+    entrega: [tests/opy/*.mjs]
+autoriza:
+  - editar deploy/opy/publicar.sh
+  - editar preview/server/account.mjs
+  - editar preview/server/community.mjs só no necessário (ver R18)
+  - criar/editar tests/opy/
+  - criar _logs/UTAC037_*
+  - commit nomeado + PR (merge --admin só por decisão do operador)
+  - despachar validador adversarial (subagente, só leitura)
+proibe:
+  - git add -A
+  - alterar o schema do community.sqlite (UTAC 039)
+  - alterar regras de negócio fora do escopo
+  - deploy manual / escrever na VPS
+  - rotacionar chaves
+  - tocar no release/2026-11-30 (UTAC 038)
+  - declarar verde o que não correu
+  - imprimir secrets
+dependencias:
+  - UTAC 041.1 fechado (PR #9 na main, ea196e8b)
+regras_activas: [E, T, G, S, A, P, AU, ST, HI]
+regras_extra: []
+stop_conditions_extra: []
+ressalvas:
+  - HI5 60 min (3 frentes) — excedido, declarado no relatório
+  - Sem Docker/WSL/PHP local — build e export só no CI
+  - CI vermelho pré-existente (unit 19 + audit 5)

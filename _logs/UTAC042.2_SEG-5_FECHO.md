@@ -56,3 +56,28 @@ D-1 (mount `:ro`), D-2 (workflow de robustez) e R18-1 a R18-4. Estão no
 
 **042.1** (bundle e code-splitting do `/entrar/`), a partir de `_logs/UTAC042.1_SEG-1.md`. Antes de
 medir, confirmar que produção está a servir `main`.
+
+## 7. Fecho SEM ressalvas (UTAC 042.2.2, 2026-12-19 ~07:30Z)
+
+A 4.ª ronda do validador (`UTAC042.2_SEG-4_VALIDADOR_R4.md`) deu **APROVADO LIMPO**: os 6 pontos não foram refutados e não há ⚠️.
+
+O que resolveu as pendências da 3.ª ronda:
+- **⚠️1 / P-1:** o health mostra o `GIT_COMMIT` da imagem. Um `up -d --build` externo sem o arg dá `null` (run Actions `50453612875`, caso K1).
+- **P-2:** o `verify-health-robustness.yml` fica (decisão do operador).
+- **P-3:** (a) e (c) feitos; (b) deixou de ter efeito com a P-1; (d) fica pendente.
+- **P-4:** ruleset aplicado pelo dono às 07:09:50Z, com 0 aprovações, checks `lint`/`build`/`unit`/`gate-baseline` strict, deletion e non_fast_forward, e bypass só do RamonBaretec. O environment só aceita `main` (run `50453721675`), e o deploy tem `needs: ci`. Não se criou CODEOWNERS (decisão do operador).
+
+Em produção: `f5109702`, deploy `50456760299` com backup 037 ok.
+
+O registo da execução e dos deploys (SEG-2 e SEG-3 do 042.2.2) está em `UTAC042.2.2_HANDOFF.md` §1. Lá estão também os dois falsos negativos de rede, a causa medida e o custo P-5.
+
+**042.2 FECHADO FORMALMENTE, SEM RESSALVAS.**
+
+**Pendências declaradas:** HANDOFF §3 (P-C5, P-rede, P-5, P-res, P-3d, P-gates, P-app, P-audit, P-dup, P-self, P-admin, HI), mais as notas ℹ️ novas da R4:
+- **N1:** `lint` e `build` estão no ruleset sem `integration_id`. Um status falso de uma conta com write satisfá-los-ia. Prendê-los ao app 15368 exige o dono.
+- **N2:** a vigia só compara o `preview.js`, por isso uma deriva só de servidor ou de CSS dá ALINHADO. Corrige a frase da P-res.
+- **N3:** os checks literais do gate-baseline (variações de autoplay ou de CTA) passam.
+- **N4:** a sonda depende agora do SSH (risco residual de P-5).
+- **N5:** um teste de regressão do SONDA tem de o passar por pipe.
+
+**Próximo:** o 042.1 está pronto para abrir (`_logs/UTAC042.1_SEG-1.md`, preparado, não aberto). Os `_logs/UTAC042.3_SEG-1.md` e `_SEG-4.md` ficam para o 042.3.

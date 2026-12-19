@@ -89,6 +89,21 @@
         ctx.ellipse(h.x + h.w * 0.5, h.y + h.h, 22, 6, 0, 0, Math.PI * 2);
         ctx.fill();
 
+        var hFrames = TW.assets.hunterFrames && TW.assets.hunterFrames.walk;
+        if (hFrames && hFrames.length) {
+          var frame = hFrames[Math.floor(performance.now() * 0.008 + i) % hFrames.length];
+          var drawH = h.h + 4;
+          var aspect = frame.width / Math.max(1, frame.height);
+          var drawW = drawH * aspect;
+          ctx.translate(h.x + h.w * 0.5 + drawW * 0.5, h.y - 4);
+          ctx.scale(-1, 1);
+          ctx.drawImage(frame, 0, 0, drawW, drawH);
+          ctx.restore();
+          continue;
+        }
+
+        // Fallback vector hunter if sprite not yet loaded
+
         // Backpack with rolled tarp
         ctx.fillStyle = '#4a3222';
         ctx.beginPath();

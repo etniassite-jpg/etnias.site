@@ -81,10 +81,12 @@
   function sliceGridCell(sheet, col, row, cols, rows) {
     var cw = Math.floor(sheet.width / cols);
     var ch = Math.floor(sheet.height / rows);
+    var padTop = Math.floor(ch * 0.1);
+    var padBot = Math.floor(ch * 0.04);
     var c = document.createElement('canvas');
     c.width = cw;
-    c.height = ch;
-    c.getContext('2d').drawImage(sheet, col * cw, row * ch, cw, ch, 0, 0, cw, ch);
+    c.height = ch - padTop - padBot;
+    c.getContext('2d').drawImage(sheet, col * cw, row * ch + padTop, cw, c.height, 0, 0, cw, c.height);
     return trimCanvas(c);
   }
 
@@ -102,6 +104,10 @@
       vine: [],
       hit: []
     },
+    hunterFrames: {
+      walk: [],
+      aim: []
+    },
     loadAll: function () {
       var self = this;
       return Promise.all([
@@ -110,7 +116,8 @@
         loadImage('./assets/animals/onca.jpg'),
         loadImage('./assets/animals/capivara.png'),
         loadImage('./assets/animals/macaco.jpg'),
-        loadImage('./assets/characters/hero-sheet.jpg')
+        loadImage('./assets/characters/hero-sheet.jpg'),
+        loadImage('./assets/hunters/hunter-sheet.jpg')
       ]).then(function (imgs) {
         self.bgForest = imgs[0];
         self.piranha = chromaKeyWhite(imgs[1], 235);
@@ -135,6 +142,15 @@
           }
           for (c = 0; c < 4; c++) {
             self.heroFrames.hit.push(sliceGridCell(sheet, c, 4, cols, rows));
+          }
+        }
+        if (imgs[6]) {
+          var hSheet = chromaKeyWhite(imgs[6], 220);
+          if (hSheet) {
+            for (var hc = 0; hc < 8; hc++) {
+              self.hunterFrames.walk.push(sliceGridCell(hSheet, hc, 0, 8, 6));
+              self.hunterFrames.aim.push(sliceGridCell(hSheet, hc, 1, 8, 6));
+            }
           }
         }
         self.ready = true;

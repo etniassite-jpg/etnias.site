@@ -1,4 +1,4 @@
-const CACHE_NAME = 'turiwara-offline-v5';
+const CACHE_NAME = 'turiwara-offline-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -23,6 +23,7 @@ const ASSETS = [
   './assets/interface/icon-192.png',
   './assets/backgrounds/forest-bg.jpg',
   './assets/characters/hero-sheet.jpg',
+  './assets/hunters/hunter-sheet.jpg',
   './assets/animals/piranha.png',
   './assets/animals/onca.jpg',
   './assets/animals/capivara.png',

@@ -31,13 +31,19 @@ foreach (array('privacidade'=>'privacidade','termos'=>'termos','offline'=>'offli
     $folder = $destination . '/' . $folderName; if (!is_dir($folder)) mkdir($folder, 0755, true);
     file_put_contents($folder . '/index.html', $html);
 }
-foreach (array('opy.css','opy.js','etnias-logo.png','apple-touch-icon.png','icon-192.png','icon-512.png') as $file) {
+foreach (array('opy.css','opy.js','etnias-logo.png','etnias-logo.png.webp','apple-touch-icon.png','icon-192.png','icon-512.png') as $file) {
     $folder = $destination . '/assets/opy'; if (!is_dir($folder)) mkdir($folder, 0755, true);
     copy($root . '/public_html/assets/opy/' . $file, $folder . '/' . $file);
 }
 $iconDest = $destination . '/assets/opy/icons';
 if (!is_dir($iconDest)) mkdir($iconDest, 0755, true);
 foreach (glob($root . '/public_html/assets/opy/icons/*.png') as $file) {
+    $base = basename($file);
+    if (strpos($base, 'cluster-') === 0) continue;
+    copy($file, $iconDest . '/' . $base);
+}
+// UTAC 042.2 — os WebP negociados (irmão `<nome>.png.webp`, ver scripts/opy-preview-server.mjs) passam a viajar com o build: sem isto, um deploy limpo regride para PNG.
+foreach (glob($root . '/public_html/assets/opy/icons/*.png.webp') as $file) {
     $base = basename($file);
     if (strpos($base, 'cluster-') === 0) continue;
     copy($file, $iconDest . '/' . $base);

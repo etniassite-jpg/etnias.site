@@ -70,6 +70,9 @@
     },
     thunder: function () {
       tone(95, 38, 0.55, 'sawtooth', 0.11);
+    },
+    heal: function () {
+      tone(520, 880, 0.18, 'sine', 0.14);
     }
   };
 })(window.Turiawara = window.Turiawara || {});

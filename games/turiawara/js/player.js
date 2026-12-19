@@ -41,7 +41,7 @@
         return;
       }
       if (this.grounded) {
-        this.vy = -650;
+        this.vy = -680;
         this.grounded = false;
         this.ducking = false;
         TW.audio.jump();
@@ -105,7 +105,7 @@
       this.ducking = Boolean(input.duck && this.grounded);
 
       if (!this.grounded) {
-        this.vy += 1720 * dt;
+        this.vy += 1680 * dt;
         this.y += this.vy * dt;
         if (this.y + this.h >= groundY) {
           this.y = groundY - this.h;

@@ -78,10 +78,10 @@
     return out;
   }
 
-  function sliceGridCell(sheet, col, row, cols, rows) {
+  function sliceGridCell(sheet, col, row, cols, rows, padTopPct) {
     var cw = Math.floor(sheet.width / cols);
     var ch = Math.floor(sheet.height / rows);
-    var padTop = Math.floor(ch * 0.1);
+    var padTop = Math.floor(ch * (padTopPct || 0.1));
     var padBot = Math.floor(ch * 0.04);
     var c = document.createElement('canvas');
     c.width = cw;
@@ -134,7 +134,7 @@
             self.heroFrames.run.push(sliceGridCell(sheet, c, 1, cols, rows));
           }
           for (c = 0; c < 4; c++) {
-            self.heroFrames.shoot.push(sliceGridCell(sheet, c, 2, cols, rows));
+            self.heroFrames.shoot.push(sliceGridCell(sheet, c, 2, cols, rows, 0.16));
           }
           self.heroFrames.duck = sliceGridCell(sheet, 5, 2, cols, rows);
           for (c = 0; c < 4; c++) {

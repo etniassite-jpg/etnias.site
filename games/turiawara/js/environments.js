@@ -239,12 +239,20 @@
       ctx.fillStyle = b.grass;
       ctx.fillRect(0, groundY, w, 12);
 
-      // Trail texture pebbles
+      // Trail texture pebbles & grass tufts
       ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
       var nearOff = -(this.scrollNear % 80);
       for (var gx = nearOff; gx < w + 80; gx += 80) {
         ctx.fillRect(gx, groundY + 22, 26, 4);
         ctx.fillRect(gx + 42, groundY + 38, 16, 3);
+        // Grass tuft
+        ctx.fillStyle = b.grass;
+        ctx.beginPath();
+        ctx.moveTo(gx + 10, groundY + 2);
+        ctx.lineTo(gx + 14, groundY - 7);
+        ctx.lineTo(gx + 18, groundY + 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
       }
 
       // Draw river / lake segments over ground

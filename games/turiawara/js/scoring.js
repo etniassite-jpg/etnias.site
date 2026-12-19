@@ -6,6 +6,7 @@
     coins: 0,
     obstaclesCleared: 0,
     huntersNeutralized: 0,
+    bonusPoints: 0,
     lives: 3,
     maxLives: 3,
 
@@ -14,6 +15,7 @@
       this.coins = 0;
       this.obstaclesCleared = 0;
       this.huntersNeutralized = 0;
+      this.bonusPoints = 0;
       this.lives = this.maxLives;
     },
 
@@ -38,12 +40,21 @@
       return this.lives;
     },
 
+    healLife: function () {
+      if (this.lives < this.maxLives) {
+        this.lives += 1;
+        return true;
+      }
+      this.bonusPoints += 30;
+      return false;
+    },
+
     getTotalScore: function () {
       var distPts = Math.floor(this.distanceMeters / 10) * 10;
       var coinPts = this.coins * 20;
       var obsPts = this.obstaclesCleared * 10;
       var hunterPts = this.huntersNeutralized * 50;
-      return distPts + coinPts + obsPts + hunterPts;
+      return distPts + coinPts + obsPts + hunterPts + this.bonusPoints;
     }
   };
 })(window.Turiawara = window.Turiawara || {});

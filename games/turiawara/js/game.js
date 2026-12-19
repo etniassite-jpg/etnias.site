@@ -185,6 +185,10 @@
       TW.scoring.addCoin();
       TW.audio.coin();
       addPopup(TW.player.x + 26, TW.player.y - 8, '+20', '#facc15');
+    }, function () {
+      var healed = TW.scoring.healLife();
+      TW.audio.heal();
+      addPopup(TW.player.x + 26, TW.player.y - 12, healed ? '+1 ❤️' : '❤️ +30', '#fb7185');
     });
 
     var biomeId = TW.environments.current().id;
@@ -222,6 +226,22 @@
     TW.hunters.draw(ctx);
     TW.arrows.draw(ctx);
     TW.player.draw(ctx);
+
+    // Speed lines when accelerating
+    if (speedMode === 'fast') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.28)';
+      ctx.lineWidth = 2;
+      for (var sl = 0; sl < 5; sl++) {
+        var sy = 60 + ((sl * 73 + Math.floor(elapsedRun * 90)) % Math.max(80, groundY - 70));
+        var sx = w - ((elapsedRun * 900 + sl * 190) % (w + 140));
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + 65, sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     for (var p = 0; p < popups.length; p++) {
       var pop = popups[p];

@@ -292,6 +292,18 @@
         ctx.strokeStyle = '#78350f';
         ctx.lineWidth = 2;
         ctx.stroke();
+
+        // Hint pill above rope
+        if (!vine.grabbed && tipX > 120 && tipX < 620) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+          ctx.beginPath();
+          ctx.roundRect(tipX - 42, tipY - 30, 84, 18, 6);
+          ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Pule na corda!', tipX, tipY - 17);
+        }
         ctx.restore();
       }
 

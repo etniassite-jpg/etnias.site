@@ -3952,11 +3952,14 @@ labelBottomBar();
   let variant=chosen||'default';
   if(state?.me?.pronouns!==undefined)variant=openingVariantFor(state.me.pronouns);
   const wrap=make('div',undefined,'opy-opening-splash');wrap.id='opy-opening-splash';wrap.setAttribute('role','dialog');wrap.setAttribute('aria-label','Abertura do Etnias');
-  const vid=document.createElement('video');
-  vid.src=variant==='mulher'?'/assets/opy/opening-etnias-mulher.mp4?v=20261201a':'/assets/opy/opening-etnias.mp4?v=20261201a';
-  vid.autoplay=true;vid.muted=false;vid.volume=1;vid.playsInline=true;vid.setAttribute('playsinline','');vid.preload='auto';
+  // UTAC 042.2 — on-tap (R18-1/R18-2): antes do toque não há <video> no DOM nem bytes de mp4.
+  const stage=make('div',undefined,'opy-opening-stage');
+  stage.append(make('p','Abertura Etnias','opy-opening-title'));
+  const cta=button('Ver a abertura',()=>start(),stage);cta.className='opy-opening-cta';
   const bar=make('div',undefined,'opy-opening-bar');
+  let vid=null;
   const soundBtn=button('🔊 Ativar som',()=>{
+   if(!vid)return;
    vid.muted=false;vid.defaultMuted=false;vid.removeAttribute('muted');vid.volume=1;
    soundBtn.hidden=true;
    try{const rp=vid.play();if(rp&&typeof rp.catch==='function')rp.catch(()=>{});}catch{}
@@ -3971,22 +3974,33 @@ labelBottomBar();
   },bar);prefBtn.className='opy-opening-btn';
   const skipBtn=button('Pular ✕',()=>close(),bar);skipBtn.className='opy-opening-btn';
   let closed=false,timer=0;
-  const close=()=>{if(closed)return;closed=true;clearTimeout(timer);document.removeEventListener('keydown',onEsc);document.body.classList.add('opy-opening-reveal');wrap.classList.add('is-closing');setTimeout(()=>{try{vid.pause();}catch{}wrap.remove();document.body.classList.remove('opy-opening-reveal');},880);};
+  const close=()=>{if(closed)return;closed=true;clearTimeout(timer);document.removeEventListener('keydown',onEsc);document.body.classList.add('opy-opening-reveal');wrap.classList.add('is-closing');setTimeout(()=>{try{if(vid)vid.pause();}catch{}wrap.remove();document.body.classList.remove('opy-opening-reveal');},880);};
   const onEsc=e=>{if(e.key==='Escape')close();};
   document.addEventListener('keydown',onEsc);
-  vid.addEventListener('click',()=>{if(vid.muted){vid.muted=false;vid.defaultMuted=false;vid.removeAttribute('muted');soundBtn.hidden=true;}});
-  vid.addEventListener('ended',close);
-  vid.addEventListener('error',close);
-  timer=setTimeout(close,14000);
-  wrap.append(vid,bar);document.body.append(wrap);
-  const p=vid.play();
-  if(p&&typeof p.catch==='function'){
-   p.catch(()=>{
-    vid.muted=true;vid.defaultMuted=true;vid.setAttribute('muted','');
-    soundBtn.hidden=false;
-    const p2=vid.play();if(p2&&typeof p2.catch==='function')p2.catch(()=>{});
-   });
+  wrap.addEventListener('click',e=>{if(e.target===wrap)close();});
+  function start(){
+   if(closed||vid)return;
+   clearTimeout(timer);
+   const v=document.createElement('video');
+   v.muted=false;v.volume=1;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';
+   v.addEventListener('click',()=>{if(v.muted){v.muted=false;v.defaultMuted=false;v.removeAttribute('muted');soundBtn.hidden=true;}});
+   v.addEventListener('ended',close);
+   v.addEventListener('error',close);
+   vid=v;
+   v.src=variant==='mulher'?'/assets/opy/opening-etnias-mulher.mp4?v=20261201a':'/assets/opy/opening-etnias.mp4?v=20261201a';
+   wrap.replaceChildren(v,bar);  // vídeo a ecrã inteiro, como antes (a barra é position:fixed)
+   timer=setTimeout(close,14000);
+   const p=v.play();
+   if(p&&typeof p.catch==='function'){
+    p.catch(()=>{
+     v.muted=true;v.defaultMuted=true;v.setAttribute('muted','');
+     soundBtn.hidden=false;
+     const p2=v.play();if(p2&&typeof p2.catch==='function')p2.catch(()=>{});
+    });
+   }
   }
+  timer=setTimeout(close,8000);
+  wrap.append(stage,bar);document.body.append(wrap);
  };
  let saved='';
  try{saved=localStorage.getItem('opy-opening-variant')||'';}catch{}

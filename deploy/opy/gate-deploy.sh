@@ -105,7 +105,10 @@ if [[ "$CMD" =~ ^rsync[[:space:]]+--server[[:space:]]+ ]] && [[ "$CMD" =~ $CHARS
   rm -rf -- "$JAIL/in" "$JAIL/tmp" 2>/dev/null
   mkdir -p "$JAIL/in" "$JAIL/tmp" || deny others
   chmod 700 "$JAIL/in" "$JAIL/tmp"
-  args=(/usr/bin/rsync --server "${a[@]:2:$((n-3))}" /in/)
+  # UTAC 042.2.4 (P-jail-mknod): o rsync do cliente pode pedir -D/-a (devices+specials) e, dentro da
+  # gaiola, criava nodes de dispositivo como root. --no-devices --no-specials vem DEPOIS das opcoes do
+  # cliente (a ultima ganha) e o rsync passa a ignorar esse pedido.
+  args=(/usr/bin/rsync --server "${a[@]:2:$((n-3))}" --no-devices --no-specials /in/)
   chroot "$JAIL" "${args[@]}"; rc=$?
   rm -rf -- "$JAIL/in" "$JAIL/tmp" 2>/dev/null
   log rsync quarantine "$rc"

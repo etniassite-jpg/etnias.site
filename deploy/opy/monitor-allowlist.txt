@@ -1,0 +1,8 @@
+# UTAC 042.2.4 (Frente B) — allowlist do monitor-authorized-keys.sh (instalado em /etc/opy/monitor-allowlist.txt).
+# So fingerprints SHA256 que podem ficar SEM command= na /root/.ssh/authorized_keys da VPS:
+#   - etnias-pipeline-20261219 (chave do pipeline do deploy.yml)
+#   - gate-self (chave local do publicar.sh, from=127.0.0.1,::1)
+# Qualquer outra chave sem command= recebe restrict,command="/usr/local/bin/gate-deploy.sh".
+# Nunca guardar aqui material de chave. Baseline completo: _logs/UTAC042.2.4_authorized_keys_baseline.txt
+SHA256:dp27w+yQ6RPo/1gs5ihZ1sFSR137yNj/6ucsyeW8DUQ
+SHA256:+aJpDUm0/3wxXdSV2z2nL3Gb08Eyq1ZTcqZ/EWQ5L/w

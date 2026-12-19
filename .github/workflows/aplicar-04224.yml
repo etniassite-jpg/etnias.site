@@ -1,0 +1,131 @@
+# UTAC 042.2.4 (Frentes B e C) — aplicacao na VPS: monitor de authorized_keys + cron + mknod + limpeza.
+# Temporario: sai da main depois de correr (precedente R4 do validador do 042.2.3).
+# Comandos fixos, sem input livre. So fingerprints (nunca material de chave). Backups antes de cada edicao.
+name: aplicar-04224
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: aplicar-04224
+  cancel-in-progress: false
+
+jobs:
+  aplicar:
+    name: aplicar (monitor + mknod + limpeza)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            deploy/opy/gate-deploy.sh
+            deploy/opy/monitor-authorized-keys.sh
+            deploy/opy/monitor-allowlist.txt
+          sparse-checkout-cone-mode: false
+
+      - name: Conectar à tailnet
+        id: ts
+        continue-on-error: true
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Preparar chave SSH e known_hosts estrito
+        id: ssh
+        continue-on-error: true
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/ap_key"
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/ap_known_hosts"
+          chmod 600 "$RUNNER_TEMP/ap_key" "$RUNNER_TEMP/ap_known_hosts"
+
+      - name: Instalar monitor, allowlist, cron e gate (mknod) + limpeza
+        id: aplicar
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          SSH=(ssh -i "$RUNNER_TEMP/ap_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+               -o UserKnownHostsFile="$RUNNER_TEMP/ap_known_hosts" -o GlobalKnownHostsFile=/dev/null \
+               -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
+          r() { "${SSH[@]}" "$@"; echo "[rc=$?]"; }
+
+          echo "== 1) monitor-authorized-keys.sh (repo -> /usr/local/bin) =="
+          "${SSH[@]}" 'cat > /usr/local/bin/monitor-authorized-keys.sh.new && chmod 755 /usr/local/bin/monitor-authorized-keys.sh.new && mv -f /usr/local/bin/monitor-authorized-keys.sh.new /usr/local/bin/monitor-authorized-keys.sh' < deploy/opy/monitor-authorized-keys.sh
+          echo "[rc=$?]"
+          echo "repo:  $(sha256sum deploy/opy/monitor-authorized-keys.sh | cut -c1-64)"
+          r 'sha256sum /usr/local/bin/monitor-authorized-keys.sh'
+
+          echo "== 2) allowlist (so fingerprints) =="
+          r 'mkdir -p /etc/opy && chmod 700 /etc/opy'
+          "${SSH[@]}" 'cat > /etc/opy/monitor-allowlist.txt.new && chmod 600 /etc/opy/monitor-allowlist.txt.new && mv -f /etc/opy/monitor-allowlist.txt.new /etc/opy/monitor-allowlist.txt' < deploy/opy/monitor-allowlist.txt
+          echo "[rc=$?]"
+          r 'grep -c "^SHA256:" /etc/opy/monitor-allowlist.txt'
+
+          echo "== 3) cron (*/15) =="
+          printf '%s\n' '# UTAC 042.2.4 - monitor de authorized_keys (portao em chave nova sem command=)' 'SHELL=/bin/sh' 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' '*/15 * * * * root /usr/local/bin/monitor-authorized-keys.sh >/dev/null 2>&1' \
+            | "${SSH[@]}" 'cat > /etc/cron.d/monitor-authorized-keys && chmod 644 /etc/cron.d/monitor-authorized-keys'
+          echo "[rc=$?]"
+          r 'cat /etc/cron.d/monitor-authorized-keys'
+
+          echo "== 4) monitor: primeira execucao (nada deve mudar) =="
+          r '/usr/local/bin/monitor-authorized-keys.sh; echo rc_interno=$?'
+          r 'tail -n 5 /var/log/monitor-authorized-keys.log'
+
+          echo "== 5) gate-deploy.sh com --no-devices --no-specials (P-jail-mknod) =="
+          echo "repo:  $(sha256sum deploy/opy/gate-deploy.sh | cut -c1-64)"
+          r 'cp -p /usr/local/bin/gate-deploy.sh /root/gate-deploy.sh.antes-04224 && sha256sum /root/gate-deploy.sh.antes-04224'
+          "${SSH[@]}" 'cat > /usr/local/bin/gate-deploy.sh.new && chmod 755 /usr/local/bin/gate-deploy.sh.new && bash -n /usr/local/bin/gate-deploy.sh.new && mv -f /usr/local/bin/gate-deploy.sh.new /usr/local/bin/gate-deploy.sh' < deploy/opy/gate-deploy.sh
+          echo "[rc=$?]"
+          r 'sha256sum /usr/local/bin/gate-deploy.sh'
+          r 'grep -n "no-devices" /usr/local/bin/gate-deploy.sh'
+          echo "== 5b) o rsync da gaiola aceita --no-devices? =="
+          r 'chroot /srv/casa-opy-gate/jail /usr/bin/rsync --no-devices --no-specials --version | head -1'
+
+          echo "== 6) preview.js velho (nao referenciado pelo Dockerfile/compose) =="
+          r 'ls -la /srv/casa-opy/preview/preview.js'
+          r 'sha256sum /srv/casa-opy/preview/preview.js'
+          r 'rm -f /srv/casa-opy/preview/preview.js && echo removido'
+          r 'ls -la /srv/casa-opy/preview/preview.js 2>&1 | tail -1'
+
+          echo "== 7) backups de authorized_keys: manter o 1.o (pre-portao) e o ultimo =="
+          r 'ls -1 /root/.ssh/authorized_keys.bak-* | sed "s#.*/##"'
+          r 'cd /root/.ssh && for f in authorized_keys.bak-*; do case "$f" in authorized_keys.bak-20261219-183423|$(ls -1 authorized_keys.bak-* | tail -1)) echo "manter $f";; *) rm -f -- "$f" && echo "removido $f";; esac; done'
+          r 'ls -la /root/.ssh/authorized_keys.bak-*'
+
+          echo "== 8) estado final: authorized_keys (fingerprints) =="
+          cat > "$RUNNER_TEMP/final.sh" <<'REMOTO'
+          for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
+            [ -f "$f" ] || continue
+            echo "ARQUIVO=$f"
+            while IFS= read -r linha; do
+              case "$linha" in ''|\#*) continue;; esac
+              saida="$(printf '%s\n' "$linha" | ssh-keygen -lf - 2>/dev/null)" || { echo "CHAVE ILEGIVEL"; continue; }
+              fp="$(printf '%s' "$saida" | awk '{print $2}')"
+              coment="$(printf '%s' "$saida" | awk '{$1="";$2="";$(NF)="";print}' | sed 's/^ *//;s/ *$//')"
+              case "$coment" in *[!A-Za-z0-9._@-]*) coment="(nao-simples)";; esac
+              opt=nao; case "$linha" in *command=*) opt=sim;; esac
+              echo "CHAVE fp=$fp command=$opt comentario=${coment:-nenhum}"
+            done < "$f"
+          done
+          ls -la /root/.ssh/ | sed 's/root/ROOTUSER/g'
+          REMOTO
+          "${SSH[@]}" 'bash -s' < "$RUNNER_TEMP/final.sh"
+
+      - name: Limpar credenciais temporárias
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ap_key" "$RUNNER_TEMP/ap_known_hosts" "$RUNNER_TEMP/final.sh"

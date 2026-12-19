@@ -3,6 +3,7 @@
 // gerenciamento geral, categorias/temas (CRUD + ordem + vínculo), avaliação de denúncias (sem suspensão automática),
 // estatísticas por período (dia/semana/mês/ano/tudo), equipe/permissões centrais, configurações gerais (11 áreas) e histórico de auditoria.
 import { randomUUID } from 'node:crypto';
+import { capAdminLog } from './caps.mjs';
 import { orphanMediaIds } from './post-media.mjs';
 import { ADMIN_PERMISSION_GROUPS, activeTeamEntry, hasPerm, requirePerm, teamView } from './rbac.mjs';
 
@@ -272,7 +273,7 @@ export function recordCommunityAudit(state, actor, action, targetId, targetName,
   if (state.communityAudit.length > 2000) state.communityAudit = state.communityAudit.slice(-2000);
   state.adminLog ||= [];
   state.adminLog.push({ id: randomUUID(), at, by: entry.by, byName: entry.byName, action: `Comunidades: ${action}`, target: entry.targetName, reason: entry.reason, scope: 'opy_communities' });
-  if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
+  capAdminLog(state);
 }
 
 const accountByKey = (state, key, accountsById = null) => {

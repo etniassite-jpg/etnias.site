@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { capAdminLog } from './caps.mjs';
 import { activeTeamEntry, effectiveLevel, isEnvAdmin } from './rbac.mjs';
 
 export const jobsAdminActions = [
@@ -148,7 +149,7 @@ function recordAdminLog(state, actor, action, target, reason = '') {
   if (state.jobsAdminLog.length > 500) state.jobsAdminLog = state.jobsAdminLog.slice(-500);
   state.adminLog ||= [];
   state.adminLog.push(entry);
-  if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
+  capAdminLog(state);
 }
 
 function removeJobAssets(state, job) {

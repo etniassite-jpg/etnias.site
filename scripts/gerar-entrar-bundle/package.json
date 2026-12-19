@@ -1,0 +1,10 @@
+{
+  "name": "gerar-entrar-bundle",
+  "private": true,
+  "description": "Dependências fixas do scripts/gerar-entrar-bundle.mjs (UTAC 042.1). Só para quem regenera o bundle do /entrar/: não entram na imagem Docker nem no CI.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "acorn": "8.16.0",
+    "postcss": "8.5.12"
+  }
+}

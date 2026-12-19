@@ -53,7 +53,11 @@ if (!is_dir($emogismoDest)) mkdir($emogismoDest, 0755, true);
 foreach (glob($root . '/public_html/assets/opy/icons/emogismo/*.png') as $file) {
     copy($file, $emogismoDest . '/' . basename($file));
 }
-foreach (array('preview.css','preview.js','realtime.js','video-uploader.js','payments-ui.js','shipping-ui.js','chat.js','calls.js','live.js','stories.js','creator.js','videos.js','theme.js','admin.js','admin-pages.js','admin-blogs.js','admin-communities.js','admin-events.js','admin-jobs.js','admin-coleta.js','admin-market.js','admin-momentos.js','admin-payments.js','admin-shipping.js','admin.css','saberes.js','i18n.js','fase3.js','panels.js','pages.js','blogs.js','communities.js','conexao.js','market.js','events.js','jobs.js','coleta.js','emojis.json') as $file) copy($root . '/preview/' . $file, $destination . '/assets/' . $file);
+// UTAC 042.1: o /entrar/ carrega o bundle de entrada (preview/entrar.js e preview/entrar.css, gerados por
+// scripts/gerar-entrar-bundle.mjs e versionados) em vez do preview.js/preview.css inteiros. Sem eles a tela de login
+// ficaria sem script e sem estilo: o build para aqui.
+foreach (array('entrar.js','entrar.css') as $file) if (!is_file($root . '/preview/' . $file)) throw new RuntimeException('Missing preview/' . $file . ' (node scripts/gerar-entrar-bundle.mjs)');
+foreach (array('preview.css','preview.js','entrar.css','entrar.js','realtime.js','video-uploader.js','payments-ui.js','shipping-ui.js','chat.js','calls.js','live.js','stories.js','creator.js','videos.js','theme.js','admin.js','admin-pages.js','admin-blogs.js','admin-communities.js','admin-events.js','admin-jobs.js','admin-coleta.js','admin-market.js','admin-momentos.js','admin-payments.js','admin-shipping.js','admin.css','saberes.js','i18n.js','fase3.js','panels.js','pages.js','blogs.js','communities.js','conexao.js','market.js','events.js','jobs.js','coleta.js','emojis.json') as $file) copy($root . '/preview/' . $file, $destination . '/assets/' . $file);
 if (is_file($root . '/preview/vendor/pusher.min.js')) {
     $vendorDest = $destination . '/assets/vendor';
     if (!is_dir($vendorDest)) mkdir($vendorDest, 0755, true);
@@ -113,6 +117,8 @@ $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($destination,
 foreach ($it as $f) {
     if (substr($f->getFilename(), -5) !== '.html') continue;
     $html = file_get_contents($f->getPathname());
-    $new = preg_replace_callback('#(/assets/[A-Za-z0-9._/-]+\.(?:js|css))\?v=[0-9.]+#', function ($m) use ($hashOf) { $h = $hashOf($m[1]); return $h ? $m[1] . '?v=' . $h : $m[0]; }, $html);
+    // UTAC 042.1 (R18-3): a versão manual também pode ter letras (ex. 20261205v3). Com [0-9.]+ o sufixo ficava colado ao hash
+    // (?v=16a8416c3ev3) e o mesmo ficheiro ganhava duas URLs, uma por página: quem entrava baixava-o outra vez.
+    $new = preg_replace_callback('#(/assets/[A-Za-z0-9._/-]+\.(?:js|css))\?v=[0-9A-Za-z.]+#', function ($m) use ($hashOf) { $h = $hashOf($m[1]); return $h ? $m[1] . '?v=' . $h : $m[0]; }, $html);
     if ($new !== $html) file_put_contents($f->getPathname(), $new);
 }

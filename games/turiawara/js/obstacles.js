@@ -57,18 +57,18 @@
       }
 
       if (biomeId === 'rios' || roll < 0.18) {
-        // Jacare in lake
-        var lakeW = 190;
-        this.waterSegments.push({ x: x, w: lakeW, y: groundY });
+        // Larger lake with jacare (jump on jacare's back to bounce across; falling in water hurts)
+        var lakeW = 290;
+        this.waterSegments.push({ x: x, w: lakeW, y: groundY, hazard: true, hitDone: false });
         this.list.push({
           type: 'jacare',
-          x: x + 36,
-          y: groundY - 28,
-          w: 112,
-          h: 34,
+          x: x + 76,
+          y: groundY - 30,
+          w: 124,
+          h: 36,
           cleared: false
         });
-        this.spawnTimer = 2.5 / speedScale;
+        this.spawnTimer = 2.8 / speedScale;
         return;
       }
 
@@ -223,14 +223,26 @@
         if (o.knocked) {
           o.y += (o.vy || 0) * dt;
           o.vy = (o.vy || 0) + 650 * dt;
-        } else if (TW.physics.intersects(playerBox, TW.physics.insetBox(o, 12, 10))) {
-          if (o.type === 'monkey_tree') {
+        } else if (TW.physics.intersects(playerBox, TW.physics.insetBox(o, 12, 8))) {
+          var playerBottom = player.y + player.h;
+          var landingOnTop = (o.type === 'capivara' || o.type === 'jacare') && player.vy >= -40 && (playerBottom - player.vy * dt <= o.y + 20);
+          if (landingOnTop) {
+            // Bounce off capybara or jacare's back without taking damage
+            player.y = o.y - player.h;
+            player.vy = o.type === 'jacare' ? -620 : -590;
+            player.grounded = false;
+            TW.audio.jump();
+            if (!o.cleared) {
+              o.cleared = true;
+              callbacks.onCleared();
+            }
+          } else if (o.type === 'monkey_tree') {
             // Knock monkey off the branch without taking damage
             o.knocked = true;
             o.vy = -140;
             o.cleared = true;
             callbacks.onCleared();
-          } else {
+          } else if (!o.bouncedFrom) {
             callbacks.onHit();
             o.cleared = true;
           }

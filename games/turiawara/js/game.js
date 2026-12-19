@@ -132,8 +132,22 @@
 
     refreshStartSummary();
 
+    var goRankEl = document.getElementById('go-ranking-list');
+    if (goRankEl) goRankEl.innerHTML = '<div class="tw-rank-item">Atualizando ranking...</div>';
+
     TW.integration.submitScore(match).then(function (res) {
-      document.getElementById('go-sync-status').textContent = res.synced ? 'Sincronizado com Etnias ✓' : 'Salvo localmente (offline)';
+      document.getElementById('go-sync-status').textContent = res.synced ? 'Publicado no seu feed ✓' : 'Salvo localmente (offline)';
+      return TW.integration.fetchRanking();
+    }).then(function (rankRes) {
+      if (!goRankEl) return;
+      var rows = (rankRes && rankRes.ranking) || [];
+      if (!rows.length) {
+        goRankEl.innerHTML = '<div class="tw-rank-item">Sem ranking online no momento (offline).</div>';
+        return;
+      }
+      goRankEl.innerHTML = rows.slice(0, 5).map(function (r, idx) {
+        return '<div class="tw-rank-item"><span>#' + (idx + 1) + ' ' + escapeHtml(r.name || 'Guerreiro(a)') + '</span><strong>' + Number(r.score || 0) + ' pts · ' + Number(r.distance || 0) + ' m</strong></div>';
+      }).join('');
     });
   }
 

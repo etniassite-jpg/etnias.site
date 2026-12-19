@@ -1770,7 +1770,7 @@ export default async function handler(req, res) {
         }
         state.turiawaraRecords ||= {};
         const prev = state.turiawaraRecords[me.id] || { id: me.id, name: me.name || me.handle || 'Guerreiro(a)', handle: me.handle || '', score: 0, distance: 0, coins: 0 };
-        state.turiawaraRecords[me.id] = {
+        const nextRec = {
           id: me.id,
           name: me.name || prev.name,
           handle: me.handle || prev.handle,
@@ -1779,6 +1779,35 @@ export default async function handler(req, res) {
           coins: Math.max(prev.coins || 0, coins),
           updatedAt: Date.now()
         };
+        state.turiawaraRecords[me.id] = nextRec;
+        const sortedRanking = Object.values(state.turiawaraRecords).sort((a, b) => (b.score || 0) - (a.score || 0));
+        const rankPos = sortedRanking.findIndex(r => r.id === me.id) + 1;
+        if (distance > 0 || score > 0) {
+          const isNewBest = score > (prev.score || 0);
+          const rankTag = rankPos > 0 ? ` · Ranking Etnias: #${rankPos}º` : '';
+          const feedText = isNewBest
+            ? `🏹 Novo recorde no TURIWARA! Corri ${distance} m, fiz ${score} pts e coletei ${coins} moedas. Recorde pessoal: ${nextRec.score} pts (${nextRec.distance} m)${rankTag}! Jogue em /jogos/?jogo=turiawara`
+            : `🏃 Corrida no TURIWARA: percorri ${distance} m e fiz ${score} pts (${coins} moedas). Recorde pessoal: ${nextRec.score} pts (${nextRec.distance} m)${rankTag}. Jogue em /jogos/?jogo=turiawara`;
+          state.posts ||= [];
+          state.posts.unshift({
+            id: randomUUID(),
+            authorId: me.id,
+            author: me.name || me.handle || 'Guerreiro(a)',
+            text: feedText,
+            origin: 'preview',
+            createdAt: Date.now(),
+            audience: 'public',
+            communityId: '',
+            communityName: '',
+            feeling: '',
+            location: '',
+            reactions: {},
+            comments: [],
+            saves: [],
+            shares: 0,
+            turiawaraMatch: { score, distance, coins, bestScore: nextRec.score, bestDistance: nextRec.distance }
+          });
+        }
         return;
       }
       const post = state.posts.find(p => p.id === body.postId);

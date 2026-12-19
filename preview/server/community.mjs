@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { capList, FOLLOWS_MAX } from './caps.mjs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
@@ -2014,7 +2015,7 @@ export default async function handler(req, res) {
             followResult = { requested: want && !asked };
             break;
           }
-          state.follows[me.id] = want ? (was ? list : [...list, key].slice(-2000)) : list.filter(item => item !== key);
+          state.follows[me.id] = want ? (was ? list : capList([...list, key], FOLLOWS_MAX, { name: 'follows' })) : list.filter(item => item !== key);
           if (want && !was && key.startsWith('id:')) {
             appendFollowEvent(state, { from: me.id, to: key, at: Date.now() });
             pushNotice = { to: [key.slice(3)], payload: { title: 'Novo seguidor', body: `${me.name} começou a seguir você`, href: `/perfil/?u=id:${me.id}`, tag: `follow-${me.id}` } };

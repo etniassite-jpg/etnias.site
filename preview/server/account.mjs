@@ -2,6 +2,7 @@
 // bloqueio geral (usa a mesma lista do chat, que a moderação já acompanha), sessões por aparelho, seguidores,
 // desativar a conta e pedir a exclusão. Tudo é aplicado no servidor: o cliente só mostra o que recebe.
 import { checkPassword } from './session.mjs';
+import { capList, FOLLOWS_MAX } from './caps.mjs';
 import { exportAccountData, recordConsent, DELETION_GRACE_DAYS as GRACE } from './lgpd.mjs';
 import { tooMany, note } from './throttle.mjs';
 import { providerConfigured, contactOf, issueCode, checkCode, recoveryChannelsStatus } from './recovery.mjs';
@@ -201,7 +202,7 @@ function approveFollow(state, fromKey, toKey) {
   const id = fromKey.slice(3);
   state.follows ||= {};
   const list = Array.isArray(state.follows[id]) ? state.follows[id] : [];
-  if (!list.includes(toKey)) state.follows[id] = [...list, toKey].slice(-2000);
+  if (!list.includes(toKey)) state.follows[id] = capList([...list, toKey], FOLLOWS_MAX, { name: 'follows' });
   appendFollowEvent(state, { from: id, to: toKey, at: Date.now() });
 }
 

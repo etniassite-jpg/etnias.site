@@ -1,0 +1,57 @@
+# UTAC 042.2.2 — PROVA TEMPORÁRIA, só neste branch (nunca vai para main). Sem segredos, sem environment.
+# Prova a P-1 com o Dockerfile e o compose REAIS: o health diz o commit da IMAGEM.
+name: prova-imagem
+on:
+  push:
+    branches: ['utac042.2.2/prova-imagem']
+permissions: {}
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Gerar as páginas (igual ao passo 1/5 do publicar.sh)
+        run: docker run --rm -v "$PWD":/app -w /app php:8.2-cli php scripts/export-opy-preview.php
+      - name: Preparar o host como a VPS (arquivo COMMIT_NO_AR = deadbee1, rede do Caddy)
+        run: |
+          sudo mkdir -p /srv/casa-opy && printf 'deadbee1\n' | sudo tee /srv/casa-opy/COMMIT_NO_AR >/dev/null
+          docker network create etnias_frontend
+          printf 'OPY_SESSION_SECRET=prova-sem-valor-real\n' > deploy/opy/.env
+          git show 8cb5e806:deploy/opy/Dockerfile > deploy/opy/Dockerfile.antigo
+          cp deploy/opy/Dockerfile.dockerignore deploy/opy/Dockerfile.antigo.dockerignore
+          grep -c GIT_COMMIT deploy/opy/Dockerfile.antigo || echo "Dockerfile de 8cb5e806 sem GIT_COMMIT (como esperado)"
+      - name: Casos
+        working-directory: deploy/opy
+        run: |
+          set -u
+          C='docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .env'
+          R="$GITHUB_WORKSPACE/resumo.txt"; : > "$R"
+          health() { local i r; for i in $(seq 1 60); do r="$(docker exec casa-opy-opy-1 wget -qO- http://127.0.0.1:8101/api/health 2>/dev/null)" && [ -n "$r" ] && { echo "$r"; return; }; sleep 1; done; echo '<sem resposta>'; }
+          caso() { # nome esperado
+            local h c e; h="$(health)"; c="$(sed -n 's/.*"commit":\(null\|"[^"]*"\).*/\1/p' <<<"$h" | tr -d '"')"
+            e="$(docker exec casa-opy-opy-1 printenv GIT_COMMIT 2>/dev/null && true || echo '<indefinida>')"
+            local v=FALHA; [ "$c" = "$2" ] && v=ok
+            printf '%-5s %-66s GIT_COMMIT=%-12s env COMMIT_NO_AR=%-28s health=%s (esperado %s)\n' "$v" "$1" "${e:-\"\"}" "$(docker exec casa-opy-opy-1 printenv COMMIT_NO_AR 2>/dev/null || echo '<indef>')" "$h" "$2" | tee -a "$R"
+          }
+          # P1: o pipeline (publicar.sh passo 4, comandos iguais)
+          $C build --build-arg GIT_COMMIT=abc1234f opy >/dev/null 2>&1 || echo "BUILD P1 FALHOU" | tee -a "$R"
+          COMMIT_NO_AR=abc1234f $C up -d opy >/dev/null 2>&1
+          caso "P1 pipeline: build --build-arg GIT_COMMIT=abc1234f + up -d (arquivo=deadbee1)" abc1234f
+          # P2: recriação externa sem build e sem COMMIT_NO_AR (o caso do verify-health-robustness)
+          env -u COMMIT_NO_AR $C up -d --force-recreate opy >/dev/null 2>&1
+          caso "P2 up -d --force-recreate externo (mesma imagem, sem COMMIT_NO_AR)" abc1234f
+          # K1: up -d --build externo com o compose de main e SEM o arg (a deriva do ⚠️1)
+          env -u COMMIT_NO_AR $C up -d --build opy >/dev/null 2>&1
+          caso "K1 up -d --build externo SEM --build-arg (antes: health=deadbee1, mentira)" null
+          # O1: imagem sem GIT_COMMIT (Dockerfile de 8cb5e806) com o compose de main: fallback de transição (resíduo declarado)
+          (cd ../.. && docker build -q -f deploy/opy/Dockerfile.antigo -t casa-opy:local . >/dev/null 2>&1) || echo "BUILD O1 FALHOU" | tee -a "$R"
+          env -u COMMIT_NO_AR $C up -d --no-build --force-recreate opy >/dev/null 2>&1
+          caso "O1 imagem sem GIT_COMMIT + compose de main (fallback ao arquivo)" deadbee1
+          echo; cat "$R"; { echo '### prova-imagem (UTAC 042.2.2)'; echo '```'; cat "$R"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          ! grep -qE '^FALHA|FALHOU' "$R"

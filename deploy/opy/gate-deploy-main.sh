@@ -17,10 +17,6 @@ flock -w 900 9
 cd "$REPO"
 git fetch -q --depth 1 origin main
 git reset -q --hard FETCH_HEAD
-if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-  echo "gate: a cópia da main tem alterações por salvar; nada foi publicado." >&2
-  exit 1
-fi
 echo "main=$(git rev-parse --short HEAD)"
 
 export OPY_VPS="root@127.0.0.1"

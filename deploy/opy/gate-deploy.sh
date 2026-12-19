@@ -5,17 +5,20 @@
 #   1. docker de ESCRITA (compose up/down/build/restart, run, create, start, rm, build, exec, ...)
 #      -> não é executado: publica a main em produção pelo publicar.sh canónico (backup 037, teste de
 #         fumaça, health check e volta automática).
-#   2. docker de LEITURA (ps, logs, inspect, images, version, info, stats, top, port, diff, image ls,
-#      container ls, compose ps/logs/config/ls/images/top) -> corre o comando pedido, com os argumentos
-#      validados um a um (sem shell, sem glob, sem caracteres de controlo).
-#   3. rsync/scp do cliente para /srv/casa-opy -> aceite e guardado em quarentena
-#      (/srv/casa-opy-gate/upload/...), nunca em /srv/casa-opy.
-#   4. Qualquer outro comando -> negado com mensagem genérica.
-# Registo: /var/log/gate-deploy.log (600) — data, IP do cliente, classe e decisão (nunca o comando nem segredos).
+#   2. docker de LEITURA (ps, logs, images, version, info, stats, top, port, diff, image ls,
+#      container ls, compose ps/logs/ls/images/top) -> corre o comando pedido, com os argumentos
+#      validados um a um (sem shell, sem glob, sem caracteres de controlo). `docker inspect` e
+#      `docker compose config` ficam de fora (mostram o ambiente/segredos dos contentores): negados.
+#   3. rsync/scp do cliente para /srv/casa-opy -> aceite e escrito numa pasta temporária nova
+#      (/srv/casa-opy-gate/upload/.in-XXXXXX, 700), apagada no fim; com --no-links/--no-devices/
+#      --no-specials e sem caminhos com "..": nunca em /srv/casa-opy e sem symlinks persistentes.
+#   4. Qualquer outro comando (ou docker com metacaracteres de shell) -> negado com mensagem genérica.
+# Registo: /var/log/gate-deploy.log (600) — data, IP do cliente, classe, decisão e rc (nunca o comando).
 set -uo pipefail
 export LC_ALL=C
 set -f
 
+BASE=/srv/casa-opy-gate
 UPLOAD=/srv/casa-opy-gate/upload
 MAIN=/usr/local/bin/gate-deploy-main.sh
 LOG=/var/log/gate-deploy.log
@@ -39,7 +42,7 @@ deny() {
 # ---------------------------------------------------------------- 1/2) docker
 if printf '%s' "$CMD" | grep -qE '(^|[^A-Za-z0-9_.-])docker(-compose)?([[:space:]]|$)'; then
   # Leitura: só o comando inteiro contra a lista fechada, sem ; | & $ ( ) < > ` nem globs.
-  READ_RE='^[[:space:]]*(cd[[:space:]]+/srv/casa-opy(/[A-Za-z0-9._/-]*)?[[:space:]]*&&[[:space:]]*)?docker[[:space:]]+(compose[[:space:]]+(ps|logs|config|ls|images|top)|ps|logs|inspect|images|version|info|stats|top|port|diff|image[[:space:]]+ls|container[[:space:]]+ls)([[:space:]]+[A-Za-z0-9._/@:=+,-]+)*[[:space:]]*$'
+  READ_RE='^[[:space:]]*(cd[[:space:]]+/srv/casa-opy(/[A-Za-z0-9._/-]*)?[[:space:]]*&&[[:space:]]*)?docker[[:space:]]+(compose[[:space:]]+(ps|logs|ls|images|top)|ps|logs|images|version|info|stats|top|port|diff|image[[:space:]]+ls|container[[:space:]]+ls)([[:space:]]+[A-Za-z0-9._/@:=+,-]+)*[[:space:]]*$'
   if [[ "$CMD" =~ $READ_RE ]]; then
     dir=; rest="$CMD"
     CD_RE='^[[:space:]]*cd[[:space:]]+(/srv/casa-opy[^[:space:];&|]*)[[:space:]]*&&[[:space:]]*(docker[[:space:]].*)$'
@@ -48,16 +51,22 @@ if printf '%s' "$CMD" | grep -qE '(^|[^A-Za-z0-9_.-])docker(-compose)?([[:space:
     fi
     read -r -a argv <<< "$rest"
     [ "${argv[0]:-}" = docker ] || deny others
-    if [ -n "$dir" ]; then cd -- "$dir" || deny others; fi
+    if [ -n "$dir" ]; then
+      case "$dir" in *..*) deny others;; esac
+      cd -- "$dir" || deny others
+    fi
     log docker-read allow 0
     exec "${argv[@]}"
   fi
-  # Leitura com argumentos que não passam a lista fechada (aspas, formatos, pipes): negar, não publicar.
-  READHINT_RE='(^|[^A-Za-z0-9_.-])docker[[:space:]]+((compose[[:space:]]+(ps|logs|config|ls|images|top))|(image[[:space:]]+ls)|(container[[:space:]]+ls)|(ps|logs|inspect|images|version|info|stats|top|port|diff))([[:space:]]|$)'
-  if printf '%s' "$CMD" | grep -qE "$READHINT_RE"; then
+  # Leitura com argumentos fora da lista fechada (aspas, formatos, pipes) ou inspect/config: negar.
+  if printf '%s' "$CMD" | grep -qE '(^|[^A-Za-z0-9_.-])docker[[:space:]]+((compose[[:space:]]+(ps|logs|config|ls|images|top))|(image[[:space:]]+ls)|(container[[:space:]]+ls)|(ps|logs|inspect|images|version|info|stats|top|port|diff))([[:space:]]|$)'; then
     deny others
   fi
-  # Escrita (ou docker não reconhecido): publica a main pelo caminho seguro.
+  # Comandos compostos (metacaracteres de shell) não são "docker de escrita": negar.
+  if printf '%s' "$CMD" | grep -qE '[;&|`$()<>]'; then
+    deny others
+  fi
+  # Escrita: publica a main pelo caminho seguro.
   log docker-write redirect pending
   "$MAIN"; rc=$?
   log docker-write redirect "$rc"
@@ -88,14 +97,14 @@ if [[ "$CMD" =~ ^rsync[[:space:]]+--server[[:space:]]+ ]] && [[ "$CMD" =~ $CHARS
     ok=0
   done
   [ "$ok" = 1 ] || deny others
-  new="$UPLOAD${dest#/srv/casa-opy}"
-  case "$dest" in
-    */) mkdir -p -- "$new" || deny others;;
-    *) mkdir -p -- "$(dirname -- "$new")" || deny others;;
-  esac
-  a[$((n-1))]="$new"
-  log rsync quarantine 0
-  exec "${a[@]}"
+  mkdir -p "$UPLOAD" 2>/dev/null || deny others
+  TMPD="$(mktemp -d "$UPLOAD/.in-XXXXXX")" || deny others
+  chmod 700 "$TMPD"
+  trap 'rm -rf -- "$TMPD"' EXIT
+  args=("${a[@]:0:$((n-1))}" --no-links --no-devices --no-specials "$TMPD/")
+  "${args[@]}"; rc=$?
+  log rsync quarantine "$rc"
+  exit "$rc"
 fi
 
 # ---------------------------------------------------------------- 3b) scp -t
@@ -109,14 +118,16 @@ if [[ "$CMD" =~ ^scp[[:space:]]+ ]] && [[ "$CMD" =~ $CHARS_RE ]]; then
   for ((i=1; i<n-1; i++)); do
     [[ "${a[$i]}" =~ ^-[A-Za-z]+$ ]] || deny others
   done
-  new="$UPLOAD${dest#/srv/casa-opy}"
-  case "$dest" in
-    */) mkdir -p -- "$new" || deny others;;
-    *) mkdir -p -- "$(dirname -- "$new")" || deny others;;
-  esac
-  a[$((n-1))]="$new"
-  log scp quarantine 0
-  exec "${a[@]}"
+  mkdir -p "$UPLOAD" 2>/dev/null || deny others
+  TMPD="$(mktemp -d "$UPLOAD/.in-XXXXXX")" || deny others
+  chmod 700 "$TMPD"
+  trap 'rm -rf -- "$TMPD"' EXIT
+  base="${dest##*/}"
+  [ -n "$base" ] || base=arquivo
+  a[$((n-1))]="$TMPD/$base"
+  "${a[@]}"; rc=$?
+  log scp quarantine "$rc"
+  exit "$rc"
 fi
 
 # ---------------------------------------------------------------- 4) resto

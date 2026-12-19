@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # UTAC 042.2.2: gate-baseline, os limites de regressão que o operador definiu (_logs/UTAC042.2.2_SEG-1.md §4b).
+# UTAC 042.1 (R18-6): mais 8 limites sobre o bundle de entrada do /entrar/ (preview/entrar.js e preview/entrar.css); os 6
+# de cima ficam iguais.
 # Valida o CÓDIGO (os blobs do commit no git) e nunca a produção: se a produção estiver em deriva, um gate que olhasse
 # para ela travaria todos os PRs, incluindo o que corrige a deriva. Quem olha para a produção é a vigia
 # (scripts/vigia-producao.sh).
@@ -29,6 +31,32 @@ ocorrencias() { git cat-file -e "${REF}:preview/preview.js" 2>/dev/null || { ech
   git show "${REF}:preview/preview.js" | { grep -oF -- "$1" || true; } | wc -l | tr -d ' '; }
 arvore() { git ls-tree -r --name-only "$REF" -- public_html/assets/opy; }
 
+# UTAC 042.1 (R18-6): o /entrar/ carrega o bundle de entrada (preview/entrar.js + preview/entrar.css), recortado do
+# preview.js/preview.css por scripts/gerar-entrar-bundle.mjs e versionado. A 1.ª linha de cada um guarda o sha256 (16 hex,
+# bytes sem CR) das fontes e do próprio corpo; aqui recalculam-se sem Node nem dependências. Um sha diferente quer dizer
+# que uma fonte mudou sem regenerar (ou que o bundle foi editado à mão): o /entrar/ ficaria a servir código velho.
+FONTES_ENTRAR="preview/preview.js preview/preview.css public_html/assets/opy/opy.css preview/i18n.js preview/theme.js preview/page.php#entrar scripts/gerar-entrar-bundle.mjs"
+ocorrencias_em() { git cat-file -e "${REF}:$1" 2>/dev/null || { echo 0; return; }
+  git show "${REF}:$1" | { grep -oF -- "$2" || true; } | wc -l | tr -d ' '; }
+bloco_entrar() { # o ramo 'entrar' do page.php, recortado com as mesmas marcas do gerador
+  git cat-file -e "${REF}:preview/page.php" 2>/dev/null || return 0
+  git show "${REF}:preview/page.php" | tr -d '\r' | LC_ALL=C awk -v ini="if (\$route === 'entrar') { ?>" -v fim='<?php return; }' \
+    'f == 0 && index($0, ini) == 1 { f = 1; print; next } f == 1 { print; if (index($0, fim)) exit }'; }
+sha_fonte() { case "$1" in
+    'preview/page.php#entrar') bloco_entrar ;;
+    *) if git cat-file -e "${REF}:$1" 2>/dev/null; then git show "${REF}:$1" | tr -d '\r'; fi ;;
+  esac | sha256sum | cut -c1-16; }
+desatualizado() { # bundle → quantos sha256 não batem com o cabeçalho (bundle ausente = 99); os nomes vão para o stderr
+  local b="$1" cab f n=0 esperado atual
+  git cat-file -e "${REF}:$b" 2>/dev/null || { echo 99; return; }
+  cab="$(git show "${REF}:$b" | tr -d '\r' | head -1)"
+  for f in $FONTES_ENTRAR corpo; do
+    esperado="$(printf '%s\n' "$cab" | tr ' ' '\n' | LC_ALL=C awk -v k="$f=" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }')"
+    if [ "$f" = corpo ]; then atual="$(git show "${REF}:$b" | tr -d '\r' | tail -n +2 | sha256sum | cut -c1-16)"; else atual="$(sha_fonte "$f")"; fi
+    if [ "$esperado" != "$atual" ]; then n=$((n + 1)); echo "  $b: $f mudou (cabeçalho ${esperado:-ausente}, agora $atual)" >&2; fi
+  done
+  echo "$n"; }
+
 echo "gate-baseline em $(git rev-parse --short "${REF}^{commit}") (${REF})"
 regista "tamanho do blob preview/preview.js (B)"           "$(tamanho preview/preview.js)"  le 400000
 regista "tamanho do blob preview/preview.css (B)"          "$(tamanho preview/preview.css)" le 530000
@@ -36,9 +64,21 @@ regista "preview.js contém \"Ver a abertura\" (CTA)"        "$(ocorrencias 'Ver
 regista "preview.js contém \"vid.autoplay=true\""           "$(ocorrencias 'vid.autoplay=true')" eq 0
 regista "public_html/assets/opy/**/*.png.webp"             "$(arvore | grep -c '\.png\.webp$' || true)" ge 47
 regista "public_html/assets/opy/opening-etnias*.mp4"       "$(arvore | grep -cE '^public_html/assets/opy/opening-etnias[^/]*\.mp4$' || true)" ge 2
+regista "tamanho do blob preview/entrar.js (B)"            "$(tamanho preview/entrar.js)"  le 40000
+regista "tamanho do blob preview/entrar.css (B)"           "$(tamanho preview/entrar.css)" le 85000
+regista "entrar.js contém \"Ver a abertura\" (CTA)"         "$(ocorrencias_em preview/entrar.js 'Ver a abertura')"    ge 1
+regista "entrar.js contém \"vid.autoplay=true\""            "$(ocorrencias_em preview/entrar.js 'vid.autoplay=true')" eq 0
+regista "page.php (ramo entrar) carrega preview.js/.css"   "$(bloco_entrar | { grep -oE '/assets/preview\.(js|css)' || true; } | wc -l | tr -d ' ')" eq 0
+regista "page.php (ramo entrar) carrega entrar.js e .css"  "$(bloco_entrar | { grep -oE '/assets/entrar\.(js|css)\?' || true; } | sort -u | wc -l | tr -d ' ')" ge 2
+regista "entrar.js: sha das fontes/corpo que não batem"    "$(desatualizado preview/entrar.js)"  eq 0
+regista "entrar.css: sha das fontes/corpo que não batem"   "$(desatualizado preview/entrar.css)" eq 0
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  { echo "### gate-baseline (UTAC 042.2.2) em \`$(git rev-parse --short "${REF}^{commit}")\`"; echo; echo "$tabela"; } >> "$GITHUB_STEP_SUMMARY"
+  { echo "### gate-baseline (UTAC 042.2.2 + 042.1) em \`$(git rev-parse --short "${REF}^{commit}")\`"; echo; echo "$tabela"; } >> "$GITHUB_STEP_SUMMARY"
 fi
-if [ "$falhas" -gt 0 ]; then echo "gate-baseline: ${falhas} limite(s) ultrapassado(s); o merge fica bloqueado." >&2; exit 1; fi
+if [ "$falhas" -gt 0 ]; then
+  echo "gate-baseline: ${falhas} limite(s) ultrapassado(s); o merge fica bloqueado." >&2
+  echo "Se o que falhou foi o bundle do /entrar/: npm ci --prefix scripts/gerar-entrar-bundle && node scripts/gerar-entrar-bundle.mjs, e commitar preview/entrar.js e preview/entrar.css." >&2
+  exit 1
+fi
 echo "gate-baseline: tudo dentro dos limites."

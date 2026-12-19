@@ -4070,7 +4070,7 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
    url:'https://tupan.179-66-136-125.sslip.io/'
   },
   turiawara:{
-   title:'TURIAWARA',
+   title:'TURIWARA',
    desc:'Jogo indígena de aventura e corrida infinita · Online e offline.',
    img:'/assets/opy/turiawara-capa.jpg',
    url:'/jogos/turiawara/'

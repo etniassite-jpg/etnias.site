@@ -97,8 +97,8 @@ jobs:
           r 'chroot /srv/casa-opy-gate/jail /usr/bin/rsync --no-devices --no-specials --version | head -1'
 
           echo "== 6) preview.js velho (nao referenciado pelo Dockerfile/compose) =="
-          r 'ls -la /srv/casa-opy/preview/preview.js'
-          r 'sha256sum /srv/casa-opy/preview/preview.js'
+          r 'ls -la /srv/casa-opy/preview/preview.js || true'
+          r 'sha256sum /srv/casa-opy/preview/preview.js || true'
           r 'rm -f /srv/casa-opy/preview/preview.js && echo removido'
           r 'ls -la /srv/casa-opy/preview/preview.js 2>&1 | tail -1'
 
@@ -151,6 +151,10 @@ jobs:
             echo "nada_a_remover"
           fi
           echo "DEPOIS linhas=$(grep -cve '^[[:space:]]*$' -e '^#' "$AK" || true) com_padrao=$(grep -c -- "$PADRAO" "$AK" || true)"
+          cd /root/.ssh
+          for f in authorized_keys.bak-*; do
+            case "$f" in authorized_keys.bak-20261219-183423|"$(ls -1 authorized_keys.bak-* | tail -1)") echo "manter $f";; *) rm -f -- "$f" && echo "removido $f";; esac
+          done
           ls -1 /root/.ssh/authorized_keys.bak-* | sed 's#.*/##'
           REMOTO
           "${SSH[@]}" "bash -s -- 'utac04224-teste-rsync'" < "$RUNNER_TEMP/limpa.sh"

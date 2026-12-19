@@ -1,4 +1,4 @@
-const CACHE_NAME = 'turiawara-offline-v1';
+const CACHE_NAME = 'turiwara-offline-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -48,6 +48,21 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.pathname.startsWith('/api/')) return;
+
+  const isCodeOrDoc = req.mode === 'navigate' || /\.(html|css|js|json)(\?|$)/.test(url.pathname);
+  if (isCodeOrDoc) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then((cached) => cached || fetch(req))
   );

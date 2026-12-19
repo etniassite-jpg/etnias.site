@@ -320,6 +320,8 @@
 
     document.getElementById('btn-back-etnias').addEventListener('click', TW.integration.goBackToEtnias);
     document.getElementById('btn-gameover-etnias').addEventListener('click', TW.integration.goBackToEtnias);
+    var hudBackBtn = document.getElementById('btn-hud-back');
+    if (hudBackBtn) hudBackBtn.addEventListener('click', TW.integration.goBackToEtnias);
 
     document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
       btn.addEventListener('click', function () {

@@ -4073,7 +4073,7 @@ window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError
    title:'TURIWARA',
    desc:'Jogo indígena de aventura e corrida infinita · Online e offline.',
    img:'/assets/opy/turiawara-capa.jpg',
-   url:'/jogos/turiawara/?v=20261219c'
+   url:'/jogos/turiawara/?v=20261219d'
   }
  };
  let currentGame='tupan';

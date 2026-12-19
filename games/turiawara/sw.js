@@ -1,4 +1,4 @@
-const CACHE_NAME = 'turiwara-offline-v7';
+const CACHE_NAME = 'turiwara-offline-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -22,12 +22,16 @@ const ASSETS = [
   './assets/interface/turiawara-capa.jpg',
   './assets/interface/icon-192.png',
   './assets/backgrounds/forest-bg.jpg',
+  './assets/backgrounds/trees-sheet.jpg',
   './assets/characters/hero-sheet.jpg',
   './assets/hunters/hunter-sheet.jpg',
   './assets/animals/piranha.png',
+  './assets/animals/piranha-sheet.jpg',
   './assets/animals/onca.jpg',
   './assets/animals/capivara.png',
-  './assets/animals/macaco.jpg'
+  './assets/animals/macaco.jpg',
+  './assets/animals/monkey-sheet.jpg',
+  './assets/animals/jacare-sheet.jpg'
 ];
 
 self.addEventListener('install', (event) => {

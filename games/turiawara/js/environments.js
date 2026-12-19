@@ -192,16 +192,31 @@
         ctx.restore();
       }
 
-      // Distant silhouette trees (parallax mid)
-      ctx.fillStyle = cyc.id === 'noite' ? 'rgba(4, 12, 24, 0.72)' : 'rgba(8, 28, 16, 0.48)';
-      var step = 130;
+      // Distant trees (parallax mid using official tree sprite sheet if loaded)
+      var step = 155;
       var midOff = -(this.scrollMid % step);
-      for (var tx = midOff - step; tx < w + step; tx += step) {
-        var trunkH = 120 + ((Math.abs(Math.floor(tx + this.scrollMid)) % 3) * 28);
-        ctx.fillRect(tx + 18, groundY - trunkH, 22, trunkH);
-        ctx.beginPath();
-        ctx.arc(tx + 29, groundY - trunkH, 48, 0, Math.PI * 2);
-        ctx.fill();
+      var trees = TW.assets.treeFrames;
+      if (trees && trees.length) {
+        ctx.save();
+        ctx.globalAlpha = cyc.id === 'noite' ? 0.55 : 0.88;
+        var ti = 0;
+        for (var tx = midOff - step; tx < w + step; tx += step) {
+          var tf = trees[ti % trees.length];
+          var th = 138 + (ti % 3) * 18;
+          var tw = th * (tf.width / Math.max(1, tf.height));
+          ctx.drawImage(tf, tx, groundY - th + 6, tw, th);
+          ti++;
+        }
+        ctx.restore();
+      } else {
+        ctx.fillStyle = cyc.id === 'noite' ? 'rgba(4, 12, 24, 0.72)' : 'rgba(8, 28, 16, 0.48)';
+        for (var tx2 = midOff - step; tx2 < w + step; tx2 += step) {
+          var trunkH = 120 + ((Math.abs(Math.floor(tx2 + this.scrollMid)) % 3) * 28);
+          ctx.fillRect(tx2 + 18, groundY - trunkH, 22, trunkH);
+          ctx.beginPath();
+          ctx.arc(tx2 + 29, groundY - trunkH, 48, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       // Canopy top foliage

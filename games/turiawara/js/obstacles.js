@@ -321,7 +321,15 @@
             ctx.fillRect(o.x, o.y, o.w, o.h);
           }
         } else if (o.type === 'piranha') {
-          if (TW.assets.piranha) {
+          var pf = TW.assets.piranhaFrames;
+          if (pf && pf.length) {
+            var pFrame = pf[Math.floor(nowSec * 9 + i) % pf.length];
+            ctx.save();
+            ctx.translate(o.x + o.w, o.y);
+            ctx.scale(-1, 1);
+            ctx.drawImage(pFrame, 0, 0, o.w, o.h);
+            ctx.restore();
+          } else if (TW.assets.piranha) {
             ctx.drawImage(TW.assets.piranha, o.x, o.y, o.w, o.h);
           } else {
             ctx.fillStyle = '#0284c7';
@@ -339,11 +347,18 @@
           ctx.quadraticCurveTo(o.x + o.w * 0.52 + vineSway, (o.y + 18) * 0.5, o.x + o.w * 0.5 + vineSway * 0.6, o.y + 22);
           ctx.stroke();
           ctx.restore();
-          if (TW.assets.macaco) {
+          var mtFrames = TW.assets.monkeyFrames && TW.assets.monkeyFrames.throw;
+          if (mtFrames && mtFrames.length) {
+            var mf = mtFrames[Math.floor(nowSec * 7 + i) % mtFrames.length];
+            ctx.save();
+            ctx.translate(o.x + o.w + vineSway * 0.5, o.y + bob * 0.4);
+            ctx.scale(-1, 1);
+            ctx.drawImage(mf, 0, 0, o.w, o.h);
+            ctx.restore();
+          } else if (TW.assets.macaco) {
             ctx.drawImage(TW.assets.macaco, o.x + vineSway * 0.5, o.y + bob * 0.4, o.w, o.h);
           }
           if (!o.threw) {
-            // Coconut in monkey's hand before throw
             ctx.save();
             ctx.fillStyle = '#5c3a21';
             ctx.beginPath();
@@ -353,12 +368,36 @@
           }
         } else if (o.type === 'monkey_pack') {
           drawShadow(ctx, o.x + o.w * 0.5, groundY + 2, o.w * 0.45);
-          if (TW.assets.macaco) {
+          var mrFrames = TW.assets.monkeyFrames && TW.assets.monkeyFrames.run;
+          if (mrFrames && mrFrames.length) {
+            var mrf1 = mrFrames[Math.floor(nowSec * 10) % mrFrames.length];
+            var mrf2 = mrFrames[Math.floor(nowSec * 10 + 2) % mrFrames.length];
+            ctx.save();
+            ctx.translate(o.x + 48, o.y + bob);
+            ctx.scale(-1, 1);
+            ctx.drawImage(mrf1, 0, 0, 48, 52);
+            ctx.restore();
+            ctx.save();
+            ctx.translate(o.x + 90, o.y + 4 - bob);
+            ctx.scale(-1, 1);
+            ctx.drawImage(mrf2, 0, 0, 48, 48);
+            ctx.restore();
+          } else if (TW.assets.macaco) {
             ctx.drawImage(TW.assets.macaco, o.x, o.y + bob, 48, 52);
             ctx.drawImage(TW.assets.macaco, o.x + 42, o.y + 4 - bob, 48, 48);
           }
         } else if (o.type === 'jacare') {
-          drawJacare(ctx, o.x, o.y + Math.sin(nowSec * 4) * 1.5, o.w, o.h);
+          var jf = TW.assets.jacareFrames;
+          if (jf && jf.length) {
+            var jFrame = jf[Math.floor(nowSec * 7 + i) % jf.length];
+            ctx.save();
+            ctx.translate(o.x + o.w, o.y - 10 + Math.sin(nowSec * 4) * 1.5);
+            ctx.scale(-1, 1);
+            ctx.drawImage(jFrame, 0, 0, o.w, o.h + 12);
+            ctx.restore();
+          } else {
+            drawJacare(ctx, o.x, o.y + Math.sin(nowSec * 4) * 1.5, o.w, o.h);
+          }
         }
       }
 

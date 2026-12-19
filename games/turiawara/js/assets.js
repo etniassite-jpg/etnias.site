@@ -108,6 +108,13 @@
       walk: [],
       aim: []
     },
+    monkeyFrames: {
+      throw: [],
+      run: []
+    },
+    jacareFrames: [],
+    piranhaFrames: [],
+    treeFrames: [],
     loadAll: function () {
       var self = this;
       return Promise.all([
@@ -117,7 +124,11 @@
         loadImage('./assets/animals/capivara.png'),
         loadImage('./assets/animals/macaco.jpg'),
         loadImage('./assets/characters/hero-sheet.jpg'),
-        loadImage('./assets/hunters/hunter-sheet.jpg')
+        loadImage('./assets/hunters/hunter-sheet.jpg'),
+        loadImage('./assets/animals/monkey-sheet.jpg'),
+        loadImage('./assets/animals/jacare-sheet.jpg'),
+        loadImage('./assets/animals/piranha-sheet.jpg'),
+        loadImage('./assets/backgrounds/trees-sheet.jpg')
       ]).then(function (imgs) {
         self.bgForest = imgs[0];
         self.piranha = chromaKeyWhite(imgs[1], 235);
@@ -148,9 +159,34 @@
           var hSheet = chromaKeyWhite(imgs[6], 220);
           if (hSheet) {
             for (var hc = 0; hc < 8; hc++) {
-              self.hunterFrames.walk.push(sliceGridCell(hSheet, hc, 0, 8, 6));
-              self.hunterFrames.aim.push(sliceGridCell(hSheet, hc, 1, 8, 6));
+              self.hunterFrames.walk.push(sliceGridCell(hSheet, hc, 0, 8, 6, 0.08));
+              self.hunterFrames.aim.push(sliceGridCell(hSheet, hc, 1, 8, 6, 0.08));
             }
+          }
+        }
+        if (imgs[7]) {
+          var mSheet = chromaKeyWhite(imgs[7], 220);
+          if (mSheet) {
+            for (var mc = 1; mc <= 6; mc++) self.monkeyFrames.throw.push(sliceGridCell(mSheet, mc, 1, 8, 6, 0.08));
+            for (var mr = 0; mr <= 5; mr++) self.monkeyFrames.run.push(sliceGridCell(mSheet, mr, 2, 8, 6, 0.08));
+          }
+        }
+        if (imgs[8]) {
+          var jSheet = chromaKeyWhite(imgs[8], 220);
+          if (jSheet) {
+            for (var jc = 0; jc < 6; jc++) self.jacareFrames.push(sliceGridCell(jSheet, jc, 1, 8, 6, 0.08));
+          }
+        }
+        if (imgs[9]) {
+          var pSheet = chromaKeyWhite(imgs[9], 220);
+          if (pSheet) {
+            for (var pc = 0; pc < 6; pc++) self.piranhaFrames.push(sliceGridCell(pSheet, pc, 2, 8, 6, 0.08));
+          }
+        }
+        if (imgs[10]) {
+          var tSheet = chromaKeyWhite(imgs[10], 220);
+          if (tSheet) {
+            for (var tc = 0; tc < 6; tc++) self.treeFrames.push(sliceGridCell(tSheet, tc, 1, 8, 6, 0.05));
           }
         }
         self.ready = true;

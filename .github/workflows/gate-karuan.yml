@@ -1,0 +1,364 @@
+# UTAC 042.2.3 — instalação, aplicação e prova do portão SSH da chave da IA do Karuan.
+# Só dispara à mão (workflow_dispatch), com environment production (aprovado por RamonBaretec/etniassite-jpg).
+# Ações:
+#   instalar     — (com a chave ANTIGA, ainda sem portão) envia gate-deploy*.sh para /usr/local/bin,
+#                  clona a main em /srv/casa-opy-gate/main, cria a chave local gate_self e acrescenta à
+#                  authorized_keys a chave NOVA do pipeline (sem command=) e a gate_self (from=127.0.0.1).
+#   portao       — (com a chave ANTIGA) põe restrict,command="/usr/local/bin/gate-deploy.sh" nas chaves
+#                  existentes (excepto a chave nova do pipeline e a gate_self), recarrega o sshd e testa
+#                  com a própria chave antiga: docker ps (permitido), id (negado), rsync (quarentena).
+#   verificar    — (com a chave NOVA) lê o estado: authorized_keys (fingerprints), scripts, clone,
+#                  quarentena, log do portão, health, GIT_COMMIT, preview.js.
+#   redirecionar — (com a chave NOVA) cria uma chave de teste com o mesmíssimo command=, testa leitura,
+#                  negação, rsync e `docker compose up -d --build` (tem de publicar a main), e apaga-a.
+# Nunca imprime chaves privadas nem públicas inteiras (só fingerprints); o host sai mascarado no artifact.
+name: gate-karuan
+
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: 'instalar | portao | verificar | redirecionar'
+        required: true
+        type: choice
+        options: [instalar, portao, verificar, redirecionar, testar-antiga, limpar]
+      usar_proxima_chave:
+        description: 'usar o secret DEPLOY_SSH_KEY_NEXT (chave nova do pipeline)?'
+        required: true
+        type: choice
+        options: ['nao', 'sim']
+        default: 'nao'
+      pipeline_pubkey:
+        description: 'chave pública nova do pipeline (só para acao=instalar)'
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: gate-karuan
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: gate-karuan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+    env:
+      ACAO: ${{ inputs.acao }}
+      USAR: ${{ inputs.usar_proxima_chave }}
+      PUBKEY: ${{ inputs.pipeline_pubkey }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Conectar à tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Preparar chave SSH
+        env:
+          K_ATUAL: ${{ secrets.DEPLOY_SSH_KEY }}
+          K_NOVA: ${{ secrets.DEPLOY_SSH_KEY_NEXT }}
+          KH: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ "$USAR" = sim ]; then K="$K_NOVA"; else K="$K_ATUAL"; fi
+          [ -n "$K" ] || { echo "::error::secret da chave esta vazio"; exit 1; }
+          printf '%s\n' "$K" > "$RUNNER_TEMP/k"
+          printf '%s\n' "$KH" > "$RUNNER_TEMP/kh"
+          chmod 600 "$RUNNER_TEMP/k" "$RUNNER_TEMP/kh"
+          echo "chave=$(ssh-keygen -lf "$RUNNER_TEMP/k" | awk '{print $2}')"
+
+      - name: Escrever script remoto
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/remoto.sh" <<'REMOTO'
+          set -uo pipefail
+          ACAO="${1:-}"; PUBKEY="${2:-}"
+          AK=/root/.ssh/authorized_keys
+          BRANCH=https://github.com/etniassite-jpg/etnias.site.git
+          GFP=etnias-pipeline-20261219
+          sec() { printf '\n===== %s =====\n' "$1"; }
+
+          resumo_ak() {
+            printf 'linhas=%s\n' "$(grep -cve '^[[:space:]]*$' "$AK" 2>/dev/null || echo 0)"
+            while IFS= read -r line || [ -n "$line" ]; do
+              [ -n "$line" ] || continue
+              case "$line" in \#*) echo "  [comentario]"; continue;; esac
+              base=$(printf '%s\n' "$line" | grep -oE '(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp[0-9]+|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)[[:space:]]+[A-Za-z0-9+/=]+' | head -1)
+              fp=$(printf '%s\n' "$base" | ssh-keygen -lf - 2>/dev/null | awk '{print $2" "$4}')
+              opc="sem-opcoes"
+              printf '%s' "$line" | grep -q 'command="/usr/local/bin/gate-deploy.sh"' && opc="command=gate-deploy.sh"
+              printf '%s' "$line" | grep -q 'from="127.0.0.1' && opc="$opc,from=127.0.0.1"
+              printf '%s' "$line" | grep -q 'restrict' && opc="$opc,restrict"
+              printf '%s' "$line" | grep -q "$GFP" && opc="$opc,pipeline-nova"
+              printf '  fp=%s opts=%s\n' "${fp:-<sem fp>}" "$opc"
+            done < "$AK"
+          }
+
+          estado() {
+            sec 'authorized_keys (fingerprints e opcoes)'; resumo_ak
+            sec 'scripts instalados'; ls -l /usr/local/bin/gate-deploy.sh /usr/local/bin/gate-deploy-main.sh 2>&1
+            sha256sum /usr/local/bin/gate-deploy.sh /usr/local/bin/gate-deploy-main.sh 2>&1
+            sec 'copia da main na VPS'; echo "clone=$(git -C /srv/casa-opy-gate/main rev-parse HEAD 2>&1)"; echo "remoto=$(git ls-remote "$BRANCH" refs/heads/main 2>/dev/null | cut -f1)"
+            sec 'quarentena (gaiola /in e /tmp devem estar vazios)'; find /srv/casa-opy-gate/jail/in /srv/casa-opy-gate/jail/tmp /srv/casa-opy-gate/upload -maxdepth 3 2>/dev/null | head -20
+            printf 'preview da producao com nome gate: '; ls /srv/casa-opy/preview/ 2>/dev/null | grep -i gate || echo '(nenhum)'
+            sec 'log do portao (ultimas 20 linhas)'; tail -20 /var/log/gate-deploy.log 2>&1 || true
+            sec 'sshd efetivo'; sshd -T 2>/dev/null | grep -iE '^(forcecommand|authorizedkeysfile|permitrootlogin) ' || true
+            sec 'producao'; curl -s --resolve etnias.site:443:127.0.0.1 --max-time 8 https://etnias.site/api/health; echo
+            docker inspect casa-opy-opy-1 --format 'Status={{.State.Status}} Inicio={{.State.StartedAt}}' 2>&1
+            echo "GIT_COMMIT=$(docker exec casa-opy-opy-1 printenv GIT_COMMIT 2>&1)"
+            echo "COMMIT_NO_AR=$(cat /srv/casa-opy/COMMIT_NO_AR 2>&1)"
+            echo "preview.js_VPS=$(sha256sum /srv/casa-opy/preview/preview.js 2>&1 | awk '{print $1}') bytes=$(stat -c %s /srv/casa-opy/preview/preview.js 2>&1)"
+          }
+
+          case "$ACAO" in
+            instalar)
+              set -e
+              case "$PUBKEY" in ssh-ed25519\ AAAA*) ;; *) echo "pubkey invalida"; exit 2;; esac
+              sec 'backup authorized_keys'
+              cp -a "$AK" "$AK.bak-$(date -u +%Y%m%d-%H%M%S)"; chmod 600 "$AK".bak-*
+              ls -l "$AK".bak-* | tail -2
+              sec 'scripts'
+              chown root:root /usr/local/bin/gate-deploy.sh /usr/local/bin/gate-deploy-main.sh
+              chmod 755 /usr/local/bin/gate-deploy.sh /usr/local/bin/gate-deploy-main.sh
+              ls -l /usr/local/bin/gate-deploy.sh /usr/local/bin/gate-deploy-main.sh
+              sha256sum /usr/local/bin/gate-deploy.sh /usr/local/bin/gate-deploy-main.sh
+              [ -f /var/log/gate-deploy.log ] || install -m 600 -o root -g root /dev/null /var/log/gate-deploy.log
+              sec 'gaiola (chroot) do rsync'
+              JAIL=/srv/casa-opy-gate/jail
+              rm -rf "$JAIL"; mkdir -p "$JAIL/usr/bin" "$JAIL/in" "$JAIL/tmp" "$JAIL/dev" "$JAIL/etc"
+              cp -a /usr/bin/rsync "$JAIL/usr/bin/rsync"
+              for lib in $(ldd /usr/bin/rsync | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}'); do install -D -m 755 "$lib" "$JAIL$lib"; done
+              printf '%s\n' 'root:x:0:0:root:/root:/bin/false' > "$JAIL/etc/passwd"
+              printf '%s\n' 'root:x:0:' > "$JAIL/etc/group"
+              mknod -m 666 "$JAIL/dev/null" c 1 3 2>/dev/null || true
+              chmod 700 "$JAIL/in" "$JAIL/tmp"
+              chroot "$JAIL" /usr/bin/rsync --version | head -1
+              sec 'copia canonica da main'
+              mkdir -p /srv/casa-opy-gate && chmod 700 /srv/casa-opy-gate
+              if [ ! -d /srv/casa-opy-gate/main/.git ]; then git clone -q --depth 1 --branch main "$BRANCH" /srv/casa-opy-gate/main; fi
+              git -C /srv/casa-opy-gate/main fetch -q --depth 1 origin main
+              git -C /srv/casa-opy-gate/main reset -q --hard FETCH_HEAD
+              echo "clone=$(git -C /srv/casa-opy-gate/main rev-parse --short HEAD) remoto=$(git ls-remote "$BRANCH" refs/heads/main | cut -c1-8)"
+              sec 'chave local gate_self e known_hosts'
+              [ -f /root/.ssh/gate_self ] || ssh-keygen -q -t ed25519 -N '' -C gate-self -f /root/.ssh/gate_self
+              chmod 600 /root/.ssh/gate_self
+              SELF_PUB="$(cat /root/.ssh/gate_self.pub)"
+              [ -f /root/.ssh/known_hosts ] || touch /root/.ssh/known_hosts
+              chmod 600 /root/.ssh/known_hosts
+              grep -q '^127\.0\.0\.1 ' /root/.ssh/known_hosts || ssh-keyscan -t ed25519 127.0.0.1 2>/dev/null >> /root/.ssh/known_hosts
+              sec 'acrescentar chaves sem portao (pipeline nova + gate_self)'
+              grep -qF "$PUBKEY" "$AK" || printf '%s\n' "$PUBKEY" >> "$AK"
+              grep -qF "$SELF_PUB" "$AK" || printf 'from="127.0.0.1,::1",restrict %s\n' "$SELF_PUB" >> "$AK"
+              chmod 600 "$AK"
+              sec 'estado depois de instalar'; resumo_ak
+              ;;
+            portao)
+              set -e
+              sec 'backup authorized_keys'
+              cp -a "$AK" "$AK.bak-$(date -u +%Y%m%d-%H%M%S)"
+              sec 'aplicar command= nas chaves existentes'
+              tmp=$(mktemp); chmod 600 "$tmp"
+              while IFS= read -r line || [ -n "$line" ]; do
+                [ -n "$line" ] || continue
+                if printf '%s' "$line" | grep -q "$GFP"; then printf '%s\n' "$line" >> "$tmp"; continue; fi
+                if printf '%s' "$line" | grep -q 'from="127.0.0.1'; then printf '%s\n' "$line" >> "$tmp"; continue; fi
+                if printf '%s' "$line" | grep -q 'command="/usr/local/bin/gate-deploy.sh"'; then printf '%s\n' "$line" >> "$tmp"; continue; fi
+                case "$line" in
+                  ssh-*\ *|ecdsa-*\ *|sk-*\ *) printf 'restrict,command="/usr/local/bin/gate-deploy.sh" %s\n' "$line" >> "$tmp";;
+                  *) printf '%s\n' "$line" >> "$tmp";;
+                esac
+              done < "$AK"
+              install -m 600 -o root -g root "$tmp" "$AK"; rm -f "$tmp"
+              sec 'sshd -t'
+              sshd -t && echo sshd-t-ok
+              sec 'reload sshd'
+              (systemctl reload ssh 2>/dev/null && echo 'reload ssh ok') || (systemctl reload sshd 2>/dev/null && echo 'reload sshd ok') || echo '(sem reload; authorized_keys vale na proxima ligacao)'
+              sec 'estado depois do portao'; resumo_ak
+              ;;
+            verificar)
+              estado
+              ;;
+            addtest)
+              set -e
+              cp -a "$AK" "$AK.bak-$(date -u +%Y%m%d-%H%M%S)"
+              grep -qF "$PUBKEY" "$AK" || printf 'restrict,command="/usr/local/bin/gate-deploy.sh" %s\n' "$PUBKEY" >> "$AK"
+              chmod 600 "$AK"
+              sec 'chave de teste acrescentada'; resumo_ak
+              ;;
+            limpar)
+              set -e
+              rm -rf /srv/casa-opy-gate/upload/preview /srv/casa-opy-gate/upload/.in-* 2>/dev/null || true
+              sec 'quarentena depois de limpar'; find /srv/casa-opy-gate/upload -maxdepth 3 2>/dev/null | head
+              ;;
+            deltest)
+              set -e
+              tmp=$(mktemp); chmod 600 "$tmp"
+              while IFS= read -r line || [ -n "$line" ]; do
+                [ -n "$line" ] || continue
+                printf '%s' "$line" | grep -q 'gate-test-04223' && continue
+                printf '%s\n' "$line" >> "$tmp"
+              done < "$AK"
+              install -m 600 -o root -g root "$tmp" "$AK"; rm -f "$tmp"
+              sec 'chave de teste removida'; resumo_ak
+              ;;
+            *) echo "acao desconhecida: $ACAO"; exit 2;;
+          esac
+          REMOTO
+          bash -n "$RUNNER_TEMP/remoto.sh" && echo "remoto.sh: sintaxe ok"
+
+      - name: "[instalar] enviar scripts e instalar base"
+        if: inputs.acao == 'instalar'
+        env:
+          H: ${{ secrets.DEPLOY_SSH_HOST }}
+          U: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          set +e
+          OUT="$RUNNER_TEMP/saida.txt"; : > "$OUT"
+          SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
+          SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
+          if ! printf '%s' "$PUBKEY" | grep -qE '^ssh-ed25519[[:space:]]+[A-Za-z0-9+/=]+([[:space:]]+[A-Za-z0-9._-]+)?$'; then
+            echo "::error::pipeline_pubkey invalida ou vazia"; exit 1
+          fi
+          echo "== scp dos scripts ==" >> "$OUT"
+          scp -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" deploy/opy/gate-deploy.sh deploy/opy/gate-deploy-main.sh "$U@$H:/usr/local/bin/" >> "$OUT" 2>&1
+          "${SSH[@]}" "bash -s -- instalar '${PUBKEY}'" < "$RUNNER_TEMP/remoto.sh" >> "$OUT" 2>&1 || echo "[ssh rc=$?]" >> "$OUT"
+          cat "$OUT"
+
+      - name: "[portao] aplicar portão e testar com a chave antiga"
+        if: inputs.acao == 'portao'
+        env:
+          H: ${{ secrets.DEPLOY_SSH_HOST }}
+          U: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          set +e
+          OUT="$RUNNER_TEMP/saida.txt"; : > "$OUT"
+          SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
+          SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
+          "${SSH[@]}" "bash -s -- portao ''" < "$RUNNER_TEMP/remoto.sh" >> "$OUT" 2>&1 || echo "[portao rc=$?]" >> "$OUT"
+          sleep 2
+          echo "===== [teste com a chave ANTIGA (a da IA), depois do portao] =====" >> "$OUT"
+          echo "-- docker ps (leitura: permitido)" >> "$OUT"
+          "${SSH[@]}" 'docker ps' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- id (comando arbitrario: negado)" >> "$OUT"
+          "${SSH[@]}" 'id' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- ls /srv/casa-opy (arbitrario: negado)" >> "$OUT"
+          "${SSH[@]}" 'ls -la /srv/casa-opy' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- docker ps com formato (leitura nao validada: negado)" >> "$OUT"
+          "${SSH[@]}" 'docker ps --format "{{.Names}}"' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- rsync para /srv/casa-opy/preview/ (quarentena)" >> "$OUT"
+          mkdir -p "$RUNNER_TEMP/up1"; echo "gate-rsync-portao-$(date -u +%FT%TZ)" > "$RUNNER_TEMP/up1/gate-rsync-04223.txt"
+          rsync -az -e "ssh -i $RUNNER_TEMP/k $SOM -o UserKnownHostsFile=$RUNNER_TEMP/kh" "$RUNNER_TEMP/up1/" "$U@$H:/srv/casa-opy/preview/" >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "===== fim dos testes =====" >> "$OUT"
+          cat "$OUT"
+
+      - name: "[verificar] estado da VPS"
+        if: inputs.acao == 'verificar'
+        env:
+          H: ${{ secrets.DEPLOY_SSH_HOST }}
+          U: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          set +e
+          OUT="$RUNNER_TEMP/saida.txt"; : > "$OUT"
+          SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
+          SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
+          echo "sha_repo_gate=$(sha256sum deploy/opy/gate-deploy.sh | awk '{print $1}')" >> "$OUT"
+          echo "sha_repo_main=$(sha256sum deploy/opy/gate-deploy-main.sh | awk '{print $1}')" >> "$OUT"
+          echo "main_blob_preview_js=$(git show origin/main:preview/preview.js 2>/dev/null | sha256sum | awk '{print $1}')" >> "$OUT"
+          "${SSH[@]}" "bash -s -- verificar ''" < "$RUNNER_TEMP/remoto.sh" >> "$OUT" 2>&1 || echo "[verificar rc=$?]" >> "$OUT"
+          cat "$OUT"
+
+      - name: "[redirecionar] chave de teste com o command=, testar tudo"
+        if: inputs.acao == 'redirecionar'
+        env:
+          H: ${{ secrets.DEPLOY_SSH_HOST }}
+          U: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          set +e
+          OUT="$RUNNER_TEMP/saida.txt"; : > "$OUT"
+          SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
+          SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
+          ssh-keygen -q -t ed25519 -N '' -C gate-test-04223 -f "$RUNNER_TEMP/tk"
+          TP="$(cat "$RUNNER_TEMP/tk.pub")"
+          TSH=(ssh -i "$RUNNER_TEMP/tk" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 -o ServerAliveInterval=15 "$U@$H")
+          echo "== acrescentar chave de teste (mesmo command=) ==" >> "$OUT"
+          "${SSH[@]}" "bash -s -- addtest '${TP}'" < "$RUNNER_TEMP/remoto.sh" >> "$OUT" 2>&1 || echo "[addtest rc=$?]" >> "$OUT"
+          echo "== docker ps (leitura: permitido) ==" >> "$OUT"
+          "${TSH[@]}" 'docker ps' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "== docker logs (leitura: permitido) ==" >> "$OUT"
+          "${TSH[@]}" 'docker logs --tail 3 casa-opy-opy-1' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "== docker inspect (leitura com segredos: negado) ==" >> "$OUT"
+          "${TSH[@]}" 'docker inspect casa-opy-opy-1' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "== id (arbitrario: negado) ==" >> "$OUT"
+          "${TSH[@]}" 'id' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "== cat /etc/shadow (arbitrario: negado) ==" >> "$OUT"
+          "${TSH[@]}" 'cat /etc/shadow' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "== rsync para /srv/casa-opy/preview/ (quarentena) ==" >> "$OUT"
+          mkdir -p "$RUNNER_TEMP/up2"; echo "gate-rsync-redir-$(date -u +%FT%TZ)" > "$RUNNER_TEMP/up2/gate-rsync-04223.txt"
+          rsync -az -e "ssh -i $RUNNER_TEMP/tk $SOM -o UserKnownHostsFile=$RUNNER_TEMP/kh" "$RUNNER_TEMP/up2/" "$U@$H:/srv/casa-opy/preview/" >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "== docker compose up -d --build (redireciona para a main) ==" >> "$OUT"
+          "${TSH[@]}" 'docker compose up -d --build' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "== remover chave de teste e ler estado ==" >> "$OUT"
+          "${SSH[@]}" "bash -s -- deltest ''" < "$RUNNER_TEMP/remoto.sh" >> "$OUT" 2>&1 || echo "[deltest rc=$?]" >> "$OUT"
+          "${SSH[@]}" "bash -s -- verificar ''" < "$RUNNER_TEMP/remoto.sh" >> "$OUT" 2>&1 || echo "[verificar rc=$?]" >> "$OUT"
+          cat "$OUT"
+
+      - name: "[testar-antiga] testes com a chave atual (a da IA)"
+        if: inputs.acao == 'testar-antiga'
+        env:
+          H: ${{ secrets.DEPLOY_SSH_HOST }}
+          U: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          set +e
+          OUT="$RUNNER_TEMP/saida.txt"; : > "$OUT"
+          SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
+          SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
+          echo "===== [teste com a chave ANTIGA (a da IA), com o portao ativo] =====" >> "$OUT"
+          echo "-- docker ps (leitura: permitido)" >> "$OUT"
+          "${SSH[@]}" 'docker ps' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- docker logs (leitura: permitido)" >> "$OUT"
+          "${SSH[@]}" 'docker logs --tail 3 casa-opy-opy-1' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- id (comando arbitrario: negado)" >> "$OUT"
+          "${SSH[@]}" 'id' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- ls /srv/casa-opy (arbitrario: negado)" >> "$OUT"
+          "${SSH[@]}" 'ls -la /srv/casa-opy' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- docker ps --format (leitura nao validada: negado)" >> "$OUT"
+          "${SSH[@]}" 'docker ps --format "{{.Names}}"' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- docker ps; id (composto: nao e leitura pura)" >> "$OUT"
+          "${SSH[@]}" 'docker ps; id' >> "$OUT" 2>&1 | head -5; echo "rc=$?" >> "$OUT"
+          echo "-- rsync para /srv/casa-opy/preview/ (quarentena)" >> "$OUT"
+          mkdir -p "$RUNNER_TEMP/up1"; echo "gate-rsync-antiga-$(date -u +%FT%TZ)" > "$RUNNER_TEMP/up1/gate-rsync-04223.txt"
+          rsync -az -e "ssh -i $RUNNER_TEMP/k $SOM -o UserKnownHostsFile=$RUNNER_TEMP/kh" "$RUNNER_TEMP/up1/" "$U@$H:/srv/casa-opy/preview/" >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "===== fim =====" >> "$OUT"
+          cat "$OUT"
+
+      - name: "[limpar] limpar quarentena antiga"
+        if: inputs.acao == 'limpar'
+        env:
+          H: ${{ secrets.DEPLOY_SSH_HOST }}
+          U: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          set +e
+          SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
+          SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
+          "${SSH[@]}" "bash -s -- limpar ''" < "$RUNNER_TEMP/remoto.sh" 2>&1
+
+      - name: Limpar credenciais temporárias
+        if: always()
+        run: rm -f "$RUNNER_TEMP/k" "$RUNNER_TEMP/kh" "$RUNNER_TEMP/tk" "$RUNNER_TEMP/tk.pub" "$RUNNER_TEMP/remoto.sh"

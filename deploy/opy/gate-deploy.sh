@@ -9,9 +9,10 @@
 #      container ls, compose ps/logs/ls/images/top) -> corre o comando pedido, com os argumentos
 #      validados um a um (sem shell, sem glob, sem caracteres de controlo). `docker inspect` e
 #      `docker compose config` ficam de fora (mostram o ambiente/segredos dos contentores): negados.
-#   3. rsync/scp do cliente para /srv/casa-opy -> aceite e escrito numa pasta temporária nova
-#      (/srv/casa-opy-gate/upload/.in-XXXXXX, 700), apagada no fim; com --no-links/--no-devices/
-#      --no-specials e sem caminhos com "..": nunca em /srv/casa-opy e sem symlinks persistentes.
+#   3. rsync/scp do cliente para /srv/casa-opy -> aceite mas neutralizado: o rsync --server corre
+#      dentro de uma gaiola chroot (/srv/casa-opy-gate/jail: só rsync + bibliotecas + /in e /tmp
+#      vazios) e o scp escreve em /srv/casa-opy-gate/jail/in; o conteúdo é apagado no fim de cada
+#      ligação. Nada toca /srv/casa-opy e nenhum caminho/opção do cliente sai da gaiola.
 #   4. Qualquer outro comando (ou docker com metacaracteres de shell) -> negado com mensagem genérica.
 # Registo: /var/log/gate-deploy.log (600) — data, IP do cliente, classe, decisão e rc (nunca o comando).
 set -uo pipefail
@@ -19,7 +20,7 @@ export LC_ALL=C
 set -f
 
 BASE=/srv/casa-opy-gate
-UPLOAD=/srv/casa-opy-gate/upload
+JAIL=/srv/casa-opy-gate/jail
 MAIN=/usr/local/bin/gate-deploy-main.sh
 LOG=/var/log/gate-deploy.log
 
@@ -97,12 +98,16 @@ if [[ "$CMD" =~ ^rsync[[:space:]]+--server[[:space:]]+ ]] && [[ "$CMD" =~ $CHARS
     ok=0
   done
   [ "$ok" = 1 ] || deny others
-  mkdir -p "$UPLOAD" 2>/dev/null || deny others
-  TMPD="$(mktemp -d "$UPLOAD/.in-XXXXXX")" || deny others
-  chmod 700 "$TMPD"
-  trap 'rm -rf -- "$TMPD"' EXIT
-  args=("${a[@]:0:$((n-1))}" --no-links --no-devices --no-specials "$TMPD/")
-  "${args[@]}"; rc=$?
+  # Quarentena: rsync do cliente corre DENTRO de uma gaiola (chroot) só com o binário rsync e
+  # as suas bibliotecas; o destino é /in (dentro da gaiola) e é apagado no fim. Nenhum caminho
+  # do cliente (nem opções como --temp-dir/-e/--link-dest) sai da gaiola.
+  [ -x "$JAIL/usr/bin/rsync" ] || deny others
+  rm -rf -- "$JAIL/in" "$JAIL/tmp" 2>/dev/null
+  mkdir -p "$JAIL/in" "$JAIL/tmp" || deny others
+  chmod 700 "$JAIL/in" "$JAIL/tmp"
+  args=(/usr/bin/rsync --server "${a[@]:2:$((n-3))}" /in/)
+  chroot "$JAIL" "${args[@]}"; rc=$?
+  rm -rf -- "$JAIL/in" "$JAIL/tmp" 2>/dev/null
   log rsync quarantine "$rc"
   exit "$rc"
 fi
@@ -118,14 +123,14 @@ if [[ "$CMD" =~ ^scp[[:space:]]+ ]] && [[ "$CMD" =~ $CHARS_RE ]]; then
   for ((i=1; i<n-1; i++)); do
     [[ "${a[$i]}" =~ ^-[A-Za-z]+$ ]] || deny others
   done
-  mkdir -p "$UPLOAD" 2>/dev/null || deny others
-  TMPD="$(mktemp -d "$UPLOAD/.in-XXXXXX")" || deny others
-  chmod 700 "$TMPD"
-  trap 'rm -rf -- "$TMPD"' EXIT
   base="${dest##*/}"
-  [ -n "$base" ] || base=arquivo
-  a[$((n-1))]="$TMPD/$base"
+  [[ "$base" =~ ^[A-Za-z0-9._-]+$ ]] || base=arquivo
+  rm -rf -- "$JAIL/in" 2>/dev/null
+  mkdir -p "$JAIL/in" || deny others
+  chmod 700 "$JAIL/in"
+  a[$((n-1))]="$JAIL/in/$base"
   "${a[@]}"; rc=$?
+  rm -rf -- "$JAIL/in" 2>/dev/null
   log scp quarantine "$rc"
   exit "$rc"
 fi

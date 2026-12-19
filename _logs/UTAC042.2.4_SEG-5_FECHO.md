@@ -88,6 +88,6 @@ teste (só a parte pública; a privada nasceu e morreu no runner). Serve de prov
 
 ## O que vem depois
 
-- **042.4 (polling)** só abre depois deste fecho — a main está estável: produção em `cdcb406e`, main em `820f76e2`
-  (só workflows/logs a mais), vigia ALINHADO.
+- **042.4 (polling)** só abre depois deste fecho — a main está estável: produção em `cdcb406e`, main à frente só
+  por commits de workflow/logs (`[skip actions]`), vigia ALINHADO.
 - 038.1 (banco) correu em paralelo e não foi tocado aqui.

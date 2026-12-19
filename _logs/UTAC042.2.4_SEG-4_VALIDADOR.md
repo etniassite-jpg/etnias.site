@@ -41,8 +41,9 @@ e o job 155962035951 passou à segunda.
 2. **Logs do 042.2.4 não versionados** (na altura do veredicto: `SEG-1`, `SEG-2`, `SEG-3` untracked; sem
    `UTAC042.2.4.spec.yml`).
    **Tratamento: fechado** pelo commit dos logs com `[skip actions]` (SEG-1 a SEG-5), verificado com
-   `git ls-files _logs/ | grep UTAC042.2.4`. O `spec.yml` não existia no enunciado nem no 042.1 (que também não
-   tem); não se inventa ficheiro.
+   `git ls-files _logs/ | grep UTAC042.2.4`. O `UTAC042.2.4.spec.yml` não existia: o enunciado não o pedia e
+   nenhum UTAC da série 042.2.x (2.1, 2.2, 2.3) tem `spec.yml` — o 042.1 tem (`_logs/UTAC042.1.spec.yml`,
+   versionado), mas isso não foi regra da série. Não se inventa ficheiro para cumprir forma.
 
 ### Baixas
 
@@ -82,6 +83,26 @@ e o job 155962035951 passou à segunda.
   baixa de estado, não do que foi feito.
 - Config sshd efectiva; rejeição real de device/fifo pelo rsync da gaiola; resíduos na gaiola; se algum cliente
   tenta rsync pelo portão depois da troca.
+
+## Segunda ronda (refutação do tratamento)
+
+Subagente separado (delegação `deleg_3bebbc8f`), read-only, 1m38s, mandato: refutar o **tratamento** das
+ressalvas (não repetir a validação original). Veredicto: **APROVADO COM RESSALVAS** — 0 graves, 0 médias novas,
+1 baixa nova. Confirmou com fonte primária os 8 pontos: logs versionados (`git ls-tree origin/main _logs/` +
+`git show --name-only 2f124fc3` = os 5 SEG, subject com `[skip actions]`, 042.3 untracked); as correções de
+texto aplicadas de facto (sshd sem afirmação de segurança, 14 linhas `ok` no log 50545755385, «5 vulnerabilities
+(4 high, 1 critical)» no job 155959758754, nodes root vs uid 1000, prova de comportamento atribuída ao
+50542802798); Issue #17 com 2 comentários, o 2.º com a correcção (log do 50543116734 confirmado: `21:40:39
+GATE_APLICADO=SHA256:Wm4E…`, `OK_ALTERADAS=1`; cron às 21:45:01 e 22:00:02 com `alteradas=0`); SEG-4 fiel ao
+veredicto (9 alegações, 2 médias, 7 baixas, 0 graves); nenhum log dá o P-jail-mknod por provado nem o sshd por
+seguro; recuperação do `gate-deploy.sh` confere (`0f28938a…` em `e1853cf6`, `03d702cf…` em main); SEG-5 com
+«042.2.4 FECHADO FORMALMENTE» e checklist conforme; produção ainda `cdcb406e`, nenhum run disparado pelos commits
+de docs.
+
+**Baixa nova, tratada:** o SEG-4 afirmava que o 042.1 «também não tem `spec.yml`» — falso:
+`_logs/UTAC042.1.spec.yml` existe e está versionado. A frase foi corrigida: o que é verdade é que nenhum UTAC da
+série 042.2.x tem `spec.yml` e o enunciado do 042.2.4 não o pedia. Nota cosmética também corrigida: o SEG-5
+passou a dizer main `2f124fc3` (era `820f76e2` antes do commit dos logs).
 
 ## Conclusão do executor
 

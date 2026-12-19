@@ -21,7 +21,7 @@ on:
         description: 'instalar | portao | verificar | redirecionar'
         required: true
         type: choice
-        options: [instalar, portao, verificar, redirecionar]
+        options: [instalar, portao, verificar, redirecionar, testar-antiga]
       usar_proxima_chave:
         description: 'usar o secret DEPLOY_SSH_KEY_NEXT (chave nova do pipeline)?'
         required: true
@@ -298,6 +298,36 @@ jobs:
           echo "== remover chave de teste e ler estado ==" >> "$OUT"
           "${SSH[@]}" "bash -s -- deltest ''" < "$RUNNER_TEMP/remoto.sh" >> "$OUT" 2>&1 || echo "[deltest rc=$?]" >> "$OUT"
           "${SSH[@]}" "bash -s -- verificar ''" < "$RUNNER_TEMP/remoto.sh" >> "$OUT" 2>&1 || echo "[verificar rc=$?]" >> "$OUT"
+          cat "$OUT"
+
+      - name: "[testar-antiga] testes com a chave atual (a da IA)"
+        if: inputs.acao == 'testar-antiga'
+        env:
+          H: ${{ secrets.DEPLOY_SSH_HOST }}
+          U: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          set +e
+          OUT="$RUNNER_TEMP/saida.txt"; : > "$OUT"
+          SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
+          SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
+          echo "===== [teste com a chave ANTIGA (a da IA), com o portao ativo] =====" >> "$OUT"
+          echo "-- docker ps (leitura: permitido)" >> "$OUT"
+          "${SSH[@]}" 'docker ps' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- docker logs (leitura: permitido)" >> "$OUT"
+          "${SSH[@]}" 'docker logs --tail 3 casa-opy-opy-1' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- id (comando arbitrario: negado)" >> "$OUT"
+          "${SSH[@]}" 'id' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- ls /srv/casa-opy (arbitrario: negado)" >> "$OUT"
+          "${SSH[@]}" 'ls -la /srv/casa-opy' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- docker ps --format (leitura nao validada: negado)" >> "$OUT"
+          "${SSH[@]}" 'docker ps --format "{{.Names}}"' >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "-- docker ps; id (composto: nao e leitura pura)" >> "$OUT"
+          "${SSH[@]}" 'docker ps; id' >> "$OUT" 2>&1 | head -5; echo "rc=$?" >> "$OUT"
+          echo "-- rsync para /srv/casa-opy/preview/ (quarentena)" >> "$OUT"
+          mkdir -p "$RUNNER_TEMP/up1"; echo "gate-rsync-antiga-$(date -u +%FT%TZ)" > "$RUNNER_TEMP/up1/gate-rsync-04223.txt"
+          rsync -az -e "ssh -i $RUNNER_TEMP/k $SOM -o UserKnownHostsFile=$RUNNER_TEMP/kh" "$RUNNER_TEMP/up1/" "$U@$H:/srv/casa-opy/preview/" >> "$OUT" 2>&1; echo "rc=$?" >> "$OUT"
+          echo "===== fim =====" >> "$OUT"
           cat "$OUT"
 
       - name: Limpar credenciais temporárias

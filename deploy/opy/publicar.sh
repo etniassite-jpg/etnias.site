@@ -28,6 +28,7 @@ docker run --rm -v "$PWD":/app -w /app php:8.2-cli php scripts/export-opy-previe
 echo "2/5 Guardando o que vai ser trocado (imagem, compose e banco)…"
 STAMP="$("${SSH[@]}" "set -e; S=\$(date +%Y%m%d-%H%M%S); D=${APP}/deploys/\$S; mkdir -p \$D; cd ${APP}/deploy/opy
 for f in compose.yaml compose.vps-caddy.yaml Dockerfile mediamtx.yml turnserver.conf; do [ -f \$f ] && cp -a \$f \$D/; done
+if [ -f ${APP}/COMMIT_NO_AR ]; then cp -a ${APP}/COMMIT_NO_AR \$D/COMMIT_NO_AR; fi
 docker tag casa-opy:local casa-opy:antes-\$S
 docker cp casa-opy-opy-1:/data/community.json \$D/community.json
 chmod 600 \$D/community.json; ls -t ${APP}/deploys | tail -n +8 | while read old; do rm -rf ${APP}/deploys/\$old; done
@@ -76,22 +77,44 @@ if [ -s preview/legacy/areas-media-manifest.txt ]; then rsync -a --partial -e "s
 COMPOSE='docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .env'
 
 echo "4/5 Subindo os containers…"
-"${SSH[@]}" "set -e; cd ${APP}/deploy/opy; echo ${COMMIT} > ${APP}/COMMIT_NO_AR
+# UTAC 042.2.1: o COMMIT_NO_AR é montado (só leitura) no opy e é dele que o health lê depois de um `up -d` feito fora daqui.
+# Tem de existir antes do up (senão o docker cria uma pasta no lugar) e só recebe o commit novo depois de o up dar certo:
+# um build que falha não pode deixar o health a anunciar um commit que não subiu.
+"${SSH[@]}" "set -e; cd ${APP}/deploy/opy; [ -e ${APP}/COMMIT_NO_AR ] || : > ${APP}/COMMIT_NO_AR
 COMMIT_NO_AR=${COMMIT} ${COMPOSE} up -d --build
+echo ${COMMIT} > ${APP}/COMMIT_NO_AR
 cmp -s turnserver.conf ${APP}/deploys/${STAMP}/turnserver.conf || ${COMPOSE} restart turn
 docker ps --format '{{.Names}} {{.Status}}' | grep -E 'casa-opy|etnias-caddy'"
 
 echo "5/5 Teste de fumaça (somente leitura)…"
-ok=0
+# UTAC 042.2.1 (8.2): os três checks correm juntos em cada tentativa (a tentativa não fica mais lenta) e os três códigos
+# ficam no log; se falhar, diz qual caiu. 000 = sem status HTTP (8 s sem resposta, conexão recusada ou erro de TLS).
+codigos() {
+  local t; t="$(mktemp -d)"
+  (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/api/health" > "$t/h" || true) &
+  (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/entrar/" > "$t/e" || true) &
+  (curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/api/community" > "$t/c" || true) &
+  wait
+  echo "$(cat "$t/h") $(cat "$t/e") $(cat "$t/c")"; rm -rf "$t"
+}
+ok=0; h=; e=; c=; tentativas=
 for i in $(seq 1 24); do
   sleep 5
-  if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/api/health")" = 200 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/entrar/")" = 200 ] \
-     && [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SITE}/api/community")" = 401 ]; then ok=1; break; fi
+  read -r h e c <<<"$(codigos)"
+  tentativas="${tentativas} ${i}:${h}/${e}/${c}"
+  if [ "$h" = 200 ] && [ "$e" = 200 ] && [ "$c" = 401 ]; then ok=1; break; fi
 done
+echo "   códigos por tentativa (health/entrar/community, esperado 200/200/401):${tentativas}"
 if [ "$ok" != 1 ]; then
-  echo "O app novo não respondeu direito. Voltando para ${STAMP}…" >&2
+  falhou=; [ "$h" = 200 ] || falhou="${falhou} /api/health=${h:-?}"; [ "$e" = 200 ] || falhou="${falhou} /entrar/=${e:-?}"; [ "$c" = 401 ] || falhou="${falhou} /api/community=${c:-?}"
+  echo "O app novo não respondeu direito (na última tentativa:${falhou}). Voltando para ${STAMP}…" >&2
   "${SSH[@]}" "set -e; cd ${APP}/deploy/opy; D=${APP}/deploys/${STAMP}
 for f in compose.yaml compose.vps-caddy.yaml Dockerfile mediamtx.yml turnserver.conf; do [ -f \$D/\$f ] && cp -a \$D/\$f .; done
+# UTAC 042.2.1 (8.3): o health volta a dizer o commit de antes, guardado no passo 2. Sem essa cópia o arquivo fica vazio
+# (health null), nunca com o commit que acabou de falhar. Escreve no mesmo arquivo (é ele que está montado no opy) e passa
+# o valor também por env, porque o compose.yaml restaurado pode ser o de antes do mount.
+if [ -f \$D/COMMIT_NO_AR ]; then cat \$D/COMMIT_NO_AR > ${APP}/COMMIT_NO_AR; else : > ${APP}/COMMIT_NO_AR; fi
+ANTES=\$(cat ${APP}/COMMIT_NO_AR)
 docker tag casa-opy:antes-${STAMP} casa-opy:local
 ${COMPOSE} stop opy
 docker run --rm --user root --entrypoint sh -v casa-opy_opy-data:/data -v \$D:/b:ro casa-opy:antes-${STAMP} -c 'cp /b/community.json /data/community.json && chown node:node /data/community.json'
@@ -101,7 +124,7 @@ if [ -f \$D/community.sqlite ]; then
   docker run --rm -i --user node --entrypoint node -v casa-opy_opy-data:/data casa-opy:antes-${STAMP} --no-warnings - check /data/community.sqlite | grep -q ': integrity_check=ok\$' \
     || { echo 'integrity_check do community.sqlite restaurado FALHOU: o opy fica parado. Cópia em '\$D'; o banco de antes do restauro está em /data/community.sqlite*.depois-${STAMP}.' >&2; exit 3; }
 fi
-${COMPOSE} up -d --no-build --force-recreate opy turn" <<<"$SQLITE_JS"
+COMMIT_NO_AR=\"\$ANTES\" ${COMPOSE} up -d --no-build --force-recreate opy turn" <<<"$SQLITE_JS"
   echo "Voltou para a versão anterior (banco restaurado da cópia de ${STAMP}). Veja ${SITE}/ e os logs." >&2; exit 1
 fi
 echo "Pronto: ${COMMIT} no ar. Confira ${SITE}/ (ponto de volta ${STAMP})."

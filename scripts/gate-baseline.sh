@@ -2,6 +2,10 @@
 # UTAC 042.2.2: gate-baseline, os limites de regressão que o operador definiu (_logs/UTAC042.2.2_SEG-1.md §4b).
 # UTAC 042.1 (R18-6): mais 8 limites sobre o bundle de entrada do /entrar/ (preview/entrar.js e preview/entrar.css); os 6
 # de cima ficam iguais.
+# UTAC 042.4 (R18-A..C, R18-6): mais 9 limites sobre o polling, cada um nos dois sentidos (o valor novo presente e o antigo
+# ausente): o fallback sem WebSocket do calls.js (15 s visível / 30 s escondido, eram 3 s / 8 s), o gpoll a 30 s com o WS
+# ligado, o refresh do preview.js a 30 s (eram 20 s), as guardas isConnected() do calls.js, preview.js e chat.js, e o teto
+# de backoff da reconexão do pusher-js vendorizado. O panels.js fica de fora: o chatPanel é código morto desde 83006583.
 # Valida o CÓDIGO (os blobs do commit no git) e nunca a produção: se a produção estiver em deriva, um gate que olhasse
 # para ela travaria todos os PRs, incluindo o que corrige a deriva. Quem olha para a produção é a vigia
 # (scripts/vigia-producao.sh).
@@ -72,9 +76,19 @@ regista "page.php (ramo entrar) carrega preview.js/.css"   "$(bloco_entrar | { g
 regista "page.php (ramo entrar) carrega entrar.js e .css"  "$(bloco_entrar | { grep -oE '/assets/entrar\.(js|css)\?' || true; } | sort -u | wc -l | tr -d ' ')" ge 2
 regista "entrar.js: sha das fontes/corpo que não batem"    "$(desatualizado preview/entrar.js)"  eq 0
 regista "entrar.css: sha das fontes/corpo que não batem"   "$(desatualizado preview/entrar.css)" eq 0
+# UTAC 042.4: polling obediente ao WebSocket. Se o fallback voltar a 3 s, ou se uma guarda isConnected() sair, o gate falha.
+regista "calls.js: fallback 15 s visível / 30 s escondido" "$(ocorrencias_em preview/calls.js 'document.hidden ? 30000 : 15000')" eq 1
+regista "calls.js: sem o fallback antigo de 3 s / 8 s"     "$(ocorrencias_em preview/calls.js 'document.hidden ? 8000 : 3000')" eq 0
+regista "calls.js: com WS e sem chamada não pergunta"     "$(ocorrencias_em preview/calls.js 'if (!ms && !call && window.OpyRealtime?.isConnected())')" eq 1
+regista "calls.js: gpoll a 30 s com WS (5 s sem WS)"      "$(ocorrencias_em preview/calls.js 'window.OpyRealtime?.isConnected() ? 30000 : document.hidden ? 10000 : 5000')" eq 1
+regista "preview.js: refresh sai com o WS ligado"         "$(ocorrencias 'if(window.OpyRealtime?.isConnected())return;')" ge 1
+regista "preview.js: refresh de fallback a 30 s"          "$(ocorrencias "previewRoute==='messages'?4000:30000);")" eq 1
+regista "preview.js: sem o refresh antigo de 20 s"        "$(ocorrencias "previewRoute==='messages'?4000:20000);")" eq 0
+regista "chat.js: refresh sai com o WS ligado"            "$(ocorrencias_em preview/chat.js 'if(document.hidden||window.OpyRealtime?.isConnected()){syncChatRtSubscription();return;}')" eq 1
+regista "pusher-js: teto do backoff de reconexão (60 s)"  "$(ocorrencias_em preview/vendor/pusher.min.js 'timeoutLimit:6e4')" ge 1
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  { echo "### gate-baseline (UTAC 042.2.2 + 042.1) em \`$(git rev-parse --short "${REF}^{commit}")\`"; echo; echo "$tabela"; } >> "$GITHUB_STEP_SUMMARY"
+  { echo "### gate-baseline (UTAC 042.2.2 + 042.1 + 042.4) em \`$(git rev-parse --short "${REF}^{commit}")\`"; echo; echo "$tabela"; } >> "$GITHUB_STEP_SUMMARY"
 fi
 if [ "$falhas" -gt 0 ]; then
   echo "gate-baseline: ${falhas} limite(s) ultrapassado(s); o merge fica bloqueado." >&2

@@ -208,8 +208,8 @@ function schedule(ms) {
     poller = setTimeout(() => schedule(), 15000);
     return;
   }
-  // Em chamada ou fallback: 1 a 2 s em chamada; sem chamada 3 s visível / 8 s segundo plano.
-  const wait = ms || (call ? (call.status === 'active' ? 2000 : 1000) : document.hidden ? 8000 : 3000);
+  // Em chamada ou fallback: 1 a 2 s em chamada; sem chamada 15 s visível / 30 s segundo plano (UTAC 042.4 R18-A/R18-B; eram 3 s / 8 s).
+  const wait = ms || (call ? (call.status === 'active' ? 2000 : 1000) : document.hidden ? 30000 : 15000);
   poller = setTimeout(async () => { if (call || !window.OpyRealtime?.isConnected()) await poll(); schedule(); }, wait);
 }
 window.addEventListener('beforeunload', e => { if (call?.status === 'active') { e.preventDefault(); e.returnValue = ''; } });
@@ -316,7 +316,9 @@ async function gpoll() {
     if (gc) await gsync(view); else paintGroupBanner(view);
   } catch { /* rede instável: tenta de novo */ }
   finally { gcBusy = false; }
-  if (gc || document.body.dataset.previewRoute === 'messages') gcPoll = setTimeout(gpoll, gc ? 1500 : document.hidden ? 10000 : 5000);
+  // UTAC 042.4 (R18-C): com o WS ligado e fora de chamada, 30 s; os eventos call.* chamam gpoll() na hora. O fim de uma chamada
+  // de grupo não chega por WS a quem não está nela: é este ciclo que tira o aviso. Sem WS, 5 s / 10 s; em chamada, 1,5 s.
+  if (gc || document.body.dataset.previewRoute === 'messages') gcPoll = setTimeout(gpoll, gc ? 1500 : window.OpyRealtime?.isConnected() ? 30000 : document.hidden ? 10000 : 5000);
 }
 async function enterGroup(opts) {
   if (call || gc) throw Error('Você já está em uma chamada.');

@@ -3773,7 +3773,7 @@ if(window.OpyRealtime&&document.body.dataset.previewRoute!=='entrar'){
  window.addEventListener('opy:rt-resync',()=>{notifData.loaded=false;scheduleRtRefresh();});
 }
 // Com o visualizador de stories ou a live abertos, a atualização periódica espera: redesenhar a página atrás deles só trava a animação.
-if(!['entrar','messages','admin'].includes(document.body.dataset.previewRoute))setInterval(()=>{if(window.OpyRealtime?.isConnected())return;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},document.body.dataset.previewRoute==='messages'?4000:20000);
+if(!['entrar','messages','admin'].includes(document.body.dataset.previewRoute))setInterval(()=>{if(window.OpyRealtime?.isConnected())return;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},document.body.dataset.previewRoute==='messages'?4000:30000);
 function offerInstall(){
   const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});

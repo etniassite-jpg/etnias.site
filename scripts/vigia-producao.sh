@@ -69,6 +69,12 @@ if busca "$SITE/entrar/" "$t/entrar"; then
     if [ "$script_entrar" = entrar.js ]; then
       if grep -q '/assets/preview\.js' "$t/entrar"; then problemas+=("a página /entrar/ ainda carrega o preview.js inteiro (o HTML no ar não é o do split)"); fi
       confere "/assets/preview.js" "preview/preview.js"
+      # Validador R5 (UTAC 042.1): o estilo do /entrar/ vive todo no entrar.css; sem conferi-lo, um entrar.css trocado
+      # (ex.: body{display:none}) deixava a tela de login em branco com VEREDITO=ALINHADO. O preview.css do feed também.
+      css="$(grep -o "/assets/entrar\.css?v=[0-9A-Za-z]*" "$t/entrar" | head -1)"
+      if [ -z "$css" ]; then problemas+=("a página /entrar/ não referencia /assets/entrar.css")
+      else confere "$css" "preview/entrar.css"; fi
+      confere "/assets/preview.css" "preview/preview.css"
     fi
   fi
 else

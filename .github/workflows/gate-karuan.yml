@@ -209,6 +209,7 @@ jobs:
           U: ${{ secrets.DEPLOY_SSH_USER }}
         run: |
           set -uo pipefail
+          set +e
           OUT="$RUNNER_TEMP/saida.txt"; : > "$OUT"
           SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
           SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
@@ -227,6 +228,7 @@ jobs:
           U: ${{ secrets.DEPLOY_SSH_USER }}
         run: |
           set -uo pipefail
+          set +e
           OUT="$RUNNER_TEMP/saida.txt"; : > "$OUT"
           SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
           SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
@@ -254,6 +256,7 @@ jobs:
           U: ${{ secrets.DEPLOY_SSH_USER }}
         run: |
           set -uo pipefail
+          set +e
           OUT="$RUNNER_TEMP/saida.txt"; : > "$OUT"
           SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
           SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")
@@ -270,6 +273,7 @@ jobs:
           U: ${{ secrets.DEPLOY_SSH_USER }}
         run: |
           set -uo pipefail
+          set +e
           OUT="$RUNNER_TEMP/saida.txt"; : > "$OUT"
           SOM='-o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null'
           SSH=(ssh -i "$RUNNER_TEMP/k" $SOM -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o ConnectTimeout=20 "$U@$H")

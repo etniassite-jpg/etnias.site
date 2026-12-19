@@ -46,7 +46,7 @@ completo, medido, validado e versionado — não há deploy nem código de produ
 | 1 | 8 logs `_logs/UTAC042_*.md` existem | ✅ |
 | 2 | 8 logs commitados com `[skip actions]` | ✅ commit `1e4a0db8`, sem run nova |
 | 3 | 7 R18 respondidas | ✅ `SEG-3 §E.5.1` (1-7: alvos aprovados; PR 042.0 autorizado; Playwright/Lighthouse autorizados em `C:/Users/Moltbot/utac042`; ordem 042.2→042.1→042.3→042.0→042.4→042.5; RUM como proposta do 042.5; **vídeo ao toque**; run 50428449176 a aprovar) |
-| 4 | Run `50428449176` aprovada | ⏳ aprovada em seguida a este SEG5 (registo em `SEG6`) — é reconfirmação de WAL/env, não bloqueia |
+| 4 | Run `50428449176` aprovada | ✅ aprovada via API (`POST .../pending_deployments`, `state=approved`, environment `production` id 31108779405) → **`completed` / `success`** às 02:54:53Z (reconfirmação de WAL/env; não bloqueava) |
 | 5 | Validador adversarial (GATE 9) | ✅ APROVADO COM RESSALVAS; 8 achados ⚠️ corrigidos e 1 achado novo acionável (`.webp` fora do git) → abriu a Frente A do 042.2 |
 | 6 | SEG5 + SEG6 | ✅ este ficheiro + `UTAC042_SEG6_FECHO.md` |
 

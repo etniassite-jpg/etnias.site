@@ -69,7 +69,7 @@ Produção inalterada em `108d3f22` (`/api/health` → `{"ok":true,"commit":"108
 | `[skip actions]` respeitado | ✅ nenhuma run nova disparada para `1e4a0db8` |
 | 7 R18 respondidas e registadas | ✅ `SEG-3 §E.5.1` |
 | SEG5 + SEG6 escritos | ✅ este par de ficheiros (commit seguinte, `[skip actions]`) |
-| Run `50428449176` aprovada | ✅ aprovada via API (ambiente `production`) logo após o push do SEG6 |
+| Run `50428449176` aprovada | ✅ aprovada via API (ambiente `production`, environment id 31108779405) → **`completed` / `success`** (02:54:53Z). Reconfirmação de WAL/env; os comandos novos são o PR 042.0 |
 | Validador adversarial | ✅ APROVADO COM RESSALVAS |
 | O que não foi medido | ✅ declarado (SEG-5 §5.5) |
 | Custo | não medido na sessão do 042; saldo lido em 2026-12-19: USD 3,40 |

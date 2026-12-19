@@ -136,7 +136,25 @@ jobs:
           ls -la /etc/cron.d 2>/dev/null | head -20
           grep -lsE 'casa-opy|publicar|deploy' /etc/cron.d/* /etc/crontab /var/spool/cron/crontabs/* 2>/dev/null || echo '(nenhum)'
           sec 'ferramentas disponiveis (caminhos)'
-          for t in git gh curl jq docker ssh-keygen rsync; do printf '%s=%s\n' "$t" "$(command -v $t || echo ausente)"; done
+          for t in git gh curl jq docker ssh-keygen rsync flock; do printf '%s=%s\n' "$t" "$(command -v $t || echo ausente)"; done
+          sec 'github alcancavel da VPS? (so leitura)'
+          timeout 25 git ls-remote https://github.com/etniassite-jpg/etnias.site.git refs/heads/main 2>&1 | head -3 || echo '(git ls-remote falhou/tempo esgotado)'
+          sec 'disco'
+          df -h /srv / 2>&1 | head -5
+          sec 'logins aceitos por fingerprint (7 dias): n usuario ip chave'
+          (journalctl -u ssh --since '-7 days' --no-pager 2>/dev/null || journalctl -u sshd --since '-7 days' --no-pager 2>/dev/null) \
+            | grep 'Accepted publickey' \
+            | sed -E 's/.*for ([a-z0-9_-]+) from ([0-9a-fA-F.:]+) .*SHA256:([A-Za-z0-9+\/=]+).*/\1 \2 SHA256:\3/' \
+            | awk '{ip=$2; sub(/\.[0-9]+$/,".x",ip); sub(/:+[0-9a-fA-F]+$/,":x",ip); print $1, ip, $3}' \
+            | sort | uniq -c | sort -rn | head -25 || true
+          sec 'mounts do container opy'
+          docker inspect casa-opy-opy-1 --format '{{json .Mounts}}' 2>&1 | head -c 1200; echo
+          sec '/root: nomes e permissoes'
+          ls -la /root 2>&1 | head -30
+          sec 'historico do root: contagem de linhas docker/rsync/scp (sem conteudo)'
+          if [ -f /root/.bash_history ]; then wc -l < /root/.bash_history; grep -cE '(^|[;&| ])(docker|rsync|scp) ' /root/.bash_history || true; else echo '(sem .bash_history)'; fi
+          sec 'outros /srv (topo, nomes)'
+          for d in /srv/etnias /srv/casa-opy-stage /srv/casa-opy-homolog /srv/projects; do echo "--- $d"; ls -la "$d" 2>&1 | head -10; done
           REMOTO
 
       - name: Medir (SSH, só leitura)

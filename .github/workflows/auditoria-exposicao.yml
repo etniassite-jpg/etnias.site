@@ -131,8 +131,7 @@ jobs:
           sec 'sshd: ForceCommand/PermitRootLogin/AllowUsers'
           grep -rnE 'ForceCommand|PermitRootLogin|AllowUsers|PasswordAuthentication|PubkeyAuthentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/ 2>/dev/null | sed 's/root/ROOTUSER/g'
           sec 'usuarios com processos vivos (nao-root)'
-          ps -eo user= | sort -u | tr '
-' ' '; echo
+          ps -eo user= | sort -u | paste -sd' '
           sec 'contentores'
           run docker ps --format '{{.Names}}\t{{.Status}}\t{{.Image}}'
           sec 'ultimos logins/aceites'

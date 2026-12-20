@@ -89,7 +89,8 @@ export async function handleRum(req, res, { dataDir, now = Date.now(), maxPorHor
   const linha = linhaRum(body, req.headers['user-agent'], now);
   if (!linha) return fim(400);
   const h = Math.floor(now / HORA);
-  if (cota.hora !== h) cota = { hora: h, n: 0 };
+  // Validador R2: a cota nasce das linhas da hora no banco (reiniciar o app na mesma hora não abre outra cota inteira).
+  if (cota.hora !== h) cota = { hora: h, n: Number(rumDb(dataDir).prepare('SELECT COUNT(*) n FROM rum_events WHERE hora = ?').get(h * HORA).n) };
   if (cota.n >= maxPorHora) return fim(429, { 'Retry-After': '3600' });
   cota.n++;
   const cols = Object.keys(linha);

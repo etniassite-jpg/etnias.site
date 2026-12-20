@@ -38,3 +38,15 @@ Navegação (4x, mediana do LCP, ms):
    - ⚠️ Nos dados sintéticos as duas rotas estão **vazias** (nenhuma conversa, nenhum produto) nos dois builds. Os números são de UI vazia.
 
 **/entrar/ e os controlos positivos do 042.6 continuam válidos.** O /entrar/ não passa pelo `render()` com sessão.
+
+## Correções registadas no fecho do 042.6.1 (pedido do operador)
+1. **Causa real dos testes vermelhos do RUM.** O §«042.6.1 — o que falta» do SEG-1 do 042.6 fala em «2 testes vermelhos, a tabela só é criada no 1.º insert».
+   - Eram **5 vermelhos de 7**.
+   - A causa era o `CREATE TABLE rum_events` com a coluna **`nav` declarada duas vezes**: a família do navegador (TEXT) e a métrica de navegação (REAL). O SQLite recusa com «duplicate column name: nav».
+   - Daí vinham os sintomas: 400 (catch global do servidor), «no such table» e EBUSY (handle aberto).
+   - Em `linhaRum`, a mesma chave apagaria em silêncio a família do navegador.
+   - Corrigido em `acc1c218`: a coluna passa a chamar-se `navegador`.
+2. **Onde nasce o `rum.sqlite`.** Ao operador, no SEG-1 do 042.6.1 (§-1.7, item 9), disse «a tabela nasce no arranque». **Não é assim.**
+   - O banco nasce no **1.º envio com consentimento**. É a outra opção que o enunciado previa.
+   - O `purgeRum()` não o cria.
+   - Motivo: criá-lo no arranque deixava o `rum.sqlite` aberto em todos os servidores de teste, e `legacy-media.mjs` e `limite-envios.mjs` falhavam no Windows com EBUSY. Ver `_logs/UTAC042.6.1_SEG-2_EXECUCAO.md` §1.

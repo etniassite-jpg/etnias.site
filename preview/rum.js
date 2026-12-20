@@ -64,10 +64,21 @@
     const l = document.createElement('label'); l.className = 'set-desc'; l.style.cssText = 'display:flex;gap:8px;align-items:flex-start';
     const c = document.createElement('input'); c.type = 'checkbox'; c.id = 'opy-rum-toggle'; c.checked = consentiu();
     c.addEventListener('change', () => escolher(c.checked));
-    l.append(c, 'Medir a velocidade do Etnias neste aparelho (sem conta, sem IP, apagado em 90 dias). Desligar pára o envio na hora.');
+    l.append(c, 'Medir a velocidade do Etnias neste aparelho (sem conta e sem guardar IP ou identificador; apagado em 90 dias). Desligar para o envio na hora.');
     card.append(l);
+  }
+  // Validador R2 (LGPD art. 8 § 5): sem conta não há Configurações (/configuracoes/ manda para /entrar/); quem disse «Permitir»
+  // no /entrar/ retira aqui, no rodapé. Fica no fim da página (não desloca nada acima: CLS 0).
+  function rodape() {
+    const p = document.querySelector?.('.landing-footer p'); if (!p || document.getElementById('opy-rum-rodape')) return;
+    const x = document.createElement('button'); x.type = 'button'; x.id = 'opy-rum-rodape';
+    x.style.cssText = 'border:0;background:none;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer';
+    const rotulo = () => { x.textContent = consentiu() ? 'Medição de desempenho: ligada (desligar)' : 'Medição de desempenho: desligada (ligar)'; };
+    x.addEventListener('click', () => { escolher(!consentiu()); rotulo(); }); rotulo();
+    p.append(' · ', x);
   }
   window.OpyRum = { consentiu, permitir: () => escolher(true), recusar: () => escolher(false), renderSettings };
   if (consentiu()) medir();
-  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', banner, { once: true }); else banner();
+  const iniciar = () => { banner(); rodape(); };
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', iniciar, { once: true }); else iniciar();
 })();

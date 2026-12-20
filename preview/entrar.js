@@ -1,4 +1,4 @@
-/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=37f57b67199afad5 preview/preview.css=9c63c44f51f8b0bc public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=e312c24fa997742c scripts/gerar-entrar-bundle.mjs=d290c3170d5cebab corpo=2a3fbc75829317fa */
+/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=4c6f4d2416ab917c preview/preview.css=4f49afed8144c48a public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=b400cb1271de1793 scripts/gerar-entrar-bundle.mjs=d290c3170d5cebab corpo=2a3fbc75829317fa */
 (() => {
 'use strict';
 const $ = (s, root=document) => root.querySelector(s);

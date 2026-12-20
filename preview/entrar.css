@@ -1,4 +1,4 @@
-/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=37f57b67199afad5 preview/preview.css=9c63c44f51f8b0bc public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=e312c24fa997742c scripts/gerar-entrar-bundle.mjs=d290c3170d5cebab corpo=5719b2be8e1eee88 */
+/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=4c6f4d2416ab917c preview/preview.css=4f49afed8144c48a public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=b400cb1271de1793 scripts/gerar-entrar-bundle.mjs=d290c3170d5cebab corpo=c2ecdc691c75e537 */
 .opy-enabled {
     --opy-red: #b84a27;
     --opy-red-hover: #963b1f;
@@ -147,7 +147,7 @@ button.opy-primary:active,button.opy-primary.opy-pressed{background:var(--color-
  --color-surface:#fffdf9;
  --color-surface-subtle:#f2eae0;
  --color-surface-muted:#eae0d3;
- --color-text-primary:#31261d;
+ --color-text-primary:var(--etn-marrom-escuro,#31261d);
  --color-text-secondary:#695645;
  --color-terracotta:#b84a27;
  --color-terracotta-text:#963b1f;
@@ -223,7 +223,7 @@ body:not(.opy-welcome) .install-bar .opy-primary{flex:1 1 0;min-width:0;min-heig
  body[data-preview-route=messages] .install-bar{display:none}
  body[data-preview-route=messages] #conteudo{padding-bottom:0}
 }
-:root{--pf-green:#00853d;--pf-brown:#9c6b3f;--pf-brown-text:#7d5530}
+:root{--pf-green:var(--etn-verde-escuro,#00853d);--pf-brown:#9c6b3f;--pf-brown-text:#7d5530}
 :root[data-theme=dark]{--pf-brown-text:#d4a373}
 .landing{display:grid;max-width:1080px;margin:0 auto;padding:40px 24px 8px}
 .landing-block{padding:32px 0;border-top:1px solid var(--color-border-subtle)}

@@ -110,8 +110,9 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 .cm-create-av-prev{width:46px;height:46px;border-radius:50%;object-fit:cover;border:1px solid var(--color-border-subtle)}
 .cm-create-cov-prev{width:84px;height:46px;border-radius:8px;object-fit:cover;border:1px solid var(--color-border-subtle)}
 .cm-detail-cover{position:relative}
-.cm-hero-cover-btn{position:absolute;right:12px;bottom:12px;z-index:2;padding:6px 12px;border:1px solid rgba(255,255,255,.35);border-radius:999px;background:rgba(20,18,16,.72);color:#fff;font-size:12px;font-weight:600;cursor:pointer;backdrop-filter:blur(6px)}
-.cm-hero-cover-btn:hover{background:rgba(20,18,16,.9)}
+.cm-hero-cover-btn,.pf-cover-btn{position:absolute;right:12px;bottom:12px;z-index:3;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:7px 14px;border:1.5px solid rgba(255,255,255,.78);border-radius:999px;background:rgba(24,20,16,.88);color:#fff;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.38);backdrop-filter:blur(6px);transition:transform .12s ease,background .15s ease,border-color .15s ease}
+.cm-hero-cover-btn:hover,.pf-cover-btn:hover{background:#b84a27;border-color:#fff;transform:translateY(-1px)}
 .cm-hero-av-wrap{position:relative;display:inline-flex;flex:0 0 auto}
-.cm-hero-av-btn{position:absolute;right:-4px;bottom:-4px;width:28px;height:28px;padding:0;border:2px solid var(--color-surface,#fff);border-radius:50%;background:rgba(20,18,16,.84);color:#fff;font-size:13px;display:grid;place-items:center;cursor:pointer}
-.cm-hero-av-btn:hover{background:#000}
+.cm-hero-av-btn,.pf-avatar-btn{position:absolute;right:-4px;bottom:-4px;z-index:3;width:36px;height:36px;padding:0;border:2px solid #fff;border-radius:50%;background:#b84a27;color:#fff;font-size:16px;display:grid;place-items:center;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35);transition:transform .12s ease,background .15s ease}
+.cm-hero-av-btn:hover,.pf-avatar-btn:hover{background:#94381b;transform:scale(1.06)}
+.bg-mini-btn,.cx-mini-btn,.community-hero-actions .preview-secondary,.pg-actions .pf-pill{min-height:36px;padding:6px 13px;font-size:13px;font-weight:700;border-width:1.5px;box-shadow:0 2px 6px rgba(0,0,0,.1)}

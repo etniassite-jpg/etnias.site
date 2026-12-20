@@ -1,0 +1,710 @@
+medição UTAC 041.1 — 2026-12-20T05:06:01Z — commit do workflow 9bee045ffabd17b6a87da1a2a480e217c7576b59
+repo compose.yaml sha256 (para comparar): 12080b622b89213b06872389dc79e1f85c181f302a65db19badce6505034f1c2
+
+===== docker ps =====
+casa-opy-opy-1	Up 51 minutes (healthy)	casa-opy:local
+casa-opy-video-worker-1	Up 51 minutes (healthy)	casa-opy:local
+casa-opy-turn-1	Up 22 hours	coturn/coturn:4.6
+tupan-game	Up 37 hours	node:22-alpine
+casa-opy-whatsapp	Up 3 days	devlikeapro/waha:latest
+casa-opy-soketi-1	Up 2 weeks	quay.io/soketi/soketi:1.6-16-alpine
+casa-opy-redis-1	Up 2 weeks	redis:7-alpine
+casa-opy-homolog	Up 17 hours (healthy)	af9fc35c7b63
+casa-opy-homolog-soketi	Up 2 weeks	quay.io/soketi/soketi:1.6-16-alpine
+casa-opy-homolog-redis	Up 2 weeks	redis:7-alpine
+casa-opy-homolog-video-worker	Up 2 weeks (healthy)	casa-opy:homolog
+casa-opy-live-1	Up 4 weeks	bluenviron/mediamtx:1.21.3
+etnias-caddy-1	Up 2 weeks	caddy:2
+
+===== env do container: NOMES (OPY_*, NODE_ENV, PORT) =====
+NODE_ENV
+OPY_ADMIN_IDS
+OPY_BEHIND_PROXY
+OPY_GEOCODER_UA
+OPY_GEOCODER_URL
+OPY_LEGACY_MEDIA_DIR
+OPY_LIVE_RECORDINGS_DIR
+OPY_LIVE_URL
+OPY_LOCAL_DATA_DIR
+OPY_REALTIME_PROVIDER
+OPY_REDIS_URL
+OPY_REGISTER_PER_HOUR
+OPY_RT_CALL_SIGNAL_TTL_MS
+OPY_RT_INLINE_WORKER
+OPY_RT_MAX_RETRIES
+OPY_SESSION_SECRET
+OPY_STORAGE_ENGINE
+OPY_STORE_FLUSH_MS
+OPY_STUN_URLS
+OPY_TURN_SECRET
+OPY_TURN_URLS
+OPY_VAPID_PRIVATE_KEY
+OPY_VAPID_PUBLIC_KEY
+OPY_VAPID_SUBJECT
+PORT
+
+===== env do container: VALORES só da lista fechada (nada secreto) =====
+OPY_STORAGE_ENGINE=sqlite
+OPY_STORE_FLUSH_MS=1500
+OPY_LOCAL_DATA_DIR=/data
+OPY_BEHIND_PROXY=1
+OPY_REALTIME_PROVIDER=pusher
+NODE_ENV=production
+PORT=8101
+
+===== arquivos de estado em /data (dentro do container) =====
+-rw-------    1 node     node      13945799 Dec 19 06:47 /data/community.json
+-rw-------    1 node     node         68107 Nov  8 04:21 /data/community.json.antes-importacao-2026-11-08T04-21-30-616Z
+-rw-------    1 node     node       7274063 Nov  8 05:43 /data/community.json.antes-importacao-2026-11-08T05-43-49-250Z
+-rw-------    1 node     node       3670016 Nov  9 22:07 /data/community.json.b5646ab1-eeaa-47e1-8ab2-7292d134efe6.tmp
+-rw-------    1 node     node      13945799 Dec  4 19:02 /data/community.json.pre-sqlite-backup
+-rw-------    1 node     node      23138304 Dec 20 04:14 /data/community.sqlite
+-rw-------    1 node     node         32768 Dec 20 04:34 /data/community.sqlite-shm
+-rw-r--r--    1 node     node         32768 Dec 19 03:27 /data/community.sqlite-shm.depois-20261219-032220
+-rw-------    1 node     node         32768 Dec 19 06:30 /data/community.sqlite-shm.depois-20261219-062454
+-rw-------    1 node     node         32768 Dec 19 06:47 /data/community.sqlite-shm.depois-20261219-064136
+-rw-------    1 node     node       4177712 Dec 20 04:34 /data/community.sqlite-wal
+-rw-r--r--    1 node     node       6184152 Dec 19 03:25 /data/community.sqlite-wal.depois-20261219-032220
+-rw-------    1 node     node       1310192 Dec 19 05:23 /data/community.sqlite-wal.depois-20261219-062454
+-rw-------    1 node     node          4152 Dec 19 06:35 /data/community.sqlite-wal.depois-20261219-064136
+-rw-r--r--    1 node     node      24035328 Dec 19 03:27 /data/community.sqlite.depois-20261219-032220
+-rw-------    1 node     node      22691840 Dec 19 06:30 /data/community.sqlite.depois-20261219-062454
+-rw-------    1 node     node      22630400 Dec 19 06:47 /data/community.sqlite.depois-20261219-064136
+-rw-r--r--    1 node     node        225280 Dec 16 19:02 /data/payments.sqlite
+-rw-r--r--    1 node     node         32768 Dec 20 02:49 /data/payments.sqlite-shm
+-rw-r--r--    1 node     node       4120032 Dec 20 02:49 /data/payments.sqlite-wal
+-rw-r--r--    1 node     node        245760 Dec  8 03:21 /data/shipping.sqlite
+-rw-r--r--    1 node     node         32768 Dec 20 04:17 /data/shipping.sqlite-shm
+-rw-r--r--    1 node     node        255472 Dec 17 13:32 /data/shipping.sqlite-wal
+
+===== tamanhos =====
+13.3M	/data/community.json
+13.3M	/data/community.json.pre-sqlite-backup
+22.1M	/data/community.sqlite
+4.0M	/data/community.sqlite-wal
+220.0K	/data/payments.sqlite
+240.0K	/data/shipping.sqlite
+3.7G	/data
+
+===== ls /srv/casa-opy =====
+total 6028
+drwxr-xr-x 13 root root     4096 Dec 19 03:39 .
+drwxr-xr-x 10 root root     4096 Dec 19 18:34 ..
+-rw-r--r--  1 root root        9 Dec 20 04:14 COMMIT_NO_AR
+-rw-r--r--  1 501  staff     799 Nov  8 15:40 compose.vps-caddy.yaml
+-rw-r--r--  1 501  staff    2355 Nov  8 15:40 compose.yaml
+drwxr-xr-x  2 root root     4096 Dec  9 12:11 data
+drwxr-xr-x  3 1001 1001     4096 Dec 20 04:13 deploy
+drwxr-xr-x  9 root root     4096 Dec 20 04:14 deploys
+drwxr-xr-x  3 root root     4096 Dec  2 10:23 docs
+drwxr-xr-x  3 root root     4096 Dec 19 03:39 games
+-rw-r--r--  1 root root  6101544 Nov  8 04:20 legacy-import.json
+drwxr-xr-x  4 501  staff    4096 Nov  8 09:24 legacy-media
+-rw-r--r--  1 501  staff    1039 Nov  8 15:50 mediamtx.yml
+drwxr-xr-x  4 501  staff    4096 Nov  8 20:23 opy
+drwxr-xr-x 11 1001 1001     4096 Dec 20 04:14 preview
+drwxr-xr-x  3 root root     4096 Dec  8 02:01 public_html
+drwxr-xr-x  2 1001 1001     4096 Dec 20 04:13 scripts
+drwxr-xr-x  3 root root     4096 Dec  2 11:08 tests
+
+===== .env: só NOMES de chaves (linhas de comentário são ignoradas) =====
+# /srv/casa-opy/deploy/opy/.env
+OPY_ADMIN_USERNAMES
+OPY_BEHIND_PROXY
+OPY_GEOCODER_UA
+OPY_GEOCODER_URL
+OPY_PUBLIC_IP
+OPY_REALTIME_PROVIDER
+OPY_REDIS_URL
+OPY_REGISTER_PER_HOUR
+OPY_RT_INLINE_WORKER
+OPY_SESSION_SECRET
+OPY_STORAGE_ENGINE
+OPY_STUN_URLS
+OPY_TURN_REALM
+OPY_TURN_SECRET
+OPY_TURN_URLS
+OPY_VAPID_PRIVATE_KEY
+OPY_VAPID_PUBLIC_KEY
+OPY_VAPID_SUBJECT
+OPY_WHATSAPP_WAHA_KEY
+OPY_WHATSAPP_WAHA_URL
+PUSHER_APP_CLUSTER
+PUSHER_APP_ID
+PUSHER_APP_KEY
+PUSHER_APP_SECRET
+PUSHER_HOST
+PUSHER_PORT
+PUSHER_PUBLIC_HOST
+PUSHER_PUBLIC_PORT
+PUSHER_PUBLIC_TLS
+PUSHER_USE_TLS
+# /srv/casa-opy/.env: não existe
+
+===== compose da VPS: sha256 + linhas selecionadas (sem valores) =====
+12080b622b89213b06872389dc79e1f85c181f302a65db19badce6505034f1c2  /srv/casa-opy/deploy/opy/compose.yaml
+6410c18e85cfe9b97f70b460f45924779047c60a121dd5f149528167ae8bf14f  /srv/casa-opy/deploy/opy/compose.vps-caddy.yaml
+7:    image: casa-opy:local
+56:      OPY_STORAGE_ENGINE: ${OPY_STORAGE_ENGINE:-sqlite}
+58:      OPY_STORE_FLUSH_MS: ${OPY_STORE_FLUSH_MS:-1500}
+64:      - opy-data:/data
+71:    image: casa-opy:local
+89:      OPY_LOCAL_DATA_DIR: /data
+93:      - opy-data:/data
+96:    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+118:    image: quay.io/soketi/soketi:1.6-16-alpine
+139:    image: casa-opy:local
+169:    image: casa-opy:local
+199:    image: casa-opy:local
+226:    image: casa-opy:local
+253:    image: casa-opy:local
+280:    image: bluenviron/mediamtx:1.21.3@sha256:59e43552f3be43695b70c19424dc2a42fcec18075f88d91561a24ac5d70a586c
+295:    image: coturn/coturn:4.6@sha256:71c3c990283385567f11794ee692e3a47b66fd9b0bb39e42afbe776e331dd888
+314:  opy-data:
+
+===== legado MariaDB / WoWonder / recovery =====
+etnias-db-1	Exited (0) 4 weeks ago	mariadb:11.4
+
+===== backup: agendamento (só nomes de arquivos que citam opy-backup) =====
+/etc/cron.d/casa-opy-backup
+(nenhum cron cita opy-backup)
+total 20
+drwxr-xr-x 2 1001 1001 4096 Dec 20 04:13 .
+drwxr-xr-x 5 1001 1001 4096 Dec 20 04:13 ..
+-rw-r--r-- 1 1001 1001 2989 Dec 20 04:13 blob.mjs
+-rwxr-xr-x 1 1001 1001 2001 Dec 20 04:13 opy-backup.sh
+-rwxr-xr-x 1 1001 1001 1124 Dec 20 04:13 restore-to-vercel.sh
+
+===== community.sqlite (node:sqlite, readOnly) =====
+RESUMO accounts=9030 posts=7953 dms=2260 initialized=1 schema_version=1 quick_check=ok
+{
+ "meta": [
+  {
+   "key": "initialized",
+   "value": "1"
+  },
+  {
+   "key": "schema_version",
+   "value": "1"
+  }
+ ],
+ "list_items": [
+  {
+   "collection": "accounts",
+   "n": 9030,
+   "bytes": 4327726
+  },
+  {
+   "collection": "posts",
+   "n": 7953,
+   "bytes": 6998175
+  },
+  {
+   "collection": "followEvents",
+   "n": 5049,
+   "bytes": 570537
+  },
+  {
+   "collection": "dms",
+   "n": 2260,
+   "bytes": 986900
+  },
+  {
+   "collection": "communities",
+   "n": 77,
+   "bytes": 276244
+  },
+  {
+   "collection": "chatGroups",
+   "n": 34,
+   "bytes": 394081
+  }
+ ],
+ "map_entries": [
+  {
+   "collection": "follows",
+   "n": 3340
+  },
+  {
+   "collection": "friends",
+   "n": 1630
+  },
+  {
+   "collection": "friendRequests",
+   "n": 302
+  },
+  {
+   "collection": "chatPreferences",
+   "n": 260
+  },
+  {
+   "collection": "etnia",
+   "n": 183
+  },
+  {
+   "collection": "pushSubscriptions",
+   "n": 126
+  }
+ ],
+ "kv_root_top": [
+  {
+   "key": "guardiao",
+   "bytes": 130247
+  },
+  {
+   "key": "adminLog",
+   "bytes": 110016
+  },
+  {
+   "key": "guardiaoNotices",
+   "bytes": 109401
+  },
+  {
+   "key": "conexaoLikes",
+   "bytes": 78865
+  },
+  {
+   "key": "conexaoPasses",
+   "bytes": 55227
+  },
+  {
+   "key": "blogArticles",
+   "bytes": 48321
+  },
+  {
+   "key": "pages",
+   "bytes": 45105
+  },
+  {
+   "key": "calls",
+   "bytes": 36605
+  },
+  {
+   "key": "market",
+   "bytes": 17802
+  },
+  {
+   "key": "organization",
+   "bytes": 17437
+  },
+  {
+   "key": "sounds",
+   "bytes": 16069
+  },
+  {
+   "key": "dismissedSuggestions",
+   "bytes": 14864
+  },
+  {
+   "key": "chatConsent",
+   "bytes": 10371
+  },
+  {
+   "key": "communitiesConfig",
+   "bytes": 9772
+  },
+  {
+   "key": "communityNotices",
+   "bytes": 8022
+  },
+  {
+   "key": "marketOrders",
+   "bytes": 7639
+  },
+  {
+   "key": "stories",
+   "bytes": 7614
+  },
+  {
+   "key": "reactionConfig",
+   "bytes": 7269
+  },
+  {
+   "key": "paymentNotices",
+   "bytes": 7133
+  },
+  {
+   "key": "interests",
+   "bytes": 6605
+  },
+  {
+   "key": "postReports",
+   "bytes": 6136
+  },
+  {
+   "key": "events",
+   "bytes": 5998
+  },
+  {
+   "key": "marketNotices",
+   "bytes": 5495
+  },
+  {
+   "key": "blogs",
+   "bytes": 4971
+  },
+  {
+   "key": "groupCalls",
+   "bytes": 3926
+  }
+ ],
+ "kv_root_keys": [
+  {
+   "n": 85
+  }
+ ],
+ "ids_sinteticos": [],
+ "journal_mode": [
+  {
+   "journal_mode": "wal"
+  }
+ ],
+ "page_count": [
+  {
+   "page_count": 5649
+  }
+ ],
+ "page_size": [
+  {
+   "page_size": 4096
+  }
+ ],
+ "quick_check": [
+  {
+   "quick_check": "ok"
+  }
+ ]
+}
+(node:798) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+########## UTAC 042.5 — 2026-12-20T05:06:08Z — commit do workflow 9bee045ffabd17b6a87da1a2a480e217c7576b59 ##########
+
+===== host: data, uptime, loadavg, nproc, free -m =====
+2026-12-20T05:06:09Z
+ 05:06:09 up 43 days,  9:38,  1 user,  load average: 0.66, 0.23, 0.13
+0.66 0.23 0.13 1/542 2812662
+4
+               total        used        free      shared  buff/cache   available
+Mem:           15987        1690         319           4       14293       14296
+Swap:              0           0           0
+
+===== docker stats --no-stream =====
+casa-opy-opy-1	0.13%	114.1MiB / 3GiB	3.71%	11	3.89MB / 48.7MB	5.88MB / 16.4kB
+casa-opy-video-worker-1	6.22%	26.81MiB / 2GiB	1.31%	11	1.27kB / 126B	0B / 815kB
+casa-opy-turn-1	0.04%	24.55MiB / 512MiB	4.79%	10	0B / 0B	3.32MB / 8.19kB
+tupan-game	0.00%	33.34MiB / 15.61GiB	0.21%	11	143MB / 83.5MB	3.49MB / 3.74MB
+casa-opy-whatsapp	0.05%	343.3MiB / 15.61GiB	2.15%	23	8.28MB / 3.09MB	4.78MB / 31.4MB
+casa-opy-soketi-1	1.08%	45.26MiB / 256MiB	17.68%	7	961MB / 872MB	36.9kB / 4.1kB
+casa-opy-redis-1	0.40%	3.332MiB / 160MiB	2.08%	6	1.42GB / 126B	0B / 0B
+casa-opy-homolog	0.00%	44.71MiB / 15.61GiB	0.28%	11	64.8MB / 15.8MB	8.86MB / 1.92MB
+casa-opy-homolog-soketi	1.09%	43.14MiB / 160MiB	26.96%	7	726MB / 733MB	57.3kB / 4.1kB
+casa-opy-homolog-redis	0.49%	6.504MiB / 96MiB	6.77%	6	1.44GB / 126B	7.62MB / 0B
+casa-opy-homolog-video-worker	3.88%	47.72MiB / 15.61GiB	0.30%	11	95.5kB / 126B	639kB / 423MB
+casa-opy-live-1	0.00%	31.9MiB / 1GiB	3.12%	11	2.24GB / 3.79GB	254kB / 1.97GB
+etnias-caddy-1	0.46%	30.48MiB / 15.61GiB	0.19%	13	487GB / 369GB	4.44MB / 2.7MB
+
+===== docker inspect: estado, arranque, restarts, OOM (todos os containers) =====
+/casa-opy-opy-1 running StartedAt=2026-12-20T04:14:33.475758927Z Restarts=0 OOMKilled=false Health=healthy
+/casa-opy-video-worker-1 running StartedAt=2026-12-20T04:14:33.47655229Z Restarts=0 OOMKilled=false Health=healthy
+/casa-opy-turn-1 running StartedAt=2026-12-19T06:47:18.979760638Z Restarts=0 OOMKilled=false Health=-
+/tupan-game running StartedAt=2026-12-18T16:32:03.326998248Z Restarts=0 OOMKilled=false Health=-
+/casa-opy-whatsapp running StartedAt=2026-12-16T16:29:43.7097656Z Restarts=0 OOMKilled=false Health=-
+/casa-opy-soketi-1 running StartedAt=2026-12-04T19:01:53.688512699Z Restarts=0 OOMKilled=false Health=-
+/casa-opy-redis-1 running StartedAt=2026-12-04T19:01:53.273428514Z Restarts=0 OOMKilled=false Health=-
+/casa-opy-homolog running StartedAt=2026-12-19T12:30:10.292912754Z Restarts=0 OOMKilled=false Health=healthy
+/casa-opy-homolog-soketi running StartedAt=2026-12-04T11:42:34.354182351Z Restarts=0 OOMKilled=false Health=-
+/casa-opy-homolog-redis running StartedAt=2026-12-04T11:42:34.049806863Z Restarts=0 OOMKilled=false Health=-
+/casa-opy-homolog-video-worker running StartedAt=2026-12-02T09:45:57.133138766Z Restarts=0 OOMKilled=false Health=healthy
+/casa-opy-live-1 running StartedAt=2026-11-17T05:08:04.705693393Z Restarts=0 OOMKilled=false Health=-
+/etnias-caddy-1 running StartedAt=2026-12-04T19:02:18.604862684Z Restarts=0 OOMKilled=false Health=-
+/etnias-web-1 exited StartedAt=2026-11-06T23:13:57.445347049Z Restarts=0 OOMKilled=false Health=-
+/etnias-db-1 exited StartedAt=2026-11-06T22:55:31.226947911Z Restarts=0 OOMKilled=false Health=unhealthy
+
+===== arranque do opy: linhas de boot desde StartedAt (filtradas; e-mail/IP/UUID mascarados) =====
+StartedAt=2026-12-20T04:14:33.475758927Z
+primeira linha de log após o arranque (só o timestamp): 2026-12-20T04:14:34.672620627Z
+2026-12-20T04:14:34.672620627Z (node:1) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+2026-12-20T04:14:34.679561574Z Etnias ouvindo em http://<ip>:8101
+
+===== disco do host (df -h) =====
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1       193G  101G   93G  53% /
+/dev/sda1       193G  101G   93G  53% /
+/dev/sda1       193G  101G   93G  53% /
+
+===== du /srv/casa-opy/* (top 20; timeout 90 s) =====
+4.0K	/srv/casa-opy/COMMIT_NO_AR
+4.0K	/srv/casa-opy/compose.vps-caddy.yaml
+4.0K	/srv/casa-opy/compose.yaml
+4.0K	/srv/casa-opy/data
+4.0K	/srv/casa-opy/mediamtx.yml
+52K	/srv/casa-opy/docs
+68K	/srv/casa-opy/scripts
+100K	/srv/casa-opy/deploy
+168K	/srv/casa-opy/tests
+636K	/srv/casa-opy/opy
+2.6M	/srv/casa-opy/games
+3.0M	/srv/casa-opy/public_html
+5.9M	/srv/casa-opy/legacy-import.json
+246M	/srv/casa-opy/deploys
+553M	/srv/casa-opy/preview
+8.6G	/srv/casa-opy/legacy-media
+[du rc=0]
+
+===== disco /data (dentro do container; timeout 60 s cada) =====
+Filesystem                Size      Used Available Use% Mounted on
+/dev/sda1               192.9G    100.6G     92.2G  52% /recordings
+65.7M	/data/map-tiles
+[du map-tiles rc=0]
+3.7G	/data
+[du /data rc=0]
+ficheiros em /data/map-tiles: 4646
+
+===== conexões TCP ESTABLISHED (só contagens) =====
+host ss :443/:80 = 0
+host ss ESTAB total = 4
+etnias-caddy-1: estab_total=7 porta443=4 porta80=0 porta6001=0 porta8101=0
+casa-opy-soketi-1: estab_total=2 porta443=0 porta80=0 porta6001=2 porta8101=0
+casa-opy-opy-1: estab_total=1 porta443=0 porta80=0 porta6001=0 porta8101=1
+
+===== caddy (etnias-caddy-1): log 5m/1h — só agregados (sem IP, sem URI) =====
+linhas 5m = 21
+linhas_1h=661 acessos_1h=653 remote_ip_distintos=71 client_ip_distintos=71 ws_/app/=30
+status: 3xx=73 1xx=30 4xx=4 2xx=544 5xx=2
+midia /api/media*: total=31 200=17 206=14 304=0
+duração (todas exceto /app/): a<10ms=417 e<500ms=53 d<250ms=26 g<2.5s=4 c<100ms=4 h>=2.5s=1 f<1s=59 b<50ms=59
+duração (/api/*): a<10ms=104 e<500ms=24 d<250ms=11 g<2.5s=4 c<100ms=3 f<1s=21 b<50ms=38
+
+===== TTFB via Caddy: host → 127.0.0.1:443 (TLS real, SNI etnias.site), 15 amostras por rota =====
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.011273 ttfb_s=0.014252 total_s=0.014316 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.012845 ttfb_s=0.016055 total_s=0.016131 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.012569 ttfb_s=0.014756 total_s=0.014845 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.011051 ttfb_s=0.013677 total_s=0.013807 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.014090 ttfb_s=0.017421 total_s=0.017490 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.010423 ttfb_s=0.012296 total_s=0.012359 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.011949 ttfb_s=0.014086 total_s=0.014152 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.010492 ttfb_s=0.012666 total_s=0.012731 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.014830 ttfb_s=0.016956 total_s=0.017043 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.012387 ttfb_s=0.015459 total_s=0.015515 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.011917 ttfb_s=0.014786 total_s=0.014861 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.013349 ttfb_s=0.015236 total_s=0.015312 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.013196 ttfb_s=0.015212 total_s=0.015311 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.011996 ttfb_s=0.014760 total_s=0.014836 bytes=31
+via-caddy /api/health 200 ip=127.0.0.1 tls_s=0.011608 ttfb_s=0.013453 total_s=0.013512 bytes=31
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.011423 ttfb_s=0.017064 total_s=0.017183 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.012598 ttfb_s=0.018223 total_s=0.018309 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.012790 ttfb_s=0.015475 total_s=0.015557 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.011959 ttfb_s=0.015975 total_s=0.016078 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.010014 ttfb_s=0.012739 total_s=0.013210 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.010667 ttfb_s=0.013629 total_s=0.013708 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.011214 ttfb_s=0.014193 total_s=0.014373 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.010247 ttfb_s=0.013864 total_s=0.013981 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.012452 ttfb_s=0.015114 total_s=0.015460 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.011401 ttfb_s=0.015235 total_s=0.015472 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.011146 ttfb_s=0.014317 total_s=0.014398 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.012001 ttfb_s=0.015005 total_s=0.015241 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.011319 ttfb_s=0.014133 total_s=0.014246 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.012159 ttfb_s=0.015766 total_s=0.015845 bytes=5630
+via-caddy /entrar/ 200 ip=127.0.0.1 tls_s=0.012076 ttfb_s=0.015460 total_s=0.015558 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.010611 ttfb_s=0.013541 total_s=0.013636 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.011508 ttfb_s=0.015546 total_s=0.015681 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.010893 ttfb_s=0.014164 total_s=0.014343 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.015182 ttfb_s=0.018082 total_s=0.018532 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.011988 ttfb_s=0.015325 total_s=0.015474 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.012316 ttfb_s=0.016954 total_s=0.017338 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.011335 ttfb_s=0.014662 total_s=0.014757 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.010974 ttfb_s=0.015463 total_s=0.015761 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.012672 ttfb_s=0.015586 total_s=0.015674 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.013714 ttfb_s=0.018261 total_s=0.018524 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.012751 ttfb_s=0.016220 total_s=0.016316 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.010931 ttfb_s=0.013894 total_s=0.014080 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.012392 ttfb_s=0.016469 total_s=0.016583 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.014269 ttfb_s=0.017930 total_s=0.018033 bytes=5630
+via-caddy / 200 ip=127.0.0.1 tls_s=0.010745 ttfb_s=0.013833 total_s=0.014177 bytes=5630
+
+===== /data por nome (node, readdir/stat) =====
+mídia em /data (agregado por extensão):
+  media-<id>.bin	n=4458	3369.2 MiB	média=773.9 KiB
+  media-<id>.tmp	n=1	0.3 MiB	média=270.3 KiB
+  media-<id>.type	n=4458	0.0 MiB	média=0.0 KiB
+outros nomes em /data (ids mascarados; diretórios com bytes=0 — ver du):
+  community.sqlite.<id>	n=3	66.1 MiB
+  community.sqlite	n=1	22.1 MiB
+  community.json	n=1	13.3 MiB
+  community.json.pre-sqlite-backup	n=1	13.3 MiB
+  community.sqlite-wal.<id>	n=3	7.2 MiB
+  community.json.<id>	n=2	7.0 MiB
+  community.sqlite-wal	n=1	4.0 MiB
+  payments.sqlite-wal	n=1	3.9 MiB
+  community.json.<id>.tmp	n=1	3.5 MiB
+  shipping.sqlite-wal	n=1	0.2 MiB
+  shipping.sqlite	n=1	0.2 MiB
+  payments.sqlite	n=1	0.2 MiB
+  community.sqlite-shm.<id>	n=3	0.1 MiB
+  community.sqlite-shm	n=1	0.0 MiB
+  payments.sqlite-shm	n=1	0.0 MiB
+  shipping.sqlite-shm	n=1	0.0 MiB
+  realtime-outbox.json	n=1	0.0 MiB
+  realtime-outbox.json.<id>.tmp	n=1	0.0 MiB
+  map-tiles/	n=1	0.0 MiB
+  private-receipts/	n=1	0.0 MiB
+  thumbs/	n=1	0.0 MiB
+  uploads/	n=1	0.0 MiB
+  video-jobs/	n=1	0.0 MiB
+
+===== community.sqlite 042.5 (node:sqlite, readOnly) =====
+{
+ "list_items_por_bytes": [
+  {
+   "collection": "posts",
+   "n": 7953,
+   "bytes": 6998175
+  },
+  {
+   "collection": "accounts",
+   "n": 9030,
+   "bytes": 4327726
+  },
+  {
+   "collection": "dms",
+   "n": 2260,
+   "bytes": 986900
+  },
+  {
+   "collection": "followEvents",
+   "n": 5049,
+   "bytes": 570537
+  },
+  {
+   "collection": "chatGroups",
+   "n": 34,
+   "bytes": 394081
+  },
+  {
+   "collection": "communities",
+   "n": 77,
+   "bytes": 276244
+  }
+ ],
+ "map_entries_total": [
+  {
+   "n": 5841,
+   "bytes": 1884165
+  }
+ ],
+ "map_entries_por_bytes": [
+  {
+   "collection": "follows",
+   "n": 3340,
+   "bytes": 1244868
+  },
+  {
+   "collection": "friends",
+   "n": 1630,
+   "bytes": 334864
+  },
+  {
+   "collection": "etnia",
+   "n": 183,
+   "bytes": 182243
+  },
+  {
+   "collection": "chatPreferences",
+   "n": 260,
+   "bytes": 72296
+  },
+  {
+   "collection": "pushSubscriptions",
+   "n": 126,
+   "bytes": 42702
+  },
+  {
+   "collection": "friendRequests",
+   "n": 302,
+   "bytes": 7192
+  }
+ ],
+ "kv_root_total": [
+  {
+   "n": 85,
+   "bytes": 832677
+  }
+ ],
+ "meta_tamanhos": [
+  {
+   "key": "initialized",
+   "bytes": 1
+  },
+  {
+   "key": "schema_version",
+   "bytes": 1
+  }
+ ],
+ "page_count": [
+  {
+   "page_count": 5649
+  }
+ ],
+ "page_size": [
+  {
+   "page_size": 4096
+  }
+ ],
+ "freelist_count": [
+  {
+   "freelist_count": 1
+  }
+ ]
+}
+
+===== TTFB direto no app (node no container → 127.0.0.1:8101, sem Caddy), 15 amostras por rota =====
+direto /api/health 200 ttfb_ms=10.87 total_ms=12.83 bytes=31
+direto /api/health 200 ttfb_ms=2.13 total_ms=2.58 bytes=31
+direto /api/health 200 ttfb_ms=1.86 total_ms=2.08 bytes=31
+direto /api/health 200 ttfb_ms=1.85 total_ms=2.07 bytes=31
+direto /api/health 200 ttfb_ms=2.01 total_ms=2.17 bytes=31
+direto /api/health 200 ttfb_ms=1.75 total_ms=1.88 bytes=31
+direto /api/health 200 ttfb_ms=1.34 total_ms=1.48 bytes=31
+direto /api/health 200 ttfb_ms=1.21 total_ms=1.40 bytes=31
+direto /api/health 200 ttfb_ms=2.84 total_ms=3.32 bytes=31
+direto /api/health 200 ttfb_ms=1.78 total_ms=1.98 bytes=31
+direto /api/health 200 ttfb_ms=1.51 total_ms=1.66 bytes=31
+direto /api/health 200 ttfb_ms=0.85 total_ms=0.93 bytes=31
+direto /api/health 200 ttfb_ms=0.88 total_ms=0.97 bytes=31
+direto /api/health 200 ttfb_ms=1.01 total_ms=1.09 bytes=31
+direto /api/health 200 ttfb_ms=0.79 total_ms=0.90 bytes=31
+RESUMO direto /api/health n=15 p50_ms=1.75 p95_ms=10.87 max_ms=10.87
+direto /entrar/ 200 ttfb_ms=1.13 total_ms=1.27 bytes=17014
+direto /entrar/ 200 ttfb_ms=0.94 total_ms=1.03 bytes=17014
+direto /entrar/ 200 ttfb_ms=0.92 total_ms=1.02 bytes=17014
+direto /entrar/ 200 ttfb_ms=0.99 total_ms=1.08 bytes=17014
+direto /entrar/ 200 ttfb_ms=1.00 total_ms=1.08 bytes=17014
+direto /entrar/ 200 ttfb_ms=0.90 total_ms=0.98 bytes=17014
+direto /entrar/ 200 ttfb_ms=1.02 total_ms=1.10 bytes=17014
+direto /entrar/ 200 ttfb_ms=1.38 total_ms=1.47 bytes=17014
+direto /entrar/ 200 ttfb_ms=0.98 total_ms=1.07 bytes=17014
+direto /entrar/ 200 ttfb_ms=0.92 total_ms=1.01 bytes=17014
+direto /entrar/ 200 ttfb_ms=1.13 total_ms=1.24 bytes=17014
+direto /entrar/ 200 ttfb_ms=2.15 total_ms=2.22 bytes=17014
+direto /entrar/ 200 ttfb_ms=1.29 total_ms=1.39 bytes=17014
+direto /entrar/ 200 ttfb_ms=0.97 total_ms=1.07 bytes=17014
+direto /entrar/ 200 ttfb_ms=1.06 total_ms=1.15 bytes=17014
+RESUMO direto /entrar/ n=15 p50_ms=1.00 p95_ms=2.15 max_ms=2.15
+direto / 200 ttfb_ms=1.10 total_ms=1.17 bytes=17014
+direto / 200 ttfb_ms=0.89 total_ms=0.96 bytes=17014
+direto / 200 ttfb_ms=1.04 total_ms=1.11 bytes=17014
+direto / 200 ttfb_ms=1.26 total_ms=1.33 bytes=17014
+direto / 200 ttfb_ms=1.01 total_ms=1.12 bytes=17014
+direto / 200 ttfb_ms=0.91 total_ms=1.01 bytes=17014
+direto / 200 ttfb_ms=1.11 total_ms=1.20 bytes=17014
+direto / 200 ttfb_ms=0.88 total_ms=0.98 bytes=17014
+direto / 200 ttfb_ms=1.73 total_ms=1.86 bytes=17014
+direto / 200 ttfb_ms=1.14 total_ms=1.20 bytes=17014
+direto / 200 ttfb_ms=0.92 total_ms=1.02 bytes=17014
+direto / 200 ttfb_ms=0.92 total_ms=1.02 bytes=17014
+direto / 200 ttfb_ms=0.92 total_ms=1.01 bytes=17014
+direto / 200 ttfb_ms=1.76 total_ms=1.91 bytes=17014
+direto / 200 ttfb_ms=1.27 total_ms=1.39 bytes=17014
+RESUMO direto / n=15 p50_ms=1.04 p95_ms=1.76 max_ms=1.76

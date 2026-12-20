@@ -45,9 +45,12 @@
     // Validador R4 (teclado): o aviso reaberto pelo rodapé sai com o foco dentro → o foco volta ao rodapé (que já diz o estado
     // novo), em vez de cair no <body> e obrigar a recomeçar do topo. Só para quem o reabriu: o 1.º aviso não puxa a página para baixo.
     const b = document.getElementById('opy-rum-banner'), comFoco = !!b?.contains?.(document.activeElement);
+    // Validador R5: com rato/toque o foco volta ao rodapé sem deslocar a página (preventScroll); só com teclado (:focus-visible)
+    // o rodapé vem para a vista. Antes: reabrir no rodapé, subir com o aviso aberto e tocar numa opção fazia a página saltar.
+    let teclado = false; try { teclado = !!document.activeElement?.matches?.(':focus-visible'); } catch {}
     b?.remove();
     sincronizar();
-    if (comFoco) invocador?.focus?.();
+    if (comFoco) invocador?.focus?.({ preventScroll: !teclado });
     invocador = null;
   }
   // Validador R3 (L6): os controlos (rodapé do /entrar/ e Configurações) mostram sempre o estado real, também depois de

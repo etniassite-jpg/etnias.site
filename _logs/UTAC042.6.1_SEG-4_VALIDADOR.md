@@ -140,3 +140,36 @@ Relatório: `UTAC042.6.1_SEG-4_VALIDADOR_R4_RELATORIO.md`. Brutos: `C:\Users\Mol
 - **Versão e bundle:** `rum.js?v=20261220.4` (2×); bundle regenerado (só o cabeçalho) e `--verificar` igual.
 - **Verificação:** `rum*` **47/47**; `preview.js` inalterado (394 852 B, folga 5 148 B).
 - **Regra do operador:** «se a ronda 4 encontrar algo: corrige → 5.ª ronda antes do merge».
+
+## Ronda 5 (sobre `0fe862c6`) — APROVADO (0 GRAVE, 0 MÉDIO; 2 MENOR com patch)
+Relatório: `UTAC042.6.1_SEG-4_VALIDADOR_R5_RELATORIO.md`. Brutos: `C:\Users\Moltbot\utac042\u04261v5\`.
+- **Setup e higiene:** worktree próprio, node_modules copiados, 0 reparse points. Um servidor fresco por caso; servidores parados; worktree removido. 0 valores reais de cookie ou segredo.
+- **MENOR 1, defeito real introduzido pelo patch 11:**
+  - **Sequência:** reabrir o aviso pelo rodapé, subir na página com o aviso aberto (é fixo) e tocar numa opção.
+  - **Efeito:** o `invocador.focus()` faz a página saltar para o fim (`scrollY` 0 → 2127). No toque, o Chrome dá foco ao botão.
+  - **Alcance:** o consentimento fica certo e o teclado não é afetado. É raro.
+- **MENOR 2, só lacuna de testes:** 4 mutantes vivos.
+  - N02/N05: devolver o foco sem verificar `comFoco`.
+  - W06: `n > 1`.
+  - W07: checkpoint antes do DELETE.
+- **INFO:**
+  - com um leitor aberto no instante da purga, o TRUNCATE devolve `busy:1` (sem exceção, 2 ms); os bytes ficam até à purga seguinte que apague linhas;
+  - no 1.º aviso escolhido por teclado, o foco vai para o `<body>` (desenho do 11);
+  - depois de «Agora não» → «(ligar)» → «Permitir» na mesma página, essa página não envia e a seguinte envia: mede-se menos, nunca mais.
+- **Cumpre:**
+  - **teclado:** foco em «Agora não», depois volta ao rodapé com o rótulo novo; `aria-describedby` → `description` = texto do aviso; 0 beacons depois de «Agora não», 1 beacon e 1 linha depois de «Permitir»;
+  - **CLS, CSP e erros:** CLS 0, 0 violações de CSP do `rum.js`, 0 `pageerror`;
+  - **purgas:** ciclo real dá 0 bytes no banco e no `-wal`; o controlo sem o 12 mostra os bytes;
+  - **temporizador do servidor com envios em paralelo:** 708/708 e 496/496 com leitor, 0 erros 5xx, 0 EBUSY;
+  - **regressão R1–R4:** limpa; `sw.js` = `origin/main` (v65).
+- **Mutantes (21):** 14 mortos, 4 vivos, 3 equivalentes. Com o 13 e o 14 morrem todos, incluindo os 7 novos.
+- **Suítes:** `rum*` 47/47; completa isolada 388 · 375 · 4, todas do conjunto conhecido.
+
+### Decisão do operador e aplicação (sobre `0fe862c6`)
+- **Decisão:** aplicar o 13 e o 14 e fazer uma **ronda 6 curta com teto**. Se a 6 der só MENOR/INFO, faz-se o merge e esses achados ficam para o 042.6.2. Só GRAVE ou MÉDIO bloqueiam.
+- **Patch 13:**
+  - o `rum.js` lê `:focus-visible` antes de remover o aviso e devolve o foco com `focus({ preventScroll: !teclado })`;
+  - `rum.js?v=20261220.5` (2×); bundle regenerado (só o cabeçalho), `--verificar` igual;
+  - teste novo `tests/opy/rum-validador-r5.mjs`.
+- **Patch 14:** o `purgeRum` faz o TRUNCATE em todas as purgas horárias; teste novo `tests/opy/rum-validador-r5-leitor.mjs`.
+- **Verificação:** `rum*` **53/53**; `preview.js` inalterado (394 852 B).

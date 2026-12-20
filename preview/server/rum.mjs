@@ -108,6 +108,9 @@ export function purgeRum(dataDir, now = Date.now()) {
   const n = Number(db.prepare('DELETE FROM rum_events WHERE hora < ?').run(now - RUM_RETENCAO_DIAS * 24 * HORA).changes);
   // Validador R4: o secure_delete zera as páginas do banco, mas cópias anteriores delas (com as linhas agora purgadas) ficavam no
   // rum.sqlite-wal até o WAL dar a volta (o checkpoint automático não trunca). Depois de uma purga que apagou linhas, trunca o WAL.
-  if (n > 0) db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+  // Validador R5: em TODAS as purgas, e não só nas que apagaram linhas: se um leitor (ex.: rum-analise.mjs) tinha uma transação
+  // aberta no instante da purga, o TRUNCATE devolve busy=1 e os bytes ficavam no -wal/banco até outra purga com linhas (dias,
+  // com pouco tráfego). Assim a hora seguinte repete-o. Sem nada no -wal é quase grátis.
+  db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
   return n;
 }

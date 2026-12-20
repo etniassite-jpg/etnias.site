@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import webpush from 'web-push';
+import { createRequire } from 'node:module';
+// O `tests/node_modules` do repositório é um symlink POSIX para `../preview/node_modules`; no Windows esse link
+// não resolve (EPERM) e a resolução normal de pacotes rebentava o ficheiro inteiro. Resolver pelo caminho real
+// funciona nos dois sistemas.
+const webpush = createRequire(new URL('../../preview/', import.meta.url))('web-push');
 import { pushAction, sendPush, pushPublicKey } from '../../preview/server/push.mjs';
 
 const me = { id: 'a0000000-0000-4000-8000-000000000001', name: 'Ana' };

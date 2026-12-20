@@ -371,6 +371,9 @@ export function canViewCommunityContent(state, me, communityId, now = Date.now()
     return ownerOf(c) === mine;
   }
   if (c.visibility !== 'private') return true;
+  // F5 (Ronda 4): ver os membros e os pedidos de uma comunidade privada e não poder abrir a página era um
+  // fix pela metade — a equipa da rede modera o conteúdo, não só a lista de nomes.
+  if (me && ['admin', 'moderator'].includes(me.role)) return true;
   return !!me && c.members.includes(keyOf(me));
 }
 
@@ -459,12 +462,17 @@ export function projectCommunities(state, me, env = process.env) {
     const invited = (c.invited || []).includes(mine);
     const actualRole = roleOf(c, mine);
     const role = actualRole === 'owner' ? 'admin' : actualRole;
-    const staff = isStaff(c, mine);
+    const staff = isStaff(c, mine) || ['admin', 'moderator'].includes(me.role);
     const isAdminOrOwner = actualRole === 'owner' || actualRole === 'admin' || isCentralSuper;
     const isOwner = ownerOf(c) === mine;
     const canSeeMembers = c.visibility === 'public' || joined || staff;
+    // P1-3 (UTAC UX-FIX, Ronda 2): a lista de membros é superfície pública da rede. Durante a carência de 30 dias
+    // (ou com a conta desativada) o nome dela saía aqui — a pertença a uma comunidade é dado sensível. Quem modera
+    // ESTA comunidade continua a ver todos (precisa de gerir pedidos e membros); os pares não.
+    const membroOculto = k => { const a = byKey.get(k); return !!a && (a.deletionRequestedAt || a.deactivatedAt); };
+    const visibleMembers = staff ? c.members : c.members.filter(k => !membroOculto(k));
     const members = canSeeMembers
-      ? c.members.map(k => accountSummary(byKey, k, c))
+      ? visibleMembers.map(k => accountSummary(byKey, k, c))
       : [];
     const sampleMembers = (c.visibility === 'public' || joined || staff)
       ? c.members.slice(0, 6).map(k => accountSummary(byKey, k, c))
@@ -493,7 +501,7 @@ export function projectCommunities(state, me, env = process.env) {
       rules: c.rules || '',
       governanceNote: c.governanceNote || '',
       createdAt: c.createdAt,
-      membersCount: c.members.length,
+      membersCount: staff ? c.members.length : visibleMembers.length,
       postsCount,
       pendingPostsCount: hasModPerm(c, mine, 'posts_approve') ? (pendingPostsMap.get(c.id) || 0) : 0,
       viewsTotal: totalViews,
@@ -542,9 +550,11 @@ export function projectCommunities(state, me, env = process.env) {
       canManage: isAdminOrOwner,
       canModerate: staff,
       members,
+      // P1-3 (Ronda 2b): o bloco de staff segue a mesma projecção — uma administradora em exclusão não pode
+      // continuar nomeada em `admins`/`moderators` com `members` já vazio. Staff global continua a ver.
+      admins: c.admins.filter(k => staff || !membroOculto(k)).map(k => accountSummary(byKey, k, c)),
       sampleMembers,
-      admins: c.admins.map(k => accountSummary(byKey, k, c)),
-      moderators: (c.moderators || []).map(k => accountSummary(byKey, k, c)),
+      moderators: (c.moderators || []).filter(k => staff || !membroOculto(k)).map(k => accountSummary(byKey, k, c)),
       entryQuestions: c.entryQuestions || [],
       postingMode: c.postingMode === 'staff' ? 'staff' : 'open',
       canPost: joined && !isMemberSuspended(c, mine, now) && (c.postingMode !== 'staff' || staff),

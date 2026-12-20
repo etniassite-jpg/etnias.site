@@ -487,8 +487,8 @@ function message(m, showDay) {
  const bubble=node('div',undefined,'chat-bubble'+(m.own?' is-mine':'')+(m.sticker&&!m.text&&!m.deleted?' is-sticker':'')+(m._status==='sending'?' is-sending':'')+(m._status==='failed'?' is-failed':''));
  if(data?.selected?.group&&!m.own){const senderHdr=node('strong',m.fromName,'chat-author');appendVerified(senderHdr,m.fromVerified);bubble.append(senderHdr);}
  if(m.reply)bubble.append(node('blockquote',(m.reply.name?m.reply.name+': ':'')+m.reply.text));
- if(m.deleted)bubble.append(node('p','Mensagem apagada','is-deleted'));
- else if(m.text)bubble.append(renderChatText(m.text,m.mentions));
+  if(m.deleted)bubble.append(node('p','Mensagem apagada','is-deleted'));
+  else if(m.text){const p=node('p');bubble.append(p);if(window.OpyUI)p.append(OpyUI.richText(m.text,{size:64}));else{const t=renderChatText(m.text,m.mentions);if(t&&t.nodeType)bubble.append(t);else{p.textContent=m.text;}}}
  if(m.sticker){const im=node('img',undefined,'chat-sticker');im.src=m.sticker.url;im.alt='Figurinha: '+m.sticker.name;im.width=128;im.height=128;im.loading='lazy';bubble.append(im);}
  media(m.media,bubble);bodyWrap.append(bubble);
  const meta=node('div',undefined,'chat-meta');
@@ -1100,6 +1100,7 @@ $('#chat-text').addEventListener('keydown',e=>{
  }
  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){e.preventDefault();send();}
 });
+
 $('#chat-form').onsubmit=e=>{e.preventDefault();send();};
 $('#chat-find').oninput=render;$('#chat-archives').onchange=render;
 $('#chat-search-form').onsubmit=async e=>{e.preventDefault();query=$('#chat-search').value;older=false;await refresh(true);};

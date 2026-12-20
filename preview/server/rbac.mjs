@@ -236,11 +236,21 @@ const cleanText = (v, max, required = false, label = 'campo') => {
   return s;
 };
 
+// R18 A′ (UTAC 038.1a): administração do servidor é decidida primeiro pelo ID da conta (OPY_ADMIN_IDS),
+// que não muda; o @ (OPY_ADMIN_USERNAMES) fica como fallback até a VPS passar a ter OPY_ADMIN_IDS.
+export const envAdminIds = (env = process.env) =>
+  String(env?.OPY_ADMIN_IDS || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+
 export const envAdmins = (env = process.env) =>
   String(env?.OPY_ADMIN_USERNAMES || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
 
-export const isEnvAdmin = (account, env = process.env) =>
-  !!account && envAdmins(env).includes(String(account.username || '').toLowerCase());
+export const isEnvAdmin = (account, env = process.env) => {
+  if (!account) return false;
+  const id = String(account.id || '').toLowerCase();
+  if (id && envAdminIds(env).includes(id)) return true;
+  const uname = String(account.username || '').toLowerCase();
+  return !!uname && envAdmins(env).includes(uname);
+};
 
 export const levelRank = level => LEVEL_MAP.get(level)?.rank || 0;
 export const levelLabel = level => LEVEL_MAP.get(level)?.label || 'Membro';
@@ -378,7 +388,6 @@ function sanitizeOverrides(raw, actorEntry) {
 export function teamView(state, viewer, env = process.env) {
   const accounts = state.accounts || [];
   const adminTeam = state.adminTeam || {};
-  const envSet = new Set(envAdmins(env));
   const logsByActor = new Map();
   for (const l of state.adminLog || []) {
     if (!l?.by) continue;
@@ -389,8 +398,7 @@ export function teamView(state, viewer, env = process.env) {
   const members = [];
   const candidates = [];
   for (const acc of accounts) {
-    const uname = String(acc.username || '').toLowerCase();
-    const isTeamCandidate = !!adminTeam[acc.id] || acc.role === 'admin' || acc.role === 'moderator' || (uname && envSet.has(uname));
+    const isTeamCandidate = !!adminTeam[acc.id] || acc.role === 'admin' || acc.role === 'moderator' || isEnvAdmin(acc, env);
     if (!isTeamCandidate) {
       if (candidates.length < 120) {
         candidates.push({ id: acc.id, userKey: `id:${acc.id}`, name: acc.name, username: acc.username || '' });

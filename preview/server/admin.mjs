@@ -42,10 +42,12 @@ function text(value, max, required = true) {
   if (typeof value !== 'string' || value.length > max || (required && !value.trim())) fail(400, 'Confira o texto e o limite de caracteres.');
   return value.trim();
 }
-const envAdmins = env => String(env.OPY_ADMIN_USERNAMES || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+// Administração fixa do servidor: decidida pelo ID da conta (OPY_ADMIN_IDS), nunca pelo @ — um @ pode ser
+// trocado, liberado ou registrado por outra pessoa; o ID não. Demais papéis vêm de account.role, que só um
+// admin atribui pelo painel. A decisão (ID-first, com fallback de @) vive em rbac.isEnvAdmin (UTAC 038.1a).
 export function roleOf(account, env = process.env) {
   if (!account) return '';
-  if (envAdmins(env).includes(String(account.username || '').toLowerCase())) return 'admin';
+  if (isEnvAdmin(account, env)) return 'admin';
   return ['admin', 'moderator'].includes(account.role) ? account.role : '';
 }
 export function isSuspended(account, now = Date.now()) {
@@ -127,7 +129,6 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     fail(403, 'Esta área é só para quem integra a equipe administrativa ou de moderação da rede.');
   }
   const perms = effectivePerms(state, viewer, env);
-  const envSet = new Set(envAdmins(env));
   const accounts = state.accounts || [], posts = state.posts || [], dms = state.dms || [];
 
   // Pré-indexação O(N) em passagem única: evita laços O(accounts × posts) que levavam ~11s em produção.
@@ -272,10 +273,10 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     if (q && !(a.name + ' ' + (a.username || '')).toLocaleLowerCase('pt-BR').includes(q)) continue;
     const k = keyOf(a);
     const uname = String(a.username || '').toLowerCase();
-    const isEnv = !!uname && envSet.has(uname);
+     const isEnv = isEnvAdmin(a, env);
     peopleCandidates.push({
       key: k, name: a.name, username: a.username || '', createdAt: a.createdAt || 0,
-      role: isEnv ? 'admin' : (['admin', 'moderator'].includes(a.role) ? a.role : ''),
+      role: roleOf(a, env),
       envAdmin: isEnv,
       suspension: isSuspended(a, now) ? { until: a.suspension.until || 0, reason: a.suspension.reason } : null,
       verified: !!a.verified, deactivated: !!a.deactivatedAt, deletionRequestedAt: a.deletionRequestedAt || 0,
@@ -460,7 +461,7 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
   if (guardiaoAdminActions.includes(body.action)) return guardiaoAdminAction(state, actor, body, env, now);
   if (!['admin', 'moderator'].includes(role)) fail(403, 'Esta ação exige nível de moderação ou administração geral.');
   const adminOnly = () => { if (role !== 'admin') fail(403, 'Só administradores podem fazer isso.'); };
-  const reason = text(String(body.reason ?? ''), 300, false);
+  const reason = text(typeof body.reason === 'string' ? body.reason : '', 300, false);
   if (brandingActions.includes(body.action)) {
     adminOnly();
     const res = brandingAction(state, actor, body, upload, now);
@@ -495,7 +496,7 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
     const post = (state.posts || []).find(p => p.id === body.postId); if (!post) fail(404, 'Publicação não encontrada.');
     if (!reason) fail(400, 'Informe o motivo da remoção. Ele fica no registro de transparência.');
     state.posts = state.posts.filter(p => p.id !== post.id);
-    log(state, actor, 'Publicação removida', post.author, reason, { excerpt: (post.text || '').slice(0, 140) });
+    log(state, actor, 'Publicação removida', post.author, reason);
     const removedIds = orphanMediaIds(post, state.posts);
     return { removedIds };
   }
@@ -506,7 +507,7 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
     if (roleOf(target, env) === 'admin' && role !== 'admin') fail(403, 'Moderadores não podem agir sobre administradores.');
   }
   if (body.action === 'admin_suspend') {
-    if (envAdmins(env).includes(String(target.username || '').toLowerCase())) fail(403, 'Administradores definidos no servidor não podem ser suspensos pelo painel.');
+    if (isEnvAdmin(target, env)) fail(403, 'Administradores definidos no servidor não podem ser suspensos pelo painel.');
     if (!reason) fail(400, 'Informe o motivo da suspensão. A pessoa verá esse motivo.');
     const days = Number(body.days);
     if (!Number.isInteger(days) || days < 0 || days > 365) fail(400, 'Escolha de 0 (sem prazo) a 365 dias.');
@@ -537,14 +538,14 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
   if (body.action === 'admin_role') {
     adminOnly();
     if (!['', 'moderator', 'admin'].includes(body.role)) fail(400, 'Papel inválido.');
-    if (envAdmins(env).includes(String(target.username || '').toLowerCase())) fail(403, 'Este administrador é definido no servidor.');
+    if (isEnvAdmin(target, env)) fail(403, 'Este administrador é definido no servidor.');
     if (body.role) target.role = body.role; else delete target.role;
     log(state, actor, body.role ? `Papel: ${body.role === 'admin' ? 'administração' : 'moderação'}` : 'Papel removido', target.name, reason);
     return {};
   }
   if (body.action === 'admin_reset_password') {
     adminOnly();
-    if (envAdmins(env).includes(String(target.username || '').toLowerCase())) fail(403, 'Administradores definidos no servidor trocam a senha pela própria conta.');
+    if (isEnvAdmin(target, env)) fail(403, 'Administradores definidos no servidor trocam a senha pela própria conta.');
     if (!reason) fail(400, 'Registre como a pessoa pediu a nova senha (por exemplo, "pediu pelo WhatsApp").');
     const temporary = temporaryPassword();
     target.password = hashPassword(temporary); delete target.legacyPassword; target.mustChangePassword = true; target.tempPasswordExpiresAt = now + 48 * 3600e3; target.sessions = [];

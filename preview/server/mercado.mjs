@@ -2,6 +2,9 @@
 // Quem anuncia edita e remove os seus; a equipe remove qualquer um (fica no registro da gestão).
 // Avaliações: nota de 1 a 5 e comentário curto, uma por conta por anúncio (editável); quem vende não avalia o próprio.
 // Bloqueio ou conta desativada escondem o anúncio e as avaliações dessa pessoa, como nas áreas do 1.0.
+// Ciclo de vida (MEGA-UTAC4): todo anúncio vale 30 dias (expiresAt). Estados: ativo, vendido (o vendedor marca com
+// market_sold) e expirado (prazo vencido; só quem anunciou e a equipe ainda o veem). Salvar um anúncio expirado
+// republica por mais 30 dias. Sem teto global: o limite é por conta (ativos e total guardado).
 import { randomUUID } from 'node:crypto';
 import { profileAccess } from './account.mjs';
 import { log } from './admin.mjs';
@@ -12,12 +15,15 @@ import { effectiveStockOf, isProductInStorefront, lowStockThresholdOf, recordSto
 import { upsertProductPackage, getProductPackage, getPackagesMap } from './shipping.mjs';
 import { localDataDir } from './store.mjs';
 
-export const marketActions = ['market_save', 'market_delete', 'market_review'];
+export const marketActions = ['market_save', 'market_delete', 'market_review', 'market_sold'];
 export const MARKET_CATEGORIES = ['Artesanato', 'Arte e grafismo', 'Alimentos', 'Livros e música', 'Serviços', 'Outros'];
 export const MAX_MARKET_PHOTOS = 10;
 export const MAX_MARKET_VARIATIONS = 15;
 export const MAX_VARIATION_PHOTOS = 5;
 const MAX_LISTINGS = 2000, MAX_PER_SELLER = 30;
+export const MARKET_TTL_MS = 30 * 864e5;
+// Por conta: até 30 anúncios ativos e até 100 guardados (ativos + vendidos + expirados), para o arquivo do banco não crescer sem fim.
+export const MAX_ACTIVE_PER_SELLER = 30, MAX_STORED_PER_SELLER = 100;
 function fail(status, message) { throw Object.assign(new Error(message), { status }); }
 function text(value, max, label, required = true) {
   if (value != null && typeof value !== 'string') fail(400, `Confira o campo ${label}.`);
@@ -28,8 +34,19 @@ function text(value, max, label, required = true) {
 }
 const listOf = state => (state.market ||= []);
 const isStaff = me => me.role === 'admin' || me.role === 'moderator';
+// Anúncios gravados antes do MEGA-UTAC4 não têm expiresAt: valem 30 dias a partir da última edição.
+const expiresOf = x => Number(x.expiresAt) || (Number(x.updatedAt || x.createdAt) || 0) + MARKET_TTL_MS;
+export const marketStatus = (x, now = Date.now()) => x.soldAt ? 'vendido' : expiresOf(x) <= now ? 'expirado' : 'ativo';
+// Marca como "expirado" o que venceu. Chamado dentro da transação de escrita (o estado gravado acompanha a leitura).
+export function settleMarket(state, now = Date.now()) {
+  let changed = 0;
+  for (const x of listOf(state)) if (!x.soldAt && !x.expiredAt && expiresOf(x) <= now) { x.expiredAt = now; x.status = 'expirado'; changed++; }
+  return changed;
+}
+const canSeeHidden = (me, x) => x.sellerId === me.id || isStaff(me);
 const pageOfListing = (state, x) => x.pageId ? (state.pages || []).find(p => p.id === x.pageId) : null;
 const visible = (state, me, x) => {
+  if (marketStatus(x) === 'expirado' && !canSeeHidden(me, x)) return false;
   if (x.suspended && x.sellerId !== me.id && !isStaff(me)) return false;
   if (x.pageId) {
     const pg = pageOfListing(state, x);
@@ -79,7 +96,7 @@ export function marketList(state, me) {
       available: x.available !== false && stock > 0, inStorefront: isProductInStorefront(x), stock, lowStockThreshold: lowStockThresholdOf(x), extraInfo: x.extraInfo || '', mediaQuality: x.mediaQuality || 'original',
       location: x.location, images: x.photos.map(photoUrl), video: mapVideo(x.video), variations: mapVariations(x.variations),
       shipping: pkgMap.get(x.id) || null,
-      createdAt: x.createdAt, author: person(state, x.sellerId), page: pageBadge(state, x), rating: rating(x)
+      createdAt: x.createdAt, expiresAt: expiresOf(x), status: marketStatus(x), sold: marketStatus(x) === 'vendido', author: person(state, x.sellerId), page: pageBadge(state, x), rating: rating(x)
     };
   });
 }
@@ -92,6 +109,7 @@ export function marketDetail(state, me, id) {
   const reviews = Object.entries(x.reviews || {}).filter(([who]) => profileAccess(state, me.id, who) !== 'none')
     .map(([who, r]) => ({ ...person(state, who), stars: r.stars, text: r.text, at: r.at, own: who === me.id })).filter(r => r.key).sort((a, b) => b.at - a.at);
   return {
+    item: { id: x.id, member: true, title: x.title, description: x.description, price: x.price, category: x.category, location: x.location, images: x.photos.map(photoUrl), photoIds: own ? x.photos.map(m => m.id) : [], createdAt: x.createdAt, updatedAt: x.updatedAt, expiresAt: expiresOf(x), status: marketStatus(x), sold: marketStatus(x) === 'vendido', expiresAt: expiresOf(x), status: marketStatus(x), sold: marketStatus(x) === 'vendido' },
     item: {
       id: x.id, member: true, title: x.title, description: x.description, price: x.price,
       priceCents: x.priceCents || 0, promoPriceCents: x.promoPriceCents || 0, promoPrice: x.promoPrice || '',
@@ -100,9 +118,9 @@ export function marketDetail(state, me, id) {
       images: x.photos.map(photoUrl), photoIds: own ? x.photos.map(m => m.id) : [],
       video: mapVideo(x.video), variations: mapVariations(x.variations),
       shipping: shipPkg,
-      createdAt: x.createdAt, updatedAt: x.updatedAt
+      createdAt: x.createdAt, updatedAt: x.updatedAt, expiresAt: expiresOf(x), status: marketStatus(x), sold: marketStatus(x) === 'vendido'
     },
-    author: person(state, x.sellerId), own, canRemove: own || isStaff(me), rating: rating(x), reviews, myReview: x.reviews?.[me.id] || null, categoriesFixed: MARKET_CATEGORIES
+    author: person(state, x.sellerId), own, canRemove: own || isStaff(me), rating: rating(x), reviews, myReview: x.reviews?.[me.id] || null, categoriesFixed: MARKET_CATEGORIES, maxPhotos: MAX_MARKET_PHOTOS
   };
 }
 export function marketMedia(state, me, id) {
@@ -121,12 +139,19 @@ export function marketMedia(state, me, id) {
 // uploads: fotos novas já validadas (imagens) e salvas por community.mjs; extras: { video, videoCover, variationUploads }.
 export function marketAction(state, me, body, uploads = [], extras = {}) {
   const removedIds = [];
+  const now = Date.now();
+  settleMarket(state, now);
   if (body.action === 'market_save') {
     const editing = body.id ? findVisible(state, me, body.id) : null;
     if (editing && editing.sellerId !== me.id) fail(403, 'Somente quem anunciou pode editar este anúncio.');
     if (!editing && listOf(state).length >= MAX_LISTINGS) fail(409, 'O Mercado atingiu o limite de anúncios deste servidor.');
     if (!editing && listOf(state).filter(x => x.sellerId === me.id).length >= MAX_PER_SELLER) fail(409, `Cada conta mantém até ${MAX_PER_SELLER} anúncios. Remova um antigo para anunciar.`);
     const allowedCategories = new Set([...MARKET_CATEGORIES, ...activeMarketCategories(state)]);
+    const nowLim = Date.now();
+    const mineLim = listOf(state).filter(x => x.sellerId === me.id);
+    if (!editing && mineLim.length >= MAX_STORED_PER_SELLER) fail(409, `Cada conta guarda até ${MAX_STORED_PER_SELLER} anúncios (ativos, vendidos e expirados). Remova um antigo para anunciar.`);
+    const reactivating = !editing || marketStatus(editing, nowLim) === 'expirado';
+    if (reactivating && mineLim.filter(x => marketStatus(x, nowLim) === 'ativo').length >= MAX_ACTIVE_PER_SELLER) fail(409, `Cada conta mantém até ${MAX_ACTIVE_PER_SELLER} anúncios ativos. Marque um como vendido ou remova um para anunciar.`);
     const category = String(body.category || '');
     if (!allowedCategories.has(category)) fail(400, 'Escolha uma categoria da lista.');
     if (body.keepPhotos != null && !Array.isArray(body.keepPhotos)) fail(400, 'Confira as fotos do anúncio.');
@@ -275,6 +300,8 @@ export function marketAction(state, me, body, uploads = [], extras = {}) {
       removedIds.push(...editing.photos.filter(m => !kept.includes(m) && !otherMediaIds.has(m.id)).map(m => m.id));
       for (const oldId of oldVarPhotoMap.keys()) if (!keptVarIdsSet.has(oldId) && !otherMediaIds.has(oldId)) removedIds.push(oldId);
       Object.assign(editing, fields, { updatedAt: now });
+      // Editar um anúncio expirado o republica por mais 30 dias; vendido continua vendido.
+      if (reactivating) { editing.expiresAt = now + MARKET_TTL_MS; delete editing.expiredAt; editing.status = 'ativo'; }
       if (stock !== prevStock) {
         recordStockMovement(editing, {
           delta: stock - prevStock,
@@ -286,7 +313,7 @@ export function marketAction(state, me, body, uploads = [], extras = {}) {
       savePkg(editing.id, editing.sellerId, editing.pageId);
       return { id: editing.id, removedIds };
     }
-    const x = { id: randomUUID(), sellerId: me.id, ...fields, views: 0, stockHistory: [], reviews: {}, createdAt: now, updatedAt: now };
+    const x = { id: randomUUID(), sellerId: me.id, ...fields, status: 'ativo', expiresAt: now + MARKET_TTL_MS, views: 0, stockHistory: [], reviews: {}, createdAt: now, updatedAt: now };
     recordStockMovement(x, {
       delta: stock,
       after: stock,
@@ -316,6 +343,14 @@ export function marketAction(state, me, body, uploads = [], extras = {}) {
     maybeRemove(x.video?.id);
     maybeRemove(x.video?.coverId);
     return { id: '', removedIds };
+  }
+  if (body.action === 'market_sold') {
+    if (x.sellerId !== me.id) fail(403, 'Somente quem anunciou pode marcar o anúncio como vendido.');
+    // sold: false desfaz (engano ao marcar); volta a ativo se ainda estiver no prazo.
+    if (body.sold === false) { delete x.soldAt; x.status = marketStatus(x, now); if (x.status === 'expirado') x.expiredAt ||= now; }
+    else { x.soldAt ||= now; x.status = 'vendido'; }
+    x.updatedAt = now;
+    return { id: x.id, removedIds };
   }
   // market_review
   if (x.sellerId === me.id) fail(400, 'Quem anunciou não avalia o próprio anúncio.');

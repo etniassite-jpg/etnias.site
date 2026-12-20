@@ -65,6 +65,7 @@ $chatIcon = function ($name) {
    <p id="chat-status" role="status">Conectando…</p><div id="chat-retry"></div>
    <form id="chat-form" hidden>
     <div id="chat-reply"></div><div id="chat-attachment"></div>
+    <progress id="chat-progress" max="100" value="0" aria-label="Enviando anexo" hidden></progress>
     <div id="chat-upload-progress" class="chat-upload-progress" hidden><div class="chat-upload-meta"><span id="chat-upload-label">Enviando…</span><strong id="chat-upload-pct">0%</strong></div><div class="chat-upload-track"><span id="chat-upload-bar"></span></div></div>
     <ul id="chat-mention-pop" class="chat-mention-pop" role="listbox" aria-label="Pessoas para mencionar" hidden></ul>
     <div id="chat-stickers-tray" class="chat-stickers-tray" hidden></div>
@@ -78,8 +79,9 @@ $chatIcon = function ($name) {
      <button type="button" id="chat-emoji" class="chat-tool-btn" aria-label="Figurinhas" title="Enviar figurinhas" aria-expanded="false" aria-controls="chat-stickers-tray"><?php echo $chatIcon('smile'); ?><span>Figurinhas</span></button>
     </div>
     <div class="chat-compose-row">
+
      <div class="chat-input-pill">
-      <label for="chat-text" class="opy-sr-only">Sua mensagem</label><textarea id="chat-text" maxlength="2000" rows="1" placeholder="Escreva uma mensagem…"></textarea>
+      <label for="chat-text" class="opy-sr-only">Sua mensagem</label><textarea id="chat-text" maxlength="2000" rows="1" placeholder="Escreva uma mensagem…" data-mentions autocomplete="off"></textarea>
       <button id="chat-voice" type="button" class="chat-mic" aria-label="Gravar áudio" title="Gravar áudio" aria-pressed="false"><?php echo $chatIcon('microphone'); ?></button>
      </div>
      <button id="chat-send" class="chat-send" type="submit" aria-label="Enviar"><?php echo $chatIcon('send'); ?></button>

@@ -222,19 +222,22 @@ function show(ng, ni) {
       clearTimeout(retryTimer);
       if (!viewer.open || item()?.id !== it.id) return;
       const media = make(it.media.kind === 'video' ? 'video' : 'img');
-      const ready = () => { if (!loading) return; loading = false; viewer.classList.remove('is-loading'); last = performance.now(); };
-      const showRetry = (msgText) => {
+      const ready = () => { loading = false; viewer.classList.remove('is-loading'); last = performance.now(); };
+      const showRetry = (msgText, detailText = '') => {
         ready();
         const wrap = make('div', undefined, 'sv-error');
         const btn = make('button', 'Tentar novamente', 'preview-secondary');
         btn.type = 'button';
         btn.style.marginTop = '10px';
         btn.onclick = (e) => { e.stopPropagation(); show(g, i); };
-        wrap.append(make('p', msgText), btn);
+        wrap.append(make('p', msgText));
+        if (detailText) { const sm = make('small', detailText); sm.style.opacity = '0.75'; sm.style.display = 'block'; sm.style.marginTop = '4px'; wrap.append(sm); }
+        wrap.append(btn);
         el.slot.replaceChildren(wrap);
       };
       media.addEventListener('error', async () => {
         if (!viewer.open || item()?.id !== it.id) return;
+        let detail = media.error?.code ? `mídia ${media.error.code}` : '';
         try {
           const probe = await fetch(it.media.url, { method: 'GET', headers: { Range: 'bytes=0-1' }, credentials: 'same-origin', cache: 'no-store' });
           if (probe.status === 202 && tries < 15) {
@@ -245,12 +248,16 @@ function show(ng, ni) {
             retryTimer = setTimeout(loadMedia, 2500);
             return;
           }
-        } catch {}
-        showRetry('Não foi possível carregar este story.');
+          detail = `HTTP ${probe.status}${detail ? ` · ${detail}` : ''}`;
+        } catch (err) {
+          detail = err?.message || detail;
+        }
+        showRetry('Não foi possível carregar este story.', detail);
       });
       if (it.media.kind === 'video') {
         media.playsInline = true; media.setAttribute('playsinline', ''); media.preload = 'auto'; media.muted = muted; media.playbackRate = speed;
         media.setAttribute('aria-label', it.text || 'Vídeo de ' + it.author);
+        media.addEventListener('canplay', ready);
         media.addEventListener('playing', () => { ready(); viewer.classList.remove('is-buffering'); });
         media.addEventListener('waiting', () => viewer.classList.add('is-buffering'));
         media.addEventListener('volumechange', syncMute);

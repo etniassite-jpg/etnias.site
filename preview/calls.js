@@ -410,5 +410,6 @@ if (window.OpyRealtime) {
 }
 
 window.OpyCalls = { start, startGroup: opts => enterGroup(opts) };
+if (new URLSearchParams(location.search).get('call')) poll();
 schedule(500);
 })();

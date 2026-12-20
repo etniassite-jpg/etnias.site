@@ -123,7 +123,25 @@ export function callAction(state, me, body, now = Date.now()) {
     const offer = description(body.offer, 'offer');
     const call = { id: randomUUID(), kind: body.kind, fromKey: mine, fromName: me.name, toKey: body.toKey, toName: other.name, status: 'ringing', createdAt: now, answeredAt: 0, endedAt: 0, offer };
     state.calls.push(call);
-    return { callId: call.id, rt: { action: 'call_start', call: { ...call }, offer } };
+    const toId = /^id:/.test(call.toKey) ? call.toKey.slice(3) : '';
+    const isVideo = call.kind === 'video';
+    return {
+      callId: call.id,
+      rt: { action: 'call_start', call: { ...call }, offer },
+      ...(toId ? {
+        notify: [toId],
+        push: {
+          kind: 'call',
+          callId: call.id,
+          title: isVideo ? `Chamada de vídeo de ${me.name}` : `Chamada de voz de ${me.name}`,
+          body: 'Toque para atender no Etnias.',
+          href: `/chat/?call=${encodeURIComponent(call.id)}`,
+          tag: `call-${call.id}`,
+          ttl: 45,
+          urgency: 'high'
+        }
+      } : {})
+    };
   }
   const call = callOf(state, me, body.callId);
   if (body.action === 'call_accept') {
@@ -145,7 +163,22 @@ export function callAction(state, me, body, now = Date.now()) {
     const wasRinging = call.status === 'ringing';
     const nextStatus = wasRinging ? (call.toKey === mine ? 'declined' : 'missed') : body.failed === true && now - call.answeredAt < 30000 ? 'failed' : 'ended';
     finish(state, call, nextStatus, now);
-    return { callId: call.id, rt: { action: 'call_end', call: { ...call }, status: nextStatus, cancelled: wasRinging && call.fromKey === mine, actorKey: mine } };
+    const toId = wasRinging && call.fromKey === mine && /^id:/.test(call.toKey) ? call.toKey.slice(3) : '';
+    return {
+      callId: call.id,
+      rt: { action: 'call_end', call: { ...call }, status: nextStatus, cancelled: wasRinging && call.fromKey === mine, actorKey: mine },
+      ...(toId ? {
+        notify: [toId],
+        push: {
+          kind: 'call_missed',
+          title: 'Chamada perdida',
+          body: `${me.name} ligou para você (${call.kind === 'video' ? 'vídeo' : 'voz'}).`,
+          href: '/chat/',
+          tag: `call-${call.id}`,
+          urgency: 'normal'
+        }
+      } : {})
+    };
   }
   return { callId: call.id };
 }

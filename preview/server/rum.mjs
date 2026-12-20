@@ -104,5 +104,10 @@ export async function handleRum(req, res, { dataDir, now = Date.now(), maxPorHor
 // no 1.º envio (criá-lo no arranque deixava o rum.sqlite aberto em todo o servidor de teste e o Windows dava EBUSY na limpeza).
 export function purgeRum(dataDir, now = Date.now()) {
   if (!existsSync(join(dataDir, 'rum.sqlite'))) return 0;
-  return Number(rumDb(dataDir).prepare('DELETE FROM rum_events WHERE hora < ?').run(now - RUM_RETENCAO_DIAS * 24 * HORA).changes);
+  const db = rumDb(dataDir);
+  const n = Number(db.prepare('DELETE FROM rum_events WHERE hora < ?').run(now - RUM_RETENCAO_DIAS * 24 * HORA).changes);
+  // Validador R4: o secure_delete zera as páginas do banco, mas cópias anteriores delas (com as linhas agora purgadas) ficavam no
+  // rum.sqlite-wal até o WAL dar a volta (o checkpoint automático não trunca). Depois de uma purga que apagou linhas, trunca o WAL.
+  if (n > 0) db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+  return n;
 }

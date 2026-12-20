@@ -97,3 +97,46 @@ Relatório completo: `UTAC042.6.1_SEG-4_VALIDADOR_R3_RELATORIO.md`. Evidência e
 - **Versão e bundle:** `rum.js?v=20261220.3` (2×) no `page.php`; bundle do /entrar/ regenerado (só o cabeçalho) e `--verificar` igual.
 - **Verificação:** `tests/opy/rum*.mjs` **39/39**; `node --check preview/rum.js` ok; `preview.js` inalterado (394 852 B).
 - **A regra do operador** (corrigir e fazer a 4.ª ronda) aplica-se: a ronda 4 corre sobre o commit com 08+09+10.
+
+## A main avançou outra vez (PR #34) — merge `46bdbb63`
+- O PR #34 (Web Push de chamadas) entrou na main às 15:11 (`f842df8c`), o que deixou o PR #30 em conflito.
+- **Com o PR em conflito, o GitHub não corre os workflows de `pull_request`:** o `8256b9aa` ficou sem CI.
+- Merge `46bdbb63`: o conflito foi só na linha `<head>` do `page.php`, que ficou com o `calls.js` da main e as 2 tags do `rum.js`. Bundle igual. `rum*` 39/39.
+- O deploy do #34 (run 50642105314) estava à espera de aprovação. **Decisão do operador:** ele aprova o #34 pela UI; eu faço o merge do #30 e aprovo só o deploy do #30, depois de o do #34 terminar (mesmo grupo de concorrência).
+
+## Ronda 4 (sobre `8256b9aa`, e também a árvore de `46bdbb63`) — APROVADO (0 GRAVE, 0 MÉDIO; 2 MENOR com patch)
+Relatório: `UTAC042.6.1_SEG-4_VALIDADOR_R4_RELATORIO.md`. Brutos: `C:\Users\Moltbot\utac042\u04261v4\`.
+- **Setup e higiene:** worktree próprio com node_modules copiados e 0 junctions. Um servidor fresco por caso; servidores parados no fim e worktree removido. 0 valores de cookie ou segredo; só a isca sintética.
+- **MENOR 1 (WCAG 2.4.3):** depois de uma escolha no aviso reaberto, o foco caía no `<body>`; quem usa teclado recomeçava do topo (19 Tabs).
+- **MENOR 2:** 8 mutantes vivos no código dos patches 08 e 10:
+  - toques repetidos davam 2 avisos;
+  - sem foco no aviso, ou foco em «Permitir»;
+  - `secure_delete` retirado, a OFF ou a FAST;
+  - tar do README.
+- **INFO:**
+  - sem `aria-describedby` nos botões do aviso;
+  - remanência no `-wal`: o checkpoint PASSIVE não trunca, e as cópias anteriores das páginas purgadas ficavam até o WAL dar a volta;
+  - a /privacidade/ e os /termos/ não carregam o `rum.js` (mede-se menos do que se diz, nunca mais);
+  - a violação CSP `style-src` da /privacidade/ é o `<style>` inline do `legal.php`, já presente na base e na main (pré-existente, fora do âmbito).
+- **No Chrome real (412×915):**
+  - o rodapé sincroniza depois de «Permitir»;
+  - desligar dá 0 beacons e 0 linhas;
+  - «(ligar)» reabre 1 só aviso, com o foco em «Agora não», e não grava;
+  - as Configurações sincronizam;
+  - CLS 0, 0 violações de CSP do `rum.js`, 0 `pageerror`.
+- **Regressão R1–R3:** limpa.
+- **Mutantes no HEAD (23):** 15 mortos, 8 vivos, 0 equivalentes. Com o patch 11, os 8 morrem.
+- **Suítes:**
+  - `rum*` 39/39;
+  - árvore de `46bdbb63`: 380 · 367 · 4, todas do conjunto conhecido;
+  - com 11+12: 388 · 374 · 5. A 5.ª é «vídeo leve», que passa sozinho.
+
+### Aplicado depois da R4 (construtor, sobre `46bdbb63`)
+- **Patch 11:**
+  - o foco volta ao rodapé depois de uma escolha no aviso reaberto por ele; o 1.º aviso não puxa a página;
+  - `aria-describedby` nos botões do aviso;
+  - `tests/opy/rum-validador-r4.mjs`.
+- **Patch 12 (opcional, aplicado):** `PRAGMA wal_checkpoint(TRUNCATE)` depois de uma purga que apagou linhas, para que «apagados em 90 dias» valha também no `-wal`; mais `tests/opy/rum-validador-r4-wal.mjs`.
+- **Versão e bundle:** `rum.js?v=20261220.4` (2×); bundle regenerado (só o cabeçalho) e `--verificar` igual.
+- **Verificação:** `rum*` **47/47**; `preview.js` inalterado (394 852 B, folga 5 148 B).
+- **Regra do operador:** «se a ronda 4 encontrar algo: corrige → 5.ª ronda antes do merge».

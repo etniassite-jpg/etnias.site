@@ -16,6 +16,7 @@ import { handlePaymentsInternalHttp } from '../preview/server/payments.mjs';
 import { handleShippingHttp, syncShipmentTracking } from '../preview/server/shipping.mjs';
 import { sendFile } from '../preview/server/files.mjs';
 import shareHandler from '../preview/server/share.mjs';
+import { handleRum, purgeRum } from '../preview/server/rum.mjs';
 const root = resolve('preview/dist/public');
 const docsRealtimeRoot = resolve('docs/realtime');
 const behindProxy = process.env.OPY_BEHIND_PROXY === '1';
@@ -170,6 +171,8 @@ const server = http.createServer(async (req, res) => {
     // Só um SHA de git sai no health público: um COMMIT_NO_AR mal configurado nunca expõe o conteúdo de outro arquivo.
     return res.end(JSON.stringify({ ok: true, commit: /^[0-9a-f]{7,40}$/i.test(commit || '') ? commit : null }));
   }
+  // UTAC 042.6: medição de desempenho com consentimento (rum.sqlite). Público de propósito (também no /entrar/), sem sessão.
+  if (path === '/api/rum') return await handleRum(req, res, { dataDir: localDataDir() });
   // Etnias Pagamentos 2.0 — Endpoints internos privados autenticados (§11)
   if (pathname.startsWith('/internal/payments/') || pathname.startsWith('/internal/financial/') || pathname.startsWith('/internal/payouts/')) {
     return await handlePaymentsInternalHttp(req, res, {
@@ -385,6 +388,9 @@ server.listen(port, host, () => console.log(`Etnias ouvindo em http://${host}:${
 // LGPD: contas com pedido de exclusão vencido (30 dias) são apagadas de verdade, de hora em hora.
 const purge = () => purgeDueAccounts().catch(error => console.error(`ERRO 503 limpeza LGPD: ${error.message}`));
 setTimeout(purge, Number(process.env.OPY_PURGE_FIRST_MS) || 120_000).unref(); setInterval(purge, 3600_000).unref();
+// UTAC 042.6: retenção do RUM (90 dias), de hora em hora.
+const purgeMedicao = () => { try { purgeRum(localDataDir()); } catch (error) { console.error(`ERRO 503 limpeza RUM: ${error.message}`); } };
+setTimeout(purgeMedicao, 150_000).unref(); setInterval(purgeMedicao, 3600_000).unref();
 // Etnias Entregas 2.0: sincronização periódica de rastreamento e renovação proativa do token OAuth (§11, §14).
 if (process.env.OPY_SHIPPING_POLL_DISABLED !== '1') {
   const pollShipping = async () => {

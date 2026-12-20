@@ -3,7 +3,7 @@
 $root = dirname(__DIR__);
 $project = $root . '/preview/dist';
 $destination = $project . '/public';
-$paths = array('home'=>'','entrar'=>'entrar','etnia'=>'etnia','iara'=>'iara','search'=>'search','conexao'=>'conexao','suggested-groups'=>'grupos','suggested-pages'=>'paginas','blogs'=>'blogs','products'=>'mercado','events'=>'eventos','movies'=>'filmes','jobs'=>'empregos','funding'=>'coletas','terms'=>'sobre','messages'=>'chat','notifications'=>'notificacoes','account'=>'conta','profile'=>'perfil','admin'=>'admin','help'=>'sobre-a-previa','saved-posts'=>'salvos','albums'=>'albuns','memories'=>'recordacoes','joined_groups'=>'meus-grupos','liked-pages'=>'minhas-paginas','setting'=>'configuracoes','saberes'=>'saberes','guardiao'=>'guardiao','fotografos'=>'fotografos','musica'=>'musica','doar'=>'doar');
+$paths = array('home'=>'','entrar'=>'entrar','etnia'=>'etnia','iara'=>'iara','search'=>'search','conexao'=>'conexao','suggested-groups'=>'grupos','suggested-pages'=>'paginas','blogs'=>'blogs','products'=>'mercado','events'=>'eventos','movies'=>'filmes','jobs'=>'empregos','funding'=>'coletas','games'=>'jogos','terms'=>'sobre','messages'=>'chat','notifications'=>'notificacoes','account'=>'conta','profile'=>'perfil','admin'=>'admin','help'=>'sobre-a-previa','saved-posts'=>'salvos','albums'=>'albuns','memories'=>'recordacoes','joined_groups'=>'meus-grupos','liked-pages'=>'minhas-paginas','setting'=>'configuracoes','saberes'=>'saberes','guardiao'=>'guardiao','fotografos'=>'fotografos','musica'=>'musica','doar'=>'doar');
 if (!is_dir($destination)) mkdir($destination, 0755, true);
 function previewRewriteLink($match) {
     global $paths;
@@ -57,7 +57,7 @@ foreach (glob($root . '/public_html/assets/opy/icons/emogismo/*.png') as $file) 
 // scripts/gerar-entrar-bundle.mjs e versionados) em vez do preview.js/preview.css inteiros. Sem eles a tela de login
 // ficaria sem script e sem estilo: o build para aqui.
 foreach (array('entrar.js','entrar.css') as $file) if (!is_file($root . '/preview/' . $file)) throw new RuntimeException('Missing preview/' . $file . ' (node scripts/gerar-entrar-bundle.mjs)');
-foreach (array('preview.css','preview.js','entrar.css','entrar.js','realtime.js','video-uploader.js','payments-ui.js','shipping-ui.js','chat.js','calls.js','live.js','stories.js','creator.js','videos.js','theme.js','admin.js','admin-pages.js','admin-blogs.js','admin-communities.js','admin-events.js','admin-jobs.js','admin-coleta.js','admin-market.js','admin-momentos.js','admin-payments.js','admin-shipping.js','admin.css','ui.js','tokens.css','components.css','saberes.js','i18n.js','fase3.js','panels.js','pages.js','blogs.js','communities.js','conexao.js','market.js','events.js','jobs.js','coleta.js','emojis.json') as $file) copy($root . '/preview/' . $file, $destination . '/assets/' . $file);
+foreach (array('preview.css','preview.js','jogos.css','jogos.js','entrar.css','entrar.js','realtime.js','video-uploader.js','payments-ui.js','shipping-ui.js','chat.js','calls.js','live.js','stories.js','creator.js','videos.js','theme.js','admin.js','admin-pages.js','admin-blogs.js','admin-communities.js','admin-events.js','admin-jobs.js','admin-coleta.js','admin-market.js','admin-momentos.js','admin-payments.js','admin-shipping.js','admin.css','ui.js','tokens.css','components.css','saberes.js','i18n.js','fase3.js','panels.js','pages.js','blogs.js','communities.js','conexao.js','market.js','events.js','jobs.js','coleta.js','emojis.json') as $file) copy($root . '/preview/' . $file, $destination . '/assets/' . $file);
 if (is_file($root . '/preview/vendor/pusher.min.js')) {
     $vendorDest = $destination . '/assets/vendor';
     if (!is_dir($vendorDest)) mkdir($vendorDest, 0755, true);
@@ -75,6 +75,16 @@ copy($root . '/preview/fonts/OFL-funnel-display.txt', $folder . '/OFL-funnel-dis
 file_put_contents($destination . '/robots.txt', "User-agent: *\nDisallow: /\n");
 copy($root . '/preview/manifest.webmanifest', $destination . '/manifest.webmanifest');
 copy($root . '/preview/sw.js', $destination . '/sw.js');
+$turiwaraSrc = $root . '/games/turiawara';
+if (is_dir($turiwaraSrc)) {
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($turiwaraSrc, RecursiveDirectoryIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($it as $item) {
+        $rel = substr($item->getPathname(), strlen($turiwaraSrc) + 1);
+        $target = $destination . '/jogos/turiawara/' . str_replace('\\', '/', $rel);
+        if ($item->isDir()) { if (!is_dir($target)) mkdir($target, 0755, true); }
+        else { $parent = dirname($target); if (!is_dir($parent)) mkdir($parent, 0755, true); copy($item->getPathname(), $target); }
+    }
+}
 $config = array('framework'=>null,'outputDirectory'=>'public','buildCommand'=>null,'installCommand'=>'npm ci --ignore-scripts','regions'=>array('iad1'),'functions'=>array('api/*.js'=>array('maxDuration'=>30)),'cleanUrls'=>true,'trailingSlash'=>true,'rewrites'=>array(array('source'=>'/p/:id','destination'=>'/api/share?id=:id'),array('source'=>'/p/:id/','destination'=>'/api/share?id=:id')),'headers'=>array(
     array('source'=>'/manifest.webmanifest','headers'=>array(array('key'=>'Content-Type','value'=>'application/manifest+json'),array('key'=>'X-Robots-Tag','value'=>'noindex, nofollow'))),
     array('source'=>'/(.*)','headers'=>array(array('key'=>'X-Robots-Tag','value'=>'noindex, nofollow'),array('key'=>'X-Content-Type-Options','value'=>'nosniff'),array('key'=>'Strict-Transport-Security','value'=>'max-age=31536000; includeSubDomains'),array('key'=>'Permissions-Policy','value'=>'camera=(self), microphone=(self), geolocation=(self)'),array('key'=>'Referrer-Policy','value'=>'strict-origin-when-cross-origin'),array('key'=>'Content-Security-Policy','value'=>"default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")))

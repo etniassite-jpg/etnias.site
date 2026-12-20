@@ -2,7 +2,7 @@
 'use strict';
 const S = window.OpyShared;
 if (!S) return;
-const { $, all, make, button, api, apiGet, change, toast, showError, emptyState, openLightbox, avatarNode, openProfile, plural, shrinkPhoto } = S;
+const { $, all, make, button, api, apiGet, change, toast, showError, emptyState, openLightbox, avatarNode, openProfile, plural, readSlot } = S;
 
 const MOD_LABELS = { presencial: 'Presencial', online: 'Online', hibrido: 'Híbrido' };
 const REC_LABELS = { unico: 'Evento único', diario: 'Diário', semanal: 'Semanal', mensal: 'Mensal', personalizado: 'Personalizado' };
@@ -285,19 +285,24 @@ async function openCreateModal(opts = {}) {
     lChat
   );
 
+  const formErr = make('p', undefined, 'preview-feedback');
+  formErr.setAttribute('role', 'alert');
+  formErr.hidden = true;
   const foot = make('div', undefined, 'ev-form-actions');
   const cancelBtn = make('button', 'Cancelar', 'preview-secondary'); cancelBtn.type = 'button'; cancelBtn.onclick = () => dlg.close();
   const submitBtn = make('button', ev ? 'Salvar alterações' : 'Publicar evento', 'opy-primary'); submitBtn.type = 'submit';
   foot.append(cancelBtn, submitBtn);
-  form.append(foot);
+  form.append(formErr, foot);
 
   form.onsubmit = async e => {
     e.preventDefault();
+    formErr.hidden = true;
+    formErr.textContent = '';
     submitBtn.disabled = true;
     try {
       let coverId = '';
       if (iCover.files?.[0]) {
-        const media = await shrinkPhoto(iCover.files[0], { maxSide: 1400, quality: 0.84 });
+        const media = await readSlot(iCover.files[0]);
         const up = await api({ action: 'event_cover', media });
         coverId = up?.mediaId || '';
       }
@@ -337,6 +342,9 @@ async function openCreateModal(opts = {}) {
       }
       if (typeof opts.onSaved === 'function') await opts.onSaved(res);
     } catch (err) {
+      formErr.textContent = err?.message || 'Não foi possível salvar o evento.';
+      formErr.hidden = false;
+      formErr.scrollIntoView?.({ block: 'nearest' });
       showError(err.message);
       submitBtn.disabled = false;
     }
@@ -512,6 +520,28 @@ async function renderEventDetail(root, eventId) {
     toast('Evento compartilhado no feed!');
     renderEventDetail(root, ev.id);
   }, acts).className = 'preview-secondary';
+  button('Compartilhar fora do Etnias', async () => {
+    const shareUrl = `${location.origin}/e/${encodeURIComponent(ev.id)}/`;
+    const when = fmtDateTime(ev.startsAt);
+    const place = ev.placeLabel || (ev.modality === 'online' ? 'Evento online' : '');
+    const resumo = ev.excerpt || (ev.description || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    const text = [ev.title, when ? `📅 ${when}` : '', place ? `📍 ${place}` : '', resumo].filter(Boolean).join('\n');
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: ev.title, text, url: shareUrl });
+      } else {
+        await navigator.clipboard?.writeText(shareUrl).catch(() => {});
+        window.open(`https://wa.me/?text=${encodeURIComponent(`${text}\n${shareUrl}`)}`, '_blank', 'noopener');
+        toast('Link do convite copiado para compartilhar!');
+      }
+      change({ action: 'event_share', eventId: ev.id, toFeed: false }).catch(() => {});
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        await navigator.clipboard?.writeText(shareUrl).catch(() => {});
+        toast('Link do convite copiado!');
+      }
+    }
+  }, acts).className = 'preview-secondary';
   button('Calendário (.ics)', () => downloadIcs(ev), acts).className = 'preview-secondary';
 
   if (ev.organizer?.key) {
@@ -618,7 +648,7 @@ async function renderEventDetail(root, eventId) {
             let media = null;
             if (mFile.files?.[0]) {
               const f0 = mFile.files[0];
-              if (f0.type.startsWith('image/')) media = await shrinkPhoto(f0, { maxSide: 1400, quality: 0.84 });
+              if (f0.type.startsWith('image/')) media = await readSlot(f0);
               else {
                 const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f0); });
                 media = { name: f0.name, data: dataUrl };
@@ -849,12 +879,18 @@ async function renderEventsPage(root) {
   wrap.append(fBar);
 
   const hasFilter = Object.entries(homeFilterState).some(([k, v]) => k === 'scope' ? v === 'mine' : !!v);
+  const shownIds = new Set();
   const addSection = (title, items) => {
-    if (!items?.length) return;
+    const unique = (items || []).filter(item => {
+      if (!item?.id || shownIds.has(item.id)) return false;
+      shownIds.add(item.id);
+      return true;
+    });
+    if (!unique.length) return;
     const sec = make('section', undefined, 'ev-shelf');
     sec.append(make('h2', title));
     const grid = make('div', undefined, 'ev-grid');
-    items.forEach(item => grid.append(renderEventCard(item)));
+    unique.forEach(item => grid.append(renderEventCard(item)));
     sec.append(grid);
     wrap.append(sec);
   };

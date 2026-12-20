@@ -7,6 +7,7 @@ import { sendFile } from './files.mjs';
 import { plainText } from './plain-text.mjs';
 import { isSuspended } from './admin.mjs';
 import { isInactive } from './account.mjs';
+import { isEventPublic } from './events-admin.mjs';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ID = /^[A-Za-z0-9_-]{6,64}$/;
@@ -25,6 +26,28 @@ const shareImageId = post => {
   const pics = [post.photos?.[0], post.media?.kind === 'image' ? post.media : null, post.media?.posterId ? { id: post.media.posterId } : null].filter(Boolean);
   return pics[0]?.id || '';
 };
+function publicEvent(state, id) {
+  if (!ID.test(id || '')) return null;
+  const ev = (state.events || []).find(e => e.id === id);
+  if (!ev || ev.removed || !isEventPublic(ev)) return null;
+  if (ev.pageId) {
+    const pg = (state.pages || []).find(p => p.id === ev.pageId);
+    if (!pg || pg.removed || pg.suspended) return null;
+  }
+  return ev;
+}
+function eventImageId(state, ev) {
+  if (!ev) return '';
+  if (ev.coverId) return ev.coverId;
+  if (ev.pageId) return (state.pages || []).find(p => p.id === ev.pageId)?.coverId || '';
+  return '';
+}
+function fmtEventWhen(ts) {
+  if (!ts) return '';
+  try {
+    return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date(ts));
+  } catch { return ''; }
+}
 function origin(req) {
   const proto = req.headers['x-forwarded-proto'] === 'https' || process.env.VERCEL ? 'https' : 'http';
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').replace(/[^a-zA-Z0-9.:-]/g, '');
@@ -39,11 +62,14 @@ export default async function shareHandler(req, res) {
   if (!['GET', 'HEAD'].includes(req.method)) { res.statusCode = 405; res.setHeader('Allow', 'GET, HEAD'); return res.end(); }
   try {
     const state = (await readState()).data;
-    const match = url.pathname.match(/^\/p\/([^/]+)\/?$/);
-    const id = decodeURIComponent(match?.[1] || url.searchParams.get('id') || '');
-    if (url.pathname.replace(/\/$/, '').endsWith('/share-image')) {
-      const post = publicPost(state, id);
-      const imageId = post ? shareImageId(post) : '';
+    const match = url.pathname.match(/^\/([pe])\/([^/]+)\/?$/);
+    const kind = match?.[1] || (url.pathname.includes('event-share-image') ? 'e' : 'p');
+    const id = decodeURIComponent(match?.[2] || url.searchParams.get('id') || '');
+    if (url.pathname.replace(/\/$/, '').endsWith('/share-image') || url.pathname.replace(/\/$/, '').endsWith('/event-share-image')) {
+      const isEv = kind === 'e';
+      const post = isEv ? null : publicPost(state, id);
+      const ev = isEv ? publicEvent(state, id) : null;
+      const imageId = isEv ? eventImageId(state, ev) : (post ? shareImageId(post) : '');
       if (!imageId) { res.statusCode = 404; return res.end(); }
       const onDisk = await mediaFile(imageId);
       if (onDisk && IMAGE_TYPES.has(onDisk.type)) {
@@ -71,16 +97,28 @@ export default async function shareHandler(req, res) {
       return res.end(media.buffer || Buffer.from(await new Response(media.stream).arrayBuffer()));
     }
     const base = origin(req);
-    const post = publicPost(state, id);
-    const dest = post ? `/#post-${post.id}` : '/';
-    let title = 'Etnias — a rede dos povos', description = 'Entre no Etnias e acompanhe a aldeia digital.', image = `${base}/assets/og-etnias.png`, alt = 'Etnias';
+    const isEv = kind === 'e';
+    const post = isEv ? null : publicPost(state, id);
+    const ev = isEv ? publicEvent(state, id) : null;
+    const dest = isEv ? (ev ? `/eventos/?e=${ev.id}` : '/eventos/') : (post ? `/#post-${post.id}` : '/');
+    let title = isEv ? 'Eventos · Etnias' : 'Etnias — a rede dos povos';
+    let description = isEv ? 'Veja e participe dos eventos no Etnias.' : 'Entre no Etnias e acompanhe a aldeia digital.';
+    let image = `${base}/assets/og-etnias.png`, alt = 'Etnias';
     let size = ['1200', '630'];
-    if (post) {
+    if (ev) {
+      title = clip(ev.title, 70);
+      const when = fmtEventWhen(ev.startsAt);
+      const place = [ev.city, ev.uf].filter(Boolean).join('/') || (ev.modality === 'online' ? 'Online' : '');
+      const head = [when ? `📅 ${when}` : '', place ? `📍 ${place}` : ''].filter(Boolean).join(' · ');
+      const body = clip(ev.description, head ? 150 : 200);
+      description = clip([head, body].filter(Boolean).join(' — '), 200) || 'Veja este evento no Etnias.';
+      if (eventImageId(state, ev)) { image = `${base}/api/event-share-image?id=${encodeURIComponent(ev.id)}`; alt = `Convite do evento ${clip(ev.title, 50)}`; size = []; }
+    } else if (post) {
       title = clip(`${post.author || 'Alguém'} no Etnias`, 70);
       description = clip(post.text, 200) || 'Veja esta publicação no Etnias.';
       if (shareImageId(post)) { image = `${base}/api/share-image?id=${encodeURIComponent(post.id)}`; alt = `Imagem da publicação de ${clip(post.author, 40)}`; size = []; }
     }
-    const canonical = `${base}/p/${encodeURIComponent(post ? post.id : id.slice(0, 64))}/`;
+    const canonical = `${base}/${isEv ? 'e' : 'p'}/${encodeURIComponent((isEv ? ev?.id : post?.id) || id.slice(0, 64))}/`;
     const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}"><meta name="robots" content="noindex,nofollow">
 <meta property="og:type" content="article"><meta property="og:site_name" content="Etnias"><meta property="og:locale" content="pt_BR">

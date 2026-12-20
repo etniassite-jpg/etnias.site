@@ -1,0 +1,155 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ==========================================================================
+   Jogo do Papagaio / Adugo — Design System
+   Paleta inspirada em terra queimada, urucum, jenipapo e madeira polida.
+   ========================================================================== */
+
+@theme inline {
+  --font-display: "Fraunces", "Georgia", serif;
+  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 22px;
+  --radius-2xl: 32px;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+}
+
+:root {
+  --radius: 14px;
+
+  /* Base — noite de céu profundo com toque terroso */
+  --background: oklch(0.20 0.03 45);
+  --foreground: oklch(0.96 0.02 80);
+
+  --card: oklch(0.25 0.035 50);
+  --card-foreground: oklch(0.96 0.02 80);
+  --popover: oklch(0.24 0.035 50);
+  --popover-foreground: oklch(0.96 0.02 80);
+
+  /* Urucum — vermelho quente principal */
+  --primary: oklch(0.63 0.19 32);
+  --primary-foreground: oklch(0.98 0.01 80);
+
+  /* Ocre queimado — secundário */
+  --secondary: oklch(0.55 0.13 65);
+  --secondary-foreground: oklch(0.98 0.01 80);
+
+  --muted: oklch(0.30 0.03 50);
+  --muted-foreground: oklch(0.75 0.03 70);
+
+  /* Turquesa jaguar — acento */
+  --accent: oklch(0.72 0.13 175);
+  --accent-foreground: oklch(0.18 0.02 180);
+
+  --destructive: oklch(0.60 0.22 25);
+  --destructive-foreground: oklch(0.98 0.01 80);
+
+  --border: oklch(0.35 0.03 50);
+  --input: oklch(0.28 0.03 50);
+  --ring: oklch(0.63 0.19 32);
+
+  /* Tokens do tabuleiro */
+  --board-bg-1: oklch(0.75 0.09 75);      /* madeira clara */
+  --board-bg-2: oklch(0.62 0.11 55);      /* madeira queimada */
+  --board-line: oklch(0.22 0.05 40);      /* traço grafismo */
+  --board-node: oklch(0.30 0.05 40);
+  --board-hint: oklch(0.85 0.15 155);     /* verde folha para alvo */
+  --board-selected: oklch(0.75 0.20 90);  /* dourado */
+  --board-last: oklch(0.70 0.15 175);     /* turquesa */
+  --board-piece-stroke: oklch(0.15 0.02 40);
+
+  --piece-onca: oklch(0.85 0.15 85);      /* pelagem amarela */
+  --piece-onca-fg: oklch(0.20 0.05 40);
+  --piece-cachorro: oklch(0.35 0.04 45);  /* madeira escura */
+  --piece-cachorro-fg: oklch(0.95 0.02 80);
+
+  /* Gradientes e sombras */
+  --gradient-hero:
+    radial-gradient(ellipse at top, oklch(0.30 0.09 40) 0%, transparent 55%),
+    linear-gradient(180deg, oklch(0.22 0.04 45) 0%, oklch(0.16 0.03 40) 100%);
+  --gradient-primary: linear-gradient(135deg, oklch(0.63 0.19 32) 0%, oklch(0.55 0.16 45) 100%);
+  --gradient-accent: linear-gradient(135deg, oklch(0.72 0.13 175) 0%, oklch(0.55 0.13 65) 100%);
+  --shadow-board:
+    0 30px 60px -30px oklch(0 0 0 / 0.55),
+    0 10px 25px -10px oklch(0.30 0.10 40 / 0.5),
+    inset 0 1px 0 oklch(1 0 0 / 0.15);
+  --shadow-card: 0 20px 40px -20px oklch(0 0 0 / 0.5);
+  --shadow-glow: 0 0 40px oklch(0.63 0.19 32 / 0.35);
+}
+
+.dark {
+  --background: oklch(0.16 0.02 45);
+}
+
+@layer base {
+  * { border-color: var(--color-border); }
+  html { font-family: var(--font-body); }
+  body {
+    background: var(--gradient-hero);
+    background-attachment: fixed;
+    color: var(--color-foreground);
+    min-height: 100vh;
+    font-family: var(--font-body);
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+}
+
+@utility text-balance {
+  text-wrap: balance;
+}
+
+/* Physical board materials: a single palette shared by the WebGL scene. */
+:root {
+  --scene-wood: #bd844e;
+  --scene-grain: #653d23;
+  --scene-edge: #4c2d20;
+  --scene-line: #41291b;
+  --scene-gold: #efbd53;
+  --scene-ivory: #eee6d2;
+  --scene-ink: #352a20;
+  --scene-accent: #79c7b1;
+  --scene-selected: #f8dc79;
+  --scene-light: #fff1d8;
+}
+
+.board-scene {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1.12;
+  isolation: isolate;
+}
+
+.board-scene canvas {
+  display: block;
+  touch-action: pan-y;
+}

@@ -315,6 +315,31 @@ const PAGE_SIZE = 30;
 const plain = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const mapMedia = m => m ? { url: m.url || `/api/media?id=${m.id}`, kind: m.kind, name: m.name || '', ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}), ...(m.orientation ? { orientation: m.orientation } : {}), ...(m.parts ? { parts: m.parts } : {}), ...(m.posterId ? { poster: `/api/media?id=${m.posterId}` } : {}), ...(m.kind === 'video' && m.id && transcoding(m.id) ? { processing: true } : {}) } : null;
 const personAvatar = acc => acc?.avatarUrl || profileUrl(acc?.avatarId);
+const TUPAN_BOT_ID = 'tupan-papagaio-caninde';
+function ensureTupanBotAccount(state) {
+  if (!Array.isArray(state.accounts)) state.accounts = [];
+  let bot = state.accounts.find(a => a.id === TUPAN_BOT_ID);
+  if (!bot) {
+    bot = {
+      id: TUPAN_BOT_ID,
+      name: 'Tupan · Papagaio-Canindé',
+      username: 'tupan.caninde',
+      avatarUrl: '/assets/opy/tupan-capa.jpg',
+      verified: true,
+      bio: 'Perfil oficial do jogo Tupan, Papagaio, Canindé no Etnias On-line. Acompanha partidas x1 e publica os placares da aldeia.',
+      status: 'approved',
+      isBot: true,
+      createdAt: Date.now()
+    };
+    state.accounts.push(bot);
+  } else {
+    if (!bot.avatarUrl) bot.avatarUrl = '/assets/opy/tupan-capa.jpg';
+    if (!bot.name) bot.name = 'Tupan · Papagaio-Canindé';
+    bot.verified = true;
+    bot.status = 'approved';
+  }
+  return bot;
+}
 // Povos já declarados na rede, para sugerir na edição do perfil (sem lista fechada: a pessoa escreve como se nomeia).
 function povosOf(state) { const count = new Map(); for (const a of state.accounts || []) if (a.belonging === 'indigena' && a.povo) count.set(a.povo, (count.get(a.povo) || 0) + 1); return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 80).map(([name]) => name); }
 // Reações rápidas aos stories (como nas redes que as pessoas já usam); a resposta em texto vai pelo chat.
@@ -396,6 +421,8 @@ function projectPost(p, me, state, ctx) {
     comments: (p.comments || []).filter(c => !comentariosOcultos.has(c.id)).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), verified: !!(c.authorKey?.startsWith('id:') && ctx.accountsById.get(c.authorKey.slice(3))?.verified), text: c.text, media: (Array.isArray(c.media) ? c.media : (c.media ? [c.media] : [])).map(m => ({ id: m.id, kind: 'image', type: m.type || '', name: m.name || '', url: `/api/media?id=${m.id}` })), sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: (c.sticker.id ? stickerById(state, c.sticker.id)?.assetUrl : '') || c.sticker.assetUrl || `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
       parentId: (c.parentId && !comentariosOcultos.has(c.parentId)) ? c.parentId : '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), authorLiked: !!p.authorId && (c.likes || []).includes(`id:${p.authorId}`), own: c.authorKey === ctx.myKey })),
     editedAt: p.editedAt || 0, saved: (p.saves || []).includes(me.id), commentsClosed: (!!p.authorId && !canComment(state, me.id, p.authorId)) || (!!page && page.allowComments === false && !pageRole(page, ctx.accountsById.get(me.id))),
+    tupanScoreboard: p.tupanScoreboard || null,
+    turiawaraMatch: p.turiawaraMatch || null,
     poll: p.poll ? { options: p.poll.options, counts: p.poll.options.map((_, i) => Object.values(p.poll.votes).filter(v => v === i).length), voted: p.poll.votes[me.id] ?? null } : null
   };
 }
@@ -549,6 +576,9 @@ function notificationItems(state, me, ctx) {
   if (pwAt && now - pwAt < 30 * 864e5) items.push({ id: `password:${pwAt}`, kind: 'security', destination_type: 'settings', destination_id: 'seguranca', text: 'Sua senha foi alterada. Se não foi você, fale com a equipe Etnias agora.', href: '/configuracoes/#seguranca', createdAt: pwAt });
   for (const a of state.announcements || []) {
     if (!a.endedAt && a.until > now) items.push({ id: `platform:${a.id}`, kind: 'platform', destination_type: 'announcement', destination_id: a.id, text: `${a.title ? a.title + ' — ' : ''}${a.text || ''}`.slice(0, 140), preview: (a.text || '').slice(0, 80), avatar: '', href: a.link || `/#comunicado-${encodeURIComponent(a.id)}`, createdAt: a.createdAt || now });
+  }
+  for (const tn of state.tupanNotifications || []) {
+    if (now - (tn.createdAt || 0) < 7 * 864e5) items.push({ id: `tupan:${tn.id}`, kind: 'tupan_match', actor_user_id: TUPAN_BOT_ID, post_id: tn.postId || '', destination_type: 'post', destination_id: tn.postId || '', text: tn.text, preview: tn.preview || '', avatar: '/assets/opy/tupan-capa.jpg', href: tn.href || '/jogos/', createdAt: tn.createdAt || now });
   }
   for (const ev of (state.followEvents || [])) if (ev.to === ctx.myKey && profileAccess(state, me.id, ev.from) !== 'none') items.push({ id: `follow:${ev.from}:${ev.at}`, kind: 'follow', key: `id:${ev.from}`, actor_user_id: ev.from, destination_type: 'profile', destination_id: `id:${ev.from}`, following: ctx.followed.has(`id:${ev.from}`), canFollow: true, text: `${nameOf(`id:${ev.from}`)} começou a seguir você.`, avatar: avatarOfKey(ctx, `id:${ev.from}`), href: `/perfil/?u=${encodeURIComponent(`id:${ev.from}`)}`, createdAt: ev.at });
   for (const s of state.stories || []) {
@@ -1058,6 +1088,12 @@ export default async function handler(req, res) {
         if (view === 'my_blog') return res.end(JSON.stringify(myBlogView(state, me)));
         if (view === 'organization') return res.end(JSON.stringify(orgPublicView(state)));
         if (view === 'sounds') return res.end(JSON.stringify(soundsRuntimeView(state, (state.accounts || []).find(a => a.id === me.id))));
+        if (view === 'turiawara_ranking') {
+          const ranking = Object.values(state.turiawaraRecords || {})
+            .sort((a, b) => (b.score || 0) - (a.score || 0))
+            .slice(0, 20);
+          return res.end(JSON.stringify({ ok: true, ranking }));
+        }
         if (view === 'my_payments') return res.end(JSON.stringify(userFinancialHistory({ baseDir: localDataDir(), userId: me.id })));
         if (view === 'my_deliveries') return res.end(JSON.stringify(buyerDeliveriesView({ baseDir: localDataDir(), state, userId: me.id })));
         if (view === 'seller_deliveries') {
@@ -1514,7 +1550,7 @@ export default async function handler(req, res) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.end(JSON.stringify({ ok: true, ...result }));
     }
-    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !filmeActions.includes(body.action) && !paymentActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
+    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !filmeActions.includes(body.action) && !paymentActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set', 'tupan_announce', 'turiawara_announce', 'turiawara_score_save'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
       if (!['public', 'friends', 'private'].includes(body.audience)) fail(400, 'Escolha quem pode ver a publicação.');
@@ -1795,6 +1831,95 @@ export default async function handler(req, res) {
         if (changed) syncCommunityChat(state, changed);
         return;
       }
+      if (body.action === 'turiawara_announce') {
+        const dedupKey = String(body.dedupKey || '').trim().slice(0, 64);
+        state.turiawaraSeenMatches ||= {};
+        if (dedupKey && state.turiawaraSeenMatches[dedupKey]) return;
+        if (dedupKey) state.turiawaraSeenMatches[dedupKey] = Date.now();
+        const rec = (state.turiawaraRecords || {})[me.id] || { score: 0, distance: 0, coins: 0 };
+        const sorted = Object.values(state.turiawaraRecords || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
+        const rankPos = sorted.findIndex(r => r.id === me.id) + 1;
+        state.posts ||= [];
+        state.posts.unshift({
+          id: randomUUID(),
+          authorId: me.id,
+          author: me.name || me.handle || 'Guerreiro(a)',
+          text: `🏹 ${me.name || me.handle || 'Alguém'} começou a jogar TURIWARA online agora!${rec.score > 0 ? ` Recorde atual: ${rec.score} pts (${rec.distance} m).` : ''} Jogue em /jogos/?jogo=turiawara`,
+          origin: 'preview',
+          createdAt: Date.now(),
+          audience: 'public',
+          communityId: '',
+          communityName: '',
+          feeling: '',
+          location: '',
+          reactions: {},
+          comments: [],
+          saves: [],
+          shares: 0,
+          turiawaraMatch: { status: 'playing', score: rec.score || 0, distance: rec.distance || 0, coins: rec.coins || 0, bestScore: rec.score || 0, bestDistance: rec.distance || 0, rankPos }
+        });
+        return;
+      }
+      if (body.action === 'turiawara_score_save') {
+        const matchId = String(body.matchId || '').trim().slice(0, 64);
+        const manualShare = Boolean(body.manualShare);
+        const distance = Math.max(0, Math.min(200000, Math.floor(Number(body.distance) || 0)));
+        const coins = Math.max(0, Math.min(20000, Math.floor(Number(body.coins) || 0)));
+        const hunters = Math.max(0, Math.min(5000, Math.floor(Number(body.hunters) || 0)));
+        const rawScore = Math.max(0, Math.floor(Number(body.score) || 0));
+        const maxPlausible = Math.floor(distance / 10) * 10 + coins * 20 + hunters * 50 + Math.max(50, Math.floor(distance / 15) * 10) + 500;
+        const score = Math.min(rawScore, maxPlausible);
+        state.turiawaraSeenMatches ||= {};
+        if (matchId && state.turiawaraSeenMatches[matchId]) return;
+        if (matchId) {
+          state.turiawaraSeenMatches[matchId] = Date.now();
+          const seenKeys = Object.keys(state.turiawaraSeenMatches);
+          if (seenKeys.length > 500) delete state.turiawaraSeenMatches[seenKeys[0]];
+        }
+        state.turiawaraRecords ||= {};
+        const prev = state.turiawaraRecords[me.id] || { id: me.id, name: me.name || me.handle || 'Guerreiro(a)', handle: me.handle || '', score: 0, distance: 0, coins: 0 };
+        const nextRec = {
+          id: me.id,
+          name: me.name || prev.name,
+          handle: me.handle || prev.handle,
+          score: Math.max(prev.score || 0, score),
+          distance: Math.max(prev.distance || 0, distance),
+          coins: Math.max(prev.coins || 0, coins),
+          updatedAt: Date.now()
+        };
+        state.turiawaraRecords[me.id] = nextRec;
+        const sortedRanking = Object.values(state.turiawaraRecords).sort((a, b) => (b.score || 0) - (a.score || 0));
+        const rankPos = sortedRanking.findIndex(r => r.id === me.id) + 1;
+        if (distance > 0 || score > 0 || manualShare) {
+          const isNewBest = score > (prev.score || 0);
+          const rankTag = rankPos > 0 ? ` · Ranking Etnias: #${rankPos}º` : '';
+          const feedText = manualShare
+            ? `🏆 Meu recorde no TURIWARA: ${nextRec.score} pts e ${nextRec.distance} m percorridos${rankTag}! Venha jogar em /jogos/?jogo=turiawara`
+            : (isNewBest
+              ? `🏹 Novo recorde no TURIWARA! Corri ${distance} m, fiz ${score} pts e coletei ${coins} moedas. Recorde pessoal: ${nextRec.score} pts (${nextRec.distance} m)${rankTag}! Jogue em /jogos/?jogo=turiawara`
+              : `🏃 Corrida no TURIWARA: percorri ${distance} m e fiz ${score} pts (${coins} moedas). Recorde pessoal: ${nextRec.score} pts (${nextRec.distance} m)${rankTag}. Jogue em /jogos/?jogo=turiawara`);
+          state.posts ||= [];
+          state.posts.unshift({
+            id: randomUUID(),
+            authorId: me.id,
+            author: me.name || me.handle || 'Guerreiro(a)',
+            text: feedText,
+            origin: 'preview',
+            createdAt: Date.now(),
+            audience: 'public',
+            communityId: '',
+            communityName: '',
+            feeling: '',
+            location: '',
+            reactions: {},
+            comments: [],
+            saves: [],
+            shares: 0,
+            turiawaraMatch: { status: 'finished', score, distance, coins, bestScore: nextRec.score, bestDistance: nextRec.distance, rankPos }
+          });
+        }
+        return;
+      }
       const post = state.posts.find(p => p.id === body.postId);
       // Decisão do operador (2026-11-30): a equipa pode remover um comentário numa publicação de audiência
       // privada — abuso é abuso, independentemente de quem vê o post. Vale SÓ para comment_delete e SÓ para
@@ -1922,6 +2047,61 @@ export default async function handler(req, res) {
           state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', ...(targetCommunity ? { communityVisibility: commVisibility, ...(commPending ? { communityApproval: 'pending' } : {}) } : {}), feeling: body.feeling || '', ...(body._bgColor ? { bgColor: body._bgColor } : {}), location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(upload.width ? { width: upload.width } : {}), ...(upload.height ? { height: upload.height } : {}), ...(upload.orientation ? { orientation: upload.orientation } : {}), ...(upload.kind === 'video' ? { bytes: upload.bytes.length } : {}), ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(upload?.kind === 'video' && body._parsedSubtitles?.length ? { subtitles: body._parsedSubtitles } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(audioUpload ? { audio: { id: audioUpload.id, kind: 'audio', name: audioUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
           { const created = state.posts[0]; const ids = mentionsIn(state, created.text, me.id).filter(id => visible(created, { id }, state));
             if (ids.length) { created.mentions = ids; mentionNotice = { to: ids, payload: { title: `${me.name} mencionou você`, body: created.text.slice(0, 120), href: `/#post-${created.id}`, tag: `mention-${created.id}` } }; } }
+          break;
+        }
+        case 'tupan_announce': {
+          const dedupKey = String(body.dedupKey || '').slice(0, 80);
+          if (!Array.isArray(state.tupanNotifications)) state.tupanNotifications = [];
+          if (dedupKey && state.tupanNotifications.some(n => n.id === dedupKey)) break;
+          const bot = ensureTupanBotAccount(state);
+          const resolveSide = side => {
+            const acc = side?.userId ? (state.accounts || []).find(a => a.id === side.userId) : null;
+            return {
+              name: String(side?.name || acc?.name || 'Jogador').slice(0, 40),
+              side: side?.side === 'cachorros' ? 'cachorros' : 'onca',
+              userId: acc?.id || (side?.userId ? String(side.userId).slice(0, 64) : ''),
+              avatar: (acc ? personAvatar(acc) : '') || (typeof side?.avatar === 'string' ? side.avatar.slice(0, 300) : ''),
+              isWinner: !!side?.isWinner
+            };
+          };
+          const sb = body.scoreboard ? {
+            code: String(body.scoreboard.code || '').slice(0, 12),
+            status: body.scoreboard.status === 'finished' ? 'finished' : 'playing',
+            reason: String(body.scoreboard.reason || '').slice(0, 80),
+            left: resolveSide(body.scoreboard.left),
+            right: resolveSide(body.scoreboard.right)
+          } : null;
+          const postText = String(body.text || '').trim().slice(0, 800);
+          if (!postText) break;
+          const postId = randomUUID();
+          state.posts.unshift({
+            id: postId,
+            authorId: bot.id,
+            author: bot.name,
+            text: postText,
+            origin: 'preview',
+            createdAt: Date.now(),
+            audience: 'public',
+            communityId: '',
+            communityName: '',
+            feeling: '',
+            location: '',
+            reactions: {},
+            comments: [],
+            saves: [],
+            shares: 0,
+            ...(sb ? { tupanScoreboard: sb } : {})
+          });
+          const notifText = String(body.notifText || postText).replace(/\s+/g, ' ').trim().slice(0, 160);
+          state.tupanNotifications.unshift({
+            id: dedupKey || postId,
+            postId,
+            text: notifText,
+            preview: sb ? `${sb.left.name} vs ${sb.right.name} · Sala #${sb.code}` : '',
+            href: `/#post-${postId}`,
+            createdAt: Date.now()
+          });
+          if (state.tupanNotifications.length > 30) state.tupanNotifications.length = 30;
           break;
         }
         case 'repost': {

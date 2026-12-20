@@ -128,10 +128,53 @@ window.OpyAdminJobsView = function renderOpyJobsAdmin(ctx) {
     ])));
   } else if (sub === 'rh') {
     const rhs = jb.rhAgencies || [];
+    if (jb.canConfigure) {
+      const box = el('section', undefined, 'adm-card');
+      box.append(el('h3', 'Cadastrar Empresa / Empresa de RH de Contratação'));
+      const form = el('form', undefined, 'adm-form');
+      const iComp = Object.assign(el('input'), { required: true, maxLength: 120, placeholder: 'Razão social ou nome da empresa *' });
+      const iTrade = Object.assign(el('input'), { maxLength: 100, placeholder: 'Nome fantasia (ex.: Talentos da Floresta RH)' });
+      const iCnpj = Object.assign(el('input'), { maxLength: 24, placeholder: 'CNPJ (opcional)' });
+      const iMail = Object.assign(el('input'), { type: 'email', maxLength: 100, placeholder: 'E-mail de contato' });
+      const iPhone = Object.assign(el('input'), { maxLength: 30, placeholder: 'Telefone / WhatsApp' });
+      const iSite = Object.assign(el('input'), { maxLength: 200, placeholder: 'Site institucional (opcional)' });
+      const iCity = Object.assign(el('input'), { maxLength: 60, placeholder: 'Cidade' });
+      const iUf = Object.assign(el('input'), { maxLength: 4, placeholder: 'UF' });
+      const iOwner = Object.assign(el('input'), { maxLength: 40, placeholder: '@usuário responsável no Etnias (opcional)' });
+      const cAuth = Object.assign(el('input'), { type: 'checkbox', checked: true });
+      const lAuth = el('label', undefined, 'adm-check');
+      lAuth.append(cAuth, document.createTextNode(' Já autorizar empresa para publicar vagas e contratar'));
+      const submitBtn = Object.assign(el('button', 'Cadastrar empresa', 'opy-primary'), { type: 'submit' });
+      form.append(iComp, iTrade, iCnpj, iMail, iPhone, iSite, iCity, iUf, iOwner, lAuth, submitBtn);
+      form.onsubmit = async ev => {
+        ev.preventDefault();
+        submitBtn.disabled = true;
+        try {
+          await act({
+            action: 'admin_rh_create',
+            companyName: iComp.value,
+            tradeName: iTrade.value,
+            cnpj: iCnpj.value,
+            email: iMail.value,
+            phone: iPhone.value,
+            site: iSite.value,
+            city: iCity.value,
+            uf: iUf.value,
+            ownerHandle: iOwner.value,
+            authorized: cAuth.checked
+          });
+          toast(cAuth.checked ? 'Empresa cadastrada e autorizada!' : 'Empresa cadastrada como pendente!');
+        } finally {
+          submitBtn.disabled = false;
+        }
+      };
+      box.append(form);
+      body.append(box);
+    }
     if (!rhs.length) body.append(el('p', 'Nenhuma empresa de RH cadastrada ainda.', 'adm-empty'));
-    else body.append(table(['Empresa de RH', 'CNPJ / Contato', 'Status', 'Vagas', 'Ações'], rhs.map(r => [
+    else body.append(table(['Empresa / RH', 'CNPJ / Contato', 'Status', 'Vagas', 'Ações'], rhs.map(r => [
       `${r.tradeName} (${r.responsibleName})`,
-      `${r.cnpj || '—'} · ${r.email}`,
+      `${r.cnpj || '—'} · ${r.email || '—'}`,
       pill(r.statusLabel, RH_BADGE[r.status] || ''),
       String(r.jobsCount),
       (() => {
@@ -145,6 +188,9 @@ window.OpyAdminJobsView = function renderOpyJobsAdmin(ctx) {
         }
         if (r.status === 'autorizada') {
           w.append(btn('Suspender', async () => { const rs = window.prompt('Motivo da suspensão:'); if (!rs) return; await act({ action: 'admin_rh_decision', rhId: r.id, decision: 'suspender', reason: rs }); }, 'preview-secondary'));
+        }
+        if (r.status === 'suspensa' || r.status === 'reprovada') {
+          w.append(btn('Reativar', async () => { await act({ action: 'admin_rh_decision', rhId: r.id, decision: 'reativar' }); toast('Empresa reativada!'); }, 'opy-primary'));
         }
         return w;
       })()

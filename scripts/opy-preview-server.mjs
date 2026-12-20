@@ -122,8 +122,8 @@ const port = Number(process.env.PORT) || 8101;
 const host = process.env.HOST || '127.0.0.1';
 function buildCsp() {
   const extraConnect = getRealtime().cspConnectHosts().join(' ');
-  const connectSrc = extraConnect ? `'self' ${extraConnect}` : "'self'";
-  return `default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; media-src 'self' blob: data:; connect-src ${connectSrc}; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'`;
+  const connectSrc = extraConnect ? `'self' https://tupan.179-66-136-125.sslip.io ${extraConnect}` : "'self' https://tupan.179-66-136-125.sslip.io";
+  return `default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; media-src 'self' blob: data:; connect-src ${connectSrc}; frame-src 'self' https://www.youtube-nocookie.com https://tupan.179-66-136-125.sslip.io; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'`;
 }
 // Mesmos cabeçalhos de preview/dist/vercel.json, mais câmera e microfone só para o próprio site (chamadas e gravação de áudio).
 const security = {
@@ -291,8 +291,8 @@ const server = http.createServer(async (req, res) => {
     }
     return handler(req, res);
   }
-  // Link de compartilhamento: público de propósito (WhatsApp precisa ler as tags sem entrar). O servidor só expõe publicações públicas.
-  if (/^\/p\/[^/]+\/?$/.test(pathname) || path === '/api/share-image' || path === '/api/share') return await shareHandler(req, res);
+  // Link de compartilhamento: público de propósito (WhatsApp precisa ler as tags sem entrar). O servidor só expõe publicações e eventos públicos.
+  if (/^\/[pe]\/[^/]+\/?$/.test(pathname) || path === '/api/share-image' || path === '/api/event-share-image' || path === '/api/share') return await shareHandler(req, res);
   const gate = await middleware(new Request(url, { headers: req.headers }));
   // Quem já está autenticado e acessa /entrar/ é redirecionado direto no servidor (evita GET /api/community 401 para visitantes).
   if (path === '/entrar' && (req.method === 'GET' || req.method === 'HEAD') && !url.searchParams.has('stay')) {

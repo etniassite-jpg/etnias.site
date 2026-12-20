@@ -142,12 +142,13 @@ jobs:
       - name: Medir (SSH, só leitura)
         id: medir
         continue-on-error: true
+        timeout-minutes: 3
         env:
           DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
           DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
         run: |
           set -uo pipefail
-          SSH=(ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+          SSH=(timeout 150 ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
                -o UserKnownHostsFile="$RUNNER_TEMP/medir_known_hosts" -o GlobalKnownHostsFile=/dev/null \
                -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
           {
@@ -156,9 +157,9 @@ jobs:
             "${SSH[@]}" 'bash -s' < "$RUNNER_TEMP/remoto.sh" || echo "[ssh do script de shell falhou rc=$?]"
             printf '\n===== community.sqlite (node:sqlite, readOnly) =====\n'
             "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node -' < "$RUNNER_TEMP/contar.js" || echo "[ssh/contagem falhou rc=$?]"
-          } > "$OUT" 2>&1
-          # O GitHub não mascara secrets dentro do artifact: tira o host (secret) das mensagens de erro do ssh.
-          [ -n "${DEPLOY_SSH_HOST:-}" ] && perl -pi -e 's/\Q$ENV{DEPLOY_SSH_HOST}\E/<host>/g' "$OUT"
+          } 2>&1 | perl -pe 'BEGIN { $| = 1; $h = $ENV{DEPLOY_SSH_HOST} // ""; $u = $ENV{DEPLOY_SSH_USER} // "" } s/\Q$h\E/<host>/g if length $h; s/\Q$u\E\@/<user>@/g if length $u' > "$OUT"
+          # O GitHub não mascara secrets dentro do artifact: host e user (secrets) saem mascarados já no pipe,
+          # para que nem um step morto por timeout deixe o valor em claro no artifact (UTAC 042.5, SEG4 ⚠️3).
           echo "linhas na medição: $(wc -l < "$OUT")"
 
       # ---------------------------------------------------------------------------------------------
@@ -193,7 +194,7 @@ jobs:
           echo "StartedAt=$S"
           if [ -n "$S" ]; then
             echo "primeira linha de log após o arranque (só o timestamp): $(timeout 30 docker logs --timestamps --since "$S" "$C" 2>&1 | head -1 | cut -d' ' -f1)"
-            timeout 30 docker logs --timestamps --since "$S" "$C" 2>&1 | head -300 | grep -iE 'listen|ready|start|boot|sqlite|engine|seed|migra|realtime|pusher|redis' | head -30 | mask
+            timeout 30 docker logs --timestamps --since "$S" "$C" 2>&1 | head -300 | grep -iE 'ouvindo|listen|ready|start|boot|sqlite|engine|seed|migra|realtime|pusher|redis' | head -30 | mask
           fi
           sec 'disco do host (df -h)'
           run df -h / /srv/casa-opy /var/lib/docker
@@ -208,10 +209,10 @@ jobs:
           echo "host ss ESTAB total = $(ss -Htn state established 2>/dev/null | wc -l)"
           CADDY=$(docker ps --format '{{.Names}}' | grep -iE 'caddy' | head -1)
           SOKETI=$(docker ps --format '{{.Names}}' | grep -iE 'soketi' | head -1)
-          # /proc/net/tcp*: estado 01 = ESTABLISHED; porta local em hex (01BB=443, 0050=80, 1771=6001, 1F75=8101).
+          # /proc/net/tcp*: estado 01 = ESTABLISHED; porta local em hex (01BB=443, 0050=80, 1771=6001, 1FA5=8101).
           for X in "$CADDY" "$SOKETI" "$C"; do
             [ -n "$X" ] || continue
-            echo "$X: $(docker exec "$X" cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$4=="01"{n=split($2,a,":"); p=a[n]; if(p=="01BB")h++; else if(p=="0050")w++; else if(p=="1771")s++; else if(p=="1F75")o++; t++} END{printf "estab_total=%d porta443=%d porta80=%d porta6001=%d porta8101=%d", t,h,w,s,o}')"
+            echo "$X: $(docker exec "$X" cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$4=="01"{n=split($2,a,":"); p=a[n]; if(p=="01BB")h++; else if(p=="0050")w++; else if(p=="1771")s++; else if(p=="1FA5")o++; t++} END{printf "estab_total=%d porta443=%d porta80=%d porta6001=%d porta8101=%d", t,h,w,s,o}')"
           done
           sec "caddy ($CADDY): log 5m/1h — só agregados (sem IP, sem URI)"
           if [ -n "$CADDY" ]; then
@@ -243,8 +244,8 @@ jobs:
           sec 'TTFB via Caddy: host → 127.0.0.1:443 (TLS real, SNI etnias.site), 15 amostras por rota'
           for r in /api/health /entrar/ /; do
             for i in $(seq 15); do
-              curl -s -o /dev/null --resolve etnias.site:443:127.0.0.1 --max-time 10 -H 'Accept-Encoding: zstd, br, gzip' \
-                -w "via-caddy $r %{http_code} ttfb_s=%{time_starttransfer} total_s=%{time_total} bytes=%{size_download}\n" "https://etnias.site$r" || echo "via-caddy $r [curl rc=$?]"
+              curl -s -o /dev/null --resolve etnias.site:443:127.0.0.1 --max-time 5 -H 'Accept-Encoding: zstd, br, gzip' \
+                -w "via-caddy $r %{http_code} ip=%{remote_ip} tls_s=%{time_appconnect} ttfb_s=%{time_starttransfer} total_s=%{time_total} bytes=%{size_download}\n" "https://etnias.site$r" || echo "via-caddy $r [curl rc=$?]"
             done
           done
           REMOTO2
@@ -295,7 +296,7 @@ jobs:
               tf = process.hrtime.bigint(); r.on('data', (d) => { bytes += d.length; });
               r.on('end', () => res({ code: r.statusCode, ttfb: Number(tf - t0) / 1e6, total: Number(process.hrtime.bigint() - t0) / 1e6, bytes }));
             });
-            req.setTimeout(10000, () => { req.destroy(); res({ code: 'timeout' }); });
+            req.setTimeout(5000, () => { req.destroy(); res({ code: 'timeout' }); });
             req.on('error', (e) => res({ code: 'erro ' + e.code }));
           });
           (async () => {
@@ -316,12 +317,13 @@ jobs:
       - name: Medir UTAC 042.5 (SSH, só leitura)
         id: medir2
         continue-on-error: true
+        timeout-minutes: 6
         env:
           DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
           DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
         run: |
           set -uo pipefail
-          SSH=(ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+          SSH=(timeout 240 ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
                -o UserKnownHostsFile="$RUNNER_TEMP/medir_known_hosts" -o GlobalKnownHostsFile=/dev/null \
                -o ConnectTimeout=20 -o ServerAliveInterval=15 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
           {
@@ -333,8 +335,7 @@ jobs:
             "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node --no-warnings -' < "$RUNNER_TEMP/contar2.js" || echo "[ssh/contar2 falhou rc=$?]"
             printf '\n===== TTFB direto no app (node no container → 127.0.0.1:8101, sem Caddy), 15 amostras por rota =====\n'
             "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node -' < "$RUNNER_TEMP/ttfb.js" || echo "[ssh/ttfb falhou rc=$?]"
-          } >> "$OUT" 2>&1
-          [ -n "${DEPLOY_SSH_HOST:-}" ] && perl -pi -e 's/\Q$ENV{DEPLOY_SSH_HOST}\E/<host>/g' "$OUT"
+          } 2>&1 | perl -pe 'BEGIN { $| = 1; $h = $ENV{DEPLOY_SSH_HOST} // ""; $u = $ENV{DEPLOY_SSH_USER} // "" } s/\Q$h\E/<host>/g if length $h; s/\Q$u\E\@/<user>@/g if length $u' >> "$OUT"
           echo "linhas na medição (total): $(wc -l < "$OUT")"
 
       - name: Resumo (só conclusões)

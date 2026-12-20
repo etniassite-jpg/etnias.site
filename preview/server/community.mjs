@@ -757,7 +757,8 @@ function snapshot(state, me) {
     return { id: item.id, author: item.author, authorKey: item.authorId ? `id:${item.authorId}` : `name:${item.author}`, avatar: personAvatar(ctx.accountsById.get(item.authorId)), text: item.text, createdAt: item.createdAt, expiresAt: item.expiresAt, own, media: item.media ? { url: `/api/media?id=${item.media.id}`, kind: item.media.kind, name: item.media.name } : null,
       reactions: storyReactions.map(r => [r, given.filter(v => v === r).length]).filter(([, n]) => n), reaction: item.reactions?.[me.id] || '', canReply: !item.authorId || canReplyStory(state, me.id, item.authorId),
       // Quem viu só aparece para quem publicou.
-      views: own ? viewerIds.length : 0, viewers: own ? viewerIds.slice(-10).reverse().map(id => ctx.accountsById.get(id)?.name).filter(Boolean) : [] };
+      views: own ? viewerIds.length : 0, viewers: own ? viewerIds.slice(-10).reverse().map(id => ctx.accountsById.get(id)?.name).filter(Boolean) : [],
+      viewerProfiles: own ? viewerIds.slice(-20).reverse().map(id => { const a = ctx.accountsById.get(id); return a ? { key: `id:${a.id}`, name: a.name, avatar: personAvatar(a) } : null; }).filter(Boolean) : [] };
   });
   const chatView = chatSnapshot(state, me);
   const unreadChatCount = (chatView.conversations || []).reduce((sum, c) => sum + (c.unread || 0), 0) + (chatView.invitations || []).length + (chatView.requests || []).length;

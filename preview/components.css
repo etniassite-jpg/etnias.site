@@ -91,3 +91,13 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 /* ---------- Figurinha no texto ("[Maracá]") ---------- */
 .opy-inline-sticker{display:inline-block;width:48px;height:48px;margin:0 2px;vertical-align:middle;object-fit:contain}
 .live-chat .opy-inline-sticker,.live-pinned .opy-inline-sticker{width:32px;height:32px}
+
+/* Story viewers: avatar + nome menor na lista "Quem viu" e mini pilha na barra inferior */
+.sv-seen-avatars{display:inline-flex;align-items:center;margin-right:2px}
+.sv-seen-avatars .preview-avatar{width:24px;height:24px;flex-basis:24px;font-size:11px;border:1.5px solid rgba(20,22,22,.9);margin-left:-7px}
+.sv-seen-avatars .preview-avatar:first-child{margin-left:0}
+.sv-viewers li{padding:4px 0}
+.sv-viewer-btn{display:flex;align-items:center;gap:10px;width:100%;padding:6px 4px;border:0;border-radius:10px;background:none;color:#fff;font:inherit;text-align:left;cursor:pointer}
+.sv-viewer-btn:hover,.sv-viewer-btn:focus-visible{background:rgba(255,255,255,.08);outline:none}
+.sv-viewer-btn .preview-avatar{width:36px;height:36px;flex:0 0 36px;font-size:14px}
+.sv-viewer-name{font-size:13px;font-weight:500;opacity:.92;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

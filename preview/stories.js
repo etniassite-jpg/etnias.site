@@ -107,7 +107,14 @@ function paintBottom(it) {
   const share = iconButton('sv-share', 'Compartilhar story', '<path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M12 3v13M7 8l5-5 5 5"/>', () => shareStory(it));
   if (it.own) {
     const seen = make('button', undefined, 'sv-seen'); seen.type = 'button';
-    seen.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const profiles = Array.isArray(it.viewerProfiles) ? it.viewerProfiles : [];
+    if (profiles.length) {
+      const stack = make('span', undefined, 'sv-seen-avatars');
+      profiles.slice(0, 3).forEach(v => stack.append(avatarNode(v.name, v.avatar, 24)));
+      seen.append(stack);
+    } else {
+      seen.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    }
     seen.append(make('span', it.views ? `Visto por ${plural(it.views, 'pessoa', 'pessoas')}` : 'Ainda ninguém viu'));
     seen.onclick = () => openSheet(it);
     el.bottom.append(seen, share); return;
@@ -178,8 +185,19 @@ function openSheet(it) {
   const summary = (it.reactions || []).map(([r, n]) => r + ' ' + n).join('   ');
   const close = make('button', 'Fechar', 'sv-sheet-close'); close.type = 'button'; close.onclick = closeSheet;
   const list = make('ul', undefined, 'sv-viewers');
-  for (const name of it.viewers || []) list.append(make('li', name));
-  if (it.views > (it.viewers || []).length) list.append(make('li', 'e mais ' + (it.views - it.viewers.length), 'sv-more'));
+  const profiles = Array.isArray(it.viewerProfiles) && it.viewerProfiles.length
+    ? it.viewerProfiles
+    : (it.viewers || []).map(name => ({ key: '', name, avatar: '' }));
+  for (const v of profiles) {
+    const li = make('li');
+    const row = make('button', undefined, 'sv-viewer-btn');
+    row.type = 'button';
+    row.append(avatarNode(v.name, v.avatar, 36), make('span', v.name, 'sv-viewer-name'));
+    row.onclick = () => { if (v.key) { closeViewer(); openProfile(v.key); } };
+    li.append(row);
+    list.append(li);
+  }
+  if (it.views > profiles.length) list.append(make('li', 'e mais ' + (it.views - profiles.length), 'sv-more'));
   el.sheet.replaceChildren(make('h2', it.views ? `Visto por ${plural(it.views, 'pessoa', 'pessoas')}` : 'Ainda ninguém viu'), ...(summary ? [make('p', summary, 'sv-reactions')] : []), list, close);
   el.sheet.hidden = false; pause('sheet'); close.focus();
 }

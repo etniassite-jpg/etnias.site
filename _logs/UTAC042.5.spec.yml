@@ -1,0 +1,41 @@
+schema: utac/1
+name: UTAC042.5
+title: "Instrumentação read-only da VPS e fecho das lacunas de medição do 042"
+type: diagnostico
+baseline: f473468d   # origin/main medido no SEG-1 (= aec83a62 + só docs do 038.1a)
+motivo: >-
+  O 042 declarou lacunas que só se medem na VPS (docker stats, boot, disco, mídia base64,
+  TTFB servidor, conexões). O medir-vps.yml do 041.1 tinha comandos fixos: estende-se, corre-se, fecha-se.
+frentes:
+  - id: A
+    nome: Estender medir-vps.yml (steps scripts2 + medir2, só leitura)
+    entrega: [.github/workflows/medir-vps.yml]
+  - id: B
+    nome: PR + CI + merge com [skip actions]
+    entrega: [PR #27]
+  - id: C
+    nome: Executar o workflow, aprovar o environment via API, baixar o artifact
+    entrega: [_logs/UTAC042.5_medicao-vps.txt]
+  - id: D
+    nome: INP/CLS e cobertura de CSS locais (opcional)
+    entrega: [declarado n/d se não couber no HI5]
+  - id: E
+    nome: Relatório e fecho
+    entrega: [_logs/UTAC042.5_MEDICAO_VPS.md, Desktop/RELATORIO-UTAC042-PERFORMANCE.txt §12]
+autoriza:
+  - editar .github/workflows/medir-vps.yml; criar worktree wt-utac042.5
+  - abrir/mergear PR (--admin registado se preciso; subject [skip actions])
+  - gh workflow run / watch / aprovar pending deployment do medir-vps via API (R18.4)
+  - baixar artifacts; criar _logs/UTAC042.5_* e Desktop/RELATORIO-UTAC042*
+  - commit dos logs com [skip actions] após o merge
+proibe:
+  - alterar código do app; deploy do app; instalar RUM/analytics
+  - reiniciar containers; alterar .env/DB; qualquer escrita na VPS
+  - imprimir valores de secrets; publicar nomes media-<id> (capability) no artifact público
+  - git add -A; tocar noutros worktrees
+dependencias:
+  - medir-vps.yml do 041.1 (PR #8) na main; environment production com secrets
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]
+ressalvas:
+  - HI5 45 min (checkpoint aos 30); Frente D opcional
+  - artifact vazio/parcial = reportar o que falhou, nunca inventar

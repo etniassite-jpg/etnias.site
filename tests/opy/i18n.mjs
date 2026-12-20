@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as i18n from '../../preview/server/i18n.mjs';
 
-const env = { OPY_ADMIN_USERNAMES: 'chefe' };
+const env = { OPY_ADMIN_IDS: 'b1' };
 const boss = { id: 'b1', name: 'Chefe', username: 'chefe' };
 const ana = { id: 'a1', name: 'Ana', username: 'ana' };
 const beto = { id: 'c1', name: 'Beto', username: 'beto' };

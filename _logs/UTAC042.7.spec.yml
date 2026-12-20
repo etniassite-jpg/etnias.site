@@ -1,0 +1,32 @@
+schema: utac/1
+name: UTAC042.7
+title: "FIX: app preso em «Carregando stories…» com `root.querySelector is not a function`"
+type: produto
+baseline: dace9c84   # origin/main em 20/12 06:59Z; código da app = aec83a62 (produção, /api/health)
+motivo: >-
+  O operador viu, às 03:43 (-03), o feed com o erro vermelho `root.querySelector is not a function`, os stories
+  presos em «Carregando stories…» e «Conexão indisponível» no painel de comunidades. Diagnosticar e corrigir.
+frentes:
+  - { id: A, nome: Diagnóstico (Fase 0), entrega: [_logs/UTAC042.7_SEG-1_MEDICAO.md, R18-1..R18-7] }
+  - { id: B, nome: Fix mínimo + teste (Fase 1, após R18), entrega: [preview/preview.js, preview/entrar.js (cabeçalho), tests/opy/] }
+  - { id: C, nome: CI + PR + validador (1 ronda) + deploy (se autorizado) + fecho, entrega: [_logs/UTAC042.7_SEG-4/5, Desktop/RELATORIO-UTAC042.7.txt] }
+autoriza:
+  - Fase 0 — leitura local, Chrome/DevTools, produção só leitura (curl público), servidor local fresco com dados sintéticos
+  - Fase 1 — preview/*.js, scripts/gerar-entrar-bundle.mjs, tests/opy/, preview/page.php (se preciso), _logs/
+  - worktree novo wt-utac042.7 (branch utac042.7/stories, a partir de origin/main)
+proibe:
+  - tocar no branch utac042.6/rum ou no wt-utac042.6; git add -A; continue-on-error
+  - instalar serviços externos; coletar PII; alterar community.sqlite; criar contas em produção
+  - deploy sem CI verde e sem autorização do operador; declarar medido o que não foi medido
+  - misturar o fix com o «Conexão indisponível» se este for problema separado
+dependencias:
+  - produção = aec83a62 — OK (/api/health 06:4xZ)
+  - origin/main = dace9c84 — OK (git fetch 06:59Z)
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]
+regras_extra: []
+stop_conditions_extra: []
+ressalvas:
+  - Se for pré-existente em produção é P1: reportar antes de qualquer fix
+  - preview.js ≤ 400 000 B (gate-baseline); bundle /entrar/ regenerado + --verificar
+  - Validador adversarial: 1 ronda, servidor fresco por caso, quem corrige é o adversário
+  - BOULDER LOOP máx. 3 iterações por segmento; HI5 60 min (checkpoint aos 30); modo xHigh

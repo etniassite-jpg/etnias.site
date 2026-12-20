@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, join, extname, sep, basename } from 'node:path';
 import handler, { MAX_BODY_CHARS, purgeDueAccounts, canWatchLive, sessionActive } from '../preview/server/community.mjs';
+import { paymentWebhook } from '../preview/server/pagamentos.mjs';
 import middleware from '../preview/middleware.js';
 import { verifySession, sessionCookie, sessionAccount } from '../preview/server/session.mjs';
 import { readState, transact, localDataDir, getStateVersion, flushState } from '../preview/server/store.mjs';
@@ -205,6 +206,8 @@ const server = http.createServer(async (req, res) => {
     });
   }
   if (pathname.startsWith('/legado/')) return await serveLegacy(req, res, pathname);
+  // Webhook do gateway de pagamento (MEGA-UTAC4): sem sessão, autenticado pela assinatura HMAC; desligado fora de PAGAMENTOS_MODO=mock.
+  if (path === '/api/webhook/pagamento') return await paymentWebhook(req, res);
   compressText(req, res);
   if (pathname.startsWith('/live/') && !pathname.startsWith('/live/recordings/')) return await proxyLive(req, res, pathname);
   // Documentação técnica de tempo real (OpenAPI/AsyncAPI/Guia Mobile): restrita à administração (nunca pública).

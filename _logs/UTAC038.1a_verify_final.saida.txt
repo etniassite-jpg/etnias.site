@@ -1,0 +1,34 @@
+OK   log UTAC038.1a_SPEC.md
+OK   log UTAC038.1a_SEG-1.md
+OK   log UTAC038.1a_SEG-2.md
+OK   log UTAC038.1a_SEG-5_VERIFICACAO.md
+OK   log UTAC038.1a_SEG-6_FECHO.md
+OK   log UTAC038.1a_SEG4_VALIDADOR.md
+OK   log UTAC038.1a_SEG4_VALIDADOR_R2.md
+OK   log UTAC038.1a_SEG-1_FRENTE-A_DIAGNOSTICO-UNIT.md
+OK   log UTAC038.1a_SEG-1_FRENTE-B_F5_DECISAO.md
+OK   log UTAC038.1a_SEG-2_FALHAS_REAIS.md
+OK   mercado.mjs sem item: duplicado  [item:]
+OK   mercado.mjs item: uma vez  [1]
+OK   cap adminLog 50000
+OK   cap follows 10000
+OK   cap conexaoLikes 100000
+OK   rbac ID-first (envAdminIds antes de envAdmins)
+OK   admin.mjs sem isEnvAdmin local
+OK   portão §17 aguardando_aprovacao
+OK   join exige comunidade visível
+OK   ronda3 F5 com t.after antes das asserções
+OK   conexaoMedia(state,id,hidden)
+OK   preview.js paintUnread
+OK   preview.js canais da meta
+OK   page.php meta opy-support
+OK   page.php guardiao/admin-org da main
+OK   page.php tokens/components/ui.js do release
+OK   page.php preview.js com </script> fechado
+OK   export inclui ui.js e admin-guardiao.js
+OK   unit com timeout-minutes
+OK   sem continue-on-error
+OK   helpers-server stop espera exit
+OK   stickers ignora node_modules/dist
+
+TUDO OK

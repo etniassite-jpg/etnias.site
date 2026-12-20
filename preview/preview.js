@@ -61,7 +61,7 @@ function mergePage(list,page){const seen=new Set(page.map(p=>p.id));return [...p
 const lastRead=new Map(), notModified=new WeakSet();
 const apiGet=params=>api(null,'?'+new URLSearchParams(params));
 const profilePrefetch=(()=>{if(document.body.dataset.previewRoute!=='profile')return null;const key=new URLSearchParams(location.search).get('u');if(!key)return null;const req=apiGet({view:'profile',key});req.catch(()=>{});return {key,req};})();
-const expandedComments=new Set(), expandedReplies=new Set(), openCommentForms=new Set(), replyTargets=new Map();
+const expandedComments=new Set(), expandedReplies=new Set(), openCommentForms=new Set(), replyTargets=new Map(), commentPhotos=new Map();
 let profileTab=location.hash==='#agenda'?'agenda':location.hash==='#profissional'?'profissional':'posts', dockChatKey='';
 const seenStories=new Set((()=>{try{return JSON.parse(localStorage.getItem('opy_seen_stories')||'[]');}catch{return[];}})());
 const markStorySeen=id=>{seenStories.add(id);try{localStorage.setItem('opy_seen_stories',JSON.stringify([...seenStories].slice(-200)));}catch{}};
@@ -191,6 +191,37 @@ function shortTime(ms){
  const d=Math.floor(h/24);if(d<30)return d+' d';
  return Math.floor(d/30)+' m';
 }
+async function readCommentPhoto(file){
+ if(!file)return null;
+ const extImg=/\.(jpe?g|jfif|png|webp|gif|heic|heif|bmp|avif|tiff?)$/i.test(file.name||'');
+ const isImg=/^image\//i.test(file.type||'')||(!file.type&&extImg);
+ if(!isImg)throw Error('Escolha uma foto válida (JPG, PNG, WebP ou GIF).');
+ const isGif=file.type==='image/gif'||(!file.type&&/\.gif$/i.test(file.name||''));
+ let prepared=file;
+ const unsupported=!/^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type||'');
+ if(!(isGif&&file.size<=1.8*1024*1024)&&(unsupported||file.size>900*1024)){
+  let img,tmpUrl='';
+  try{
+   if(typeof createImageBitmap==='function'){try{img=await createImageBitmap(file);}catch{img=null;}}
+   if(!img){img=await new Promise((ok,no)=>{const i=new Image();tmpUrl=URL.createObjectURL(file);i.onload=()=>ok(i);i.onerror=()=>no(Error('Não foi possível abrir esta foto para o comentário. Tente JPG ou PNG.'));i.src=tmpUrl;});}
+   const w=img.width||img.naturalWidth,h=img.height||img.naturalHeight;
+   if(!w||!h)throw Error('Não foi possível ler as dimensões desta foto.');
+   let best=null;
+   for(const [side,q] of [[1280,.82],[1024,.75],[800,.68],[640,.58],[480,.5]]){
+    const k=Math.min(1,side/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',q));
+    if(blob&&(!best||blob.size<best.size))best=blob;
+    if(blob&&blob.size<=900*1024){prepared=new File([blob],(file.name||'comentario').replace(/\.\w+$/,'')+'.jpg',{type:'image/jpeg'});break;}
+   }
+   if(prepared===file&&best&&best.size<=1.9*1024*1024)prepared=new File([best],(file.name||'comentario').replace(/\.\w+$/,'')+'.jpg',{type:'image/jpeg'});
+  }finally{if(tmpUrl)URL.revokeObjectURL(tmpUrl);if(img&&typeof img.close==='function')try{img.close();}catch{}}
+ }
+ if(prepared.size>2*1024*1024)throw Error('A foto do comentário excede 2 MB. Escolha outra imagem menor.');
+ const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Não foi possível ler a foto do comentário.'));reader.readAsDataURL(prepared);});
+ return {name:prepared.name||'foto.jpg',data:typedDataUrl(prepared,data),bytes:prepared.size};
+}
+
 function openCommentsSheet(initialPost, communityContext=null, highlightCommentId=''){
  document.querySelectorAll('dialog.ig-sheet-dlg').forEach(d=>{try{d.close();}catch{}d.remove();});
  let post=initialPost;
@@ -297,8 +328,9 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
     topLine.append(ab);
    }
    main.append(topLine);
-   if(c.text){const tx=make('p',undefined,'ig-cmt-text');tx.append(linkified(c.text,c.mentions));main.append(tx);}
-   if(c.media?.kind==='image'){const im=make('img',undefined,'comment-photo');im.src=mediaVariantUrl(c.media.url,480);im.alt='Foto de '+c.author;im.loading='lazy';im.decoding='async';im.onclick=()=>openLightbox([c.media.url],0,c.author);main.append(im);}
+   if(c.text){const cText=make('p',undefined,'ig-cmt-text');cText.append(linkified(c.text,c.mentions));window.OpyUI?.stickerize(cText,40);main.append(cText);}
+   if(Array.isArray(c.media)&&c.media.length){const row=make('div',undefined,'comment-photos');for(const m of c.media){const im=make('img',undefined,'comment-photo');im.src=mediaVariantUrl(m.url,480);im.alt='Foto de '+c.author;im.loading='lazy';im.decoding='async';im.style.cssText='margin:4px 4px 0 0;max-width:160px;border-radius:8px;cursor:zoom-in';im.onclick=()=>openLightbox([m.url],0,c.author);row.append(im);}main.append(row);}
+   if(c.media&&!Array.isArray(c.media)&&c.media.kind==='image'){const im=make('img',undefined,'comment-photo');im.src=mediaVariantUrl(c.media.url,480);im.alt='Foto de '+c.author;im.loading='lazy';im.decoding='async';im.onclick=()=>openLightbox([c.media.url],0,c.author);main.append(im);}
    if(c.sticker){const im=make('img',undefined,'comment-sticker ig-cmt-sticker');im.src=c.sticker.url;im.alt=c.sticker.name;im.width=72;im.height=72;im.loading='lazy';main.append(im);}
 
    const sub=make('div',undefined,'ig-cmt-sub');
@@ -389,36 +421,6 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
   });
  };
 
-async function readCommentPhoto(file){
- if(!file)return null;
- const extImg=/\.(jpe?g|jfif|png|webp|gif|heic|heif|bmp|avif|tiff?)$/i.test(file.name||'');
- const isImg=/^image\//i.test(file.type||'')||(!file.type&&extImg);
- if(!isImg)throw Error('Escolha uma foto válida (JPG, PNG, WebP ou GIF).');
- const isGif=file.type==='image/gif'||(!file.type&&/\.gif$/i.test(file.name||''));
- let prepared=file;
- const unsupported=!/^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type||'');
- if(!(isGif&&file.size<=1.8*1024*1024)&&(unsupported||file.size>900*1024)){
-  let img,tmpUrl='';
-  try{
-   if(typeof createImageBitmap==='function'){try{img=await createImageBitmap(file);}catch{img=null;}}
-   if(!img){img=await new Promise((ok,no)=>{const i=new Image();tmpUrl=URL.createObjectURL(file);i.onload=()=>ok(i);i.onerror=()=>no(Error('Não foi possível abrir esta foto para o comentário. Tente JPG ou PNG.'));i.src=tmpUrl;});}
-   const w=img.width||img.naturalWidth,h=img.height||img.naturalHeight;
-   if(!w||!h)throw Error('Não foi possível ler as dimensões desta foto.');
-   let best=null;
-   for(const [side,q] of [[1280,.82],[1024,.75],[800,.68],[640,.58],[480,.5]]){
-    const k=Math.min(1,side/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
-    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-    const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',q));
-    if(blob&&(!best||blob.size<best.size))best=blob;
-    if(blob&&blob.size<=900*1024){prepared=new File([blob],(file.name||'comentario').replace(/\.\w+$/,'')+'.jpg',{type:'image/jpeg'});break;}
-   }
-   if(prepared===file&&best&&best.size<=1.9*1024*1024)prepared=new File([best],(file.name||'comentario').replace(/\.\w+$/,'')+'.jpg',{type:'image/jpeg'});
-  }finally{if(tmpUrl)URL.revokeObjectURL(tmpUrl);if(img&&typeof img.close==='function')try{img.close();}catch{}}
- }
- if(prepared.size>2*1024*1024)throw Error('A foto do comentário excede 2 MB. Escolha outra imagem menor.');
- const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Não foi possível ler a foto do comentário.'));reader.readAsDataURL(prepared);});
- return {name:prepared.name||'foto.jpg',data:typedDataUrl(prepared,data),bytes:prepared.size};
-}
  photoInp.onchange=async()=>{
   const f=photoInp.files[0];photoInp.value='';if(!f)return;
   preparingPhoto=true;pendingPhoto=null;paintPhotoPreview();
@@ -943,12 +945,11 @@ function renderPost(post, communityContext=null){
  // Campo no padrão das redes: pílula larga com o texto; emoji e enviar (seta) ficam dentro dela; enviar só acende com texto.
  const submit=make('button',undefined,'comment-send');submit.type='submit';submit.setAttribute('aria-label','Enviar comentário');submit.disabled=true;
  submit.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z" fill="currentColor"/></svg>';
- input.addEventListener('input',()=>{submit.disabled=!input.value.trim();});
+ input.addEventListener('input',()=>{submit.disabled=!input.value.trim()&&!commentPhotos.has(post.id);});
  const target=replyTargets.get(post.id);
  if(target){const chip=make('p',undefined,'comment-reply-chip');chip.append(make('span','Respondendo a '+target.author));const x=button('Cancelar',()=>{replyTargets.delete(post.id);render();},chip);x.className='comment-reply-cancel';x.setAttribute('aria-label','Cancelar resposta a '+target.author);form.append(chip);input.placeholder='Responder a '+target.author.split(' ')[0]+'…';}
  const emojiBtn=make('button',undefined,'comment-emoji-btn comment-sticker-btn');emojiBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v9l-6 6H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 20v-5a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="9" cy="10" r="1.1" fill="currentColor"/><circle cx="14" cy="10" r="1.1" fill="currentColor"/></svg>';emojiBtn.type='button';emojiBtn.setAttribute('aria-label','Enviar figurinha');emojiBtn.title='Figurinhas';emojiBtn.setAttribute('aria-expanded','false');
  const emojiBox=make('div',undefined,'comment-emoji-picker');emojiBox.hidden=true;
- emojiBtn.onclick=()=>{emojiBox.hidden=!emojiBox.hidden;emojiBtn.setAttribute('aria-expanded',String(!emojiBox.hidden));if(!emojiBox.hidden)window.OpyStickers?.open(emojiBox,async st=>{emojiBox.hidden=true;emojiBtn.setAttribute('aria-expanded','false');try{openCommentForms.add(post.id);const replyTo=replyTargets.get(post.id)?.id;replyTargets.delete(post.id);await change({action:'comment',postId:post.id,text:'',stickerId:st.id,...(replyTo?{replyTo}:{})});}catch(err){showError(err.message);}});};
  // COMENT-003: foto no comentário/resposta, reduzida no aparelho antes de enviar (até ~900 KB).
  const photoBtn=make('label',undefined,'comment-emoji-btn comment-photo-btn');photoBtn.title='Enviar foto';photoBtn.setAttribute('aria-label','Enviar foto no comentário');photoBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="M4 17l5-4 3 2 3-3 5 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
  const photoInput=make('input');photoInput.type='file';photoInput.accept='image/*';photoInput.hidden=true;photoBtn.append(photoInput);
@@ -1246,7 +1247,7 @@ function photoGrid(items,{manage=false}={}){
  const g=make('div',undefined,'pf-photos');const urls=items.map(i=>typeof i==='string'?i:i.url);
  items.forEach((it,i)=>{const item=typeof it==='string'?{url:it}:it;const cell=make('div',undefined,'pf-photo');const open=make('button',undefined,'pf-photo-open');open.type='button';open.setAttribute('aria-label','Ampliar foto '+(i+1)+' de '+items.length);
   const img=make('img');img.src=item.url;img.alt='Foto publicada';img.loading='lazy';open.append(img);open.onclick=()=>openLightbox(urls,i,item.author||'');cell.append(open);
-  if(manage&&item.own&&item.postId){const del=make('button','Excluir','pf-photo-delete');del.type='button';del.setAttribute('aria-label','Excluir esta foto');del.onclick=async()=>{if(!confirm('Excluir esta foto? A publicação dela também sai do feed.'))return;del.disabled=true;try{await change({action:'delete',postId:item.postId});profileSignature='';renderProfile();}catch(e){showError(e.message);del.disabled=false;}};cell.append(del);}
+  if(manage&&item.own&&item.postId){const del=make('button','Excluir','pf-photo-delete');del.type='button';del.setAttribute('aria-label','Excluir esta foto');del.onclick=async()=>{if(!await OpyUI.confirm('Excluir esta foto? A publicação dela também sai do feed.'))return;del.disabled=true;try{await change({action:'delete',postId:item.postId});profileSignature='';renderProfile();}catch(e){showError(e.message);del.disabled=false;}};cell.append(del);}
   g.append(cell);});
  return g;
 }
@@ -1389,7 +1390,7 @@ function renderSettings(){
   if(!info.canChange){hint.textContent='Você já trocou o @ há pouco. A próxima troca é possível em '+new Date(info.nextChangeAt).toLocaleDateString('pt-BR')+'.';inp.disabled=true;}
   let timer=0,seq=0;inp.addEventListener('input',()=>{save.disabled=true;clearTimeout(timer);const v=inp.value.trim().replace(/^@+/,'');if(!v||v===state.me.username){hint.textContent='';return;}hint.textContent='Verificando…';hint.dataset.state='wait';
    timer=setTimeout(async()=>{const me=++seq;try{const r=await apiGet({view:'username_check',u:v});if(me!==seq)return;hint.textContent=r.ok?'@'+r.username+' está disponível.':r.reason;hint.dataset.state=r.ok?'ok':'bad';save.disabled=!(r.ok&&info.canChange);}catch(e){if(me===seq){hint.textContent=e.message;hint.dataset.state='bad';}}},350);});
-  save.onclick=async()=>{const v=inp.value.trim().replace(/^@+/,'');if(!confirm('Trocar seu @ para @'+v.toLowerCase()+'? Você só poderá trocar de novo daqui a 15 dias.'))return;save.disabled=true;try{await change({action:'username_change',username:v});toast('Seu @ agora é @'+v.toLowerCase()+'.');settingsData=null;render();}catch(e){showError(e.message);}};
+  save.onclick=async()=>{const v=inp.value.trim().replace(/^@+/,'');if(!await OpyUI.confirm('Trocar seu @ para @'+v.toLowerCase()+'? Você só poderá trocar de novo daqui a 15 dias.'))return;save.disabled=true;try{await change({action:'username_change',username:v});toast('Seu @ agora é @'+v.toLowerCase()+'.');settingsData=null;render();}catch(e){showError(e.message);}};
   if(info.history?.length){const h=make('p','Já usados: '+info.history.map(x=>'@'+x.username).join(', '),'set-desc');idc.append(h);}
   if(d.contact){
    const cf=make('form',undefined,'set-form');
@@ -1412,7 +1413,7 @@ function renderSettings(){
    if(!navigator.geolocation){showError('Este navegador não oferece localização. Digite o local ao publicar.');return;}
    use.disabled=true;cur.textContent='Pedindo a localização ao navegador…';
    navigator.geolocation.getCurrentPosition(async pos=>{try{const g=await apiGet({view:'geo',lat:pos.coords.latitude.toFixed(2),lon:pos.coords.longitude.toFixed(2)});
-     if(!confirm('Mostrar “'+g.city+(g.uf?', '+g.uf:'')+'” no seu perfil? Para achar a cidade, o Etnias envia sua posição aproximada (2 casas decimais) a um serviço de mapas (OpenStreetMap/Nominatim); ela não fica guardada. Você pode apagar a cidade quando quiser nas Configurações.'))return;await change({action:'location_set',city:g.city,uf:g.uf,consent:true});toast('Localização atualizada.');}catch(e){showError(e.message);}finally{use.disabled=false;}},err=>{use.disabled=false;cur.textContent=err.code===1?'Permissão negada. Você pode liberar a localização nas configurações do navegador.':'Não foi possível obter sua localização agora.';},{enableHighAccuracy:false,timeout:12000,maximumAge:600000});
+     if(!await OpyUI.confirm('Mostrar “'+g.city+(g.uf?', '+g.uf:'')+'” no seu perfil? Para achar a cidade, o Etnias envia sua posição aproximada (2 casas decimais) a um serviço de mapas (OpenStreetMap/Nominatim); ela não fica guardada. Você pode apagar a cidade quando quiser nas Configurações.'))return;await change({action:'location_set',city:g.city,uf:g.uf,consent:true});toast('Localização atualizada.');}catch(e){showError(e.message);}finally{use.disabled=false;}},err=>{use.disabled=false;cur.textContent=err.code===1?'Permissão negada. Você pode liberar a localização nas configurações do navegador.':'Não foi possível obter sua localização agora.';},{enableHighAccuracy:false,timeout:12000,maximumAge:600000});
   };
   const rm=make('button','Remover do perfil','preview-secondary');rm.type='button';rm.onclick=async()=>{try{await change({action:'location_clear'});toast('Localização removida.');}catch(e){showError(e.message);}};
   const actions=make('div',undefined,'set-actions');actions.append(use,rm);loc.append(cur,actions);
@@ -1561,7 +1562,7 @@ function renderSettings(){
  {const links=make('p',undefined,'set-desc');const a1=make('a','Política de Privacidade'),a2=make('a','Termos de Uso');a1.href='/privacidade/';a2.href='/termos/';links.append('Leia a ',a1,' e os ',a2,'.');lgpd.append(links);
   const row=make('div',undefined,'set-actions');
   const exp=button('Baixar meus dados',async()=>{exp.disabled=true;try{const r=await api({action:'data_export'});const blob=new Blob([JSON.stringify(r.export,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=make('a');a.href=url;a.download='etnias-meus-dados.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);toast('Seus dados foram baixados.');}catch(e){showError(e.message);}exp.disabled=false;},row);exp.className='preview-secondary';
-  if(state.me.consent?.sensitive){const b=button('Retirar consentimento de povo e pertencimento',()=>{if(confirm('Seu povo e pertencimento serão apagados do perfil. Você pode informar de novo depois, se quiser. Continuar?'))accountChange({action:'consent_update',sensitive:false},'Povo e pertencimento apagados do perfil.');},row);b.className='preview-secondary';}
+  if(state.me.consent?.sensitive){const b=button('Retirar consentimento de povo e pertencimento',async()=>{if(await OpyUI.confirm('Seu povo e pertencimento serão apagados do perfil. Você pode informar de novo depois, se quiser. Continuar?'))accountChange({action:'consent_update',sensitive:false},'Povo e pertencimento apagados do perfil.');},row);b.className='preview-secondary';}
   if(state.me.location){const b=button('Apagar minha cidade do perfil',()=>accountChange({action:'consent_update',location:false},'Cidade apagada do perfil.'),row);b.className='preview-secondary';}
   lgpd.append(row);
   if(d.contact?.masked){const p=make('p',undefined,'set-desc');p.textContent='Contato para recuperar a senha: '+d.contact.masked+(d.contact.verified?' (confirmado)':' (ainda não confirmado)');lgpd.append(p);
@@ -1570,7 +1571,7 @@ function renderSettings(){
  if(plansData)verificationBlock(acc,plansData.verificacao);else{const vp=make('p',undefined,'set-desc');if(d.verified)vp.append(verifiedBadge('Conta verificada'),document.createTextNode(' Conta verificada pela equipe do Etnias.'));else vp.textContent='Perfil ainda não verificado.';acc.append(vp);}
  const row=make('div',undefined,'set-actions');
  const off=button('Desativar conta',()=>confirmPasswordDialog('Desativar conta','Seu perfil, suas publicações e seus comentários somem da rede até você entrar de novo. Nada é apagado. Todos os aparelhos saem.','Desativar',p=>leaveAccount('account_deactivate',p,'Sua conta foi desativada. Para voltar, é só entrar de novo.')),row);off.className='preview-secondary';
- const del=button('Excluir conta',()=>confirmPasswordDialog('Excluir conta','A conta fica desativada agora e é apagada de vez depois de '+d.deletionGraceDays+' dias: perfil, publicações, comentários, mensagens e arquivos. Não dá para desfazer depois do prazo. Se mudar de ideia, entre de novo antes do prazo e confirme o cancelamento. Cópias de segurança são substituídas em até 14 dias.','Pedir exclusão',p=>leaveAccount('account_delete_request',p,'Pedido de exclusão registrado. Se mudar de ideia, entre de novo em até '+d.deletionGraceDays+' dias e confirme o cancelamento.')),row);del.className='pf-danger';
+ const del=button('Excluir conta',()=>confirmPasswordDialog('Excluir conta','A conta fica desativada agora: o perfil e os seus comentários saem da rede na hora. Depois de '+d.deletionGraceDays+' dias a conta é apagada de vez — perfil, publicações, comentários, mensagens e arquivos. Se mudar de ideia, entre de novo antes do prazo e confirme o cancelamento. Cópias de segurança são substituídas em até 14 dias.','Pedir exclusão',p=>leaveAccount('account_delete_request',p,'Pedido de exclusão registrado. Se mudar de ideia, entre de novo em até '+d.deletionGraceDays+' dias e confirme o cancelamento.')),row);del.className='pf-danger';
  acc.append(row);
  window.OpyConexao?.renderSettingsBlocks?.(page,d,{card,accountChange,showError,toast,openProfile});
  root.replaceChildren(page);
@@ -2032,8 +2033,8 @@ function renderCommunities(){
    for(const l of current.inviteLinks||[]){
     const url=location.origin+'/grupos/?c='+encodeURIComponent(current.id)+'&convite='+encodeURIComponent(l.token);
     const li=make('li');const info=make('span',`Vale até ${new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(l.expiresAt))} · ${plural(l.uses||0,'entrada','entradas')}`);
-    const copy=make('button','Copiar link','preview-secondary');copy.type='button';copy.onclick=()=>navigator.clipboard?.writeText(url).then(()=>toast('Link copiado.')).catch(()=>prompt('Copie o link:',url));
-    const rev=make('button','Revogar','post-delete');rev.type='button';rev.onclick=async()=>{if(!confirm('Revogar este link? Quem ainda não entrou deixa de poder usá-lo.'))return;try{await change({action:'community_link_revoke',communityId:current.id,token:l.token});toast('Link revogado.');}catch(err){showError(err.message);}};
+    const copy=make('button','Copiar link','preview-secondary');copy.type='button';copy.onclick=()=>navigator.clipboard?.writeText(url).then(()=>toast('Link copiado.')).catch(()=>OpyUI.copyLink('Copie o link:',url));
+    const rev=make('button','Revogar','post-delete');rev.type='button';rev.onclick=async()=>{if(!await OpyUI.confirm('Revogar este link? Quem ainda não entrou deixa de poder usá-lo.'))return;try{await change({action:'community_link_revoke',communityId:current.id,token:l.token});toast('Link revogado.');}catch(err){showError(err.message);}};
     li.append(info,copy,rev);lList.append(li);
    }
    if(!lList.children.length)lList.append(make('li','Nenhum link ativo.','community-links-empty'));
@@ -2269,6 +2270,9 @@ const AREA_META={
 };
 const areaDate=v=>{if(!v)return '';const d=typeof v==='number'?new Date(v):new Date(String(v).replace(' ','T'));return isNaN(d)?'':new Intl.DateTimeFormat('pt-BR',{dateStyle:'medium',...(typeof v==='string'&&/\d:\d/.test(v)&&!/00:00:00$/.test(v)?{timeStyle:'short'}:{})}).format(d);};
 const areaMoney=(v,cur)=>{try{return new Intl.NumberFormat('pt-BR',{style:'currency',currency:cur||'BRL'}).format(v||0);}catch{return (v||0)+' '+(cur||'');}};
+// Rótulo do estado do anúncio de membro no detalhe. O merge 038.1a (ee90d59b) deixou o uso em areaDetail e apagou
+// esta função: abrir /mercado/?id=… de um anúncio de membro dava ReferenceError. Texto reposto igual ao do release.
+function marketStatusLabel(x){if(x.status==='vendido')return 'Vendido';if(x.status==='expirado')return 'Expirado';return x.expiresAt?'Ativo até '+areaDate(x.expiresAt):'Ativo';}
 const areaCover=x=>x.cover||x.image||(x.images&&x.images[0])||x.avatar||'';
 function areaLink(type,extra){const u=new URL(location.href);for(const [k,v] of Object.entries(extra)){if(v)u.searchParams.set(k,v);else u.searchParams.delete(k);}return u.pathname+u.search;}
 function areaAuthor(a,label){const box=make('div',undefined,'area-author');if(!a){box.append(make('small','Publicado no Etnias 1.0'));return box;}const link=make('a',undefined,'area-author-link');link.href='/perfil/?u='+encodeURIComponent(a.key);link.append(avatarNode(a.name,a.avatar,32),make('span',(label?label+' ':'')+a.name));box.append(link);return box;}
@@ -2286,6 +2290,8 @@ function renderArea(root){
  if(type==='coletas'&&!id&&!q&&!cat&&!params.get('legacy')&&window.OpyColeta?.renderColetaPage){window.OpyColeta.renderColetaPage(root);return;}
  apiGet({view:'area',type,...(target?{id:target}:{}),...(q?{q}:{}),...(cat?{category:cat}:{})}).then(d=>{if(root.dataset.key!==key)return;root.replaceChildren(sell?marketForm(d,sell!=='novo'):id?areaDetail(type,meta,d):areaList(type,meta,d,q,cat));if(id)document.title=d.item.title+' · Etnias';}).catch(e=>{root.replaceChildren(emptyState('Não foi possível abrir',e.message,[['Voltar para '+meta.titulo,location.pathname]]));});
 }
+// A busca sem resultado volta com categories vazio: as tags e a barra continuam (última lista boa desta área).
+function areaCategories(type,fresh,cat){const k='opy-area-cats-'+type;const list=Array.isArray(fresh)?fresh:[];let keep=[];try{keep=JSON.parse(sessionStorage.getItem(k)||'[]');}catch{}if(list.length>1){try{sessionStorage.setItem(k,JSON.stringify(list));}catch{}return list;}const out=keep.length>1?keep.slice():list.slice();if(cat&&!out.includes(cat))out.push(cat);return out;}
 function areaList(type,meta,d,q,cat){
  const box=make('div',undefined,'area-list');
  const head=make('header',undefined,'area-head');head.append(make('p',meta.sub+' · '+plural(d.total,'item','itens')+' recuperados do Etnias 1.0','area-sub'));
@@ -2294,7 +2300,7 @@ function areaList(type,meta,d,q,cat){
  if(type==='mercado'){const add=make('a','Anunciar no Mercado','opy-primary area-new');add.href=areaLink(type,{anunciar:'novo',id:'',q:'',categoria:''});head.append(add);}
  if(d.categories.length>1){const chips=make('div',undefined,'area-chips');const catSel=make('select',undefined,'pg-cat-select');catSel.setAttribute('aria-label','Filtrar por categoria');catSel.append(new Option('Todas as categorias',''));for(const c of d.categories)catSel.append(new Option(c,c));catSel.value=cat||'';catSel.onchange=()=>{location.href=areaLink(type,{categoria:catSel.value,id:''});};chips.append(catSel);head.append(chips);}
  box.append(head);
- if(!d.items.length){box.append(emptyState(meta.vazio,q?'Tente outra palavra.':'Ainda não há itens nesta área.',[]));return box;}
+ if(!d.items.length){const empty=make('div',undefined,'area-results');empty.append(emptyState(meta.vazio,q||cat?'Tente outra palavra ou outra categoria.':'Ainda não há itens nesta área.',[]));box.append(empty);return box;}
  const grid=make('div',undefined,'area-grid area-grid-'+type);
  for(const x of d.items){const a=make('a',undefined,'area-card');a.href=x.pageEvent&&x.href?x.href:areaLink(type,{id:String(x.id),q:'',categoria:''});
   const cover=areaCover(x);const fig=make('div',undefined,'area-card-cover');const noCover=()=>{fig.classList.add('is-empty');fig.replaceChildren(make('span',(x.title||'?').trim().slice(0,1).toLocaleUpperCase('pt-BR'),'area-card-initial'));};if(cover){const img=make('img');img.src=cover;img.alt='';img.loading='lazy';img.decoding='async';img.onerror=noCover;fig.append(img);}else noCover();
@@ -2305,7 +2311,7 @@ function areaList(type,meta,d,q,cat){
   if(x.rating?.count)body.append(make('small',marketStars(x.rating),'area-card-rating'));
   if(x.author)body.append(make('small',x.author.name,'area-card-who'));
   a.append(fig,body);grid.append(a);}
- box.append(grid,make('p',type==='mercado'?'Anúncios dos membros aparecem primeiro; os demais foram recuperados do Etnias 1.0. Não há pagamento pelo site: combine direto com quem vende, pelo chat.':'Conteúdo recuperado do Etnias 1.0. Publicar novos itens nesta área chega numa próxima etapa da 2.0.','area-note'));
+ box.append(grid,make('p',type==='mercado'?'Anúncios dos membros aparecem primeiro; os demais foram recuperados do Etnias 1.0. Não há pagamento pelo site: combine direto com quem vende, pelo chat.':type==='eventos'?'Eventos criados por membros aparecem depois que a equipe aprova; os demais foram recuperados do Etnias 1.0.':type==='filmes'?'Filmes cadastrados por membros aparecem primeiro; os demais foram recuperados do Etnias 1.0.':'Conteúdo recuperado do Etnias 1.0. Publicar novos itens nesta área chega numa próxima etapa da 2.0.','area-note'));
  return box;
 }
 function areaICS(x){
@@ -2319,6 +2325,7 @@ function areaDetail(type,meta,d){
  const back=make('a','← '+meta.titulo,'area-back');back.href=location.pathname;box.append(back);
  const cover=type==='mercado'?'':(x.cover||x.image||'');
  if(type==='filmes'&&x.youtube)box.append(youtubeCard(x.youtube,x.title));
+ else if(x.memberFilm&&x.cover){const img=make('img',undefined,'area-cover');img.src=x.cover;img.alt='';box.append(img);}
  else if(cover){const img=make('img',undefined,'area-cover');img.src=cover;img.alt='';box.append(img);}
  if(type==='mercado'&&x.images.length){const g=make('div',undefined,'area-gallery');x.images.forEach((u,k)=>{const b=make('button',undefined,'area-thumb');b.type='button';b.setAttribute('aria-label','Ampliar foto '+(k+1)+' de '+x.images.length);const img=make('img');img.src=u;img.alt='';b.append(img);b.onclick=()=>openLightbox(x.images,k,a?.name||'');g.append(b);});box.append(g);}
  const head=make('header',undefined,'area-detail-head');
@@ -2327,8 +2334,8 @@ function areaDetail(type,meta,d){
  const facts=[];
  if(type==='blogs')facts.push(x.category,areaDate(x.createdAt),x.views?plural(x.views,'leitura','leituras'):'');
  if(type==='paginas')facts.push(x.category);
- if(type==='mercado')facts.push(x.member?x.price:areaMoney(x.price,x.currency),x.member?'':x.condition==='usado'?'Usado':'Novo',x.location,x.category,x.sold?'Vendido':'');
- if(type==='eventos')facts.push((areaDate(x.start)||'')+(x.end&&x.end!==x.start?' até '+areaDate(x.end):''),x.location);
+ if(type==='mercado')facts.push(x.member?x.price:areaMoney(x.price,x.currency),x.member?'':x.condition==='usado'?'Usado':'Novo',x.location,x.category,x.member?marketStatusLabel(x):x.sold?'Vendido':'');
+ if(type==='eventos')facts.push((areaDate(x.start)||'')+(x.end&&x.end!==x.start?' até '+areaDate(x.end):''),x.location,x.memberEvent&&x.status!=='aprovado'?(x.status==='pendente'?'Aguardando aprovação da equipe':'Recusado pela equipe'):'');
  if(type==='filmes')facts.push(x.genre,x.release,x.duration?x.duration+' min':'',x.country);
  if(type==='empregos')facts.push(x.type,x.location,(x.minimum||x.maximum)?areaMoney(Number(x.minimum),x.currency)+' a '+areaMoney(Number(x.maximum),x.currency)+(x.salaryPer?' por '+x.salaryPer:''):'',x.open?'Vaga aberta':'Vaga encerrada');
  const ul=make('ul',undefined,'area-facts');for(const t of facts.filter(Boolean)){ul.append(make('li',t));}head.append(ul);if(x.member)head.append(make('p',d.rating.count?marketStars(d.rating):'Ainda sem avaliações','market-rating'));box.append(head);
@@ -2339,11 +2346,19 @@ function areaDetail(type,meta,d){
  const actions=make('div',undefined,'area-actions');
  const chat=(label)=>{if(a&&!d.own){const b=button(label,()=>openPrivateChat(a.key),actions);b.className='opy-primary';}};
  if(type==='mercado'&&!x.sold&&a&&!d.own){const b=button(x.member?'Tenho interesse':'Falar com quem vende',()=>marketInterest(a.key,x.title),actions);b.className='opy-primary';}
- if(x.member&&d.own){const l=make('a','Editar anúncio','preview-secondary');l.href=areaLink(type,{anunciar:x.id,id:''});actions.append(l);}
- if(x.member&&d.canRemove)button(d.own?'Remover anúncio':'Remover anúncio (moderação)',async()=>{if(!confirm(d.own?'Remover este anúncio? As fotos e as avaliações também saem.':'Remover o anúncio de '+(a?.name||'outra pessoa')+'? A remoção fica no registro da gestão.'))return;await api({action:'market_delete',id:x.id});location.href=location.pathname;},actions);
+if(x.member&&d.own){const l=make('a',x.status==='expirado'?'Republicar anúncio':'Editar anúncio','preview-secondary');l.href=areaLink(type,{anunciar:x.id,id:''});actions.append(l);}
+ if(x.member&&d.own&&x.status!=='expirado')button(x.sold?'Desfazer vendido':'Marcar como vendido',async()=>{try{await api({action:'market_sold',id:x.id,sold:!x.sold});location.reload();}catch(e){showError(e.message);}},actions);
+ // Eventos e Filmes de membros: editar e apagar (quem criou apaga mesmo com o evento pendente); a equipe aprova ou recusa.
+ if((x.memberEvent||x.memberFilm)&&d.canEdit){const l=make('a',x.memberEvent?'Editar evento':'Editar filme','preview-secondary');l.href=areaLink(type,{criar:x.id,id:''});actions.append(l);}
+ if((x.memberEvent||x.memberFilm)&&d.canRemove){const what=x.memberEvent?'evento':'filme';button(d.own?'Apagar '+what:'Apagar '+what+' (moderação)',async()=>{if(!await OpyUI.confirm(d.own?'Apagar este '+what+'?':'Apagar o '+what+' de '+(a?.name||'outra pessoa')+'? A remoção fica no registro da gestão.'))return;try{await api({action:x.memberEvent?'event_delete':'filme_delete',id:x.id});location.href=location.pathname;}catch(e){showError(e.message);}},actions);}
+ if(x.memberEvent&&d.canReview){button('Aprovar evento',async()=>{try{await api({action:'event_review',id:x.id,decision:'aprovar'});location.reload();}catch(e){showError(e.message);}},actions).className='opy-primary';button('Recusar evento',async()=>{const note=await OpyUI.prompt('Motivo da recusa (a pessoa vê):');if(!note)return;try{await api({action:'event_review',id:x.id,decision:'recusar',note});location.reload();}catch(e){showError(e.message);}},actions);}
+ if(x.memberFilm&&x.videoUrl&&!x.youtube){const l=make('a','Assistir ao vídeo','preview-secondary');l.href=x.videoUrl;l.target='_blank';l.rel='noopener noreferrer nofollow';actions.append(l);}
+ if(x.member&&d.canRemove)button(d.own?'Remover anúncio':'Remover anúncio (moderação)',async()=>{if(!await OpyUI.confirm(d.own?'Remover este anúncio? As fotos e as avaliações também saem.':'Remover o anúncio de '+(a?.name||'outra pessoa')+'? A remoção fica no registro da gestão.'))return;await api({action:'market_delete',id:x.id});location.href=location.pathname;},actions);
  if(type==='empregos'&&x.open)chat('Candidatar-se pelo chat');
  if(type==='coletas'){chat('Falar com quem organiza');actions.append(make('p','Contribuições pela 2.0 ainda não estão disponíveis; nenhum pagamento é feito por esta tela.','area-note'));}
- if(type==='eventos'){const url=areaICS(x);if(url){const l=make('a','Adicionar à agenda','preview-secondary');l.href=url;l.download='evento-etnias-'+x.id+'.ics';actions.append(l);}}
+ if(type==='eventos'){const url=areaICS(x);if(url){const l=make('a','Adicionar à agenda','preview-secondary');l.href=url;l.download='evento-etnias-'+x.id+'.ics';actions.append(l);}
+  // Compartilhar não aparece enquanto o evento aguarda aprovação (regra do servidor: canShare).
+  if(d.canShare!==false)button('Compartilhar',async()=>{const data={title:x.title,url:location.href};try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(location.href);toast('Link copiado.');}}catch{}},actions);}
  if(actions.children.length)box.append(actions);
  if(x.member)box.append(marketReviews(x,d,box));
  box.append(areaAuthor(a,type==='mercado'?'Vendido por':type==='paginas'?'Responsável:':type==='empregos'?'Vaga de':type==='coletas'?'Organizado por':'Por'));
@@ -2373,13 +2388,13 @@ function marketForm(d,editing){
  const f=make('form',undefined,'area-detail set-verify market-form');f.append(back,make('h2',editing?'Editar anúncio':'Anunciar no Mercado'));
  const field=(label,value,max,rows,required=true)=>{const l=make('label',label);const i=make(rows?'textarea':'input');i.value=value||'';i.maxLength=max;i.required=required;if(rows)i.rows=rows;l.append(i);f.append(l);return i;};
  const title=field('Título',x?.title,100),description=field('Descrição',x?.description,2000,5),price=field('Preço',x?.price,40);price.placeholder='Ex.: R$ 80 ou A combinar';
- const lc=make('label','Categoria');const cat=make('select');cat.required=true;cat.append(new Option('Escolha uma categoria',''),...d.categoriesFixed.map(c=>new Option(c,c,false,c===x?.category)));lc.append(cat);f.append(lc);
+ const lc=make('label','Categoria');const catSel=OpyUI.select({label:'Categoria',required:true,placeholder:'Escolha uma categoria',options:[{value:'',label:'Escolha uma categoria'},...d.categoriesFixed.map(c=>({value:c,label:c}))],value:d.categoriesFixed.includes(x?.category)?x.category:''});const cat=catSel.input;lc.append(catSel.root);f.append(lc);
  const place=field('Cidade/UF (opcional)',x?.location,80,0,false);place.placeholder='Ex.: Manaus/AM';
  const kept=(x?.photoIds||[]).map((id,k)=>({id,url:x.images[k]})),added=[];
- const fotos=make('div',undefined,'market-photos');const pick=make('input');pick.type='file';pick.multiple=true;pick.accept='image/png,image/jpeg,image/webp,image/gif';const lp=make('label','Fotos (até 4)');lp.append(pick);
- const paint=()=>{fotos.replaceChildren(...[...kept.map(p=>[p.url,()=>kept.splice(kept.indexOf(p),1)]),...added.map(p=>[p.data,()=>added.splice(added.indexOf(p),1)])].map(([src,drop],k)=>{const fig=make('figure');const img=make('img');img.src=src;img.alt='Foto '+(k+1);const rm=make('button','✕','market-photo-remove');rm.type='button';rm.setAttribute('aria-label','Tirar a foto '+(k+1));rm.onclick=()=>{drop();paint();pick.focus();};fig.append(img,rm);return fig;}));lp.hidden=kept.length+added.length>=4;};
- pick.onchange=async()=>{const files=[...pick.files];pick.value='';try{if(kept.length+added.length+files.length>4)throw Error('Escolha até 4 fotos por anúncio.');for(const file of files){const p=await readSlot(file,900*1024);if(!/^data:image\/(png|jpeg|gif|webp);/.test(p.data))throw Error('As fotos precisam ser PNG, JPG, GIF ou WebP.');added.push(p);}}catch(e){showError(e.message);}paint();};
- paint();f.append(lp,fotos,make('p','Sem pagamento pelo site: quem tiver interesse fala com você pelo chat.','area-note'));
+ const fotos=make('div',undefined,'market-photos');const pick=make('input');pick.type='file';pick.multiple=true;pick.accept='image/png,image/jpeg,image/webp,image/gif';const maxFotos=d.maxPhotos||10;const lp=make('label','Fotos (até '+maxFotos+')');lp.append(pick);
+ const paint=()=>{fotos.replaceChildren(...[...kept.map(p=>[p.url,()=>kept.splice(kept.indexOf(p),1)]),...added.map(p=>[p.data,()=>added.splice(added.indexOf(p),1)])].map(([src,drop],k)=>{const fig=make('figure');const img=make('img');img.src=src;img.alt='Foto '+(k+1);const rm=make('button','✕','market-photo-remove');rm.type='button';rm.setAttribute('aria-label','Tirar a foto '+(k+1));rm.onclick=()=>{drop();paint();pick.focus();};fig.append(img,rm);return fig;}));lp.hidden=kept.length+added.length>=maxFotos;};
+ pick.onchange=async()=>{const files=[...pick.files];pick.value='';try{if(kept.length+added.length+files.length>maxFotos)throw Error('Escolha até '+maxFotos+' fotos por anúncio.');for(const file of files){const p=await readSlot(file,900*1024);if(!/^data:image\/(png|jpeg|gif|webp);/.test(p.data))throw Error('As fotos precisam ser PNG, JPG, GIF ou WebP.');added.push(p);}}catch(e){showError(e.message);}paint();};
+ paint();f.append(lp,fotos,make('p','Sem pagamento pelo site: quem tiver interesse fala com você pelo chat. O anúncio fica ativo por 30 dias.','area-note'));
  const save=make('button',editing?'Salvar alterações':'Publicar anúncio','opy-primary');save.type='submit';const st=make('p','','area-note');st.setAttribute('role','status');f.append(save,st);
  f.onsubmit=async e=>{e.preventDefault();save.disabled=true;st.textContent='Salvando…';try{const r=await api({action:'market_save',...(editing?{id:x.id,keepPhotos:kept.map(p=>p.id)}:{}),title:title.value,description:description.value,price:price.value,category:cat.value,location:place.value,photos:added.map(p=>({name:p.name,data:p.data}))});location.href=location.pathname+'?id='+encodeURIComponent(r.item.id);}catch(err){st.textContent=err.message;showError(err.message);save.disabled=false;}};
  return f;
@@ -2424,13 +2439,27 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
   commTarget.replaceChildren(new Option('Feed geral da aldeia',''),...joined.map(c=>new Option(`Comunidade: ${c.name}${(c.visibility||c.privacy)==='private'?' (Privada)':''}`,c.id)),...(state.myPages||[]).map(p=>new Option(`Como Página: ${p.name}`,'page:'+p.id)));
   if([...commTarget.options].some(o=>o.value===prev))commTarget.value=prev;
  }
- const chatHeaderLink=$('.messages-notification-container a');
- if(chatHeaderLink){
-  let badge=$('.opy-header-badge',chatHeaderLink);
-  const count=state.unreadChatCount||0;
-  if(count>0){if(!badge){badge=make('span',undefined,'opy-header-badge');chatHeaderLink.append(badge);}badge.textContent=count>99?'99+':String(count);}
-  else if(badge)badge.remove();
- }
+ // P2-8 (UTAC UX-FIX, reposto no merge 038.1a): o balão do contador é TEXTO VISÍVEL dentro do link. Se a
+ // contagem não entrar no nome acessível, o axe acusa label-content-name-mismatch (WCAG 2.5.3) logo que exista
+ // 1 mensagem por ler. O balão passa a aria-hidden e a contagem entra no rótulo: «Mensagens: 1 sem ler».
+ const paintUnread=function(link,base,count){
+  if(!link)return;
+  let badge=$('.opy-header-badge',link);
+  if(count>0){
+   if(!badge){badge=make('span',undefined,'opy-header-badge');link.append(badge);}
+   badge.setAttribute('aria-hidden','true');
+   const text=count>99?'99+':String(count);
+   badge.textContent=text;
+   link.setAttribute('aria-label',`${base}: ${text} sem ler`);
+  }else{
+   if(badge)badge.remove();
+   link.setAttribute('aria-label',base);
+  }
+ };
+ paintUnread(chatHeaderLink(),'Mensagens',state.unreadChatCount||0);
+ // O link de mensagens do cabeçalho abre o painel de conversas recentes (telas largas). O merge 038.1a perdeu
+ // este bind (existia em c98afa09); openInboxPopover ficou sem chamador nenhum.
+ {const inboxLink=chatHeaderLink();if(inboxLink&&!inboxLink.dataset.inbox){inboxLink.dataset.inbox='1';inboxLink.addEventListener('click',openInboxPopover);}}
  paintRequests();
  const notifCount=state.unreadNotifications||0;
  // Número no ícone do app instalado (avisos + conversas), onde o sistema oferece.
@@ -2461,17 +2490,23 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
  const stories=$('#story-list');if(stories&&Array.isArray(state.stories)){
   // Stories em anel: círculo com a foto, borda viva quando ainda não visto, cinza depois. A mídia aparece no visualizador.
   stories.replaceChildren();const create=button('',()=>window.OpyCreator?window.OpyCreator.open('story'):openStorySheet(),stories);create.classList.add('story-pill','story-create');
-  const myRing=make('span',undefined,'story-ring');myRing.append(avatarNode(state.me.name,state.me.avatar,56),make('b','+','story-plus'));create.append(myRing,make('strong','Seu story'));create.setAttribute('aria-label','Criar story');
+  const myRing=make('span',undefined,'story-ring');const mais=make('b','+','story-plus');mais.setAttribute('aria-hidden','true');myRing.append(avatarNode(state.me.name,state.me.avatar,56),mais);myRing.setAttribute('aria-hidden','true');create.append(myRing,make('strong','Seu story'));create.setAttribute('aria-label','Seu story: criar story');
   // Quem está ao vivo aparece primeiro no anel, com o selo, e abre a transmissão.
-  for(const l of (state.lives||[]).filter(l=>!l.own)){const card=button('',()=>openLiveViewer({id:l.postId,author:l.author,avatar:l.avatar,live:{format:l.format}}),stories);card.classList.add('story-pill','is-live');const ring=make('span',undefined,'story-ring');ring.append(avatarNode(l.author,l.avatar,56),make('b','AO VIVO','story-live'));card.append(ring,make('strong',l.author.split(' ')[0]));card.setAttribute('aria-label',`Assistir à live de ${l.author}`);}
+  // P2-8 (UTAC UX-FIX): o nome acessível tem de conter o texto visível («AO VIVO» + primeiro nome),
+  // senão o axe acusa label-content-name-mismatch e o controlo por voz falha.
+  for(const l of (state.lives||[]).filter(l=>!l.own)){const card=button('',()=>openLiveViewer({id:l.postId,author:l.author,avatar:l.avatar,live:{format:l.format}}),stories);card.classList.add('story-pill','is-live');const ring=make('span',undefined,'story-ring');ring.append(avatarNode(l.author,l.avatar,56),make('b','AO VIVO','story-live'));ring.setAttribute('aria-hidden','true');card.append(ring,make('strong',l.author.split(' ')[0]));card.setAttribute('aria-label',`AO VIVO: assistir à live de ${l.author}`);}
   const byAuthor=new Map();for(const item of state.stories){const k=item.authorKey||item.author;if(!byAuthor.has(k))byAuthor.set(k,[]);byAuthor.get(k).push(item);}
   // Quem ainda tem story não visto vem primeiro; quem já foi assistido vai para o fim da fila (ordem estável dentro de cada grupo).
   const groups=[...byAuthor.values()].map(g=>[g,g.every(x=>seenStories.has(x.id))]).sort((a,b)=>a[1]-b[1]);
   for(const [group] of groups){
    const item=group[0];const allSeen=group.every(s=>seenStories.has(s.id));
    const card=button('',()=>window.OpyStories?.open((group.find(s=>!seenStories.has(s.id))||item).id),stories);card.classList.add('story-pill');if(allSeen)card.classList.add('is-seen');
-   const ring=make('span',undefined,'story-ring');ring.append(avatarNode(item.author,item.avatar,56));if(group.length>1)ring.append(make('b',String(group.length),'story-count'));
-   card.append(ring,make('strong',item.own?'Você':item.author.split(' ')[0]));card.setAttribute('aria-label',`Ver ${plural(group.length,'story','stories')} de ${item.author}`+(allSeen?' (já visto)':''));
+   const ring=make('span',undefined,'story-ring');ring.append(avatarNode(item.author,item.avatar,56));if(group.length>1){const balao=make('b',String(group.length),'story-count');balao.setAttribute('aria-hidden','true');ring.append(balao);}ring.setAttribute('aria-hidden','true');
+   // P2-8 (UTAC UX-FIX): o cartão do PRÓPRIO autor mostra «Você» e o número de stories; os dois têm de entrar no
+   // nome acessível, senão é label-content-name-mismatch (WCAG 2.5.3) — apanhado com o utilizador a ter stories seus.
+   const quantos=plural(group.length,'story','stories');
+   card.append(ring,make('strong',item.own?'Você':item.author.split(' ')[0]));
+   card.setAttribute('aria-label',(item.own?`Ver ${quantos} ${group.length===1?'seu':'seus'} (Você)`:`Ver ${quantos} de ${item.author}`)+(allSeen?' (já visto)':''));
   }
   if(!state.stories.length)stories.append(make('p','Compartilhe o primeiro story da comunidade.','story-empty'));
  }
@@ -2698,7 +2733,7 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
  if(state.saberes){let myCount=0;all('[data-saber-enroll]').forEach(b=>{const info=state.saberes[b.dataset.saberEnroll]||{enrolled:false,count:0};if(info.enrolled)myCount++;b.setAttribute('aria-pressed',String(info.enrolled));b.textContent=info.enrolled?'Inscrito na trilha (avaliação)':'Inscrever-se na trilha';const meta=$(`[data-saber-count="${b.dataset.saberEnroll}"]`);if(meta)meta.textContent=info.count?`${info.count} inscrição(ões) nesta homologação`:'Em avaliação';});if($('#opy-saberes-summary'))$('#opy-saberes-summary').textContent=myCount>0?`Você acompanha ${myCount} trilha(s) formativa(s) nesta sessão de homologação.`:'Selecione abaixo as trilhas de seu interesse para acompanhar seu painel formativo nesta sessão.';}
  if(state.music){all('[data-music-like]').forEach(b=>{const info=state.music[b.dataset.musicLike]||{liked:false,count:0};b.setAttribute('aria-pressed',String(info.liked));const span=$('span',b);if(span)span.textContent=info.liked?'Faixa apoiada':'Apoiar faixa';const meta=$(`[data-music-count="${b.dataset.musicLike}"]`);if(meta)meta.textContent=`${info.count} apoio(s) na homologação`;});}
  const etniaLog=$('#etnia-log');if(etniaLog&&Array.isArray(state.etnia)){const items=state.etnia;const signature=items.map(item=>item.role+'\n'+item.text+'\n'+(item.sourceTitle||'')).join('\u0001')||'hello';if(etniaLog.dataset.signature!==signature){const nodes=[];if(!items.length)nodes.push(etniaBubble('etnia','Olá. Pergunte como publicar, o que é o Etnias ou o que já funciona nesta prévia.',''));for(const item of items)nodes.push(etniaBubble(item.role,item.text,item.sourceTitle?`Fonte: ${item.sourceTitle}${item.revised?' · revisão '+item.revised:''}`:''));etniaLog.dataset.signature=signature;etniaLog.replaceChildren(...nodes);if(etniaLog.dataset.stick!=='0')etniaLog.scrollTop=etniaLog.scrollHeight;}}
- const tickets=$('#iara-tickets');if(tickets&&Array.isArray(state.iaraTickets)){const signature=JSON.stringify(state.iaraTickets);tickets.setAttribute('aria-busy','false');if(tickets.dataset.signature!==signature){tickets.dataset.signature=signature;tickets.replaceChildren(...state.iaraTickets.map(ticket=>{const card=make('article',undefined,'iara-ticket');card.append(make('h3',ticket.sectorTitle),make('small',ticket.protocol),make('p',ticket.status==='cancelado'?'Cancelado':'Aguardando encaminhamento à equipe'),make('p',ticket.description),make('p','Próximo passo: '+ticket.nextAction),make('small','Fonte: '+ticket.sourceTitle+' · '+date(ticket.createdAt)));const actions=make('div',undefined,'iara-ticket-actions');button('Baixar briefing',()=>{const content=[ticket.protocol,'Setor: '+ticket.sector,'Skill: '+ticket.skill,'Status: '+ticket.status,'Criado: '+date(ticket.createdAt),'',ticket.description,'','Proximo passo: '+ticket.nextAction,'','Fonte: '+ticket.sourceTitle,'Recepcao da homologacao. Sem envio ao Hermes ou publicacao externa.'].join('\n');const url=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download=ticket.protocol+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},actions);if(ticket.status!=='cancelado')button('Cancelar pedido',async()=>{if(confirm('Cancelar este pedido?'))await change({action:'iara_cancel',ticketId:ticket.id});},actions);card.append(actions);return card;}));if(!state.iaraTickets.length)tickets.append(make('p','Você ainda não tem pedidos. Descreva o primeiro acima.'));}}
+ const tickets=$('#iara-tickets');if(tickets&&Array.isArray(state.iaraTickets)){const signature=JSON.stringify(state.iaraTickets);tickets.setAttribute('aria-busy','false');if(tickets.dataset.signature!==signature){tickets.dataset.signature=signature;tickets.replaceChildren(...state.iaraTickets.map(ticket=>{const card=make('article',undefined,'iara-ticket');card.append(make('h3',ticket.sectorTitle),make('small',ticket.protocol),make('p',ticket.status==='cancelado'?'Cancelado':'Aguardando encaminhamento à equipe'),make('p',ticket.description),make('p','Próximo passo: '+ticket.nextAction),make('small','Fonte: '+ticket.sourceTitle+' · '+date(ticket.createdAt)));const actions=make('div',undefined,'iara-ticket-actions');button('Baixar briefing',()=>{const content=[ticket.protocol,'Setor: '+ticket.sector,'Skill: '+ticket.skill,'Status: '+ticket.status,'Criado: '+date(ticket.createdAt),'',ticket.description,'','Proximo passo: '+ticket.nextAction,'','Fonte: '+ticket.sourceTitle,'Recepcao da homologacao. Sem envio ao Hermes ou publicacao externa.'].join('\n');const url=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download=ticket.protocol+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},actions);if(ticket.status!=='cancelado')button('Cancelar pedido',async()=>{if(await OpyUI.confirm('Cancelar este pedido?'))await change({action:'iara_cancel',ticketId:ticket.id});},actions);card.append(actions);return card;}));if(!state.iaraTickets.length)tickets.append(make('p','Você ainda não tem pedidos. Descreva o primeiro acima.'));}}
  if(state.submissions){all('[data-opy-submissions]').forEach(box=>{const mod=box.dataset.opySubmissions;const items=state.submissions.filter(s=>s.module===mod);box.replaceChildren(...items.map(s=>{const card=make('article',undefined,'opy-submission-card');card.id='submission-'+s.id;const head=make('div',undefined,'opy-submission-head');head.append(make('span','Protocolo '+s.protocol,'opy-submission-protocol'),make('small',s.category+(s.audience==='private'?' · Somente minha sessão':'')));const meta=make('div',undefined,'opy-submission-meta');meta.append(make('span',`${s.community} · ${s.author} · ${date(s.createdAt)}`));if(s.own)button('Remover registro',()=>change({action:'module_delete',submissionId:s.id}),meta);card.append(head,make('h3',s.title),make('p',s.details),meta);return card;}));if(!items.length)box.append(make('p','Nenhum registro enviado ainda nesta homologação.','opy-module-empty'));});}
  const orgRoot=$('#organization-root');if(orgRoot)renderPublicOrganization(orgRoot);
 }
@@ -2968,7 +3003,23 @@ function bindWelcome(){
    sendBtn.textContent=ch==='email'?'Enviar código por e-mail':'Enviar código por WhatsApp';
    const active=!!recoveryChannels[ch];
    if(!active){
-    note.textContent=ch==='email'?'O envio automático por e-mail ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.':'O envio automático por WhatsApp ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.';
+    // P1-2 (UTAC UX-FIX, reposto no merge 038.1a): o aviso leva os canais REAIS da equipe, definidos em
+    // <meta name="opy-support" content="mailto:…|https://wa.me/…"> (page.php). Um ou mais, separados por «|»;
+    // sem meta válida cai no texto de sempre, nunca fica sem destino.
+    note.textContent=(ch==='email'?'O envio automático por e-mail ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.':'O envio automático por WhatsApp ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.')+' ';
+    const canais=(document.querySelector('meta[name="opy-support"]')?.content||'').split('|').map(v=>v.trim())
+      .filter(v=>/^(mailto:|tel:|https:\/\/wa\.me\/)/i.test(v));
+    const rotulo=v=>/^mailto:/i.test(v)?'Fale com a equipe por e-mail':/^tel:/i.test(v)?'Ligue para a equipe':'Fale com a equipe pelo WhatsApp';
+    if(canais.length){
+      note.append('Fale com a equipe: ');
+      canais.forEach((v,i)=>{
+        if(i)note.append(i===canais.length-1?' ou ':', ');
+        const a=make('a',rotulo(v),'welcome-link');a.href=v;
+        if(/^https:/i.test(v)){a.target='_blank';a.rel='noopener';}
+        note.append(a);
+      });
+      note.append('.');
+    }
     note.hidden=false;
    }else note.hidden=true;
   }
@@ -3013,7 +3064,16 @@ function restoreFeedFromSession(){
   if(saved.view&&saved.view!==view){view=saved.view;all('[data-feed-view]').forEach(v=>v.setAttribute('aria-pressed',String(v.dataset.feedView===view)));}
   feed.posts=saved.posts;feed.hasMore=saved.hasMore;feed.restoreY=saved.y||1;feed.restoreAnchor=saved.anchor?{id:saved.anchor,top:saved.anchorTop}:null;}catch{}
 }
-async function refresh(){try{const g=feedGen;const next=await api();if(g!==feedGen||notModified.has(next))return;state=next;restoreFeedFromSession();if(document.body.dataset.previewRoute==='entrar'){location.replace(safeNext(new URLSearchParams(location.search).get('next')));return;}if(state.me?.mustChangePassword)openPasswordDialog(true);if(!all('#preview-feed input, #preview-feed textarea').some(el=>el.value))render();}catch(e){if(e.status===401&&document.body.dataset.previewRoute!=='entrar'){location.replace('/entrar/?next='+encodeURIComponent(location.pathname+location.search));return;}if(document.body.dataset.previewRoute==='entrar')return;showError(e.message);if($('#community-connection'))$('#community-connection').textContent='Conexão indisponível · tente atualizar';}}
+async function refresh(){
+ let next;
+ // 1.º try: só a ida à API (rede/HTTP). Aqui «Conexão indisponível» é a verdade.
+ try{const g=feedGen;next=await api();if(g!==feedGen||notModified.has(next))return;}
+ catch(e){if(e.status===401&&document.body.dataset.previewRoute!=='entrar'){location.replace('/entrar/?next='+encodeURIComponent(location.pathname+location.search));return;}if(document.body.dataset.previewRoute==='entrar')return;showError(e.message);if($('#community-connection'))$('#community-connection').textContent='Conexão indisponível · tente atualizar';return;}
+ // 2.º try: estado e desenho. Um erro aqui é do código, não da rede: dizer «Conexão indisponível» enganava
+ // quem estava a ver e escondia o stack (UTAC042.7.1 A-1/A-8).
+ try{state=next;restoreFeedFromSession();if(document.body.dataset.previewRoute==='entrar'){location.replace(safeNext(new URLSearchParams(location.search).get('next')));return;}if(state.me?.mustChangePassword)openPasswordDialog(true);if(!all('#preview-feed input, #preview-feed textarea').some(el=>el.value))render();}
+ catch(e){console.error('[Opy] falha ao desenhar a tela:',e);showError('Falha ao desenhar a tela · recarregue a página');}
+}
 const switchFeedView=v=>{if(v==='videos'){openVideosPlayer();return;}view=v;all('[data-feed-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.feedView===view)));render();};
 window.OpyFeedView=switchFeedView;
 all('[data-community-refresh]').forEach(b=>b.onclick=refresh);all('[data-feed-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.feedFilter;all('[data-feed-filter]').forEach(v=>v.setAttribute('aria-pressed',String(v===b)));render();});all('[data-feed-view]').forEach(b=>b.onclick=()=>{switchFeedView(b.dataset.feedView);b.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});});$('#feed-location-query')?.addEventListener('input',()=>render());
@@ -3247,7 +3307,7 @@ $('#profile-edit-form')?.addEventListener('submit',async e=>{
   const changing=(belonging&&belonging!==(state.me.belonging||''))||(povoNow&&povoNow!==(state.me.povo||''));
   let consentSensitive=false;
   if(changing&&!state.me.consent?.sensitive){
-   if(!confirm('Povo e pertencimento são dados pessoais sensíveis. Você concorda que o Etnias guarde e mostre essa informação no seu perfil, para quem pode ver o seu perfil? Você pode retirar esse consentimento a qualquer momento em Configurações > Seus dados.')){submit.disabled=false;if(status)status.textContent='Perfil não salvo: sem o consentimento, deixe povo e pertencimento em branco.';return;}
+   if(!await OpyUI.confirm('Povo e pertencimento são dados pessoais sensíveis. Você concorda que o Etnias guarde e mostre essa informação no seu perfil, para quem pode ver o seu perfil? Você pode retirar esse consentimento a qualquer momento em Configurações > Seus dados.')){submit.disabled=false;if(status)status.textContent='Perfil não salvo: sem o consentimento, deixe povo e pertencimento em branco.';return;}
    consentSensitive=true;
   }
   await change({consentSensitive,action:'profile_update',name:$('#profile-edit-name').value,affiliation:$('#profile-edit-affiliation').value,pronouns:$('#profile-edit-pronouns')?.value||'',city:$('#profile-edit-city')?.value||'',uf:$('#profile-edit-uf')?.value||'',bio:$('#profile-edit-bio').value,belonging,povo:belonging==='indigena'?$('#profile-edit-povo').value:''});

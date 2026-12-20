@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { canMessage } from './account.mjs';
 import { transcoding } from './transcode.mjs';
+import { roleOf } from './admin.mjs';
 import { stickerById } from './extras.mjs';
 
 const MENTION_RE = /(^|[^\w@.])@([a-z0-9][a-z0-9._]{2,23})/gi;
@@ -160,13 +161,23 @@ function project(state, me, m, idxCtx = null) {
     createdAt: m.createdAt, editedAt: m.editedAt || null, deleted: !!m.deleted,
     media: !m.deleted && m.media ? { url: `/api/media?id=${m.media.id}`, kind: m.media.kind, name: m.media.name, ...(m.media.width ? { width: m.media.width } : {}), ...(m.media.height ? { height: m.media.height } : {}), ...(m.media.orientation ? { orientation: m.media.orientation } : {}), ...(m.media.kind === 'video' && m.media.id && transcoding(m.media.id) ? { processing: true } : {}) } : null,
     sticker: !m.deleted && m.sticker ? { id: m.sticker.id, name: m.sticker.name, url: (m.sticker.id ? stickerById(state, m.sticker.id)?.assetUrl : '') || m.sticker.assetUrl || (m.sticker.mediaId ? `/api/media?id=${m.sticker.mediaId}` : '') } : null,
-    reply: m.replyTo ? { text: reply && !reply.deleted ? reply.text.slice(0,160) : 'Mensagem apagada', name: reply?.fromName || '' } : null,
+    reply: m.replyTo ? (reply && !reply.deleted && ocultoPara(state, me)(reply.fromKey) ? { text: 'Mensagem apagada', name: '' }
+      : { text: reply && !reply.deleted ? reply.text.slice(0,160) : 'Mensagem apagada', name: reply?.fromName || '' }) : null,
     reactions: m.deleted ? {} : Object.fromEntries(reactions.map(r => [r, Object.values(m.reactions || {}).filter(v => v === r).length]).filter(([,n])=>n)),
     reaction: m.deleted ? '' : m.reactions?.[mine] || '', call: m.call ? { kind: m.call.kind, status: m.call.status, duration: m.call.duration } : null };
 }
+// F3 (Ronda 4): o anexo de uma conversa com conta em exclusão/desativada não é servido a terceiros — o id já
+// circulou para quem viu a mensagem antes. A equipa e a própria pessoa continuam a ver.
+function ocultoPara(state, me) {
+  const staff = ['admin', 'moderator'].includes(roleOf(me));
+  const mine = keyOf(me);
+  return key => { if (staff || key === mine) return false; const a = (state.accounts || []).find(x => keyOf(x) === key); return !!a && (!!a.deletionRequestedAt || !!a.deactivatedAt); };
+}
 export function chatMedia(state, me, id) {
   const mine = keyOf(me);
-  const msgMedia = state.dms?.find(m => !m.deleted && m.media?.id === id && canRead(state, me, m))?.media;
+  // F3 (Ronda 4): o anexo de uma conversa com conta em exclusão/desativada não é servido a terceiros.
+  const ocultoMsg = ocultoPara(state, me);
+  const msgMedia = state.dms?.find(m => !m.deleted && m.media?.id === id && canRead(state, me, m) && !ocultoMsg(m.fromKey))?.media;
   if (msgMedia) return msgMedia;
   const grp = (state.chatGroups || []).find(g => g.avatarId === id && (g.members?.includes(mine) || g.invited?.includes(mine)));
   if (grp) return { id, kind: 'image', name: 'grupo.jpg' };
@@ -354,6 +365,13 @@ export function chatUnreadCount(state, me) {
 }
 
 export function chatSnapshot(state, me, params = new URLSearchParams()) {
+  // P1-3 (Ronda 2b): conta em exclusão/desativada não aparece em contactos, pessoas, busca nem membros de grupo —
+  // exceto para a equipa (a equipa inclui o admin global por OPY_ADMIN_IDS, via roleOf).
+  const eu = (state.accounts || []).find(a => a.id === me.id);
+  const staffChat = ['admin', 'moderator'].includes(roleOf(eu));
+  const oculto = a => !staffChat && !!a && (!!a.deletionRequestedAt || !!a.deactivatedAt);
+  const ocultoKey = k => oculto((state.accounts || []).find(a => keyOf(a) === k));
+  const visivelMsg = m => staffChat || m.fromKey === keyOf(me) || !ocultoKey(m.fromKey);
   if (params.get('findOnly') === '1') {
     const mine = keyOf(me);
     const term = text(params.get('find') || '', 60, false).toLocaleLowerCase('pt-BR').replace(/^@/, '');
@@ -362,7 +380,7 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
     const found = [];
     if (term.length >= 2) {
       for (const a of state.accounts || []) {
-        if (a.id === me.id || a.deactivatedAt) continue;
+        if (a.id === me.id || oculto(a)) continue;
         if ((a.name + ' ' + (a.username || '')).toLocaleLowerCase('pt-BR').includes(term)) {
           const ak = `id:${a.id}`;
           found.push({ key: ak, name: a.name, username: a.username || '', avatar: avatarOf(a), verified: !!a.verified, blocked: blocks.has(ak) });
@@ -407,7 +425,7 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
   if (term.length >= 2) {
     for (let i = 0; i < accounts.length && found.length < 15; i++) {
       const a = accounts[i];
-      if (a.id === me.id) continue;
+      if (a.id === me.id || oculto(a)) continue;
       if ((a.name + ' ' + (a.username || '')).toLocaleLowerCase('pt-BR').includes(term)) {
         const ak = `id:${a.id}`;
         found.push(cardWithRel(a, relationFast(ak)));
@@ -431,10 +449,10 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
       tName = grp.name;
     } else {
       otherAcc = accByKey.get(k);
-      if (!otherAcc || k === mine) continue;
+      if (!otherAcc || k === mine || oculto(otherAcc)) continue;
       tName = otherAcc.name;
     }
-    const list = dmsByKey.get(k) || [];
+    const list = (dmsByKey.get(k) || []).filter(visivelMsg);
     const last = list.at(-1);
     const p = prefs[k] || {};
     const relation = isGroup ? 'accepted' : relationFast(k);
@@ -463,8 +481,10 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
   let list = [], selected = null, hasMore = false;
   if (key) {
     const t = thread(state, me, key);
-    const fullList = dmsByKey.get(key) || [];
     const otherAcc = !t.group ? accByKey.get(key) : null;
+    // F3 (Ronda 4): abrir a conversa pelo link direto (?key=id:…) era a mesma porta com outro nome.
+    if (!t.group && ocultoKey(key)) fail(404, 'Conversa não encontrada.');
+    const fullList = (dmsByKey.get(key) || []).filter(visivelMsg);
     const now = Date.now();
     const bucket = typingBucketKey(mine, key);
     const mergedTyping = { ...(state.chatTyping?.[bucket] || {}), ...(ephemeralTyping.get(bucket) || {}) };
@@ -479,7 +499,7 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
       blocked: !isPublicRoom(t.group) && t.members.some(k => k !== mine && blocked(state, mine, k)), admin: !!t.group?.admins.includes(mine),
       description: t.group?.description || '', typing, sharedMedia,
       relation: t.group ? 'accepted' : relationFast(key), blockedByMe: !t.group && blockSet.has(key),
-      members: t.group ? t.members.map(k => { const a = accByKey.get(k); return a ? { key: k, name: a.name, username: a.username || '', avatar: avatarOf(a), verified: !!a.verified, admin: t.group.admins.includes(k) } : null; }).filter(Boolean) : []
+      members: t.group ? t.members.map(k => { const a = accByKey.get(k); if (!a || oculto(a)) return null; return a ? { key: k, name: a.name, username: a.username || '', avatar: avatarOf(a), verified: !!a.verified, admin: t.group.admins.includes(k) } : null; }).filter(Boolean) : []
     };
     list = fullList;
     const q = text(params.get('q') || '', 100, false).toLocaleLowerCase('pt-BR');

@@ -1,0 +1,52 @@
+/* Etnias — Design tokens (MEGA-UTAC 2, feat/design-system).
+   FONTE OFICIAL: Downloads/visual.pdf («Documento técnico — padronização visual global»), página 2,
+   segunda imagem («Utilizar a segunda imagem enviada como referência oficial de cores»).
+   Hex amostrado no centro de cada amostra (média 20×20 px, ImageMagick).
+   Contraste (WCAG 2.x) medido sobre branco e sobre a superfície #faf7f2 — ver relatório da UTAC. */
+:root{
+ --etn-ocre:#b98753;            /* branco sobre ele 3,16:1 (só texto grande); marrom-escuro sobre ele 4,73:1 */
+ --etn-verde:#009f50;           /* print do perfil: botão «seguindo» e ponto «online» */
+ --etn-creme:#f2e7b2;
+ --etn-vermelho:#e83932;
+ --etn-azul:#0797bd;
+ --etn-marrom-escuro:#30251b;   /* «Escuro»; o app usava #2e251b */
+ --etn-verde-escuro:#00843d;    /* o app usava #00853d (--pf-green) */
+ --etn-areia:#ebd797;
+ --etn-vermelho-escuro:#d92319; /* branco sobre ele 4,99:1 */
+ --etn-azul-petroleo:#00677d;   /* «Petróleo»; branco sobre ele 6,49:1 */
+
+ /* Papéis: os componentes leem só estes nomes. */
+ /* D1 APLICADA (UTAC5, decisão do operador): a ação primária passa a ocre #b98753 com texto marrom-escuro #30251b.
+    Medido (fórmula WCAG 2.1): ocre + marrom-escuro = 4,73:1 (AA para texto normal); ocre + branco = 3,16:1 (falhava).
+    O hover CLAREIA (não escurece): 90% ocre + 10% branco = 5,40:1 — escurecer o ocre derrubava para 4,00:1. */
+ --etn-primary:var(--etn-ocre);
+ --etn-primary-hover:color-mix(in srgb,var(--etn-ocre) 90%,#fff);
+ --etn-on-primary:var(--etn-marrom-escuro);
+ /* Texto/realce na cor da ação (links, item de select, botão secundário em hover): NÃO usar --etn-primary-hover,
+    que agora clareia para servir de fundo. Marrom-escuro sobre branco = 12,6:1 (AAA). */
+ --etn-primary-text:var(--etn-marrom-escuro);
+ --etn-danger:var(--etn-vermelho-escuro);
+ --etn-danger-hover:#b81d14;
+ --etn-success:var(--etn-verde-escuro);
+ --etn-online:var(--etn-verde);
+ --etn-verified:var(--etn-ocre);
+ --etn-verified-band:var(--etn-marrom-escuro);
+ --etn-ink:var(--etn-marrom-escuro);
+ --etn-surface:#faf7f2;
+ --etn-line:#d9cbb9;
+ --etn-backdrop:rgba(24,44,52,.5);
+ --etn-focus:0 0 0 3px color-mix(in srgb,var(--etn-azul) 55%,transparent);
+
+ /* Tamanhos de botão (altura mínima 44 px no toque) */
+ --etn-btn-h-sm:36px; --etn-btn-h-md:44px; --etn-btn-h-lg:52px;
+ --etn-btn-px-sm:12px; --etn-btn-px-md:18px; --etn-btn-px-lg:24px;
+ --etn-btn-fs-sm:13px; --etn-btn-fs-md:15px; --etn-btn-fs-lg:17px;
+ --etn-radius-ctrl:8px; --etn-radius-dialog:16px; --etn-radius-pill:999px;
+}
+:root[data-theme=dark]{
+ --etn-surface:#231c15;       /* = --color-surface (escuro) */
+ --etn-line:#4e4033;          /* = --color-border-strong (escuro) */
+ --etn-ink:#f5efe6;           /* = --color-text-primary (escuro) */
+ --etn-verified-band:#f5efe6;
+ --etn-backdrop:rgba(0,0,0,.6);
+}

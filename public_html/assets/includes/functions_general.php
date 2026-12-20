@@ -816,7 +816,6 @@ function Wo_UrlDomain($url) {
 }
 function Wo_Secure($string, $censored_words = 0, $br = true, $strip = 0,$cleanString = true) {
     global $sqlConnect, $mysqlMaria;
-    $mysqlMaria->setSQLType($sqlConnect);
     $string = trim($string);
     if ($cleanString) {
         $string = cleanString($string);

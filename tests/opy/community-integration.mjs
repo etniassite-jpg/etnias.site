@@ -24,7 +24,7 @@ registerHooks({
     return next(specifier, context);
   },
   load(url, context, next) {
-    if (url === 'opy-test:store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyIntegrationStore;export const mediaFile=async()=>null;export const localDataDir=()=>"";', shortCircuit: true };
+    if (url === 'opy-test:store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyIntegrationStore; export const mediaFile = globalThis.opyIntegrationStore?.mediaFile || (async () => null); export const localDataDir = globalThis.opyIntegrationStore?.localDataDir || (() => ""); export const getStateVersion = globalThis.opyIntegrationStore?.getStateVersion || (() => 0); export const flushState = globalThis.opyIntegrationStore?.flushState || (async () => {});', shortCircuit: true };
     return next(url, context);
   }
 });
@@ -236,7 +236,12 @@ try {
   assert.equal((await api({ action:'post_edit', postId:cPost.id, text:'Post corrigido' }, login.cookie)).status, 200);
   assert.ok(state.posts.find(p => p.id === cPost.id).editedAt > 0);
   assert.equal((await api({ action:'comment_delete', postId:cPost.id, commentId:top.id }, login.cookie)).status, 200);
-  assert.equal(state.posts.find(p => p.id === cPost.id).comments.length, 0, 'apagar o principal leva as respostas');
+  // Ronda 2 (B1): apagar o principal NÃO leva as respostas de terceiros — elas sobem para o nível do post.
+  // A asserção antiga («leva as respostas», length 0) contradizia o contrato fechado no a76ff6d8.
+  const depoisDoApagar = state.posts.find(p => p.id === cPost.id).comments;
+  assert.equal(depoisDoApagar.length, 2, 'as respostas de terceiros sobrevivem ao apagar do principal');
+  assert.deepEqual(depoisDoApagar.map(c => c.parentId ?? ''), ['', ''], 'nenhuma resposta fica órfã de um pai apagado');
+  assert.ok(!depoisDoApagar.some(c => c.id === top.id), 'o comentário apagado sai');
   // Público "Amigos": só o autor e amizades confirmadas veem; não pode ser repostado
   const meId = (await api(null, login.cookie)).data.me.id, secondId = (await api(null, second.cookie)).data.me.id;
   if ((await api(null, login.cookie)).data.directory.find(p => p.key === 'id:' + secondId)?.friendStatus !== 'friends') {
@@ -401,8 +406,9 @@ try {
   await api({ action:'login', username:'ana.p2', password:'Test-only-2026', cancelDeletion:true });
   assert.equal(state.accounts.find(a => a.id === anaId).deletionRequestedAt, undefined, 'confirmar o cancelamento ao entrar desfaz o pedido de exclusão');
   // P2 (verificação) + P4 (planos) + P3 (impulsionamento): regras no servidor e negativos de autorização.
-  process.env.OPY_ADMIN_USERNAMES = 'adm.p3';
+  // MEGA-UTAC1: administração pelo ID da conta (OPY_ADMIN_IDS), não pelo @.
   const adm = await api(profile('adm.p3')), cli = await api(profile('cli.p3')), viu = await api(profile('viu.p3'));
+  process.env.OPY_ADMIN_IDS = state.accounts.find(a => a.username === 'adm.p3').id;
   const cliId = (await api(null, cli.cookie)).data.me.id, viuId = (await api(null, viu.cookie)).data.me.id;
   const plans = async c => (await view('view=plans', c)).data;
   // Verificação: pedir, não se autoconceder, só a equipe decide, rejeição precisa de motivo.
@@ -465,7 +471,7 @@ try {
   assert.equal((await api({ action:'boost_cancel', boostId:camp.id }, cli.cookie)).status, 409, 'campanha paga segue até o fim');
   assert.equal((await api({ action:'boost_cancel', boostId }, viu.cookie)).status, 404, 'não encerra impulso alheio');
   assert.equal((await api({ action:'boost_cancel', boostId }, cli.cookie)).status, 200);
-  delete process.env.OPY_PLANS_OPEN; delete process.env.OPY_PAYMENTS_TEST; delete process.env.OPY_ADMIN_USERNAMES;
+  delete process.env.OPY_PLANS_OPEN; delete process.env.OPY_PAYMENTS_TEST; delete process.env.OPY_ADMIN_IDS;
   console.log('PASS API: sessões com expiração/revogação, dispositivos independentes, CSRF, IAra privada, duplicação, limite, cancelamento, PII, repost, amizade, DM privada, comentários em conversa, edição de publicação, foto de perfil e preservação dos registros.');
   if (process.argv.includes('--serve')) { await new Promise((done, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', done); }); console.log('Test server: ' + base); await new Promise(() => {}); }
 } finally { server.close(); }

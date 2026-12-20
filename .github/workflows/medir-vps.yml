@@ -1,4 +1,4 @@
-# Medição SÓ DE LEITURA da VPS de produção (UTAC 041.1).
+# Medição SÓ DE LEITURA da VPS de produção (UTAC 041.1; estendida no UTAC 042.5).
 # - Só dispara à mão (workflow_dispatch). Não há gatilho de push nem de pull_request,
 #   por isso código vindo de um fork nunca chega aos secrets.
 # - Os comandos estão fixos neste arquivo e não há input livre: mudar um comando exige PR.
@@ -142,12 +142,13 @@ jobs:
       - name: Medir (SSH, só leitura)
         id: medir
         continue-on-error: true
+        timeout-minutes: 3
         env:
           DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
           DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
         run: |
           set -uo pipefail
-          SSH=(ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+          SSH=(timeout 150 ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
                -o UserKnownHostsFile="$RUNNER_TEMP/medir_known_hosts" -o GlobalKnownHostsFile=/dev/null \
                -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
           {
@@ -156,10 +157,186 @@ jobs:
             "${SSH[@]}" 'bash -s' < "$RUNNER_TEMP/remoto.sh" || echo "[ssh do script de shell falhou rc=$?]"
             printf '\n===== community.sqlite (node:sqlite, readOnly) =====\n'
             "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node -' < "$RUNNER_TEMP/contar.js" || echo "[ssh/contagem falhou rc=$?]"
-          } > "$OUT" 2>&1
-          # O GitHub não mascara secrets dentro do artifact: tira o host (secret) das mensagens de erro do ssh.
-          [ -n "${DEPLOY_SSH_HOST:-}" ] && perl -pi -e 's/\Q$ENV{DEPLOY_SSH_HOST}\E/<host>/g' "$OUT"
+          } 2>&1 | perl -pe 'BEGIN { $| = 1; $h = $ENV{DEPLOY_SSH_HOST} // ""; $u = $ENV{DEPLOY_SSH_USER} // "" } s/\Q$h\E/<host>/g if length $h; s/\Q$u\E\@/<user>@/g if length $u' > "$OUT"
+          # O GitHub não mascara secrets dentro do artifact: host e user (secrets) saem mascarados já no pipe,
+          # para que nem um step morto por timeout deixe o valor em claro no artifact (UTAC 042.5, SEG4 ⚠️3).
           echo "linhas na medição: $(wc -l < "$OUT")"
+
+      # ---------------------------------------------------------------------------------------------
+      # UTAC 042.5 — instrumentação extra, também SÓ DE LEITURA, que fecha as lacunas de medição do 042.
+      # Mesmas travas: os scripts vão por stdin (nada é gravado na VPS); só leitura (stats/inspect/logs/du/ls/
+      # /proc/net/tcp/GET em loopback); SQLite em readOnly + query_only. Como o artifact é tratado como público:
+      #   · os ficheiros media-<id>.* saem SÓ agregados (contagem + bytes): o <id> é a chave da URL da mídia;
+      #   · os outros nomes de /data saem com os ids mascarados (<id>);
+      #   · do log do Caddy saem SÓ agregados (contagens, IPs distintos como número, histograma de duração);
+      #   · as linhas de arranque do opy saem filtradas e com e-mail/IP/UUID mascarados.
+      # ---------------------------------------------------------------------------------------------
+      - name: Escrever scripts remotos UTAC 042.5 (fixos, só leitura)
+        id: scripts2
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/remoto2.sh" <<'REMOTO2'
+          C=casa-opy-opy-1
+          APP=/srv/casa-opy
+          sec() { printf '\n===== %s =====\n' "$1"; }
+          run() { "$@" 2>&1; rc=$?; [ $rc -eq 0 ] || echo "[falhou rc=$rc]"; }
+          mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g; s/([0-9]{1,3}\.){3}[0-9]{1,3}/<ip>/g; s/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<uuid>/g'; }
+          sec 'host: data, uptime, loadavg, nproc, free -m'
+          run date -u +%FT%TZ; run uptime; run cat /proc/loadavg; run nproc; run free -m
+          sec 'docker stats --no-stream'
+          run timeout 60 docker stats --no-stream --format '{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.PIDs}}\t{{.NetIO}}\t{{.BlockIO}}'
+          sec 'docker inspect: estado, arranque, restarts, OOM (todos os containers)'
+          IDS=$(docker ps -aq)
+          [ -n "$IDS" ] && run docker inspect -f '{{.Name}} {{.State.Status}} StartedAt={{.State.StartedAt}} Restarts={{.RestartCount}} OOMKilled={{.State.OOMKilled}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' $IDS || echo '(sem containers)'
+          sec 'arranque do opy: linhas de boot desde StartedAt (filtradas; e-mail/IP/UUID mascarados)'
+          S=$(docker inspect -f '{{.State.StartedAt}}' "$C" 2>/dev/null)
+          echo "StartedAt=$S"
+          if [ -n "$S" ]; then
+            echo "primeira linha de log após o arranque (só o timestamp): $(timeout 30 docker logs --timestamps --since "$S" "$C" 2>&1 | head -1 | cut -d' ' -f1)"
+            timeout 30 docker logs --timestamps --since "$S" "$C" 2>&1 | head -300 | grep -iE 'ouvindo|listen|ready|start|boot|sqlite|engine|seed|migra|realtime|pusher|redis' | head -30 | mask
+          fi
+          sec 'disco do host (df -h)'
+          run df -h / /srv/casa-opy /var/lib/docker
+          sec "du $APP/* (top 20; timeout 90 s)"
+          timeout 90 du -sh "$APP"/* 2>/dev/null | sort -h | tail -20; echo "[du rc=${PIPESTATUS[0]}]"
+          sec 'disco /data (dentro do container; timeout 60 s cada)'
+          run docker exec "$C" df -h /data
+          run docker exec "$C" sh -c 'timeout 60 du -sh /data/map-tiles 2>&1; echo "[du map-tiles rc=$?]"; timeout 60 du -sh /data 2>&1; echo "[du /data rc=$?]"'
+          echo "ficheiros em /data/map-tiles: $(docker exec "$C" sh -c 'timeout 60 find /data/map-tiles -type f 2>/dev/null | wc -l')"
+          sec 'conexões TCP ESTABLISHED (só contagens)'
+          echo "host ss :443/:80 = $(ss -Htn state established '( sport = :443 or sport = :80 )' 2>/dev/null | wc -l)"
+          echo "host ss ESTAB total = $(ss -Htn state established 2>/dev/null | wc -l)"
+          CADDY=$(docker ps --format '{{.Names}}' | grep -iE 'caddy' | head -1)
+          SOKETI=$(docker ps --format '{{.Names}}' | grep -iE 'soketi' | head -1)
+          # /proc/net/tcp*: estado 01 = ESTABLISHED; porta local em hex (01BB=443, 0050=80, 1771=6001, 1FA5=8101).
+          for X in "$CADDY" "$SOKETI" "$C"; do
+            [ -n "$X" ] || continue
+            echo "$X: $(docker exec "$X" cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$4=="01"{n=split($2,a,":"); p=a[n]; if(p=="01BB")h++; else if(p=="0050")w++; else if(p=="1771")s++; else if(p=="1FA5")o++; t++} END{printf "estab_total=%d porta443=%d porta80=%d porta6001=%d porta8101=%d", t,h,w,s,o}')"
+          done
+          sec "caddy ($CADDY): log 5m/1h — só agregados (sem IP, sem URI)"
+          if [ -n "$CADDY" ]; then
+            echo "linhas 5m = $(timeout 60 docker logs --since 5m "$CADDY" 2>&1 | wc -l)"
+            timeout 90 docker logs --since 1h "$CADDY" 2>&1 | awk '
+              function b(d){ if(d<0.01)return "a<10ms"; if(d<0.05)return "b<50ms"; if(d<0.1)return "c<100ms"; if(d<0.25)return "d<250ms"; if(d<0.5)return "e<500ms"; if(d<1)return "f<1s"; if(d<2.5)return "g<2.5s"; return "h>=2.5s" }
+              {n++}
+              /"msg":"handled request"/ {
+                a++
+                if (match($0, /"status":[0-9]+/)) c[substr($0, RSTART+9, 1) "xx"]++
+                if (match($0, /"remote_ip":"[^"]*"/)) ip[substr($0, RSTART, RLENGTH)] = 1
+                if (match($0, /"client_ip":"[^"]*"/)) cip[substr($0, RSTART, RLENGTH)] = 1
+                ws = ($0 ~ /"uri":"\/app\//)
+                if (ws) nws++
+                if ($0 ~ /"uri":"\/api\/media/) { m++; if ($0 ~ /"status":200/) m200++; if ($0 ~ /"status":206/) m206++; if ($0 ~ /"status":304/) m304++ }
+                if (!ws && match($0, /"duration":[0-9.e-]+/)) { d = substr($0, RSTART+11, RLENGTH-11) + 0; h[b(d)]++; if ($0 ~ /"uri":"\/api\//) ha[b(d)]++ }
+              }
+              END {
+                ni=0; for (k in ip) ni++; nc=0; for (k in cip) nc++
+                printf "linhas_1h=%d acessos_1h=%d remote_ip_distintos=%d client_ip_distintos=%d ws_/app/=%d\n", n, a, ni, nc, nws
+                printf "status:"; for (k in c) printf " %s=%d", k, c[k]; printf "\n"
+                printf "midia /api/media*: total=%d 200=%d 206=%d 304=%d\n", m, m200, m206, m304
+                printf "duração (todas exceto /app/):"; for (k in h) printf " %s=%d", k, h[k]; printf "\n"
+                printf "duração (/api/*):"; for (k in ha) printf " %s=%d", k, ha[k]; printf "\n"
+              }'
+          else
+            echo '(nenhum container com "caddy" no nome)'
+          fi
+          sec 'TTFB via Caddy: host → 127.0.0.1:443 (TLS real, SNI etnias.site), 15 amostras por rota'
+          for r in /api/health /entrar/ /; do
+            for i in $(seq 15); do
+              curl -s -o /dev/null --resolve etnias.site:443:127.0.0.1 --max-time 5 -H 'Accept-Encoding: zstd, br, gzip' \
+                -w "via-caddy $r %{http_code} ip=%{remote_ip} tls_s=%{time_appconnect} ttfb_s=%{time_starttransfer} total_s=%{time_total} bytes=%{size_download}\n" "https://etnias.site$r" || echo "via-caddy $r [curl rc=$?]"
+            done
+          done
+          REMOTO2
+          # Node dentro do container: só readdir/stat em /data. media-<id>.* só agregado; outros nomes com ids mascarados.
+          cat > "$RUNNER_TEMP/disco.js" <<'DISCO'
+          const fs = require('node:fs'); const path = require('node:path');
+          const D = '/data'; const agg = {}; const outros = {};
+          const masc = (s) => s.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>').replace(/(?=[0-9a-z_-]*[0-9])[0-9a-z_-]{12,}/gi, '<id>').replace(/[0-9a-z_-]{20,}/gi, '<id>').replace(/[0-9]{4,}/g, '<n>');
+          for (const e of fs.readdirSync(D, { withFileTypes: true })) {
+            let st; try { st = fs.lstatSync(path.join(D, e.name)); } catch { continue; }
+            const m = /^media-.+\.([A-Za-z0-9]+)$/.exec(e.name);
+            const k = m ? 'media-<id>.' + m[1] : masc(e.name) + (e.isDirectory() ? '/' : '');
+            const t = m ? agg : outros; t[k] = t[k] || { n: 0, bytes: 0 }; t[k].n++; t[k].bytes += e.isDirectory() ? 0 : st.size;
+          }
+          const mb = (b) => (b / 1048576).toFixed(1) + ' MiB';
+          console.log('mídia em /data (agregado por extensão):');
+          for (const [k, v] of Object.entries(agg).sort((a, b) => b[1].bytes - a[1].bytes)) console.log(`  ${k}\tn=${v.n}\t${mb(v.bytes)}\tmédia=${v.n ? (v.bytes / v.n / 1024).toFixed(1) : 0} KiB`);
+          console.log('outros nomes em /data (ids mascarados; diretórios com bytes=0 — ver du):');
+          for (const [k, v] of Object.entries(outros).sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 30)) console.log(`  ${k}\tn=${v.n}\t${mb(v.bytes)}`);
+          DISCO
+          # Node dentro do container: SQLite em readOnly + query_only, só SELECT/PRAGMA de consulta (mesmas travas do contar.js).
+          cat > "$RUNNER_TEMP/contar2.js" <<'CONTAR2'
+          const fs = require('node:fs');
+          const p = '/data/community.sqlite';
+          if (!fs.existsSync(p) || !fs.existsSync(p + '-wal') || !fs.existsSync(p + '-shm')) { console.log('community.sqlite ausente ou sem -wal/-shm: não abro'); process.exit(0); }
+          const { DatabaseSync } = require('node:sqlite');
+          const db = new DatabaseSync(p, { readOnly: true });
+          db.exec('PRAGMA query_only = 1');
+          const q = (sql) => { try { return db.prepare(sql).all(); } catch (e) { return 'ERRO: ' + e.message; } };
+          const out = {
+            list_items_por_bytes: q('SELECT collection, COUNT(*) AS n, SUM(length(json)) AS bytes FROM list_items GROUP BY collection ORDER BY bytes DESC'),
+            map_entries_total: q('SELECT COUNT(*) AS n, SUM(length(json)) AS bytes FROM map_entries'),
+            map_entries_por_bytes: q('SELECT collection, COUNT(*) AS n, SUM(length(json)) AS bytes FROM map_entries GROUP BY collection ORDER BY bytes DESC LIMIT 25'),
+            kv_root_total: q('SELECT COUNT(*) AS n, SUM(length(json)) AS bytes FROM kv_root'),
+            meta_tamanhos: q('SELECT key, length(value) AS bytes FROM meta ORDER BY key'),
+            page_count: q('PRAGMA page_count'), page_size: q('PRAGMA page_size'), freelist_count: q('PRAGMA freelist_count')
+          };
+          db.close();
+          console.log(JSON.stringify(out, null, 1));
+          CONTAR2
+          # Node dentro do container: TTFB direto no app (sem Caddy), GET em 127.0.0.1:8101, 15 amostras por rota.
+          cat > "$RUNNER_TEMP/ttfb.js" <<'TTFB'
+          const http = require('node:http');
+          const agent = new http.Agent({ keepAlive: false });
+          const one = (path) => new Promise((res) => {
+            const t0 = process.hrtime.bigint(); let tf = null; let bytes = 0;
+            const req = http.get({ host: '127.0.0.1', port: 8101, path, agent, headers: { 'accept-encoding': 'identity', 'user-agent': 'utac042.5-medir-vps' } }, (r) => {
+              tf = process.hrtime.bigint(); r.on('data', (d) => { bytes += d.length; });
+              r.on('end', () => res({ code: r.statusCode, ttfb: Number(tf - t0) / 1e6, total: Number(process.hrtime.bigint() - t0) / 1e6, bytes }));
+            });
+            req.setTimeout(5000, () => { req.destroy(); res({ code: 'timeout' }); });
+            req.on('error', (e) => res({ code: 'erro ' + e.code }));
+          });
+          (async () => {
+            for (const p of ['/api/health', '/entrar/', '/']) {
+              const t = [];
+              for (let i = 0; i < 15; i++) {
+                const r = await one(p);
+                console.log(`direto ${p} ${r.code} ttfb_ms=${r.ttfb?.toFixed(2)} total_ms=${r.total?.toFixed(2)} bytes=${r.bytes ?? 0}`);
+                if (typeof r.ttfb === 'number') t.push(r.ttfb);
+              }
+              t.sort((a, b) => a - b);
+              const q = (f) => (t.length ? t[Math.min(t.length - 1, Math.ceil(f * t.length) - 1)].toFixed(2) : 'n/d');
+              console.log(`RESUMO direto ${p} n=${t.length} p50_ms=${q(0.5)} p95_ms=${q(0.95)} max_ms=${t.length ? t[t.length - 1].toFixed(2) : 'n/d'}`);
+            }
+          })();
+          TTFB
+
+      - name: Medir UTAC 042.5 (SSH, só leitura)
+        id: medir2
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          SSH=(timeout 240 ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+               -o UserKnownHostsFile="$RUNNER_TEMP/medir_known_hosts" -o GlobalKnownHostsFile=/dev/null \
+               -o ConnectTimeout=20 -o ServerAliveInterval=15 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
+          {
+            printf '\n\n########## UTAC 042.5 — %s — commit do workflow %s ##########\n' "$(date -u +%FT%TZ)" "${GITHUB_SHA}"
+            "${SSH[@]}" 'bash -s' < "$RUNNER_TEMP/remoto2.sh" || echo "[ssh do remoto2.sh falhou rc=$?]"
+            printf '\n===== /data por nome (node, readdir/stat) =====\n'
+            "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node -' < "$RUNNER_TEMP/disco.js" || echo "[ssh/disco falhou rc=$?]"
+            printf '\n===== community.sqlite 042.5 (node:sqlite, readOnly) =====\n'
+            "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node --no-warnings -' < "$RUNNER_TEMP/contar2.js" || echo "[ssh/contar2 falhou rc=$?]"
+            printf '\n===== TTFB direto no app (node no container → 127.0.0.1:8101, sem Caddy), 15 amostras por rota =====\n'
+            "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node -' < "$RUNNER_TEMP/ttfb.js" || echo "[ssh/ttfb falhou rc=$?]"
+          } 2>&1 | perl -pe 'BEGIN { $| = 1; $h = $ENV{DEPLOY_SSH_HOST} // ""; $u = $ENV{DEPLOY_SSH_USER} // "" } s/\Q$h\E/<host>/g if length $h; s/\Q$u\E\@/<user>@/g if length $u' >> "$OUT"
+          echo "linhas na medição (total): $(wc -l < "$OUT")"
 
       - name: Resumo (só conclusões)
         if: always()
@@ -173,6 +350,7 @@ jobs:
             grep -E '^OPY_STORAGE_ENGINE=|^OPY_STORE_FLUSH_MS=|^NODE_ENV=' "$OUT" || echo 'engine: não lido'
             sed -n '/===== tamanhos =====/,/===== ls/p' "$OUT" | grep -vE '^=====' || true
             grep -E '^RESUMO|NÃO EXISTE|SEM -wal|falhou' "$OUT" | head -20 || true
+            grep -E '^linhas_1h=|^status:|^midia /api/media|^host ss' "$OUT" | head -6 || true
             echo '```'
             echo "Detalhe completo: artifact medicao-vps (retenção 1 dia)."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -189,4 +367,4 @@ jobs:
 
       - name: Limpar credenciais temporárias
         if: always()
-        run: rm -f "$RUNNER_TEMP/medir_key" "$RUNNER_TEMP/medir_known_hosts" "$RUNNER_TEMP/remoto.sh" "$RUNNER_TEMP/contar.js"
+        run: rm -f "$RUNNER_TEMP/medir_key" "$RUNNER_TEMP/medir_known_hosts" "$RUNNER_TEMP/remoto.sh" "$RUNNER_TEMP/contar.js" "$RUNNER_TEMP/remoto2.sh" "$RUNNER_TEMP/disco.js" "$RUNNER_TEMP/contar2.js" "$RUNNER_TEMP/ttfb.js"

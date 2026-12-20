@@ -14,7 +14,9 @@ try {
   assert.equal((await reopened.readState()).data.count, 20);
   await assert.rejects(store.transact(data => { data.count = 0; throw new Error('Cancelado'); }), /Cancelado/);
   assert.equal((await reopened.readState()).data.count, 20);
-  assert.equal((await stat(join(directory, 'community.json'))).mode & 0o777, 0o600);
+  // Windows não tem permissões POSIX: chmod 0600 aparece como 0666 (o isolamento vem da ACL, não do modo). A
+  // asserção continua a valer nos sistemas onde o modo é o que protege o ficheiro.
+  if (process.platform !== 'win32') assert.equal((await stat(join(directory, 'community.json'))).mode & 0o777, 0o600);
   const id = randomUUID(), bytes = Buffer.from('%PDF-1.4\nlocal');
   await store.saveMedia(id, bytes, 'application/pdf');
   const media = await reopened.readMedia(id);

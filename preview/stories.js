@@ -217,24 +217,54 @@ function show(ng, ni) {
   paintBackground(it);
   if (it.media) {
     loading = true; viewer.classList.add('is-loading');
-    const media = make(it.media.kind === 'video' ? 'video' : 'img');
-    const ready = () => { if (!loading) return; loading = false; viewer.classList.remove('is-loading'); last = performance.now(); };
-    media.addEventListener('error', () => { ready(); el.slot.replaceChildren(make('p', 'Não foi possível carregar este story.', 'sv-error')); });
-    if (it.media.kind === 'video') {
-      media.playsInline = true; media.setAttribute('playsinline', ''); media.preload = 'auto'; media.muted = muted; media.playbackRate = speed;
-      media.setAttribute('aria-label', it.text || 'Vídeo de ' + it.author);
-      media.addEventListener('playing', () => { ready(); viewer.classList.remove('is-buffering'); });
-      media.addEventListener('waiting', () => viewer.classList.add('is-buffering'));
-      media.addEventListener('volumechange', syncMute);
-      media.src = it.media.url;
-      el.slot.append(media);
-      if (!isPaused()) media.play().catch(() => { media.muted = true; syncMute(); if (!isPaused()) media.play().catch(() => {}); });
-    } else {
-      media.alt = it.text || 'Foto de ' + it.author; media.decoding = 'async';
-      media.addEventListener('load', ready);
-      media.src = it.media.url; el.slot.append(media);
-      if (media.complete && media.naturalWidth) ready();
-    }
+    let retryTimer = 0, tries = 0;
+    const loadMedia = () => {
+      clearTimeout(retryTimer);
+      if (!viewer.open || item()?.id !== it.id) return;
+      const media = make(it.media.kind === 'video' ? 'video' : 'img');
+      const ready = () => { if (!loading) return; loading = false; viewer.classList.remove('is-loading'); last = performance.now(); };
+      const showRetry = (msgText) => {
+        ready();
+        const wrap = make('div', undefined, 'sv-error');
+        const btn = make('button', 'Tentar novamente', 'preview-secondary');
+        btn.type = 'button';
+        btn.style.marginTop = '10px';
+        btn.onclick = (e) => { e.stopPropagation(); show(g, i); };
+        wrap.append(make('p', msgText), btn);
+        el.slot.replaceChildren(wrap);
+      };
+      media.addEventListener('error', async () => {
+        if (!viewer.open || item()?.id !== it.id) return;
+        try {
+          const probe = await fetch(it.media.url, { method: 'GET', headers: { Range: 'bytes=0-1' }, credentials: 'same-origin', cache: 'no-store' });
+          if (probe.status === 202 && tries < 15) {
+            tries++;
+            const j = await probe.json().catch(() => ({}));
+            const pct = Number.isFinite(j?.progress) ? ` (${Math.round(j.progress)}%)` : '';
+            el.slot.replaceChildren(make('p', `Otimizando vídeo…${pct}`, 'sv-error'));
+            retryTimer = setTimeout(loadMedia, 2500);
+            return;
+          }
+        } catch {}
+        showRetry('Não foi possível carregar este story.');
+      });
+      if (it.media.kind === 'video') {
+        media.playsInline = true; media.setAttribute('playsinline', ''); media.preload = 'auto'; media.muted = muted; media.playbackRate = speed;
+        media.setAttribute('aria-label', it.text || 'Vídeo de ' + it.author);
+        media.addEventListener('playing', () => { ready(); viewer.classList.remove('is-buffering'); });
+        media.addEventListener('waiting', () => viewer.classList.add('is-buffering'));
+        media.addEventListener('volumechange', syncMute);
+        media.src = it.media.url;
+        el.slot.replaceChildren(media);
+        if (!isPaused()) media.play().catch(() => { media.muted = true; syncMute(); if (!isPaused()) media.play().catch(() => {}); });
+      } else {
+        media.alt = it.text || 'Foto de ' + it.author; media.decoding = 'async';
+        media.addEventListener('load', ready);
+        media.src = it.media.url; el.slot.replaceChildren(media);
+        if (media.complete && media.naturalWidth) ready();
+      }
+    };
+    loadMedia();
   }
   el.mute.hidden = it.media?.kind !== 'video'; syncMute();
   el.prev.hidden = g === 0 && i === 0;

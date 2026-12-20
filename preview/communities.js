@@ -3,7 +3,20 @@
 // Comunidades v1.2 (Partes I, II, IV & V) — Visual Opy (Pantone Black 4 C, Terracota, Ocre, Areia & Floresta),
 // Modo Cartões & Aldeias/Território, Painel do Dono e Matriz Completa de Moderadores (22 permissões).
 const S = window.OpyShared; if (!S) return;
-const { $, all, make, button, apiGet, change, toast, showError, avatarNode, emptyState, openProfile, plural, shrinkPhoto, renderPost } = S;
+const { $, all, make, button, api, apiGet, change, toast, showError, avatarNode, emptyState, openProfile, plural, shrinkPhoto, renderPost } = S;
+
+async function uploadCommunityImage(file, kind, communityId = '') {
+  const shrunk = await shrinkPhoto(file);
+  if (shrunk.size > 2 * 1024 * 1024) throw Error('Escolha imagem de até 2 MB.');
+  const data = await new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(Error('Erro ao ler imagem.'));
+    r.readAsDataURL(shrunk);
+  });
+  const payload = { action: 'community_media', kind, media: { name: shrunk.name, data }, ...(communityId ? { communityId } : {}) };
+  return communityId ? change(payload) : api(payload);
+}
 
 const fmtDate = t => t ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(t)) : '—';
 const fmtDay = t => t ? new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' }).format(new Date(t)) : '—';
@@ -140,8 +153,41 @@ function openCreateDialog() {
     const tRules = make('textarea'); tRules.name = 'rules'; tRules.id = 'community-create-rules'; tRules.maxLength = 1000; tRules.rows = 2; tRules.placeholder = 'Ex.: Respeito aos saberes tradicionais e protocolos culturais.';
     lRules.append(tRules);
 
+    const mediaBox = make('fieldset', undefined, 'cm-create-media');
+    mediaBox.append(make('legend', 'Foto e capa da comunidade (opcional)'));
+    const hAv = make('input'); hAv.type = 'hidden'; hAv.name = 'avatarId';
+    const hCov = make('input'); hCov.type = 'hidden'; hCov.name = 'coverId';
+    const mRow = make('div', undefined, 'cm-create-media-row');
+    const mkCreatePick = (kind, lbl, hiddenInput) => {
+      const wrap = make('div', undefined, 'cm-create-media-slot');
+      const prev = make('img', undefined, kind === 'avatar' ? 'cm-create-av-prev' : 'cm-create-cov-prev');
+      prev.hidden = true; prev.alt = '';
+      const inp = make('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp'; inp.hidden = true;
+      const b = make('button', lbl, 'preview-secondary'); b.type = 'button'; b.onclick = () => inp.click();
+      inp.onchange = async () => {
+        const f = inp.files?.[0]; if (!f) return;
+        b.disabled = true; const orig = b.textContent; b.textContent = 'Enviando…';
+        try {
+          const r = await uploadCommunityImage(f, kind);
+          if (r?.mediaId) {
+            hiddenInput.value = r.mediaId;
+            prev.src = r.url || `/api/media?id=${r.mediaId}`;
+            prev.hidden = false;
+            b.textContent = kind === 'avatar' ? 'Trocar foto' : 'Trocar capa';
+            toast(kind === 'avatar' ? 'Foto pronta!' : 'Capa pronta!');
+          }
+        } catch (err) { showError(err.message); b.textContent = orig; }
+        finally { b.disabled = false; inp.value = ''; }
+      };
+      wrap.append(prev, inp, b);
+      mRow.append(wrap);
+    };
+    mkCreatePick('avatar', '📷 Escolher foto', hAv);
+    mkCreatePick('cover', '🖼️ Escolher capa', hCov);
+    mediaBox.append(hAv, hCov, mRow);
+
     const note = make('p', 'Sua comunidade passará por análise da equipe Etnias antes de aparecer publicamente (§17).', 'community-dialog-hint');
-    body.append(lName, lBio, lCat, lTheme, lPriv, lReqJoin, lPost, qBox, lDesc, lRules, note);
+    body.append(lName, lBio, mediaBox, lCat, lTheme, lPriv, lReqJoin, lPost, qBox, lDesc, lRules, note);
   }, async form => {
     const eq = [0, 1, 2].map(i => form.elements['entryQuestion' + i]?.value.trim() || '').filter(Boolean);
     const res = await change({
@@ -149,6 +195,8 @@ function openCreateDialog() {
       submitForApproval: true,
       name: form.elements.name.value,
       bio: form.elements.bio.value,
+      avatarId: form.elements.avatarId?.value || '',
+      coverId: form.elements.coverId?.value || '',
       category: form.elements.category.value,
       theme: form.elements.theme.value,
       visibility: form.elements.visibility.value,
@@ -762,14 +810,32 @@ function renderDetail(c, ws) {
   const badgeRow = make('div', undefined, 'community-badges');
   badgeRow.append(make('span', isPriv ? 'Comunidade privada' : 'Comunidade pública', 'community-badge ' + (isPriv ? 'is-private' : 'is-public')), make('span', c.category + (c.theme ? ' · ' + c.theme : ''), 'community-badge is-category'));
   cover.append(badgeRow);
+  const attachHeroPicker = (kind, lbl, hostEl, cls) => {
+    const inp = make('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp'; inp.hidden = true;
+    const b = make('button', lbl, cls); b.type = 'button'; b.onclick = () => inp.click();
+    inp.onchange = async () => {
+      const f = inp.files?.[0]; if (!f) return;
+      b.disabled = true; const orig = b.textContent; b.textContent = 'Enviando…';
+      try {
+        await uploadCommunityImage(f, kind, c.id);
+        toast(kind === 'avatar' ? 'Foto da comunidade atualizada!' : 'Capa da comunidade atualizada!');
+      } catch (err) { showError(err.message); b.textContent = orig; }
+      finally { b.disabled = false; inp.value = ''; }
+    };
+    hostEl.append(inp, b);
+  };
+  if (c.canManage) attachHeroPicker('cover', c.cover ? '🖼️ Trocar capa' : '🖼️ Adicionar capa', cover, 'cm-hero-cover-btn');
 
   const headBody = make('div', undefined, 'community-hero-body');
   const titleRow = make('div', undefined, 'community-hero-title-row');
   const av = c.avatar ? Object.assign(make('img'), { src: c.avatar, alt: '', className: 'cm-detail-av-img', width: 64, height: 64 }) : make('span', c.name.slice(0, 2).toUpperCase(), 'preview-avatar community-detail-avatar');
+  const avWrap = make('div', undefined, 'cm-hero-av-wrap');
+  avWrap.append(av);
+  if (c.canManage) attachHeroPicker('avatar', '📷', avWrap, 'cm-hero-av-btn');
   const titleWrap = make('div');
   const h2 = make('h2', c.name); h2.id = 'community-detail-title';
   titleWrap.append(h2, make('small', `Criada em ${fmtDate(c.createdAt)} · Responsável: ${c.owner?.name || 'Equipe Etnias'}`));
-  titleRow.append(av, titleWrap);
+  titleRow.append(avWrap, titleWrap);
 
   const actionBar = make('div', undefined, 'community-hero-actions');
   const jLbl = c.joined ? 'Sair da comunidade' : c.pending ? 'Cancelar solicitação (pendente)' : (isPriv || c.requireJoinApproval) ? 'Solicitar participação' : 'Participar da comunidade';

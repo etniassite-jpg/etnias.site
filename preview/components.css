@@ -101,3 +101,17 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 .sv-viewer-btn:hover,.sv-viewer-btn:focus-visible{background:rgba(255,255,255,.08);outline:none}
 .sv-viewer-btn .preview-avatar{width:36px;height:36px;flex:0 0 36px;font-size:14px}
 .sv-viewer-name{font-size:13px;font-weight:500;opacity:.92;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Comunidades: upload de foto e capa na criação e direto no topo da comunidade */
+.cm-create-media{margin:10px 0;padding:12px;border:1px solid var(--color-border-subtle);border-radius:12px}
+.cm-create-media legend{padding:0 6px;font-size:13px;font-weight:700}
+.cm-create-media-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.cm-create-media-slot{display:flex;align-items:center;gap:8px}
+.cm-create-av-prev{width:46px;height:46px;border-radius:50%;object-fit:cover;border:1px solid var(--color-border-subtle)}
+.cm-create-cov-prev{width:84px;height:46px;border-radius:8px;object-fit:cover;border:1px solid var(--color-border-subtle)}
+.cm-detail-cover{position:relative}
+.cm-hero-cover-btn{position:absolute;right:12px;bottom:12px;z-index:2;padding:6px 12px;border:1px solid rgba(255,255,255,.35);border-radius:999px;background:rgba(20,18,16,.72);color:#fff;font-size:12px;font-weight:600;cursor:pointer;backdrop-filter:blur(6px)}
+.cm-hero-cover-btn:hover{background:rgba(20,18,16,.9)}
+.cm-hero-av-wrap{position:relative;display:inline-flex;flex:0 0 auto}
+.cm-hero-av-btn{position:absolute;right:-4px;bottom:-4px;width:28px;height:28px;padding:0;border:2px solid var(--color-surface,#fff);border-radius:50%;background:rgba(20,18,16,.84);color:#fff;font-size:13px;display:grid;place-items:center;cursor:pointer}
+.cm-hero-av-btn:hover{background:#000}

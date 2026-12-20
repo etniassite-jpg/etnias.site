@@ -109,7 +109,6 @@ export function marketDetail(state, me, id) {
   const reviews = Object.entries(x.reviews || {}).filter(([who]) => profileAccess(state, me.id, who) !== 'none')
     .map(([who, r]) => ({ ...person(state, who), stars: r.stars, text: r.text, at: r.at, own: who === me.id })).filter(r => r.key).sort((a, b) => b.at - a.at);
   return {
-    item: { id: x.id, member: true, title: x.title, description: x.description, price: x.price, category: x.category, location: x.location, images: x.photos.map(photoUrl), photoIds: own ? x.photos.map(m => m.id) : [], createdAt: x.createdAt, updatedAt: x.updatedAt, expiresAt: expiresOf(x), status: marketStatus(x), sold: marketStatus(x) === 'vendido', expiresAt: expiresOf(x), status: marketStatus(x), sold: marketStatus(x) === 'vendido' },
     item: {
       id: x.id, member: true, title: x.title, description: x.description, price: x.price,
       priceCents: x.priceCents || 0, promoPriceCents: x.promoPriceCents || 0, promoPrice: x.promoPrice || '',

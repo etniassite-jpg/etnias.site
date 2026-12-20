@@ -365,6 +365,7 @@ function enableFraming(img) {
 async function framedFile() {
   if (!frame || (frame.s === 1 && !frame.x && !frame.y)) return file;
   const { img, s, x, y } = frame, W = review.clientWidth, H = review.clientHeight;
+  if (!W || !H || !img.naturalWidth || !img.naturalHeight) return file;
   const k = Math.max(W / img.naturalWidth, H / img.naturalHeight) * s;
   const c = document.createElement('canvas'); c.width = 1080; c.height = Math.round(1080 * H / W);
   c.getContext('2d').drawImage(img, img.naturalWidth / 2 + (-W / 2 - x) / k, img.naturalHeight / 2 + (-H / 2 - y) / k, W / k, H / k, 0, 0, c.width, c.height);

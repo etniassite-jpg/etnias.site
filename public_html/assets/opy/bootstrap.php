@@ -44,6 +44,7 @@ function Etnias_OpyItems() {
         'musica' => array('Músicas', 'musica', 'musica', '', 'O catálogo de artistas, cantos e faixas está sendo preparado e chega em uma próxima atualização. Por enquanto, você pode compartilhar áudio em uma publicação.'),
         'empregos' => array('Empregos', 'jobs', 'empregos', 'job_system', 'As vagas estão desativadas neste ambiente.'),
         'coletas' => array('Coleta', 'funding', 'coletas', 'funding_system', 'As campanhas de arrecadação estão desativadas neste ambiente.'),
+        'jogos' => array('Jogos', 'games', 'jogos', '', 'Tupan, Papagaio, Canindé e jogos dos povos.'),
         'sobre' => array('Sobre', 'terms', 'sobre', '', 'Conheça o Etnias.'),
         'etnia' => array('Iara', '', 'etnia', '', 'A experiência de inteligência do Etnias ainda não está disponível nesta atualização.'),
         'doar' => array('Doe para o Etnias', 'doar', 'heart', '', 'O canal de contribuição ao Etnias ainda não foi configurado. Nenhum pagamento é solicitado por esta tela.')

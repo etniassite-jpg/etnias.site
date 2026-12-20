@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#143320">
+  <title>TURIWARA — Etnias.site</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./assets/interface/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="./css/game.css?v=20261219j">
+  <link rel="stylesheet" href="./css/responsive.css?v=20261219j">
+</head>
+<body>
+  <div class="tw-app" id="tw-app">
+    <!-- TELA INICIAL -->
+    <section class="tw-screen tw-start" id="screen-start" aria-label="Tela inicial do TURIWARA">
+      <div class="tw-start-card">
+        <div class="tw-poster-wrap">
+          <img class="tw-poster" src="./assets/interface/turiawara-capa.jpg" alt="TURIWARA — Guerreiro da Floresta">
+          <span class="tw-etnias-pill">ETNIAS.SITE</span>
+        </div>
+        <div class="tw-start-info">
+          <span class="tw-brand-kicker">Jogo Indígena Oficial · Aventura &amp; Corrida</span>
+          <h1 class="tw-title">TURIWARA</h1>
+          <p class="tw-subtitle">
+            Corra pela Amazônia, desvie de jacarés, capivaras e macacos, balance em cipós sobre piranhas, fuja da onça-pintada e neutralize caçadores com seu arco e flecha.
+          </p>
+          <div class="tw-player-bar">
+            <span><span class="tw-status-dot" id="net-dot"></span><strong id="player-name-label">Guerreiro(a)</strong></span>
+            <span id="best-summary-label">Recorde: 0 pts</span>
+          </div>
+          <div class="tw-controls-guide" aria-label="Regras dos botões">
+            <div class="tw-guide-col">
+              <strong>📱 No Celular (botões na tela)</strong>
+              <span>⬆️ Pular / Corda · ⬇️ Abaixar · ⚡ Acelerar · 🐢 Reduzir · 🏹 Flecha</span>
+            </div>
+            <div class="tw-guide-col">
+              <strong>⌨️ No Computador (teclado)</strong>
+              <span>Espaço/↑ Pular · ↓ Abaixar · Shift Acelerar · Ctrl Reduzir · X Flecha · P Pausar</span>
+            </div>
+          </div>
+          <div class="tw-actions-main">
+            <button type="button" class="tw-btn tw-btn-primary" id="btn-play">▶ Jogar agora</button>
+            <button type="button" class="tw-btn tw-btn-secondary" id="btn-share-record">📢 Compartilhar recorde</button>
+            <button type="button" class="tw-btn tw-btn-secondary" id="btn-howto">❓ Como jogar</button>
+            <button type="button" class="tw-btn tw-btn-secondary" id="btn-records">🏆 Recordes</button>
+            <button type="button" class="tw-btn tw-btn-secondary" id="btn-settings">⚙️ Configurações</button>
+            <button type="button" class="tw-btn tw-btn-secondary" id="btn-back-etnias">↩ Voltar ao Etnias</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TELA DO JOGO -->
+    <section class="tw-screen tw-game" id="screen-game" hidden aria-label="Partida TURIWARA">
+      <header class="tw-hud">
+        <div class="tw-hud-group">
+          <div class="tw-stat" aria-label="Vidas">
+            <div class="tw-lives" id="hud-lives">❤️❤️❤️</div>
+          </div>
+          <div class="tw-stat">📏 <strong id="hud-distance">0 m</strong></div>
+          <div class="tw-stat">🪙 <strong id="hud-coins">0</strong></div>
+          <div class="tw-stat">⭐ <strong id="hud-score">0</strong></div>
+        </div>
+        <div class="tw-hud-group">
+          <div class="tw-stat tw-biome-pill" id="hud-biome">Floresta fechada</div>
+          <div class="tw-stat tw-speed-pill" id="hud-speed" data-mode="normal">⚡ Normal</div>
+          <button type="button" class="tw-icon-btn" id="btn-touch-toggle" title="Mostrar/ocultar botões na tela" aria-label="Alternar botões na tela">🎮</button>
+          <button type="button" class="tw-icon-btn" id="btn-mute" title="Som" aria-label="Alternar som">🔊</button>
+          <button type="button" class="tw-icon-btn" id="btn-pause" title="Pausar (P)" aria-label="Pausar jogo">⏸</button>
+          <button type="button" class="tw-icon-btn" id="btn-hud-back" title="Voltar para Jogos" aria-label="Voltar para aba Jogos">↩</button>
+        </div>
+      </header>
+
+      <div class="tw-canvas-wrap">
+        <canvas id="turiawara-canvas"></canvas>
+      </div>
+
+      <!-- CONTROLES MOBILE / TOUCH -->
+      <div class="tw-touch" id="touch-controls" hidden>
+        <div class="tw-touch-cluster">
+          <button type="button" class="tw-touch-btn" id="touch-slow" aria-label="Reduzir velocidade">
+            <span class="ico">🐢</span><span>Reduzir</span>
+          </button>
+          <button type="button" class="tw-touch-btn fast" id="touch-fast" aria-label="Acelerar">
+            <span class="ico">⚡</span><span>Acelerar</span>
+          </button>
+          <button type="button" class="tw-touch-btn" id="touch-duck" aria-label="Abaixar">
+            <span class="ico">⬇️</span><span>Abaixar</span>
+          </button>
+        </div>
+        <div class="tw-touch-cluster">
+          <button type="button" class="tw-touch-btn shoot" id="touch-shoot" aria-label="Atirar flecha">
+            <span class="ico">🏹</span><span>Flecha</span>
+          </button>
+          <button type="button" class="tw-touch-btn jump" id="touch-jump" aria-label="Pular">
+            <span class="ico">⬆️</span><span>Pular</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODAL PAUSA -->
+    <div class="tw-modal" id="modal-pause" hidden>
+      <div class="tw-modal-card">
+        <div class="tw-modal-head">
+          <h2>⏸ Jogo Pausado</h2>
+        </div>
+        <div class="tw-actions-main">
+          <button type="button" class="tw-btn tw-btn-primary" id="btn-resume">▶ Continuar</button>
+          <button type="button" class="tw-btn tw-btn-secondary" id="btn-restart-pause">🔄 Reiniciar</button>
+          <button type="button" class="tw-btn tw-btn-secondary" id="btn-pause-settings">⚙️ Configurações</button>
+          <button type="button" class="tw-btn tw-btn-danger" id="btn-quit-menu">🏠 Tela inicial</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL COMO JOGAR -->
+    <div class="tw-modal" id="modal-howto" hidden>
+      <div class="tw-modal-card">
+        <div class="tw-modal-head">
+          <h2>❓ Como jogar TURIWARA</h2>
+          <button type="button" class="tw-icon-btn" data-close-modal="modal-howto" aria-label="Fechar">✕</button>
+        </div>
+        <table class="tw-table">
+          <thead>
+            <tr><th>Ação</th><th>Teclado</th><th>Celular</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Pular / Agarrar cipó</td><td>Espaço ou ↑</td><td>Botão Pular</td></tr>
+            <tr><td>Abaixar</td><td>Seta ↓</td><td>Segurar Abaixar</td></tr>
+            <tr><td>Acelerar (fugir da onça)</td><td>Shift</td><td>Segurar Acelerar</td></tr>
+            <tr><td>Reduzir velocidade</td><td>Ctrl</td><td>Segurar Reduzir</td></tr>
+            <tr><td>Atirar flecha</td><td>X</td><td>Botão Flecha</td></tr>
+            <tr><td>Pausar</td><td>P ou Esc</td><td>Botão ⏸</td></tr>
+          </tbody>
+        </table>
+        <table class="tw-table">
+          <thead>
+            <tr><th>Pontuação</th><th>Valor</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Cada 10 metros percorridos</td><td>+10 pts</td></tr>
+            <tr><td>Cada moeda coletada</td><td>+20 pts</td></tr>
+            <tr><td>Superar um obstáculo</td><td>+10 pts</td></tr>
+            <tr><td>Neutralizar um caçador com flecha</td><td>+50 pts</td></tr>
+          </tbody>
+        </table>
+        <p class="tw-subtitle">
+          Dica: Nos rios com piranhas, pule em direção aos cipós para se balançar! Quando a onça-pintada surgir atrás de você, segure <strong>Acelerar</strong>.
+        </p>
+      </div>
+    </div>
+
+    <!-- MODAL RECORDES E RANKING -->
+    <div class="tw-modal" id="modal-records" hidden>
+      <div class="tw-modal-card">
+        <div class="tw-modal-head">
+          <h2>🏆 Recordes &amp; Ranking Etnias</h2>
+          <button type="button" class="tw-icon-btn" data-close-modal="modal-records" aria-label="Fechar">✕</button>
+        </div>
+        <div class="tw-grid-stats">
+          <div class="tw-stat-box"><small>Maior Pontuação</small><strong id="rec-best-score">0</strong></div>
+          <div class="tw-stat-box"><small>Maior Distância</small><strong id="rec-best-dist">0 m</strong></div>
+          <div class="tw-stat-box"><small>Mais Moedas</small><strong id="rec-best-coins">0</strong></div>
+        </div>
+        <div>
+          <h3 class="tw-rank-heading">Ranking Geral do Etnias</h3>
+          <div class="tw-rank-list" id="ranking-list">
+            <div class="tw-rank-item">Carregando ranking...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL CONFIGURAÇÕES -->
+    <div class="tw-modal" id="modal-settings" hidden>
+      <div class="tw-modal-card">
+        <div class="tw-modal-head">
+          <h2>⚙️ Configurações</h2>
+          <button type="button" class="tw-icon-btn" data-close-modal="modal-settings" aria-label="Fechar">✕</button>
+        </div>
+        <label class="tw-setting-row">
+          <span>Efeitos sonoros</span>
+          <input type="checkbox" id="set-sound" checked>
+        </label>
+        <label class="tw-setting-row">
+          <span>Controles na tela (toque)</span>
+          <select id="set-touch">
+            <option value="auto">Automático (celular/tablet)</option>
+            <option value="always">Sempre mostrar</option>
+            <option value="off">Ocultar</option>
+          </select>
+        </label>
+        <label class="tw-setting-row">
+          <span>Taxa de quadros</span>
+          <select id="set-fps">
+            <option value="60">60 FPS (Recomendado)</option>
+            <option value="30">30 FPS (Economia de bateria)</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <!-- TELA DE ENCERRAMENTO -->
+    <div class="tw-modal" id="screen-gameover" hidden>
+      <div class="tw-modal-card">
+        <div class="tw-modal-head">
+          <h2>🏹 Fim da Corrida</h2>
+        </div>
+        <div class="tw-record-banner" id="go-new-record" hidden>🎉 NOVO RECORDE PESSOAL!</div>
+        <div class="tw-grid-stats">
+          <div class="tw-stat-box"><small>Distância</small><strong id="go-distance">0 m</strong></div>
+          <div class="tw-stat-box"><small>Moedas</small><strong id="go-coins">0</strong></div>
+          <div class="tw-stat-box"><small>Pontuação Total</small><strong id="go-score">0</strong></div>
+        </div>
+        <div class="tw-player-bar">
+          <span>Recorde pessoal: <strong id="go-best">0 pts</strong></span>
+          <span id="go-sync-status">Salvo localmente</span>
+        </div>
+        <div>
+          <h3 class="tw-rank-heading">🏆 Ranking Geral do Etnias</h3>
+          <div class="tw-rank-list" id="go-ranking-list">
+            <div class="tw-rank-item">Carregando ranking...</div>
+          </div>
+        </div>
+        <div class="tw-actions-main">
+          <button type="button" class="tw-btn tw-btn-primary" id="btn-retry">▶ Jogar novamente</button>
+          <button type="button" class="tw-btn tw-btn-secondary" id="btn-gameover-share">📢 Compartilhar recorde</button>
+          <button type="button" class="tw-btn tw-btn-secondary" id="btn-gameover-records">🏆 Ranking</button>
+          <button type="button" class="tw-btn tw-btn-secondary" id="btn-gameover-etnias">↩ Voltar ao Etnias</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/audio.js?v=20261219j"></script>
+  <script src="./js/assets.js?v=20261219j"></script>
+  <script src="./js/environments.js?v=20261219j"></script>
+  <script src="./js/physics.js?v=20261219j"></script>
+  <script src="./js/arrows.js?v=20261219j"></script>
+  <script src="./js/coins.js?v=20261219j"></script>
+  <script src="./js/obstacles.js?v=20261219j"></script>
+  <script src="./js/hunters.js?v=20261219j"></script>
+  <script src="./js/player.js?v=20261219j"></script>
+  <script src="./js/scoring.js?v=20261219j"></script>
+  <script src="./js/controls.js?v=20261219j"></script>
+  <script src="./js/offline.js?v=20261219j"></script>
+  <script src="./js/integration.js?v=20261219j"></script>
+  <script src="./js/game.js?v=20261219j"></script>
+</body>
+</html>

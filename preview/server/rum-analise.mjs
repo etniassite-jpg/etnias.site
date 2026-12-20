@@ -19,7 +19,7 @@ export function analisar(file, dias = 7, now = Date.now()) {
     const dau = {}; for (const r of linhas) if (r.primeira_do_dia) dau[r.dia] = (dau[r.dia] || 0) + 1;
     const ped = linhas.reduce((s, r) => s + (r.midia_pedidos || 0), 0), cache = linhas.reduce((s, r) => s + (r.midia_cache || 0), 0);
     const conta = k => linhas.reduce((o, r) => (o[r[k]] = (o[r[k]] || 0) + 1, o), {});
-    return { dias, eventos: linhas.length, porRota, dau, midia: { pedidos: ped, cache, hitRate: ped ? +(cache / ped).toFixed(3) : null }, navegadores: conta('nav'), sistemas: conta('so') };
+    return { dias, eventos: linhas.length, porRota, dau, midia: { pedidos: ped, cache, hitRate: ped ? +(cache / ped).toFixed(3) : null }, navegadores: conta('navegador'), sistemas: conta('so') };
   } finally { db.close(); }
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

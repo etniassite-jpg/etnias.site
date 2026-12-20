@@ -2,7 +2,7 @@
 // separado do community.sqlite. Decisões do operador (R18, _logs/UTAC042.6_SEG-1_MEDICAO.md): sem IP, sem país, sem id de
 // pessoa, sem cookie; retenção de 90 dias com purga de hora em hora; DAU pela marca «1.º envio do dia» que o navegador põe.
 // O IP só existe em memória, como chave do limite de envios (throttle.mjs); o User-Agent cru nunca é gravado (só a família).
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { tooMany, note, clientIp } from './throttle.mjs';
@@ -22,13 +22,15 @@ export function rumDb(dir) {
   aberto?.db.close();
   mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(join(dir, 'rum.sqlite'));
-  db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+  // UTAC 042.6.1: o DDL do 042.6 declarava «nav» duas vezes (família do navegador e métrica de navegação) e o CREATE falhava
+  // («duplicate column name»); o handle ficava aberto e o Windows dava EBUSY na limpeza. Se o DDL falhar, fecha e relança.
+  try { db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
     CREATE TABLE IF NOT EXISTS rum_events (
       id INTEGER PRIMARY KEY, dia TEXT NOT NULL, hora INTEGER NOT NULL, rota TEXT NOT NULL,
-      nav TEXT NOT NULL, so TEXT NOT NULL, movel INTEGER NOT NULL,
+      navegador TEXT NOT NULL, so TEXT NOT NULL, movel INTEGER NOT NULL,
       lcp REAL, fcp REAL, inp REAL, cls REAL, ttfb REAL, nav REAL,
       primeira_do_dia INTEGER NOT NULL DEFAULT 0, midia_pedidos INTEGER, midia_cache INTEGER, consentimento TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS rum_events_hora ON rum_events(hora);`);
+    CREATE INDEX IF NOT EXISTS rum_events_hora ON rum_events(hora);`); } catch (e) { db.close(); throw e; }
   aberto = { dir, db };
   return db;
 }
@@ -40,7 +42,7 @@ export function resumoUA(ua = '') {
   const nav = /SamsungBrowser/.test(s) ? 'samsung' : /Edg\//.test(s) ? 'edge' : /OPR\/|Opera/.test(s) ? 'opera' : /Firefox\//.test(s) ? 'firefox'
     : /Chrome\/|CriOS/.test(s) ? 'chrome' : /Safari\//.test(s) ? 'safari' : 'outro';
   const so = /Android/.test(s) ? 'android' : /iPhone|iPad|iPod/.test(s) ? 'ios' : /Windows/.test(s) ? 'windows' : /Mac OS X/.test(s) ? 'macos' : /Linux/.test(s) ? 'linux' : 'outro';
-  return { nav, so, movel: /Mobile|Android|iPhone|iPad/.test(s) ? 1 : 0 };
+  return { navegador: nav, so, movel: /Mobile|Android|iPhone|iPad/.test(s) ? 1 : 0 };
 }
 const diaBrasilia = now => new Date(now - 3 * HORA).toISOString().slice(0, 10); // America/Sao_Paulo (UTC-3, sem horário de verão)
 const numero = (v, teto) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= teto) ? Math.round(v * 1000) / 1000 : null;
@@ -50,9 +52,9 @@ const contagem = v => (Number.isInteger(v) && v >= 0 && v <= 10_000) ? v : null;
 export function linhaRum(body, ua, now = Date.now()) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || body.consentimento !== RUM_CONSENTIMENTO) return null;
   const m = body.metricas && typeof body.metricas === 'object' ? body.metricas : {};
-  const { nav, so, movel } = resumoUA(ua);
+  const { navegador, so, movel } = resumoUA(ua);
   return {
-    dia: diaBrasilia(now), hora: Math.floor(now / HORA) * HORA, rota: RUM_ROTAS.has(body.rota) ? body.rota : 'outra', nav, so, movel,
+    dia: diaBrasilia(now), hora: Math.floor(now / HORA) * HORA, rota: RUM_ROTAS.has(body.rota) ? body.rota : 'outra', navegador, so, movel,
     lcp: numero(m.lcp, METRICAS.lcp), fcp: numero(m.fcp, METRICAS.fcp), inp: numero(m.inp, METRICAS.inp), cls: numero(m.cls, METRICAS.cls), ttfb: numero(m.ttfb, METRICAS.ttfb), nav: numero(m.nav, METRICAS.nav),
     primeira_do_dia: body.primeiraDoDia === true ? 1 : 0, midia_pedidos: contagem(body.midia?.pedidos), midia_cache: contagem(body.midia?.cache), consentimento: RUM_CONSENTIMENTO
   };
@@ -80,6 +82,9 @@ export async function handleRum(req, res, { dataDir, now = Date.now() }) {
 }
 
 // Purga da retenção: apaga o que tem mais de RUM_RETENCAO_DIAS. Devolve quantas linhas saíram.
+// UTAC 042.6.1: sem rum.sqlite (nenhum envio com consentimento) não há o que purgar e o ficheiro não é criado. O banco nasce
+// no 1.º envio (criá-lo no arranque deixava o rum.sqlite aberto em todo o servidor de teste e o Windows dava EBUSY na limpeza).
 export function purgeRum(dataDir, now = Date.now()) {
+  if (!existsSync(join(dataDir, 'rum.sqlite'))) return 0;
   return Number(rumDb(dataDir).prepare('DELETE FROM rum_events WHERE hora < ?').run(now - RUM_RETENCAO_DIAS * 24 * HORA).changes);
 }

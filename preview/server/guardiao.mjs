@@ -738,11 +738,25 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
       .map(d => projectDenuncia(d, d.authorId === myId))
     : null;
 
+  const allDenunciasStatusCounts = allDenunciasFull
+    ? allDenunciasFull.reduce((acc, d) => {
+      acc.todas = (acc.todas || 0) + 1;
+      acc[d.status] = (acc[d.status] || 0) + 1;
+      return acc;
+    }, { todas: 0 })
+    : null;
+  const reqStatus = typeof opts?.get === 'function' ? opts.get('todasDenunciasStatus') : opts?.todasDenunciasStatus;
+  const allDenunciasFiltered = allDenunciasFull
+    ? (reqStatus && reqStatus !== 'todas' && reqStatus !== 'todos'
+      ? allDenunciasFull.filter(d => d.status === reqStatus)
+      : allDenunciasFull)
+    : null;
+
   // UTAC 038 (R6): denúncias também paginadas — 2.000 denúncias nunca viajam de uma vez numa resposta.
   const denunciasPage = paginar(publicDenunciasFull, opts, 'denuncias', V.denunciasPorPagina, V.denunciasPorPaginaMax);
   const myPendingPage = paginar(myPendingFull, opts, 'pendentes', V.minhasPendentesPorPagina, V.minhasPendentesPorPaginaMax);
-  const allDenunciasPage = allDenunciasFull
-    ? paginar(allDenunciasFull, opts, 'todasDenuncias', V.todasDenunciasPorPagina, V.todasDenunciasPorPaginaMax)
+  const allDenunciasPage = allDenunciasFiltered
+    ? paginar(allDenunciasFiltered, opts, 'todasDenuncias', V.todasDenunciasPorPagina, V.todasDenunciasPorPaginaMax)
     : null;
   const publicDenuncias = denunciasPage.itens;
   const myPending = myPendingPage.itens;
@@ -847,7 +861,7 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
     demarcacaoStatuses: DEMARCACAO_STATUSES,
     denuncias: publicDenuncias,
     myPending,
-    ...(admin ? { allDenuncias } : {}),
+    ...(admin ? { allDenuncias, allDenunciasStatusCounts } : {}),
     terras: g.terras.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     povos: g.povos.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
     pontos,
@@ -970,6 +984,7 @@ export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
       denunciasPendentes: base.stats.denunciasPendentesAcessiveis ?? (base.allDenuncias || []).filter(d => ['pendente', 'em_analise', 'info_solicitada'].includes(d.status)).length
     },
     denuncias: base.allDenuncias || [],
+    statusCounts: base.allDenunciasStatusCounts || null,
     terras: scopedTerras,
     allTerras: base.terras,
     povos: scopedPovos,

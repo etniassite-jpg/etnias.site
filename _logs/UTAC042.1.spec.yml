@@ -1,0 +1,39 @@
+schema: utac/1
+name: UTAC042.1
+title: "Bundle/code-splitting do /entrar/ (≤120 KiB, LCP <2 500 ms), com deploy"
+type: produto
+baseline: 4d4684ff   # git rev-parse HEAD em 19/12 ~16:35Z (= origin/main). Produção NÃO é este commit (ver SEG-1 §1).
+motivo: >-
+  O /entrar/ pesa 302–325 KiB (13 pedidos) e o LCP em Slow 4G fica em 2,8–4,1 s; preview.js + preview.css
+  são ~75% disso e o login usa ~8% do JS e ~4% do CSS. Carregar só o necessário ao login e deixar o resto
+  para a navegação pós-login.
+frentes:
+  - { id: A, nome: Inventário e desenho do split, entrega: [_logs/UTAC042.1_SEG-1_MEDICAO.md, R18-1..R18-9] }
+  - { id: B, nome: Implementar o split, entrega: [bundle de entrada do /entrar/, preview/page.php (template)] }
+  - { id: C, nome: Export + gate-baseline + CI, entrega: [scripts/export-opy-preview.php, scripts/gate-baseline.sh] }
+  - { id: D, nome: Medição antes × depois, entrega: [_logs/UTAC042.1_SEG-3_VALIDACAO.md] }
+  - { id: E, nome: Deploy + validador (5.ª ronda) + fecho, entrega: [_logs/UTAC042.1_SEG-4_VALIDADOR.md, _SEG-5_FECHO.md] }
+autoriza:
+  - editar preview/*.js, preview/*.css, templates da rota /entrar/, scripts/export-opy-preview.php
+  - editar .github/workflows/gate-baseline.yml / scripts/gate-baseline.sh; criar ficheiros de entry/bundle
+  - commits [skip actions] ou PR (R18-2); deploy production pelo pipeline com aprovação do Ramon
+  - validador adversarial read-only; criar/atualizar _logs/UTAC042.1_*.md
+  - instalar Vite/esbuild ou usar ES modules SE o R18-1 aprovar
+proibe:
+  - git add -A; mexer no banco; polling/WebSocket; RUM/analytics; Guardião; merge do release / slice(-N)
+  - alterar o on-tap ou reintroduzir autoplay (só mover código); apagar assets (WebP, mp4, ícones)
+  - branch/SSH do Karuan; commitar _logs/UTAC042.3_*; ampliar escopo; declarar verde o que não correu
+  - imprimir secrets (nunca cat .env); logar PII; -X DELETE
+dependencias:
+  - 042.2 fechado sem ressalvas (_logs/UTAC042.2_SEG-5_FECHO.md) — OK
+  - pipeline blindado 042.2.2 (ruleset, environment só main, deploy needs ci, gate-baseline, vigia) — OK
+  - produção a servir main — FALHA (deriva desde ≤15:05Z, issue #12) → R18-7
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]
+regras_extra: []
+stop_conditions_extra: []
+ressalvas:
+  - Medir em produção só depois de confirmar o que está no ar (preview.js servido vs blob de main)
+  - Árvore Windows com CRLF (autocrlf=true): medir bytes em clone LF (utac042/u0421/main-lf)
+  - Validador adversarial OBRIGATÓRIO; cada caso num servidor fresco; quem corrige é o adversário
+  - BOULDER LOOP: máx. 3 iterações por segmento
+  - Modo xHigh; HI5 1–2 dias

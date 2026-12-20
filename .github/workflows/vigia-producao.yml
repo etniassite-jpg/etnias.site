@@ -1,0 +1,72 @@
+# Vigia diária da produção (UTAC 042.2.2, C.5 / R18-4). Faz duas perguntas:
+#   1. o commit que o /api/health diz está na história de main?
+#   2. o preview.js servido é o blob desse commit?
+# Apanha deploys feitos por fora do pipeline (SSH), mesmo quando o health está honesto (null) ou mente (fallback de
+# transição). Lógica em scripts/vigia-producao.sh.
+# Só lê o site público e a API do GitHub: não usa o environment production nem segredos.
+# Se divergir: abre uma issue «[vigia-producao] …» (ou comenta na que estiver aberta) e o job fica vermelho.
+# Quando volta ao normal, comenta e fecha essa issue.
+name: vigia-producao
+
+on:
+  schedule:
+    - cron: '23 9 * * *'   # todo dia às 09:23 UTC (06:23 em Brasília)
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: vigia-producao
+  cancel-in-progress: false
+
+jobs:
+  vigia:
+    name: vigia-producao
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TITULO: '[vigia-producao] produção diverge de main'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/vigia-producao.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Comparar a produção com main
+        id: vigia
+        run: |
+          set +e
+          bash scripts/vigia-producao.sh > resumo.txt 2>&1
+          rc=$?
+          cat resumo.txt
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          { echo '### vigia-producao (UTAC 042.2.2)'; echo '```'; cat resumo.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Abrir ou atualizar a issue (divergente)
+        if: steps.vigia.outputs.rc != '0'
+        run: |
+          set -euo pipefail
+          n="$(gh issue list -R "$REPO" --state open -L 100 --json number,title --jq '.[] | select(.title | startswith("[vigia-producao]")) | .number' | head -1)"
+          {
+            echo "A vigia de $(date -u +%Y-%m-%dT%H:%M:%SZ) encontrou a produção fora de \`main\` (run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}):"
+            echo; echo '```'; cat resumo.txt; echo '```'; echo
+            echo 'Causa provável: deploy feito por fora do pipeline (o deploy.yml só publica a partir de main). Para repor, publicar main pelo deploy.yml.'
+          } > corpo.md
+          if [ -n "$n" ]; then gh issue comment "$n" -R "$REPO" --body-file corpo.md; else gh issue create -R "$REPO" --title "$TITULO" --body-file corpo.md; fi
+          exit 1
+
+      - name: Fechar a issue (voltou ao normal)
+        if: steps.vigia.outputs.rc == '0'
+        run: |
+          set -euo pipefail
+          n="$(gh issue list -R "$REPO" --state open -L 100 --json number,title --jq '.[] | select(.title | startswith("[vigia-producao]")) | .number' | head -1)"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" -R "$REPO" --body "Produção alinhada com \`main\` em $(date -u +%Y-%m-%dT%H:%M:%SZ) (run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}). Fecho."
+            gh issue close "$n" -R "$REPO"
+          fi

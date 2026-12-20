@@ -1,0 +1,15 @@
+# UTAC 042.2.4 (Frente B) — baseline de /root/.ssh/authorized_keys da VPS
+# Medido em 2026-12-19T21:27Z (run 50541620589, auditoria read-only). SO fingerprints SHA256.
+# Nunca guardar aqui material de chave (nem publica).
+#
+# Colunas: PAPEL fingerprint_sem_prefixo bits comentario command restrict from
+# ALLOW_SEM_COMMAND = pode ficar sem command= (allowlist do monitor, deploy/opy/monitor-allowlist.txt)
+# GATED             = tem command="/usr/local/bin/gate-deploy.sh" (portao do 042.2.3)
+ALLOW_SEM_COMMAND SHA256:dp27w+yQ6RPo/1gs5ihZ1sFSR137yNj/6ucsyeW8DUQ 256 etnias-pipeline-20261219 command=nao restrict=nao from=nao
+ALLOW_SEM_COMMAND SHA256:+aJpDUm0/3wxXdSV2z2nL3Gb08Eyq1ZTcqZ/EWQ5L/w 256 gate-self command=nao restrict=sim from=sim
+GATED SHA256:pz3JQK4Kx8SFuVydiM5dlWRPYPkdS7/g8R0afPn8PlI 256 etnias-deploy-20261106 command=sim restrict=sim from=nao
+GATED SHA256:JcLp2QG1AAQ2/1WXC5jxYmB9tBboLzYHrtPmyt/8yto 256 casa-opy-deploy command=sim restrict=sim from=nao
+GATED SHA256:YhRl8OZ125T9bEKbMvdZT9+Ue0IAxvet8H31/Xwq3uQ 256 casa-opy-deploy-win command=sim restrict=sim from=nao
+#
+# Contagem: 5 chaves (3 GATED + 2 ALLOW_SEM_COMMAND). Outros authorized_keys em /home/*: nenhum.
+# Backups presentes em 2026-12-19T21:27Z: 8 em /root/.ssh/authorized_keys.bak-20261219-* (600).

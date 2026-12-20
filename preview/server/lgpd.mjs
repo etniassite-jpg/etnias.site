@@ -8,6 +8,43 @@ const key = id => `id:${id}`;
 const UUID = /^[a-f0-9-]{36}$/;
 const withoutId = (list, id) => Array.isArray(list) ? list.filter(x => x !== id) : list;
 
+// ----- Guardião da Floresta (UTAC 038 — C6) -----
+function guardiaoExport(state, account) {
+  const g = state.guardiao;
+  if (!g || typeof g !== 'object') return null;
+  const id = account.id;
+  const comentarios = [];
+  for (const v of g.vegetacao || []) {
+    for (const c of v.comentarios || []) {
+      if (c.authorId === id) comentarios.push({ vegetacaoId: v.id, id: c.id, texto: c.texto, createdAt: c.createdAt });
+    }
+  }
+  return {
+    denuncias: (g.denuncias || []).filter(d => d.authorId === id).map(d => ({
+      id: d.id, tipo: d.tipo, descricao: d.descricao, cosmovisao: d.cosmovisao || '', comunidade: d.comunidade || '',
+      data_ocorrencia: d.data_ocorrencia, latitude: d.latitude, longitude: d.longitude, anonimo: !!d.anonimo,
+      autor_nome: d.anonimo ? '' : (d.autor_nome || ''), status: d.status, moderacaoNota: d.moderacaoNota || '',
+      historico: d.historico || [], criadaEm: d.createdAt, atualizadaEm: d.updatedAt || d.createdAt
+    })),
+    pontos: (g.pontos || []).filter(p => p.authorId === id).map(p => ({
+      id: p.id, nome: p.nome, categoria: p.categoria, descricao: p.descricao || '', latitude: p.latitude, longitude: p.longitude,
+      precisao_m: p.precisao_m ?? null, altitude_m: p.altitude_m ?? null, criadoEm: p.createdAt
+    })),
+    trilhas: (g.trilhas || []).filter(t => t.authorId === id).map(t => ({
+      id: t.id, nome: t.nome, descricao: t.descricao || '', pontos: t.pontos || [], distancia_m: t.distancia_m || 0,
+      duracao_s: t.duracao_s || 0, criadaEm: t.createdAt
+    })),
+    vegetacao: (g.vegetacao || []).filter(v => v.authorId === id).map(v => ({
+      id: v.id, tipo: v.tipo, nome: v.nome, especie: v.especie || '', descricao: v.descricao || '',
+      latitude: v.latitude, longitude: v.longitude, criadaEm: v.createdAt
+    })),
+    comentarios,
+    gestor: (g.gestores || []).filter(m => m.userId === id).map(m => ({ ...m })),
+    avisos: (state.guardiaoNotices || []).filter(n => n.userId === id).map(n => ({ id: n.id, titulo: n.title, texto: n.body, criadoEm: n.createdAt })),
+    auditoria: (g.audit || []).filter(a => a.by === `id:${id}` || a.by === id).map(a => ({ em: a.at, acao: a.action, alvo: a.target, motivo: a.reason }))
+  };
+}
+
 // ----- Exportação -----
 export function exportAccountData(state, account, now = Date.now()) {
   const id = account.id, me = key(id);
@@ -23,6 +60,9 @@ export function exportAccountData(state, account, now = Date.now()) {
     if (Array.isArray(p.saves) && p.saves.includes(id)) saved.push(p.id);
   }
   const mediaIds = new Set([...mine.flatMap(ownMediaIds), account.avatarId, account.coverId].filter(Boolean));
+  for (const d of state.guardiao?.denuncias || []) if (d.authorId === id) (d.imageIds || []).forEach(x => mediaIds.add(x));
+  for (const p of state.guardiao?.pontos || []) if (p.authorId === id) (p.imageIds || []).forEach(x => mediaIds.add(x));
+  for (const v of state.guardiao?.vegetacao || []) if (v.authorId === id) (v.imageIds || []).forEach(x => mediaIds.add(x));
   const { password, legacyPassword, sessions, codes, totp, totpPending, ...profile } = account;
   return {
     formato: 'etnias-meus-dados-v1',
@@ -47,7 +87,8 @@ export function exportAccountData(state, account, now = Date.now()) {
     interesses: state.interests?.[id] ?? null,
     pedidosDeVerificacao: (state.verificationRequests || []).filter(v => v.userId === id),
     avisosNoAparelho: (state.pushSubscriptions?.[id] || []).length,
-    arquivosDeMidia: [...mediaIds]
+    arquivosDeMidia: [...mediaIds],
+    guardiao: guardiaoExport(state, account)
   };
 }
 
@@ -130,6 +171,34 @@ export function purgeAccount(state, accountId) {
   state.verificationRequests = (state.verificationRequests || []).filter(v => v.userId !== accountId);
   for (const b of state.boosts || []) if (b.userId === accountId) b.userId = '';
   for (const e of state.adminLog || []) { if (e.by === accountId || e.by === `id:${accountId}`) { e.by = ''; e.byName = 'Conta excluída'; } if (e.target === name) e.target = 'Conta excluída'; }
+  // Guardião da Floresta (UTAC 038 — C6): conteúdo da pessoa sai; registos de curadoria ficam sem nome.
+  const gg = state.guardiao;
+  if (gg && typeof gg === 'object') {
+    const addMedia = item => { for (const m of item?.imageIds || []) media.add(m); };
+    for (const d of gg.denuncias || []) if (d.authorId === accountId) addMedia(d);
+    gg.denuncias = (gg.denuncias || []).filter(d => d.authorId !== accountId);
+    for (const p of gg.pontos || []) if (p.authorId === accountId) addMedia(p);
+    gg.pontos = (gg.pontos || []).filter(p => p.authorId !== accountId);
+    gg.trilhas = (gg.trilhas || []).filter(t => t.authorId !== accountId);
+    for (const v of gg.vegetacao || []) if (v.authorId === accountId) addMedia(v);
+    gg.vegetacao = (gg.vegetacao || [])
+      .filter(v => v.authorId !== accountId)
+      .map(v => { v.comentarios = (v.comentarios || []).filter(c => c.authorId !== accountId); return v; });
+    for (const d of gg.denuncias || []) {
+      for (const h of d.historico || []) if (h.byId === accountId) { h.byId = ''; h.byName = 'Conta excluída'; }
+    }
+    gg.gestores = (gg.gestores || []).filter(m => m.userId !== accountId);
+    state.guardiaoNotices = (state.guardiaoNotices || []).filter(n => n.userId !== accountId);
+    for (const a of gg.audit || []) {
+      if (a.by === accountId || a.by === me) { a.by = ''; a.byName = 'Conta excluída'; }
+      if (a.target === name) a.target = 'Conta excluída';
+    }
+    for (const a of state.adminLog || []) {
+      if (a.scope !== 'guardiao') continue;
+      if (a.by === accountId || a.by === me) { a.by = ''; a.byName = 'Conta excluída'; }
+      if (a.target === name) a.target = 'Conta excluída';
+    }
+  }
   const purged = state.accounts.find(a => a.id === accountId);
   if (purged?.username) markStaffUsername(state, purged.username);
   state.accounts = state.accounts.filter(a => a.id !== accountId);

@@ -19,7 +19,7 @@ registerHooks({
     return next(specifier, context);
   },
   load(url, context, next) {
-    if (url === 'opy-test:store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyIntegrationStore;', shortCircuit: true };
+    if (url === 'opy-test:store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyIntegrationStore;export const mediaFile=async()=>null;export const localDataDir=()=>"";', shortCircuit: true };
     return next(url, context);
   }
 });

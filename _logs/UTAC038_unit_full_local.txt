@@ -1,0 +1,708 @@
+(node:18792) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ só quem tem papel acessa o painel; administradores do servidor não dependem do banco (1711.1312ms)
+✔ moderação tem limites: prazo obrigatório, sem papéis, sem comunicados, sem agir sobre administradores (4.4051ms)
+✔ administração: papéis, suspensão sem prazo, reativação, remoção com motivo e registro de transparência (5.1386ms)
+✔ alertas: denúncias e sinais automáticos, com encerramento registrado (46.5567ms)
+✔ comunicados: só administração publica, link interno, prazo e fechamento por pessoa (3.7382ms)
+✔ senha provisória: só administração, com motivo, derruba sessões e obriga a trocar; não vale para administradores do servidor (538.8059ms)
+✔ suspender comunidade ou Página: some das listas e das ações; reativar devolve; tudo no registro (88.5232ms)
+(node:23500) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+OPY_BLOGS_V10_ALL_TESTS_PASS
+✔ tests\opy\blogs.mjs (934.237ms)
+✔ LRU cache: respeita TTL, stateVersion, maxEntries, maxBytes e estatísticas (2.9036ms)
+✔ cachePolicyForCommunityGet: views dinâmicas e rate-limited ficam fora do cache (1.8965ms)
+✔ local-store: coalescing de escritas, flush seguro, stateVersion e limpeza de chatTyping (61.518ms)
+✔ sessionAccount: índice O(1) encontra conta ativa e acompanha novas contas adicionadas (1.0939ms)
+(node:16832) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ só liga para quem já escreveu, nunca para si, bloqueados ou contas inexistentes (9.9241ms)
+✔ fluxo completo: toca, atende, troca SDP só com a pessoa certa e registra a duração (5.6315ms)
+✔ ocupado, recusa, cancelamento e chamada perdida por tempo (3.3123ms)
+✔ registro de chamada não aceita edição, reação nem resposta (12.1605ms)
+✔ credenciais TURN efêmeras no formato do coturn (use-auth-secret) (2.6386ms)
+(node:8656) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[chat-perf] 8.800 contas + 1.000 DMs => chatUnreadCount=2.73ms, chatSnapshot=36.23ms, unread=110
+✔ chatUnreadCount e chatSnapshot rodam em O(A+D) com 8.800 contas e 1.000 DMs (62.9773ms)
+✔ chatAction dm, chat_read, chat_react, chat_edit, chat_delete e idempotência clientId (6.714ms)
+✔ troca durante atualização bloqueia envio até confirmar o destinatário correto (28.9631ms)
+﹣ sucesso do envio preserva texto escrito depois de apertar Enviar (0.4255ms) # UTAC 037: harness anterior ao envio otimista (e90ef6a1)
+✔ FileReader atrasado não anexa arquivo na conversa selecionada depois (14.8411ms)
+(node:18428) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ destinatários precisam existir e remetente nunca é confiado ao cliente (40.2079ms)
+✔ reenvio após perda de resposta não duplica e limite preserva histórico (62.1089ms)
+✔ paginação, busca, preferências e leitura são privadas por conta (20.1625ms)
+✔ edição, resposta, reações, apagar para mim/todos e IDOR (12.0123ms)
+✔ bloqueio bilateral impede mensagens e denúncias não vazam (1.5348ms)
+✔ anexos só pertencem aos participantes e deixam de estar acessíveis após exclusão (1.2904ms)
+✔ grupos formalizam o membro na criação, restringem administração e revogam leitura (3.5576ms)
+⚠ entrar no grupo no mesmo milissegundo não revela mensagem anterior (2.8317ms) # UTAC 037: bug em chat.mjs (chat_group_invite sem joinedAfter, 91d2e84d)
+✔ apagar marcador para mim não torna mensagens antigas não lidas (4.8758ms)
+✔ indicador de digitação aparece para o destinatário e limpa ao enviar mensagem (1.8343ms)
+✔ Direct: sem vínculo a primeira mensagem vira solicitação de texto que só o destinatário libera (5.8814ms)
+✔ Direct: aceitar, responder ou ser seguido libera a conversa (2.0853ms)
+✔ caixa de entrada traz fotos e as pessoas com quem dá para começar a conversar (1.6783ms)
+✔ grupos privados aceitam imagem, atualizacao, remocao e protegem acesso ao avatar contra nao membros (1.6603ms)
+⚠ grupo: quem não é contato não pode ser adicionado (regra anterior a 91d2e84d) (0.8545ms) # UTAC 037: decidir se a regra «só contatos» volta (privacidade)
+(node:13800) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Módulo Coleta 2.0
+  ✔ exige aprovação administrativa obrigatória mesmo para admin (§4.1 / §9) (15.7451ms)
+  ⚠ processa contribuições PIX/Cartão, anonimato público, proteção contra duplicidade e encerramento na meta (§§6, 7, 14, 17) (398.5663ms) # UTAC 037: reescrever contra o núcleo Etnias Pagamentos (confirmação fora do módulo)
+  ⚠ controla prestação de contas obrigatória, repasses, estornos sem duplicidade e privacidade de documentos (§§8, 12, 18, 21) (12.5495ms) # UTAC 037: reescrever contra o núcleo Etnias Pagamentos (saldo só com confirmação do núcleo)
+✔ Módulo Coleta 2.0 (429.5343ms)
+(node:1644) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ quem pode publicar: restrito a administração e moderação, aplicado no servidor (13.8548ms)
+✔ convite por link: só staff cria, entra mesmo em privada, expira e pode ser revogado (5.8268ms)
+✔ limite de 10 links ativos (2.5316ms)
+(node:17084) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+OPY_COMMUNITIES_V12_ALL_TESTS_PASS
+✔ tests\opy\communities-v12.mjs (1058.2341ms)
+(node:16732) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ semeadura inicial preserva comunidades públicas e privadas sem identidades fictícias (4.871ms)
+✔ entrada e saída em comunidade pública sincroniza estado e habilita publicação (12.3459ms)
+✔ criação de comunidade privada, solicitação de entrada, aprovação, papéis e isolamento de feed (5.9668ms)
+✔ convites e denúncias em comunidades funcionam com validação (2.436ms)
+✔ perguntas de entrada: obrigatórias no pedido, visíveis só para a administração e apagadas na decisão (5.9003ms)
+(node:4764) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+video: não foi possível otimizar b6092002-cccb-4513-b51e-045c02478c48: ffmpeg saiu com 3199971767: r    11. 14.101 / 11. 14.101
+  libswscale      9.  5.101 /  9.  5.101
+  libswresample   6.  3.101 /  6.  3.101
+[in#0 @ 000002efa5447180] error reading header
+[in#0 @ 000002efa54c86c0] Error opening input: Invalid data found when processing input
+Error opening input file C:\Users\Moltbot\AppData\Local\Temp\opy-tc-PWoN2U\in.
+Error opening input files: Invalid data found when processing input
+AUTH_FALHA ip=? conta=2cad62ae
+AUTH_FALHA ip=? conta=2cad62ae
+AUTH_FALHA ip=? conta=6340ec5f
+AUTH_FALHA ip=? conta=57303123
+PASS API: sessões com expiração/revogação, dispositivos independentes, CSRF, IAra privada, duplicação, limite, cancelamento, PII, repost, amizade, DM privada, comentários em conversa, edição de publicação, foto de perfil e preservação dos registros.
+✔ tests\opy\community-integration.mjs (11311.0027ms)
+(node:4840) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Haversine e fallback gratuito nearestKnownCity calculam distâncias com precisão (5.3248ms)
+✔ conexao_geo_set exige autorização, protege coordenadas exatas e filtra raios 20–200 km (33.8619ms)
+✔ LGPD: retenção de 30 dias expira coordenadas antigas e conexao_geo_clear apaga imediatamente (7.6995ms)
+✔ Fallback manual (País/Estado/Cidade) funciona sem GPS e participa da busca por proximidade e cidade (5.4095ms)
+(node:18480) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✓ Conexão ok — 12 blocos de critérios §17 e §14.1 validados com 0 falhas.
+✔ tests\opy\conexao.mjs (928.3682ms)
+(node:17532) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS correções: aviso de senha trocada, governança de comunidade, limite por minuto em memória, foto em comentário, presença, quem reagiu, denúncias, exclusão pela moderação com registro, @ de admin protegido
+✔ tests\opy\correcoes-gerencia.mjs (4780.6028ms)
+PASS EtnIA: publicar, Etnias, proposta, prévia, continuação, fora de escopo, restrito, regra e saudação
+✔ tests\opy\etnia.mjs (204.1834ms)
+(node:21756) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ eventos: migração automática de page.events[] legado preserva compatibilidade e integra vitrine/agenda (52.4925ms)
+✔ eventos: criação pessoal e por Página do OPY exige aprovação na Maloca; destaque é exclusivo de admin (12.2133ms)
+✔ eventos: inscrição formal gera QR Code único, valida check-in sem duplicidade e respeita capacidade/privacidade (5.1874ms)
+✔ eventos: Maracá notifica reagendamento/aviso/cancelamento, chat do evento respeita chatEnabled e bloqueio 1:1 (20.1125ms)
+✖ eventos HTTP E2E (/api/community): criação, aprovação Maloca, inscrição QR e check-in (3342.5519ms)
+(node:4456) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ SVG: mantém só desenho e recusa script, evento, imagem, uso externo e DOCTYPE (11.2584ms)
+✔ trocar o @: formato, reservados, disponibilidade, limite de 15 dias, histórico e @ antigo reservado (51.1504ms)
+✔ sugestões dispensadas ficam salvas e só aceitam chaves de pessoa (6.8121ms)
+✔ localização: exige consentimento, guarda só cidade e UF e pode ser removida (4.5699ms)
+✔ reações: padrão com 37 (Maracá + 36 Etnias), só admin edita, apagar migra para curtir (5.7136ms)
+✔ figurinhas: só admin cria pacote/figurinha; catálogo inclui Emogismo e pacotes ativos (1.4916ms)
+(node:6220) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ campanhas rotativas no feed: padrão a cada 10 posts, RBAC admin, CRUD e frequência configurável (307.2514ms)
+✖ servidor: filtros Textos/Menções (text) e Arquivados/Áudio (archive_audio) e snapshot com campanhas (2708.8944ms)
+(node:16164) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ o 5001.º evento não apaga o mais antigo (o slice(-5000) apagava) (6.8365ms)
+✔ no teto descarta o mais antigo, mas nunca em silêncio (26.1864ms)
+✔ ao cruzar 80% avisa uma vez por processo (8.7674ms)
+✔ lista ausente começa vazia; lista corrompida falha com erro visível (1.6303ms)
+✔ aceitar pedido de seguir (account.mjs) passa dos 5000 sem apagar (3.6635ms)
+✔ seguir direto (community.mjs) usa o mesmo caminho: nenhum escritor com slice próprio (59.5921ms)
+✔ sqlite-store: o push grava e volta igual depois de reabrir (5001, mesma ordem) (248.8473ms)
+(node:19688) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✖ Fotogravos Indígenas: fluxo completo (gestor, fotógrafo, marca-d'água, original privado, comissão, compra, download e repasse) (790.7745ms)
+(node:15792) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ comunidades: dono controla visibilidade do bate-papo (chatEnabled) e bloqueia community_chat quando off (17.6527ms)
+✔ páginas: page_chat entra no grupo da página, dono controla chatEnabled e chat reflete nome/exclusão (18.4298ms)
+✔ conexão e isolamento de bloqueios: sala coletiva funciona mesmo com bloqueio 1:1 entre participantes (4.2648ms)
+✔ servidor HTTP: /api/community retorna chatKey em page_chat e conexao_group_chat e respeita chatEnabled (2305.7967ms)
+(node:21716) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ começar cria uma sala por grupo, avisa o grupo e quem chega entra na mesma sala (4.9355ms)
+✔ quem não é do grupo não começa, não entra e não vê (2.3658ms)
+✔ sinais só chegam ao destinatário, em ordem, e o limite de GCALL_MAX pessoas vale (5.2635ms)
+✔ quem para de dar sinal sai; sala vazia termina (2.4533ms)
+✔ guardiao: seeds 7 terras e 7 povos na inicialização e arredonda coordenadas (~1 km) (2.1647ms)
+✔ guardiao: ciclo completo de denúncia, privacidade de mídia, moderação e Maracá (44.0961ms)
+✔ guardiao: coleta de campo (pontos, trilhas GPS com Haversine) e vegetação com comentários (13.8295ms)
+✔ guardiao: gestão administrativa de Terras Indígenas (polígonos) e Povos (1.9179ms)
+(node:19620) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ tests\opy\helpers-server.mjs (171.3573ms)
+(node:19988) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ idiomas: base, referência e língua da comunidade só aparece depois de ativada (15.6297ms)
+✔ tradutores sugerem, gestão aprova e a tradução chega a quem usa o idioma (23.1524ms)
+✔ marcadores {0} precisam ser mantidos (0.9217ms)
+✔ normalizeVariantWidth: ajusta larguras nos degraus seguros (1.624ms)
+✔ image-variants com FFmpeg real: gera miniatura WebP 128px, JPEG para compartilhamento e limpa cache (968.7123ms)
+✔ uuidFrom é determinístico e tem forma de UUID v4 (3.4434ms)
+✔ mesclagem: idempotente, conflito de usuário, comunidade, amizade e reações preservadas (81.8764ms)
+✔ vínculo confirmado: conta nova herda legacyId, conteúdo e relações; senha e foto novas mantidas (2.2381ms)
+(node:3188) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ empregos: perfil profissional, privacidade de currículo PDF (§4 & §12) e acesso restrito (9.8364ms)
+✔ empregos: empresas de RH exigem autorização da Maloca (§9.2) e diferenciam contratante vs recrutadora (6.26ms)
+✔ empregos: integração Página do OPY, aprovação Maloca (§10.1), candidaturas LGPD, etapas, chat e vaga preenchida (§16) (15.1286ms)
+✖ empregos HTTP E2E (/api/community): criação, aprovação, candidatura com PDF, download protegido e encerramento (3369.5671ms)
+(node:8012) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS /legado/: sessão obrigatória (e encerrada deixa de valer), tipos permitidos, Range 206/416, pasta fechada e miniaturas com reserva no original.
+✔ tests\opy\legacy-media.mjs (10323.0549ms)
+(node:20004) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ exportação traz os dados da pessoa e nunca a senha nem a sessão (6.4103ms)
+✔ exclusão definitiva apaga conta, publicações, comentários, mensagens, relações e devolve as mídias (2.7474ms)
+✔ prazo de carência de 30 dias e consentimento sensível (0.5425ms)
+✔ servidor: cadastro exige aceite, exportação e retirada de consentimento (2602.2104ms)
+✔ servidor: a rotina apaga de verdade a conta com carência vencida e preserva as demais (1576.2529ms)
+✖ páginas legais são públicas, marcadas como rascunho, e a tela offline existe (1369.5931ms)
+(node:5740) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS envios: no máximo 2 grandes por conta ao mesmo tempo, com mensagem e liberação ao terminar.
+✔ tests\opy\limite-envios.mjs (10367.401ms)
+(node:21424) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ iniciar cria a publicação ao vivo, avisa quem segue e impede duas lives da mesma pessoa (6.1133ms)
+✔ publicar exige a chave da live; assistir exige live ativa; encerrar é só de quem transmite (2.1049ms)
+✔ live sem encerramento é fechada sozinha depois de 6 horas (1.2042ms)
+✔ a gravação vira o vídeo da publicação; sem arquivo depois de 2 minutos, desiste (36.5755ms)
+✔ formato, audiência, bate-papo com modo lento, silenciar, fixar e apagar (7.7284ms)
+✔ convite, pedido, participação com chave e sinalização só entre anfitrião e convidado (6.2969ms)
+✔ gravação em partes: guarda todas em ordem e só serve as partes da própria publicação (13.1672ms)
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+438 !== 384
+
+    at file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/local-store.mjs:17:10 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 438,
+  expected: 384,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.14.1
+✖ tests\opy\local-store.mjs (479.4865ms)
+(node:656) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Mercado — Produtos com até MAX_MARKET_PHOTOS fotos, preço promocional e disponibilidade
+  ✔ aceita de 1 a MAX_MARKET_PHOTOS fotos, rejeita uma a mais e reordena foto principal (60.3759ms)
+✔ Mercado — Produtos com até MAX_MARKET_PHOTOS fotos, preço promocional e disponibilidade (63.1403ms)
+(node:15336) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+⚠ Mercado v1.1 — roteiro ponta a ponta (49.7044ms) # UTAC 037: roteiro anterior ao frete/CEP obrigatório; reescrever
+(node:17968) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ §2 Aprovação obrigatória da Página pelo administrador antes de habilitar loja comercial e vender (11.3592ms)
+✔ §1, §2, §5, §6 Produto com qualidade original, vídeo+capa, 8 fotos gerais e variações com fotos próprias (5.2642ms)
+✔ §4, §7, §8, §9 Pixels, cadastro do comprador, compra individual sem esvaziar carrinho e relatório de vendas (91.259ms)
+✔ Estoque automático: sai da vitrine ao zerar, estorna no cancelamento, pausa, duplica e calcula métricas (36.668ms)
+✔ Exclusão segura de loja: bloqueia com pedido em andamento, preserva histórico e suporta excluir só loja ou Página inteira (6.2456ms)
+(node:16480) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS menções, hashtags, vídeo até 40 MB e conversa da comunidade
+video: não foi possível otimizar 773e0fd0-6a46-4339-aeed-a4a1ee8c5c8a: ffmpeg saiu com 3199971767: er    11. 14.101 / 11. 14.101
+  libswscale      9.  5.101 /  9.  5.101
+  libswresample   6.  3.101 /  6.  3.101
+[in#0 @ 0000024bc79e40c0] moov atom not found
+[in#0 @ 0000024bc7a67bc0] Error opening input: Invalid data found when processing input
+Error opening input file C:\Users\Moltbot\AppData\Local\Temp\opy-tc-u4hAuR\in.
+Error opening input files: Invalid data found when processing input
+✔ tests\opy\mentions-community-chat.mjs (3003.703ms)
+(node:4796) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✓ MOMENTOS Etapa 1 ok — 5 blocos (video_prefs, legendas VTT/SRT, config admin, moderação e RBAC) com 0 falhas.
+✔ tests\opy\momentos.mjs (921.1674ms)
+Executando E2E completo com 5 lojas independentes (A, B, C=2ª loja Dono A, D=sem ME, E=pendente)...
+  ✓ 1. Aprovação obrigatória validada (4 lojas aprovadas + Loja E bloqueada até aprovação)
+(node:8976) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓ 2. OAuth 2.0 isolado conectado para Lojas A, B e C (AES-256-GCM; 2 lojas independentes do Dono A)
+  ✓ 3. 4 produtos publicados com dimensões e preferências isoladas na Loja B
+  ✓ 4. Cotação simultânea de 4 lojas isolou tokens A/B/C, aplicou preferências em B e bloqueou D sem fallback
+  ✓ 5. Checkout multi-loja baixou estoque, retirou produto zerado da vitrine e disparou alertas Maracá
+  ✓ 6. Vencimento de Pix cancelou pedido da Loja A, devolveu estoque e recolocou produto na vitrine
+  ✓ 7. Etiqueta e rastreamento da Loja B emitidos exclusivamente com TOK_LOJAB e acesso cruzado bloqueado (403)
+  ✓ 8. Pausa/duplicação na Loja C e painel Maloca Admin validados com 0 exposição de tokens
+
+✅ E2E completo com 5 lojas independentes passou em todos os 8 blocos!
+node:fs:1221
+  return binding.rmSync(getValidatedPath(path), opts.maxRetries, opts.recursive, opts.retryDelay);
+                 ^
+
+Error: EPERM, Permission denied: \\?\C:\Users\Moltbot\AppData\Local\Temp\etnias-e2e-5stores-ff5NuL '\\?\C:\Users\Moltbot\AppData\Local\Temp\etnias-e2e-5stores-ff5NuL'
+    at rmSync (node:fs:1221:18)
+    at file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/multistore-full-e2e.mjs:356:3
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  errno: 1,
+  code: 'EPERM',
+  path: '\\\\?\\C:\\Users\\Moltbot\\AppData\\Local\\Temp\\etnias-e2e-5stores-ff5NuL',
+  syscall: 'rm'
+}
+
+Node.js v24.14.1
+✖ tests\opy\multistore-full-e2e.mjs (1378.6115ms)
+(node:17680) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+OPY_PAGES_V12_ALL_TESTS_PASS
+✔ tests\opy\opy-pages.mjs (1057.3421ms)
+(node:19124) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ página: criar, validar campos e limite por pessoa (13.2838ms)
+✔ página: quem não administra não edita, não muda equipe nem apaga (IDOR) (3.6504ms)
+✔ página: seguidores, estatísticas só para a equipe, agenda e RSVP (7.0585ms)
+✔ página: texto com marcação HTML é neutralizado (1.0947ms)
+(node:19300) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS publicar como Página: só dono/administração, sempre pública, feed próprio, fora do perfil pessoal, some se suspensa.
+✔ tests\opy\pagina-publica.mjs (1882.1305ms)
+(node:11988) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Etnias Pagamentos 2.0: Pix EMVCo + CRC16 + QR SVG + AES-256-GCM (10.7523ms)
+✖ Etnias Pagamentos 2.0: Fluxo completo, partidas dobradas, 4-olhos, conciliação, imutabilidade, segurança e backup/restore (540.1959ms)
+(node:6340) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS privacidade: comentários, stories (ver/responder), aprovar seguidores.
+✔ tests\opy\privacidade.mjs (4935.3161ms)
+(node:15672) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ o publicar.sh traz o JS de backup/check (2.4025ms)
+✔ rollback: backup com o app vivo → o app escreve → restauro → integrity_check=ok e o app lê o estado do backup (334.9005ms)
+✔ sem tirar o -wal velho o restauro mente (por isso o publicar.sh tira -wal/-shm) (337.097ms)
+✔ check recusa um banco corrompido; backup sem community.sqlite (engine json) não cria nada; modo inválido falha (604.1016ms)
+✔ publicar.sh: guardas do shell — -i, grep do integrity_check=ok, sha256 e exit 3 (0.7256ms)
+✔ publicar.sh: cópia obrigatória antes do envio; restauro tira -wal/-shm antes de copiar e confere a integridade (0.3626ms)
+✔ bash -n deploy/opy/publicar.sh (sintaxe) (103.5465ms)
+node:fs:2799
+        binding.stat(base, false, undefined, true);
+                ^
+
+Error: EPERM: operation not permitted, stat 'C:\Users\Moltbot\etnias-site-review-v2\etnias.site\tests\node_modules'
+    at realpathSync (node:fs:2799:17)
+    at finalizeResolution (node:internal/modules/esm/resolve:280:18)
+    at moduleResolve (node:internal/modules/esm/resolve:865:10)
+    at defaultResolve (node:internal/modules/esm/resolve:991:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:719:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:736:38)
+    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:765:52)
+    at #resolve (node:internal/modules/esm/loader:701:17)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:621:35)
+    at ModuleJob.syncLink (node:internal/modules/esm/module_job:160:33) {
+  errno: -4048,
+  code: 'EPERM',
+  syscall: 'stat',
+  path: 'C:\\Users\\Moltbot\\etnias-site-review-v2\\etnias.site\\tests\\node_modules'
+}
+
+Node.js v24.14.1
+✖ tests\opy\push.mjs (149.9081ms)
+(node:20956) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ channels: validação de formato, socket_id e compatibilidade Pusher (2.3751ms)
+✔ autorização de todos os 6 canais e bloqueio de acesso cruzado (2.4205ms)
+✔ PusherBroadcaster: assinatura HMAC oficial, config pública sem segredo e envelope v1 sanitizado (4.9126ms)
+✔ HTTP /api/broadcasting/auth, realtime_config, Bearer auth, CSRF e /docs/realtime/ protegida (2019.1677ms)
+(node:14760) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"ts":"2026-12-19T01:35:04.680Z","level":"warn","component":"rt-worker","event":"call.ringing","queue":"calls","reason":"Simulated realtime provider outage"}
+{"ts":"2026-12-19T01:35:04.681Z","level":"error","component":"rt-worker","event":"message.created","queue":"chat","attempts":6}
+✔ Outbox persistente: recupera tarefas interrompidas após reinício e descarta sinais de chamada expirados (52.2081ms)
+✔ Worker: indisponibilidade do Pusher envia chat/notificações à DLQ, mas descarta calls sem retry longo (3.0085ms)
+✔ Worker IA (EtnIA): streaming ordenado (started -> delta seq -> persistência -> completed) e política restrita (6.5055ms)
+⚠ E2E tempo real: notificações, chat (DM, typing efêmero, read, edit, delete, block/revogação), IA assíncrona, chamadas WebRTC e degradação (2160.7619ms) # UTAC 037: message.created não chega ao canal do DM (possível bug em realtime/)
+(node:23184) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ cadastro com um só contato, sem duplicar, e entrada por e-mail ou celular (3327.0847ms)
+✔ recuperação por código: sem provedor fica desligada; com provedor só vale para contato confirmado e é igual para quem não existe (6922.7844ms)
+✔ código errado 5 vezes trava o código (4648.3589ms)
+✔ telas públicas: disponibilidade de @ e configuração (1854.0133ms)
+(node:23240) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ saberes: só a equipe publica; membro acompanha e conclui aulas; remoção apaga capa e progresso (73.282ms)
+✔ mercado: membro anuncia, edita só o seu, avalia uma vez, bloqueio esconde e remoção apaga as fotos (598.6993ms)
+(node:15432) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ scrypt: custo novo, hash antigo continua valendo e pede refazer (929.6161ms)
+✔ limitador em memória: janela deslizante e limpeza (0.6889ms)
+✔ servidor: corpo grande sem sessão é recusado antes de ler; login errado não escreve no banco; limites por endereço (6388.7513ms)
+✔ login refaz o hash antigo com o custo atual (3538.2037ms)
+✖ senha provisória: expira em 48 h e bloqueia tudo, no servidor, até ser trocada (3952.0715ms)
+✔ limites por pessoa: publicações por dia e buscas por minuto (sem teto global de 100 stories) (1807.4488ms)
+✖ cabeçalhos: sw.js sem cache, security.txt público, COOP (1374.9763ms)
+✔ descrição da imagem (alt) é guardada, limitada a 300 caracteres e não vale para texto puro (1815.186ms)
+✔ silenciar some do feed geral, mas o perfil e a busca continuam mostrando (2672.5346ms)
+(node:19368) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ compartilhamento: só publicação pública vira prévia (2.4005ms)
+✔ compartilhamento: perfil só para amigos, conta suspensa e comunidade privada não vazam (0.7129ms)
+✔ compartilhamento: id com caracteres estranhos é recusado (0.5613ms)
+Executando suite de isolamento Multilojista (Loja A, Loja B, Loja C + Loja D)...
+(node:2408) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓ 1. App OAuth único da Etnias configurado e conta central isolada (nunca usada como fallback)
+  ✓ 2. OAuth 2.0 concorrente para Loja A, Loja B e Loja C com criptografia AES-256-GCM por seller_id
+  ✓ 3. Endereços de origem e embalagens cadastrados para Lojas A, B, C e D
+  ✓ 4. Cotação multi-loja usa token exclusivo de A, B e C e bloqueia D (zero fallback para token central)
+  ✓ 5. Compra e geração de etiquetas de Loja A, B e C usam EXCLUSIVAMENTE o token do respectivo vendedor
+  ✓ 6. Proteção rigorosa contra acesso cruzado entre Loja A, Loja B e Loja C
+  ✓ 7. Desconexão da Loja B isola apenas B; Loja A e Loja C seguem operando, renovando token e rastreando
+  ✓ 8. Histórico legado preservado, migração explícita admin-only e Maloca Admin sem tokens
+  ✓ 9. Página ainda não aprovada fica bloqueada de ativar loja comercial e vender até aprovação admin
+  ✓ 10. Preferências de envio isoladas por loja (prazo extra + filtro de serviços) e 2ª loja do mesmo dono isolada
+  ✓ 11. pageView entrega logística apenas ao dono/equipe e Administração → Mercado → Lojas → Logística consolida todas as lojas
+
+✅ Todos os 11 cenários de isolamento Multilojista (Loja A, B, C + D + §2/§4/§8) passaram com sucesso!
+node:fs:1221
+  return binding.rmSync(getValidatedPath(path), opts.maxRetries, opts.recursive, opts.retryDelay);
+                 ^
+
+Error: EPERM, Permission denied: \\?\C:\Users\Moltbot\AppData\Local\Temp\opy-shipping-multistore-vKYcYD '\\?\C:\Users\Moltbot\AppData\Local\Temp\opy-shipping-multistore-vKYcYD'
+    at rmSync (node:fs:1221:18)
+    at file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/shipping-multistore.mjs:598:3
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  errno: 1,
+  code: 'EPERM',
+  path: '\\\\?\\C:\\Users\\Moltbot\\AppData\\Local\\Temp\\opy-shipping-multistore-vKYcYD',
+  syscall: 'rm'
+}
+
+Node.js v24.14.1
+✖ tests\opy\shipping-multistore.mjs (2041.9148ms)
+Executando suite Etnias Entregas 2.0...
+(node:22412) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓ 1. Configuração Sandbox, OAuth 2.0 e armazenamento criptografado (zero texto aberto)
+  ✓ 2. Renovação automática proativa de access_token e conexão OAuth individual das lojas PA e SP
+  ✓ 3. Endereços de origem por loja (PA + SP), consulta CEP e CPF/CNPJ criptografado
+  ✓ 4. Peso/dimensões da embalagem e bloqueio de cotação sem dados logísticos
+  ✓ 5. Carrinho multi-vendedor separa corretamente Envio 1 (PA: A+C) e Envio 2 (SP: B)
+  ✓ 6. Checkout integra Etnias Pagamentos separando produto, comissão (10%) e frete (conta 2005)
+  ✓ 7. Preparação, compra/geração/impressão de etiqueta, bloqueio de duplicidade e diferença de frete
+  ✓ 8. Rastreamento automático (polling + webhook HMAC deduplicado) e notificações Maracá
+  ✓ 9. Fila resiliente em indisponibilidade 503, cancelamento e triggers anti-exclusão
+  ✓ 10. Painéis do Comprador, Vendedor, Maloca dos Caciques e CSV financeiro logístico
+
+✅ Todos os 10 testes do Etnias Entregas 2.0 passaram!
+✔ tests\opy\shipping-v2.mjs (2029.6878ms)
+(node:16596) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ sqlite-store: migra community.json automaticamente e preserva todas as coleções e ordem (94.535ms)
+✔ sqlite-store: mutações incrementais (reação, unshift, push, splice, map, rollback em erro) persistem com fidelidade (48.6362ms)
+✔ sqlite-store: desempenho em base grande (5.000 posts + 5.000 contas) escreve em < 25 ms (431.8692ms)
+✔ PusherBroadcaster: separa apiOrigin interno (http://soketi:6001) de publicConfig WSS (443) (1.5738ms)
+✔ mídia nova vai em binário, a antiga (base64) continua legível e o conversor migra sem perder bytes (641.4181ms)
+✖ ensaio de SQLite: ida e volta idêntica ao JSON original (525.3546ms)
+video: não foi possível otimizar v2: ffmpeg saiu com 3199971767: vdevice    62.  3.101 / 62.  3.101
+  libavfilter    11. 14.101 / 11. 14.101
+  libswscale      9.  5.101 /  9.  5.101
+  libswresample   6.  3.101 /  6.  3.101
+[in#0 @ 000002286f9fba80] Error opening input: Invalid data found when processing input
+Error opening input file C:\Users\Moltbot\AppData\Local\Temp\opy-tc-1BcCRe\in.
+Error opening input files: Invalid data found when processing input
+(node:18792) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ transcodificação: vídeo grande vira MP4 leve; sem ffmpeg o original fica (4115.3266ms)
+✔ ponta a ponta: vídeo publicado é trocado pela versão leve e continua tocando (5905.5061ms)
+(node:21604) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[guardiao] teto de 2000 denúncias: 1 descartada(s) não protegida(s)
+[guardiao] teto de 2000 denúncias excedido sem candidato não protegido (2000 protegidas).
+✔ UTAC038 A1: 2.001 denúncias — a verificada antiga sobrevive ao teto (60.1758ms)
+✔ UTAC038 A1: se todas forem verificadas, o teto não descarta nada (10.5644ms)
+✔ UTAC038 A2: audit com 1.000+ entradas preserva as ligadas a denúncia verificada (1258.3705ms)
+✔ UTAC038 B1/B2: 200 trilhas não devolvem 22 MB — view pagina e decima geometria (198.5131ms)
+✔ UTAC038 B1: teto por conta — 51.ª trilha recusada com 429 e aviso aos 80% (13.3101ms)
+✔ UTAC038 B1: teto por conta de pontos e vegetação (1.8713ms)
+✔ UTAC038 B1: view limita comentários por vegetação e devolve comentariosTotal (1.2113ms)
+✔ UTAC038 B1 (ronda 2): volume de vegetação/comentários não estoura a resposta (7.0759ms)
+✔ UTAC038 B1 (ronda 2): 2.000 denúncias verificadas não viajam inteiras — view pagina denúncias (20.1269ms)
+✔ UTAC038 B1 (ronda 3): pior caso com TODOS os parâmetros no máximo fica < 2 MB (bytes UTF-8) (214.9669ms)
+✔ UTAC038 B1 (ronda 3): allDenuncias pagina por todasDenunciasPagina (curadoria) (13.1379ms)
+✔ UTAC038 A1 (ronda 2): 201.ª denúncia da mesma conta é recusada (quota por conta) (1.2922ms)
+✔ UTAC038 A2 (ronda 2): audit tem teto duro de 2.000 mesmo com muitas entradas protegidas (349.23ms)
+✔ UTAC038 C1 (ronda 2): registos antigos com 6 casas são arredondados na leitura (0.8136ms)
+✔ UTAC038 C1: pontos e vegetação a 2 casas; trilhas a 3 casas (2.7628ms)
+✔ UTAC038 C2: stripImageMetadata remove APP1 (EXIF/GPS) do JPEG (1.2066ms)
+✔ UTAC038 C2: stripImageMetadata remove tEXt/iTXt/eXIf do PNG (1.029ms)
+✔ UTAC038 C2: guardiaoPrepareUpload grava bytes sem EXIF/GPS (4.4065ms)
+✔ UTAC038 C2 (ronda 2): imagem corrompida e formato não suportado são rejeitados (fail-closed) (0.6492ms)
+✔ UTAC038 C2 (ronda 2): guardiaoPrepareUpload recusa GIF (não há limpeza de metadados para GIF) (2.9343ms)
+✔ UTAC038 B1 (ronda 4): comentários da vegetação acessíveis por endpoint paginado (sem perda) (2.1792ms)
+✔ UTAC038 B1 (ronda 4): histórico de denúncia limitado na view (com historicoTotal) (2.2786ms)
+✔ UTAC038 B1 (ronda 5): lista trunca descricao/cosmovisao; texto completo vem por guardiao_denuncia (34.958ms)
+✔ UTAC038 B1 (ronda 5): community.mjs regista a view guardiao_denuncia (146.8849ms)
+✔ UTAC038 A1 (ronda 2): removedIds de terceiros não são devolvidos ao cliente (4.7353ms)
+✔ UTAC038 C3: zoom 16 rejeitado, limite por conta e teto de disco (6.6428ms)
+✔ UTAC038 C6: exportAccountData traz o Guardião; purgeAccount apaga os dados da pessoa (5.0417ms)
+✔ UTAC038 C4/C5: rodapé do mapa atribui o OpenStreetMap e o Guardião mostra o aviso 193/Prevfogo (5.6952ms)
+(node:12020) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ CADASTRO-004 & CADASTRO-008: telefone internacional E.164 e retrocompatibilidade BR (3.5922ms)
+✔ CADASTRO-002, 004, 008 + LGPD: termos obrigatórios, cadastro BR/internacional, unicidade e troca segura de contatos (2369.1539ms)
+✔ SEGURANÇA-001, 002, 003, 005: upgrade hash N=65536, 2FA c662905 + renovação de códigos reserva e rate-limit (5124.9331ms)
+✔ PERFIL-002 + Páginas c662905: criar página, delegar papel e Minhas Páginas em Configurações (593.7845ms)
+✔ ADMIN-LOGIN-001..004 & INTERNACIONAL-007: personalização do login, WCAG, mídia pública isolada e histórico (1421.8904ms)
+✔ Login com Google (OAuth 2.0 + PKCE) + Recuperação por e-mail e WhatsApp (OTP) (27.2839ms)
+✔ Reação Maracá + contador de notificações + preferência de push para reações (684.5532ms)
+(node:17048) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ regras de qualidade adaptativa: 8K/4K -> 1080p, 1080p/720p/480p/360p sem upscale e 120->60 FPS (4.1078ms)
+✔ FFmpeg real: 4K HEVC/H.265 (Samsung/iPhone) -> 1080p H.264/AAC com redução real de tamanho; 720p/480p/360p sem upscale; 120 FPS -> 60 FPS (30046.578ms)
+✔ E2E upload fragmentado com retomada, cancelamento, bloqueio de corrompido, worker assíncrono, feed, chat e Range 206 (5715.3815ms)
+✔ Momentos: WebM de câmera (MediaRecorder), QuickTime MOV externo, HDR 10-bit, fingerprint com ponto e limite obrigatório de 4 min (7823.1704ms)
+ℹ tests 221
+ℹ suites 2
+ℹ pass 201
+ℹ fail 13
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 6
+ℹ duration_ms 63285.7556
+
+✖ failing tests:
+
+test at tests\opy\chat.mjs:97:1
+⚠ entrar no grupo no mesmo milissegundo não revela mensagem anterior (2.8317ms) # UTAC 037: bug em chat.mjs (chat_group_invite sem joinedAfter, 91d2e84d)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/chat.mjs:103:10)
+      at Test.runInAsyncScope (node:async_hooks:228:14)
+      at Test.run (node:internal/test_runner/test:1118:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:787:18)
+      at Test.postRun (node:internal/test_runner/test:1247:19)
+      at Test.run (node:internal/test_runner/test:1175:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:787:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\opy\chat.mjs:204:1
+⚠ grupo: quem não é contato não pode ser adicionado (regra anterior a 91d2e84d) (0.8545ms) # UTAC 037: decidir se a regra «só contatos» volta (privacidade)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at rejects (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/chat.mjs:14:38)
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/chat.mjs:206:2)
+      at Test.runInAsyncScope (node:async_hooks:228:14)
+      at Test.run (node:internal/test_runner/test:1118:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:787:18)
+      at Test.postRun (node:internal/test_runner/test:1247:19)
+      at Test.run (node:internal/test_runner/test:1175:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:787:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at tests\opy\coleta.mjs:76:3
+⚠ processa contribuições PIX/Cartão, anonimato público, proteção contra duplicidade e encerramento na meta (§§6, 7, 14, 17) (398.5663ms) # UTAC 037: reescrever contra o núcleo Etnias Pagamentos (confirmação fora do módulo)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'pendente'
+  - 'confirmado'
+  
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/coleta.mjs:108:12)
+      at Test.runInAsyncScope (node:async_hooks:228:14)
+      at Test.run (node:internal/test_runner/test:1118:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:787:18)
+      at Test.postRun (node:internal/test_runner/test:1247:19)
+      at Test.run (node:internal/test_runner/test:1175:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1533:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'pendente',
+    expected: 'confirmado',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\opy\coleta.mjs:148:3
+⚠ controla prestação de contas obrigatória, repasses, estornos sem duplicidade e privacidade de documentos (§§8, 12, 18, 21) (12.5495ms) # UTAC 037: reescrever contra o núcleo Etnias Pagamentos (saldo só com confirmação do núcleo)
+  Error: Valor inválido. Saldo disponível para solicitação: R$ 0.00.
+      at fail (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/preview/server/coleta.mjs:31:57)
+      at coletaAction (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/preview/server/coleta.mjs:364:7)
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/coleta.mjs:180:17)
+      at Test.runInAsyncScope (node:async_hooks:228:14)
+      at Test.run (node:internal/test_runner/test:1118:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:787:18)
+      at Test.postRun (node:internal/test_runner/test:1247:19)
+      at Test.run (node:internal/test_runner/test:1175:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:787:7) {
+    status: 400
+  }
+
+test at tests\opy\events.mjs:311:1
+✖ eventos HTTP E2E (/api/community): criação, aprovação Maloca, inscrição QR e check-in (3342.5519ms)
+  [Error: EBUSY: resource busy or locked, unlink 'C:\Users\Moltbot\AppData\Local\Temp\opy-test-RFpnSh\payments.sqlite'] { errno: -4082, code: 'EBUSY', syscall: 'unlink', path: 'C:\\Users\\Moltbot\\AppData\\Local\\Temp\\opy-test-RFpnSh\\payments.sqlite' }
+
+test at tests\opy\feed-bar-campaigns.mjs:66:1
+✖ servidor: filtros Textos/Menções (text) e Arquivados/Áudio (archive_audio) e snapshot com campanhas (2708.8944ms)
+  [Error: EBUSY: resource busy or locked, unlink 'C:\Users\Moltbot\AppData\Local\Temp\opy-test-Ee9l83\payments.sqlite-shm'] { errno: -4082, code: 'EBUSY', syscall: 'unlink', path: 'C:\\Users\\Moltbot\\AppData\\Local\\Temp\\opy-test-Ee9l83\\payments.sqlite-shm' }
+
+test at tests\opy\fotogravos.mjs:37:1
+✖ Fotogravos Indígenas: fluxo completo (gestor, fotógrafo, marca-d'água, original privado, comissão, compra, download e repasse) (790.7745ms)
+  Error: EPERM, Permission denied: \\?\C:\Users\Moltbot\AppData\Local\Temp\fg-test-QVv0Dv '\\?\C:\Users\Moltbot\AppData\Local\Temp\fg-test-QVv0Dv'
+      at rmSync (node:fs:1221:18)
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/fotogravos.mjs:125:5)
+      at async Test.run (node:internal/test_runner/test:1125:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    errno: 1,
+    code: 'EPERM',
+    path: '\\\\?\\C:\\Users\\Moltbot\\AppData\\Local\\Temp\\fg-test-QVv0Dv',
+    syscall: 'rm'
+  }
+
+test at tests\opy\jobs.mjs:252:1
+✖ empregos HTTP E2E (/api/community): criação, aprovação, candidatura com PDF, download protegido e encerramento (3369.5671ms)
+  [Error: EBUSY: resource busy or locked, unlink 'C:\Users\Moltbot\AppData\Local\Temp\opy-test-VE1BL4\payments.sqlite'] { errno: -4082, code: 'EBUSY', syscall: 'unlink', path: 'C:\\Users\\Moltbot\\AppData\\Local\\Temp\\opy-test-VE1BL4\\payments.sqlite' }
+
+test at tests\opy\lgpd.mjs:90:1
+✖ páginas legais são públicas, marcadas como rascunho, e a tela offline existe (1369.5931ms)
+  AssertionError [ERR_ASSERTION]: /privacidade/
+  
+  404 !== 200
+  
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/lgpd.mjs:94:76)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1125:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:787:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 404,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\opy\local-store.mjs:1:1
+✖ tests\opy\local-store.mjs (479.4865ms)
+  'test failed'
+
+test at tests\opy\market-v11.mjs:26:1
+⚠ Mercado v1.1 — roteiro ponta a ponta (49.7044ms) # UTAC 037: roteiro anterior ao frete/CEP obrigatório; reescrever
+  Error: Informe um CEP válido com 8 dígitos.
+      at fail (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/preview/server/market-admin.mjs:126:57)
+      at validateBuyerInfo (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/preview/server/market-admin.mjs:417:45)
+      at marketStoreAction (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/preview/server/market-admin.mjs:707:25)
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/market-v11.mjs:201:18)
+      at Test.runInAsyncScope (node:async_hooks:228:14)
+      at Test.run (node:internal/test_runner/test:1118:25)
+      at Test.start (node:internal/test_runner/test:1015:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+    status: 400
+  }
+
+test at tests\opy\multistore-full-e2e.mjs:1:1
+✖ tests\opy\multistore-full-e2e.mjs (1378.6115ms)
+  'test failed'
+
+test at tests\opy\payments-v2.mjs:116:1
+✖ Etnias Pagamentos 2.0: Fluxo completo, partidas dobradas, 4-olhos, conciliação, imutabilidade, segurança e backup/restore (540.1959ms)
+  Error: EPERM, Permission denied: \\?\C:\Users\Moltbot\AppData\Local\Temp\etnias-pay-test-YZUusD '\\?\C:\Users\Moltbot\AppData\Local\Temp\etnias-pay-test-YZUusD'
+      at rmSync (node:fs:1221:18)
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/payments-v2.mjs:362:5)
+      at Test.runInAsyncScope (node:async_hooks:228:14)
+      at Test.run (node:internal/test_runner/test:1118:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:787:18)
+      at Test.postRun (node:internal/test_runner/test:1247:19)
+      at Test.run (node:internal/test_runner/test:1175:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    errno: 1,
+    code: 'EPERM',
+    path: '\\\\?\\C:\\Users\\Moltbot\\AppData\\Local\\Temp\\etnias-pay-test-YZUusD',
+    syscall: 'rm'
+  }
+
+test at tests\opy\push.mjs:1:1
+✖ tests\opy\push.mjs (149.9081ms)
+  'test failed'
+
+test at tests\opy\realtime-flows.mjs:157:1
+⚠ E2E tempo real: notificações, chat (DM, typing efêmero, read, edit, delete, block/revogação), IA assíncrona, chamadas WebRTC e degradação (2160.7619ms) # UTAC 037: message.created não chega ao canal do DM (possível bug em realtime/)
+  AssertionError [ERR_ASSERTION]: message.created publicado no canal da conversa
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/realtime-flows.mjs:205:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1125:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:787:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\opy\security.mjs:61:1
+✖ senha provisória: expira em 48 h e bloqueia tudo, no servidor, até ser trocada (3952.0715ms)
+  [Error: EBUSY: resource busy or locked, unlink 'C:\Users\Moltbot\AppData\Local\Temp\opy-test-SJlTQD\payments.sqlite-wal'] { errno: -4082, code: 'EBUSY', syscall: 'unlink', path: 'C:\\Users\\Moltbot\\AppData\\Local\\Temp\\opy-test-SJlTQD\\payments.sqlite-wal' }
+
+test at tests\opy\security.mjs:94:1
+✖ cabeçalhos: sw.js sem cache, security.txt público, COOP (1374.9763ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'no-cache'
+  
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/security.mjs:97:55)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1125:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:787:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'no-cache',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\opy\shipping-multistore.mjs:1:1
+✖ tests\opy\shipping-multistore.mjs (2041.9148ms)
+  'test failed'
+
+test at tests\opy\storage-tools.mjs:28:1
+✖ ensaio de SQLite: ida e volta idêntica ao JSON original (525.3546ms)
+  SyntaxError: Unexpected end of JSON input
+      at JSON.parse (<anonymous>)
+      at TestContext.<anonymous> (file:///C:/Users/Moltbot/etnias-site-review-v2/etnias.site/tests/opy/storage-tools.mjs:35:20)
+      at async Test.run (node:internal/test_runner/test:1125:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:787:7)

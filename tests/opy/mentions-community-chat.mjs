@@ -21,7 +21,7 @@ registerHooks({
     return next(specifier, context);
   },
   load(url, context, next) {
-    if (url === 'opy-test:store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyIntegrationStore;', shortCircuit: true };
+    if (url === 'opy-test:store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyIntegrationStore;export const mediaFile=async()=>null;export const localDataDir=()=>"";', shortCircuit: true };
     return next(url, context);
   }
 });
@@ -61,7 +61,8 @@ const big = await api({ action: 'publish', text: 'video grande', audience: 'publ
 assert.equal(big.status, 200, big.data.error);
 assert.equal(big.data.posts.find(p => p.text === 'video grande').media.kind, 'video');
 assert.equal(media.get(state.posts.find(p => p.text === 'video grande').media.id).type, 'video/mp4');
-const png = Buffer.alloc(3 * 1024 * 1024); Buffer.from('89504e470d0a1a0a', 'hex').copy(png);
+// UTAC 037: o limite de foto subiu para 30 MB (community.mjs:698-700); acima dele continua 413.
+const png = Buffer.alloc(31 * 1024 * 1024); Buffer.from('89504e470d0a1a0a', 'hex').copy(png);
 assert.equal((await api({ action: 'publish', text: 'foto', audience: 'public', media: { name: 'a.png', data: 'data:image/png;base64,' + png.toString('base64') } }, bia.cookie)).status, 413);
 assert.equal((await api({ action: 'publish', text: 'enorme', audience: 'public', media: { name: 'b.mp4', data: 'data:video/mp4;base64,' + mp4(41 * 1024 * 1024) } }, caio.cookie)).status, 413);
 

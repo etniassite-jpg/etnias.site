@@ -18,8 +18,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # UTAC 042.2.2 (C.4): o deploy só corre depois do CI verde sobre o MESMO commit, para que um workflow_dispatch de main
+  # com CI vermelho não publique. Os passos lint/build/unit são cópia dos jobs com o mesmo nome no testes.yml, que não
+  # foi tocado: se um mudar, o outro tem de mudar igual. O gate-baseline vem de scripts/gate-baseline.sh (o mesmo do
+  # gate-baseline.yml). O audit fica de fora, como no ruleset, até ao UTAC 036.3.
+  ci:
+    name: ci (lint + gate-baseline + build + unit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: github.event_name != 'workflow_dispatch' || inputs.confirm == 'DEPLOY'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+      - name: lint (= testes.yml › lint)
+        run: |
+          if grep -q '"lint"' preview/package.json; then
+            npm --prefix preview run lint
+          else
+            find preview scripts tests -type f \( -name '*.mjs' -o -name '*.js' -o -name '*.cjs' \) \
+              ! -path '*/node_modules/*' ! -path '*/dist/*' ! -path '*/vendor/*' \
+              -print0 | xargs -0 -n1 node --check
+          fi
+      - name: gate-baseline (= gate-baseline.yml)
+        run: bash scripts/gate-baseline.sh
+      - name: build (= testes.yml › build)
+        run: |
+          php scripts/export-opy-preview.php
+          test -s preview/dist/public/index.html
+          test -s preview/dist/public/assets/preview.css
+      - name: unit (= testes.yml › unit)
+        run: |
+          (cd preview && npm ci --omit=dev --ignore-scripts)
+          ln -s ../preview/node_modules tests/node_modules
+          node --test tests/opy/*.mjs
+
   deploy:
     name: deploy-production
+    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production

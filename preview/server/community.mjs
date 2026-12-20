@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { capList, FOLLOWS_MAX } from './caps.mjs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
@@ -103,6 +104,8 @@ import {
   guardiaoAdminActions,
   guardiaoAdminAction,
   guardiaoAdminView,
+  guardiaoVegetacaoComentarios,
+  guardiaoDenunciaDetalhe,
   guardiaoMedia,
   guardiaoMaracaItems,
   guardiaoMapTile
@@ -124,7 +127,7 @@ import { soundUploadActions, soundsPrepareUpload, soundsRuntimeView, soundMedia 
 import { effectiveLevel, activeTeamEntry, hasPerm } from './rbac.mjs';
 import { markStaffUsername, EMOJI_CATEGORIES, extrasActions, extrasUploadActions, extrasAction, extrasPrepareUpload, extrasMedia, reactionConfig, reactionIds, reactionSet, reactionAllowed, defaultReactionId, usernameCheck, usernameCheckAllowed, usernameInfo, reverseGeocode, stickerCatalog, stickerById } from './extras.mjs';
 import { verifyCode, useBackup, createTwoFactorChallenge, verifyTwoFactorChallenge } from './totp.mjs';
-import { accountActions, accountAction, accountView, profileAccess, isBlockedPair, isInactive, stampSession, reactivateOnLogin, canComment, canSeeStory, canReplyStory, followNeedsApproval, wantsNotice, wantsPush, recordSecurityEvent } from './account.mjs';
+import { accountActions, accountAction, accountView, profileAccess, isBlockedPair, isInactive, stampSession, reactivateOnLogin, canComment, canSeeStory, canReplyStory, followNeedsApproval, wantsNotice, wantsPush, recordSecurityEvent, appendFollowEvent } from './account.mjs';
 import { communityActions, communityUploadActions, ensureCommunities, canViewCommunityContent, canPostInCommunity, projectCommunities, communityAction, communitiesPrepareUpload, communityMedia, communityStatsView, hasModPerm, isMemberSuspended, MOD_PERMISSION_GROUPS, MOD_PRESETS, syncCommunityChat } from './communities.mjs';
 import { ensureCommunitiesConfig, activeCommunityCategoriesOf } from './communities-admin.mjs';
 import { conexaoActions, conexaoUploadActions, conexaoAction, conexaoPrepareUpload, conexaoDiscoveryView, conexaoMedia, conexaoPrefsOf, profilePhotosOf, conexaoMaracaItems } from './conexao.mjs';
@@ -983,7 +986,7 @@ export default async function handler(req, res) {
         return res.end(JSON.stringify(await getRealtime().health()));
       }
       if (path.searchParams.get('view') === 'map_tile' && path.pathname.replace(/\/$/, '') === '/api/community') {
-        const tile = await guardiaoMapTile(path.searchParams, localDataDir());
+        const tile = await guardiaoMapTile(path.searchParams, localDataDir(), account);
         res.setHeader('Content-Type', tile.type);
         res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
         res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -998,7 +1001,7 @@ export default async function handler(req, res) {
         res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
         return res.end(file.buffer);
       }
-      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal', 'guardiao', 'guardiao_admin', 'fotografos', 'my_payments', 'my_deliveries', 'seller_deliveries', 'payment', 'payment_methods'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
+      if (['posts', 'search', 'profile', 'notifications', 'reactors', 'link', 'username_check', 'geo', 'stickers', 'extras', 'pages', 'page', 'blogs', 'blog', 'blog_article', 'my_blog', 'organization', 'sounds', 'community_meta', 'conexao', 'market_hub', 'events', 'event', 'my_agenda', 'jobs', 'job', 'jobs_portal', 'coletas', 'coleta', 'coleta_portal', 'guardiao', 'guardiao_admin', 'guardiao_vegetacao_comentarios', 'guardiao_denuncia', 'fotografos', 'my_payments', 'my_deliveries', 'seller_deliveries', 'payment', 'payment_methods'].includes(path.searchParams.get('view')) && path.pathname.replace(/\/$/, '') === '/api/community') {
         const view = path.searchParams.get('view');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         if (view === 'username_check') { if (!usernameCheckAllowed(me.id)) fail(429, 'Muitas verificações. Aguarde um minuto.'); const acc = (state.accounts || []).find(a => a.id === me.id); return res.end(JSON.stringify({ ...usernameCheck(state, acc, path.searchParams.get('u')), ...usernameInfo(acc, state) })); }
@@ -1014,9 +1017,11 @@ export default async function handler(req, res) {
         if (view === 'coletas') return res.end(JSON.stringify(coletaHomeView(state, me, path.searchParams)));
         if (view === 'coleta') return res.end(JSON.stringify(coletaDetailView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'coleta_portal') return res.end(JSON.stringify(coletaPortalView(state, me)));
-        if (view === 'guardiao') return res.end(JSON.stringify(guardiaoView(state, account)));
+        if (view === 'guardiao') return res.end(JSON.stringify(guardiaoView(state, account, process.env, path.searchParams)));
+        if (view === 'guardiao_vegetacao_comentarios') return res.end(JSON.stringify(guardiaoVegetacaoComentarios(state, account, path.searchParams)));
+        if (view === 'guardiao_denuncia') return res.end(JSON.stringify(guardiaoDenunciaDetalhe(state, account, path.searchParams)));
         if (view === 'guardiao_admin') {
-          const ga = guardiaoAdminView(state, account);
+          const ga = guardiaoAdminView(state, account, process.env, path.searchParams);
           if (!ga) { res.statusCode = 403; return res.end(JSON.stringify({ error: 'Acesso restrito à equipe do Guardião da Floresta.' })); }
           return res.end(JSON.stringify({ guardiaoAdmin: ga, role: ga.roleInfo?.role || 'guardiao', viewer: account ? { name: account.name } : null }));
         }
@@ -2190,9 +2195,9 @@ export default async function handler(req, res) {
             followResult = { requested: want && !asked };
             break;
           }
-          state.follows[me.id] = want ? (was ? list : [...list, key].slice(-2000)) : list.filter(item => item !== key);
+          state.follows[me.id] = want ? (was ? list : capList([...list, key], FOLLOWS_MAX, { name: 'follows' })) : list.filter(item => item !== key);
           if (want && !was && key.startsWith('id:')) {
-            state.followEvents = [...(state.followEvents || []), { from: me.id, to: key, at: Date.now() }].slice(-5000);
+            appendFollowEvent(state, { from: me.id, to: key, at: Date.now() });
             pushNotice = { to: [key.slice(3)], payload: { title: 'Novo seguidor', body: `${me.name} começou a seguir você`, href: `/perfil/?u=id:${me.id}`, tag: `follow-${me.id}` } };
           }
           break;
@@ -2356,7 +2361,10 @@ export default async function handler(req, res) {
     if (eventResult && eventActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...eventResult }));
     if (jobResult && jobActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...jobResult }));
     if (coletaResult && coletaActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...coletaResult }));
-    if (guardiaoResult && guardiaoActions.includes(body.action)) return res.end(JSON.stringify({ ok: true, ...guardiaoResult }));
+    if (guardiaoResult && guardiaoActions.includes(body.action)) {
+      const { removedIds: _guardiaoRemoved, ...guardiaoPublic } = guardiaoResult;
+      return res.end(JSON.stringify({ ok: true, ...guardiaoPublic }));
+    }
     if (fotogravosResult && fotogravosActions.has(body.action)) return res.end(JSON.stringify({ ok: true, ...fotogravosResult }));
     if (blogResult && blogActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...blogResult }));
     const CONEXAO_FAST_ACTIONS = new Set([

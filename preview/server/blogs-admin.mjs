@@ -2,6 +2,7 @@
 // Gestão central de Blogs pessoais, artigos, revisões de artigos publicados, categorias,
 // denúncias, autores, auditoria e configurações, totalmente isolada do painel do autor.
 import { randomUUID } from 'node:crypto';
+import { capAdminLog } from './caps.mjs';
 import { activeTeamEntry, hasPerm, requirePerm } from './rbac.mjs';
 
 export const opyBlogsAdminActions = [
@@ -144,7 +145,7 @@ export function recordBlogAudit(state, actor, action, targetType, targetId, targ
   if (state.blogAudit.length > 2000) state.blogAudit = state.blogAudit.slice(-2000);
   state.adminLog ||= [];
   state.adminLog.push({ id: randomUUID(), at: entry.at, by: entry.by, byName: actor.name, action: `Blogs: ${action}`, target: targetName, reason, scope: 'opy_blogs' });
-  if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
+  capAdminLog(state);
 }
 
 const blogsOf = state => (state.blogs ||= []);

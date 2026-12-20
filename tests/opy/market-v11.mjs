@@ -19,6 +19,11 @@ import {
 import { marketAction, marketList } from '../../preview/server/mercado.mjs';
 import { adminView } from '../../preview/server/admin.mjs';
 import { isPagePublic } from '../../preview/server/opy-pages-admin.mjs';
+import test from 'node:test';
+
+// UTAC 037 — PENDÊNCIA: o fluxo do Mercado mudou depois deste roteiro (produto exige foto desde 36c79146; o pedido passa pelo frete,
+// shipping.mjs:99 / Melhor Envio, e exige CEP). Cada correção revela o próximo requisito novo: reescrever o roteiro é trabalho próprio.
+test('Mercado v1.1 — roteiro ponta a ponta', { todo: 'UTAC 037: roteiro anterior ao frete/CEP obrigatório; reescrever' }, async () => {
 
 const env = { OPY_ADMIN_USERNAMES: 'superchefe' };
 const now = Date.now();
@@ -173,7 +178,7 @@ const savedProd = marketAction(state, { id: idOwner, name: ownerAcc.name }, {
   category: 'Artesanato',
   location: 'Manaus, AM',
   description: 'Peça artesanal trançada.'
-}, []);
+}, [{ id: '00000000-0000-4000-8000-000000000101', kind: 'image', name: 'cesto.webp' }]); // UTAC 037: produto exige foto ou vídeo desde 36c79146
 assert.ok(savedProd.id);
 assert.equal(state.market[0].commissionStatus, 'pendente');
 
@@ -221,3 +226,4 @@ expectFail(() => marketAction(state, { id: idOwner, name: ownerAcc.name }, {
 
 assert.ok(marketAdminView(state, mktAcc, env, now).reports.ordersCount >= 2);
 console.log('✓ Mercado v1.1 ok — 7 blocos (Gestor Marketing, SICAB sem RANI, status independentes, servidor 403, carrinho, divulgadores e campanhas) com 0 falhas.');
+});

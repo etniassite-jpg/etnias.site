@@ -1,7 +1,8 @@
 // Guardião da Floresta — Monitoramento Territorial, Denúncias, Coleta de Campo, Vegetação & Terras Indígenas
 // 100% soberano no Etnias.site (armazenamento local + mídia autenticada + curadoria integrada à Maloca dos Caciques).
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { capAdminLog } from './caps.mjs';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { activeTeamEntry, isEnvAdmin } from './rbac.mjs';
 
@@ -99,6 +100,128 @@ const cleanMultiline = (value, max, required = false, label = 'campo') => {
 
 // Arredondamento de ~1 km (2 casas decimais) para proteger a localização exata da comunidade nas denúncias.
 export const roundSafeCoord = v => Math.round(Number(v) * 100) / 100;
+// Trilhas: 3 casas (~110 m) — 2 casas colapsariam a geometria da trilha (todos os pontos no mesmo lugar).
+export const roundTrailCoord = v => Math.round(Number(v) * 1000) / 1000;
+
+// UTAC 038 — tetos e paginação do Guardião (R6/R5). Valores decididos no R18 (ver _logs/UTAC038_SEG-1.md).
+export const GUARDIAO_LIMITES = Object.freeze({
+  denuncias: 2000,
+  denunciasPorConta: 200,
+  audit: 1000,
+  auditTetoDuro: 2000,
+  pontosPorConta: 300,
+  trilhasPorConta: 50,
+  vegetacaoPorConta: 200,
+  comentariosPorConta: 500,
+  comentariosPorVegetacao: 500,
+  trilhaPontosMax: 2500,
+  view: Object.freeze({
+    denunciasPorPagina: 10,
+    denunciasPorPaginaMax: 15,
+    minhasPendentesPorPagina: 10,
+    minhasPendentesPorPaginaMax: 15,
+    todasDenunciasPorPagina: 20,
+    todasDenunciasPorPaginaMax: 30,
+    trilhasPorPagina: 10,
+    trilhasPorPaginaMax: 20,
+    pontosPorPagina: 50,
+    pontosPorPaginaMax: 50,
+    vegetacaoPorPagina: 8,
+    vegetacaoPorPaginaMax: 10,
+    trilhaPontosResumo: 100,
+    comentariosPorVegetacao: 5
+  })
+});
+
+// Status de denúncia que nunca são descartados pelo teto de 2.000.
+const DENUNCIA_STATUS_PROTEGIDOS = new Set(['verificado', 'aprovado']);
+
+function auditTrimPreservandoVerificadas(g) {
+  const cap = GUARDIAO_LIMITES.audit;
+  let excess = g.audit.length - cap;
+  if (excess <= 0) return 0;
+  const verificadas = new Set((g.denuncias || []).filter(d => d.status === 'verificado').map(d => d.id));
+  let removed = 0;
+  for (let i = 0; i < g.audit.length && excess > 0;) {
+    const entry = g.audit[i];
+    if (entry.denunciaId && verificadas.has(entry.denunciaId)) { i++; continue; }
+    g.audit.splice(i, 1);
+    excess--;
+    removed++;
+  }
+  // Teto duro: mesmo as entradas protegidas (de denúncias verificadas) não passam de auditTetoDuro.
+  const duro = GUARDIAO_LIMITES.auditTetoDuro;
+  if (g.audit.length > duro) {
+    const extra = g.audit.length - duro;
+    g.audit.splice(0, extra);
+    removed += extra;
+  }
+  return removed;
+}
+
+// Descarta as denúncias mais antigas NÃO protegidas até abrir espaço para `incoming`; nunca remove verificada/aprovada.
+function denunciasAplicarTeto(state, g, now = Date.now(), incoming = 0) {
+  const cap = GUARDIAO_LIMITES.denuncias;
+  let excess = g.denuncias.length + incoming - cap;
+  if (excess <= 0) return { removed: 0, imageIds: [] };
+  const removed = [];
+  for (let i = 0; i < g.denuncias.length && excess > 0;) {
+    const d = g.denuncias[i];
+    if (DENUNCIA_STATUS_PROTEGIDOS.has(d.status)) { i++; continue; }
+    removed.push(d);
+    g.denuncias.splice(i, 1);
+    excess--;
+  }
+  const imageIds = removed.flatMap(d => Array.isArray(d.imageIds) ? d.imageIds : []);
+  if (removed.length) {
+    appendAudit(state, null, 'Teto de denúncias: descarte das mais antigas', `${removed.length} denúncia(s) não protegida(s)`, 'Limite de 2000 denúncias; verificadas e aprovadas preservadas.', now, {
+      estadoAnterior: String(removed.length),
+      estadoPosterior: `${g.denuncias.length} denúncias`
+    });
+    console.warn(`[guardiao] teto de ${cap} denúncias: ${removed.length} descartada(s) não protegida(s)`);
+  } else {
+    console.warn(`[guardiao] teto de ${cap} denúncias excedido sem candidato não protegido (${g.denuncias.length} protegidas).`);
+  }
+  return { removed: removed.length, imageIds };
+}
+
+function countByAuthor(list, accountId) {
+  return (list || []).filter(x => x && x.authorId === accountId).length;
+}
+
+// Aplica o teto por conta por ação; regista no audit ao passar de 80% do limite.
+function enforceAccountCap(state, list, account, max, label, now = Date.now()) {
+  const used = countByAuthor(list, account.id);
+  if (used >= max) {
+    fail(429, `Limite de ${max} ${label} por conta atingido. Exclua algum registro antigo para continuar.`);
+  }
+  const aviso = Math.ceil(max * 0.8);
+  if (used + 1 === aviso) {
+    appendAudit(state, account, `Limite próximo: ${label}`, `${used + 1}/${max}`, 'Aviso automático do Guardião (80% do teto por conta).', now);
+  }
+}
+
+// Decima a geometria de uma trilha na listagem (mantém primeiro e último ponto).
+function decimarPontos(pontos, max) {
+  const list = Array.isArray(pontos) ? pontos : [];
+  if (list.length <= max || max < 2) return { pontos: list, resumido: false };
+  const step = (list.length - 1) / (max - 1);
+  const out = [];
+  for (let i = 0; i < max; i++) out.push(list[Math.round(i * step)]);
+  return { pontos: out, resumido: true };
+}
+
+function paginar(list, opts, prefixo, padrao, maximo) {
+  const get = k => (opts && typeof opts.get === 'function' ? opts.get(k) : (opts ? opts[k] : undefined));
+  const rawPagina = Number.parseInt(String(get(`${prefixo}Pagina`) ?? get('pagina') ?? ''), 10);
+  const pagina = Number.isFinite(rawPagina) && rawPagina > 0 ? rawPagina : 1;
+  const rawPor = Number.parseInt(String(get(`${prefixo}PorPagina`) ?? get('porPagina') ?? ''), 10);
+  const porPagina = Number.isFinite(rawPor) && rawPor > 0 ? Math.min(rawPor, maximo) : padrao;
+  const total = list.length;
+  const start = (pagina - 1) * porPagina;
+  const itens = list.slice(start, start + porPagina);
+  return { itens, info: { pagina, porPagina, total, hasMore: start + itens.length < total } };
+}
 
 function validCoord(lat, lng) {
   const la = Number(lat), ln = Number(lng);
@@ -393,10 +516,10 @@ function appendAudit(state, actor, action, target, reason = '', now = Date.now()
     estadoPosterior: meta.estadoPosterior ? String(meta.estadoPosterior).slice(0, 240) : ''
   };
   g.audit.push(entry);
-  if (g.audit.length > 1000) g.audit = g.audit.slice(-1000);
+  if (g.audit.length > GUARDIAO_LIMITES.audit) auditTrimPreservandoVerificadas(g);
   state.adminLog ||= [];
   state.adminLog.push({ ...entry, action: `Guardião: ${action}`, scope: 'guardiao' });
-  if (state.adminLog.length > 2000) state.adminLog = state.adminLog.slice(-2000);
+  capAdminLog(state);
 }
 
 function pushGuardiaoNotice(state, userId, title, body, href = '/guardiao/', now = Date.now()) {
@@ -421,6 +544,90 @@ export function guardiaoMaracaItems(state, userId) {
     }));
 }
 
+// Remove metadados que carregam localização (EXIF/GPS/XMP/IPTC) dos bytes da imagem no SERVIDOR.
+// Não depende de o navegador recomprimir a foto.
+const JPEG_DROP_MARKERS = new Set([0xe1, 0xec, 0xed, 0xfe]);
+
+export function stripImageMetadata(bytes, type = '') {
+  const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes || []);
+  const isJpeg = buf[0] === 0xff && buf[1] === 0xd8;
+  const isPng = buf.length >= 8 && buf.subarray(0, 4).toString('hex') === '89504e47';
+  const isWebp = buf.length >= 12 && buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP';
+  if (type === 'image/jpeg' || isJpeg) return stripJpegMetadata(buf);
+  if (type === 'image/png' || isPng) return stripPngMetadata(buf);
+  if (type === 'image/webp' || isWebp) return stripWebpMetadata(buf);
+  metaFail();
+}
+
+function metaFail() {
+  fail(400, 'Imagem inválida ou corrompida — não foi possível limpar os metadados de localização.');
+}
+
+function stripJpegMetadata(buf) {
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) metaFail();
+  const out = [buf.subarray(0, 2)];
+  let i = 2;
+  while (i < buf.length) {
+    if (buf[i] !== 0xff) metaFail();
+    let j = i + 1;
+    while (j < buf.length && buf[j] === 0xff) j++;
+    const marker = buf[j];
+    if (marker === undefined) metaFail();
+    if (marker === 0xd9) { out.push(buf.subarray(i)); return Buffer.concat(out); }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { out.push(buf.subarray(i, j + 1)); i = j + 1; continue; }
+    if (j + 2 >= buf.length) metaFail();
+    const len = buf.readUInt16BE(j + 1);
+    const end = j + 1 + len;
+    if (len < 2 || end > buf.length) metaFail();
+    if (!JPEG_DROP_MARKERS.has(marker)) out.push(buf.subarray(i, end));
+    if (marker === 0xda) { out.push(buf.subarray(end)); return Buffer.concat(out); }
+    i = end;
+  }
+  metaFail();
+}
+
+function stripPngMetadata(buf) {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (buf.length < 8 || !buf.subarray(0, 8).equals(sig)) metaFail();
+  const drop = new Set(['tEXt', 'zTXt', 'iTXt', 'eXIf']);
+  const out = [buf.subarray(0, 8)];
+  let i = 8;
+  while (i + 12 <= buf.length) {
+    const len = buf.readUInt32BE(i);
+    const type = buf.subarray(i + 4, i + 8).toString('latin1');
+    const end = i + 12 + len;
+    if (end > buf.length) metaFail();
+    if (!drop.has(type)) out.push(buf.subarray(i, end));
+    i = end;
+    if (type === 'IEND') break;
+  }
+  return Buffer.concat(out);
+}
+
+function stripWebpMetadata(buf) {
+  if (buf.length < 12) metaFail();
+  const chunks = [];
+  let i = 12;
+  while (i + 8 <= buf.length) {
+    const fourcc = buf.subarray(i, i + 4).toString('latin1');
+    const size = buf.readUInt32LE(i + 4);
+    const end = i + 8 + size + (size % 2);
+    if (end > buf.length) metaFail();
+    if (fourcc !== 'EXIF' && fourcc !== 'XMP ' && fourcc !== 'exif' && fourcc !== 'xmp ') {
+      const chunk = Buffer.from(buf.subarray(i, end));
+      if (fourcc === 'VP8X' && size >= 1) chunk[8] &= ~(0x08 | 0x04);
+      chunks.push(chunk);
+    }
+    i = end;
+  }
+  const body = Buffer.concat(chunks);
+  const header = Buffer.alloc(12);
+  header.write('RIFF', 0, 'latin1');
+  header.writeUInt32LE(body.length + 4, 4);
+  header.write('WEBP', 8, 'latin1');
+  return Buffer.concat([header, body]);
+}
+
 export async function guardiaoPrepareUpload(body, { mediaInput, saveMedia }) {
   const rawList = Array.isArray(body.images) ? body.images.slice(0, 6) : (body.media ? [body.media] : []);
   if (!rawList.length) return { ids: [] };
@@ -428,11 +635,12 @@ export async function guardiaoPrepareUpload(body, { mediaInput, saveMedia }) {
   for (const item of rawList) {
     if (!item || typeof item !== 'object' || !item.data) continue;
     const up = mediaInput(item);
-    if (!up || up.kind !== 'image' || !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(up.type)) {
-      fail(400, 'Envie imagens válidas (JPG, PNG, WebP ou GIF).');
+    if (!up || up.kind !== 'image' || !['image/jpeg', 'image/png', 'image/webp'].includes(up.type)) {
+      fail(400, 'Envie imagens válidas (JPG, PNG ou WebP).');
     }
     if (up.bytes.length > 6 * 1024 * 1024) fail(413, 'Cada imagem deve ter no máximo 6 MB.');
-    await saveMedia(up.id, up.bytes, up.type);
+    const sanitized = stripImageMetadata(up.bytes, up.type);
+    await saveMedia(up.id, sanitized, up.type);
     ids.push(up.id);
   }
   return { ids };
@@ -461,15 +669,24 @@ export function guardiaoMedia(state, account, id) {
 
 const imgUrls = ids => (Array.isArray(ids) ? ids.filter(Boolean).map(id => `/api/media?id=${id}`) : []);
 
-function projectDenuncia(d, includePrivate = false) {
+const truncarCampo = (v, max) => {
+  const s = String(v || '');
+  return s.length > max ? { texto: `${s.slice(0, max)}…`, truncado: true } : { texto: s, truncado: false };
+};
+
+function projectDenuncia(d, includePrivate = false, full = false) {
+  const desc = full ? { texto: d.descricao || '', truncado: false } : truncarCampo(d.descricao, 1200);
+  const cosm = full ? { texto: d.cosmovisao || '', truncado: false } : truncarCampo(d.cosmovisao || '', 600);
   return {
     id: d.id,
     tipo: d.tipo,
     tipoLabel: DENUNCIA_TIPOS[d.tipo]?.label || d.tipo,
     tipoEmoji: DENUNCIA_TIPOS[d.tipo]?.emoji || '⚠',
     classificacao: d.classificacao || d.tipo,
-    descricao: d.descricao,
-    cosmovisao: d.cosmovisao || '',
+    descricao: desc.texto,
+    descricaoTruncada: desc.truncado,
+    cosmovisao: cosm.texto,
+    cosmovisaoTruncada: cosm.truncado,
     comunidade: d.comunidade || '',
     data_ocorrencia: d.data_ocorrencia,
     latitude: d.latitude,
@@ -486,32 +703,34 @@ function projectDenuncia(d, includePrivate = false) {
     roteamentoStatus: d.roteamentoStatus || '',
     roteamentoMotivo: d.roteamentoMotivo || '',
     conflitoTerritorios: d.conflitoTerritorios || [],
-    historico: Array.isArray(d.historico) ? d.historico : [],
+    historico: Array.isArray(d.historico) ? (full ? d.historico : d.historico.slice(-10)) : [],
+    historicoTotal: Array.isArray(d.historico) ? d.historico.length : 0,
     createdAt: d.createdAt,
     updatedAt: d.updatedAt || d.createdAt,
     ...(includePrivate ? { own: true } : {})
   };
 }
 
-export function guardiaoView(state, account, env = process.env) {
+export function guardiaoView(state, account, env = process.env, opts = {}) {
   const g = ensureGuardiaoState(state);
   const roleInfo = getGuardiaoRole(state, account, env);
   const admin = roleInfo.isGeneralAdmin || (roleInfo.isActive && (roleInfo.role === 'lideranca' || roleInfo.role === 'moderador'));
   const myId = account?.id || '';
+  const V = GUARDIAO_LIMITES.view;
 
-  const publicDenuncias = g.denuncias
+  const publicDenunciasFull = g.denuncias
     .filter(d => d.status === 'aprovado' || d.status === 'verificado')
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
     .map(d => projectDenuncia(d, !!myId && d.authorId === myId));
 
-  const myPending = myId
+  const myPendingFull = myId
     ? g.denuncias
       .filter(d => d.authorId === myId && d.status !== 'aprovado' && d.status !== 'verificado')
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
       .map(d => projectDenuncia(d, true))
     : [];
 
-  const allDenuncias = admin
+  const allDenunciasFull = admin
     ? g.denuncias
       .filter(d => canAccessDenuncia(roleInfo, d))
       .slice()
@@ -519,36 +738,53 @@ export function guardiaoView(state, account, env = process.env) {
       .map(d => projectDenuncia(d, d.authorId === myId))
     : null;
 
-  const pontos = g.pontos
-    .slice()
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-    .map(p => ({
-      id: p.id,
-      nome: p.nome,
-      categoria: p.categoria,
-      categoriaLabel: PONTO_CATEGORIAS[p.categoria]?.label || p.categoria,
-      categoriaEmoji: PONTO_CATEGORIAS[p.categoria]?.emoji || '•',
-      descricao: p.descricao || '',
-      latitude: p.latitude,
-      longitude: p.longitude,
-      precisao_m: p.precisao_m ?? null,
-      altitude_m: p.altitude_m ?? null,
-      imagens: imgUrls(p.imageIds),
-      povo_id: p.povo_id || '',
-      terra_id: p.terra_id || '',
-      autor_nome: p.autor_nome || '',
-      canDelete: admin || (!!myId && p.authorId === myId),
-      createdAt: p.createdAt
-    }));
+  // UTAC 038 (R6): denúncias também paginadas — 2.000 denúncias nunca viajam de uma vez numa resposta.
+  const denunciasPage = paginar(publicDenunciasFull, opts, 'denuncias', V.denunciasPorPagina, V.denunciasPorPaginaMax);
+  const myPendingPage = paginar(myPendingFull, opts, 'pendentes', V.minhasPendentesPorPagina, V.minhasPendentesPorPaginaMax);
+  const allDenunciasPage = allDenunciasFull
+    ? paginar(allDenunciasFull, opts, 'todasDenuncias', V.todasDenunciasPorPagina, V.todasDenunciasPorPaginaMax)
+    : null;
+  const publicDenuncias = denunciasPage.itens;
+  const myPending = myPendingPage.itens;
+  const allDenuncias = allDenunciasPage ? allDenunciasPage.itens : null;
 
-  const trilhas = g.trilhas
-    .slice()
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-    .map(tr => ({
+  // UTAC 038 (R6): listas paginadas — a view não devolve TODAS as trilhas/pontos/vegetação de uma vez.
+  const pontosPage = paginar(
+    g.pontos.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    opts, 'pontos', V.pontosPorPagina, V.pontosPorPaginaMax
+  );
+  const pontos = pontosPage.itens.map(p => ({
+    id: p.id,
+    nome: p.nome,
+    categoria: p.categoria,
+    categoriaLabel: PONTO_CATEGORIAS[p.categoria]?.label || p.categoria,
+    categoriaEmoji: PONTO_CATEGORIAS[p.categoria]?.emoji || '•',
+    descricao: p.descricao || '',
+    latitude: roundSafeCoord(p.latitude),
+    longitude: roundSafeCoord(p.longitude),
+    precisao_m: p.precisao_m ?? null,
+    altitude_m: p.altitude_m ?? null,
+    imagens: imgUrls(p.imageIds),
+    povo_id: p.povo_id || '',
+    terra_id: p.terra_id || '',
+    autor_nome: p.autor_nome || '',
+    canDelete: admin || (!!myId && p.authorId === myId),
+    createdAt: p.createdAt
+  }));
+
+  const trilhasPage = paginar(
+    g.trilhas.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    opts, 'trilhas', V.trilhasPorPagina, V.trilhasPorPaginaMax
+  );
+  const trilhas = trilhasPage.itens.map(tr => {
+    const geo = decimarPontos(tr.pontos, V.trilhaPontosResumo);
+    return {
       id: tr.id,
       nome: tr.nome,
       descricao: tr.descricao || '',
-      pontos: tr.pontos || [],
+      pontos: geo.pontos.map(pt => ({ ...pt, lat: roundTrailCoord(pt.lat), lng: roundTrailCoord(pt.lng) })),
+      pontosTotal: Array.isArray(tr.pontos) ? tr.pontos.length : 0,
+      pontosResumo: geo.resumido,
       distancia_m: tr.distancia_m || 0,
       duracao_s: tr.duracao_s || 0,
       povo_id: tr.povo_id || '',
@@ -556,31 +792,37 @@ export function guardiaoView(state, account, env = process.env) {
       autor_nome: tr.autor_nome || '',
       canDelete: admin || (!!myId && tr.authorId === myId),
       createdAt: tr.createdAt
-    }));
+    };
+  });
 
-  const vegetacao = g.vegetacao
-    .slice()
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-    .map(v => ({
+  const vegetacaoPage = paginar(
+    g.vegetacao.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    opts, 'vegetacao', V.vegetacaoPorPagina, V.vegetacaoPorPaginaMax
+  );
+  const vegetacao = vegetacaoPage.itens.map(v => {
+    const todos = Array.isArray(v.comentarios) ? v.comentarios : [];
+    return {
       id: v.id,
       tipo: v.tipo,
       nome: v.nome,
       especie: v.especie || '',
       descricao: v.descricao || '',
-      latitude: v.latitude,
-      longitude: v.longitude,
+      latitude: roundSafeCoord(v.latitude),
+      longitude: roundSafeCoord(v.longitude),
       imagens: imgUrls(v.imageIds),
       autor_nome: v.autor_nome || '',
       canDelete: admin || (!!myId && v.authorId === myId),
       createdAt: v.createdAt,
-      comentarios: (v.comentarios || []).map(c => ({
+      comentariosTotal: todos.length,
+      comentarios: todos.slice(-V.comentariosPorVegetacao).map(c => ({
         id: c.id,
         autor_nome: c.autor_nome || 'Membro',
         texto: c.texto,
         createdAt: c.createdAt,
         canDelete: admin || (!!myId && c.authorId === myId)
       }))
-    }));
+    };
+  });
 
   const pendingCount = g.denuncias.filter(d => d.status === 'pendente').length;
 
@@ -611,28 +853,87 @@ export function guardiaoView(state, account, env = process.env) {
     pontos,
     trilhas,
     vegetacao,
+    paginacao: {
+      denuncias: denunciasPage.info,
+      myPending: myPendingPage.info,
+      ...(allDenunciasPage ? { allDenuncias: allDenunciasPage.info } : {}),
+      pontos: pontosPage.info,
+      trilhas: trilhasPage.info,
+      vegetacao: vegetacaoPage.info
+    },
     stats: {
-      denunciasPublicas: publicDenuncias.length,
-      denunciasVerificadas: publicDenuncias.filter(d => d.status === 'verificado').length,
+      denunciasPublicas: publicDenunciasFull.length,
+      denunciasVerificadas: publicDenunciasFull.filter(d => d.status === 'verificado').length,
       denunciasPendentes: pendingCount,
+      ...(allDenunciasFull ? { denunciasPendentesAcessiveis: allDenunciasFull.filter(d => ['pendente', 'em_analise', 'info_solicitada'].includes(d.status)).length } : {}),
       terrasTotal: g.terras.length,
       terrasDemarcadas: g.terras.filter(t => (t.status_demarcacao || (t.demarcada ? 'demarcada' : 'nao_demarcada')) === 'demarcada').length,
       terrasHomologadas: g.terras.filter(t => t.status_demarcacao === 'homologada').length,
       terrasNaoDemarcadas: g.terras.filter(t => (t.status_demarcacao || (t.demarcada ? 'demarcada' : 'nao_demarcada')) === 'nao_demarcada').length,
       povosTotal: g.povos.length,
-      pontosTotal: pontos.length,
-      trilhasTotal: trilhas.length,
-      vegetacaoTotal: vegetacao.length
+      pontosTotal: g.pontos.length,
+      trilhasTotal: g.trilhas.length,
+      vegetacaoTotal: g.vegetacao.length
     }
   };
 }
 
-export function guardiaoAdminView(state, viewer, env = process.env) {
+// UTAC 038 (R6): texto completo de uma denúncia (a view de lista trunca descrição/cosmovisão/histórico).
+export function guardiaoDenunciaDetalhe(state, account, params) {
+  const g = ensureGuardiaoState(state);
+  const get = k => (params && typeof params.get === 'function' ? params.get(k) : (params ? params[k] : undefined));
+  const id = String(get('id') || '');
+  const d = g.denuncias.find(x => x.id === id);
+  if (!d) fail(404, 'Denúncia não encontrada.');
+  const roleInfo = getGuardiaoRole(state, account);
+  const myId = account?.id || '';
+  const isPublic = d.status === 'aprovado' || d.status === 'verificado';
+  if (!isPublic && !(myId && d.authorId === myId) && !canAccessDenuncia(roleInfo, d)) {
+    fail(403, 'Sem permissão para ver esta denúncia.');
+  }
+  return { denuncia: projectDenuncia(d, !!myId && d.authorId === myId, true) };
+}
+
+// UTAC 038 (R6): comentários de uma marcação de vegetação em páginas (a view traz só os últimos N).
+export function guardiaoVegetacaoComentarios(state, account, params) {
+  const g = ensureGuardiaoState(state);
+  const get = k => (params && typeof params.get === 'function' ? params.get(k) : (params ? params[k] : undefined));
+  const vid = String(get('vegetacaoId') || '');
+  const veg = g.vegetacao.find(v => v.id === vid);
+  if (!veg) fail(404, 'Marcação de vegetação não encontrada.');
+  const roleInfo = getGuardiaoRole(state, account);
+  const admin = roleInfo.isGeneralAdmin || (roleInfo.isActive && (roleInfo.role === 'lideranca' || roleInfo.role === 'moderador'));
+  const myId = account?.id || '';
+  const todos = Array.isArray(veg.comentarios) ? veg.comentarios : [];
+  // Páginas contadas a partir do fim (a página 1 são os N comentários mais recentes, em ordem cronológica).
+  const rawPag = Number.parseInt(String(get('comentariosPagina') ?? get('pagina') ?? ''), 10);
+  const pagina = Number.isFinite(rawPag) && rawPag > 0 ? rawPag : 1;
+  const rawPor = Number.parseInt(String(get('comentariosPorPagina') ?? ''), 10);
+  const porPagina = Number.isFinite(rawPor) && rawPor > 0 ? Math.min(rawPor, 50) : 20;
+  const end = Math.max(0, todos.length - (pagina - 1) * porPagina);
+  const start = Math.max(0, end - porPagina);
+  return {
+    vegetacaoId: veg.id,
+    total: todos.length,
+    pagina,
+    porPagina,
+    hasMore: start > 0,
+    comentarios: todos.slice(start, end).map(c => ({
+      id: c.id,
+      autor_nome: c.autor_nome || 'Membro',
+      texto: c.texto,
+      createdAt: c.createdAt,
+      canDelete: admin || (!!myId && c.authorId === myId)
+    }))
+  };
+}
+
+export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
   const roleInfo = getGuardiaoRole(state, viewer, env);
   if (!roleInfo.isGeneralAdmin && !(roleInfo.isActive && (roleInfo.role === 'lideranca' || roleInfo.role === 'moderador'))) {
     return null;
   }
-  const base = guardiaoView(state, viewer, env);
+  const base = guardiaoView(state, viewer, env, opts);
   const g = ensureGuardiaoState(state);
   const scopedGestores = roleInfo.isGeneralAdmin
     ? (g.gestores || [])
@@ -666,7 +967,7 @@ export function guardiaoAdminView(state, viewer, env = process.env) {
     canManageTerras: roleInfo.isGeneralAdmin || (roleInfo.role === 'lideranca' && roleInfo.isActive),
     stats: {
       ...base.stats,
-      denunciasPendentes: (base.allDenuncias || []).filter(d => ['pendente', 'em_analise', 'info_solicitada'].includes(d.status)).length
+      denunciasPendentes: base.stats.denunciasPendentesAcessiveis ?? (base.allDenuncias || []).filter(d => ['pendente', 'em_analise', 'info_solicitada'].includes(d.status)).length
     },
     denuncias: base.allDenuncias || [],
     terras: scopedTerras,
@@ -675,9 +976,11 @@ export function guardiaoAdminView(state, viewer, env = process.env) {
     allPovos: base.povos,
     gestores: scopedGestores.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     candidateAccounts,
-    pontosCount: base.pontos.length,
-    trilhasCount: base.trilhas.length,
-    vegetacaoCount: base.vegetacao.length,
+    paginacao: base.paginacao,
+    denunciasTotal: base.paginacao.allDenuncias.total,
+    pontosCount: base.stats.pontosTotal,
+    trilhasCount: base.stats.trilhasTotal,
+    vegetacaoCount: base.stats.vegetacaoTotal,
     audit: scopedAudit.slice(-120).reverse()
   };
 }
@@ -737,8 +1040,9 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         createdAt: now,
         updatedAt: now
       };
+      enforceAccountCap(state, g.denuncias, account, GUARDIAO_LIMITES.denunciasPorConta, 'denúncias', now);
+      const teto = denunciasAplicarTeto(state, g, now, 1);
       g.denuncias.push(item);
-      if (g.denuncias.length > 2000) g.denuncias = g.denuncias.slice(-2000);
       appendAudit(state, account, 'Denúncia registrada', `${DENUNCIA_TIPOS[tipo].label}${routing.terraNome ? ` · ${routing.terraNome}` : ''}`, routing.roteamentoMotivo, now, {
         povoId: routing.povoId,
         povoNome: routing.povoNome,
@@ -776,7 +1080,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
           }
         }
       }
-      return { denuncia: projectDenuncia(item, true), guardiao: guardiaoView(state, account, env) };
+      return { denuncia: projectDenuncia(item, true), ...(teto.removed ? { removedIds: teto.imageIds } : {}), guardiao: guardiaoView(state, account, env) };
     }
 
     case 'guardiao_ponto_create': {
@@ -788,14 +1092,15 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       const altitude_m = Number.isFinite(Number(body.altitude_m)) ? Math.round(Number(body.altitude_m)) : null;
       const povo_id = clean(body.povo_id || '', 80, false);
       const terra_id = clean(body.terra_id || '', 80, false);
+      enforceAccountCap(state, g.pontos, account, GUARDIAO_LIMITES.pontosPorConta, 'pontos de interesse', now);
 
       const item = {
         id: randomUUID(),
         nome,
         categoria,
         descricao,
-        latitude: Number(lat.toFixed(6)),
-        longitude: Number(lng.toFixed(6)),
+        latitude: roundSafeCoord(lat),
+        longitude: roundSafeCoord(lng),
         precisao_m,
         altitude_m,
         imageIds,
@@ -825,11 +1130,12 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       const descricao = cleanMultiline(body.descricao || '', 2000, false, 'a descrição');
       const rawPts = Array.isArray(body.pontos) ? body.pontos : [];
       if (rawPts.length < 2) fail(400, 'A trilha precisa ter pelo menos 2 pontos GPS.');
-      const pontos = rawPts.slice(0, 2500).map(pt => {
+      enforceAccountCap(state, g.trilhas, account, GUARDIAO_LIMITES.trilhasPorConta, 'trilhas', now);
+      const pontos = rawPts.slice(0, GUARDIAO_LIMITES.trilhaPontosMax).map(pt => {
         const [lat, lng] = validCoord(pt?.lat, pt?.lng);
         return {
-          lat: Number(lat.toFixed(6)),
-          lng: Number(lng.toFixed(6)),
+          lat: roundTrailCoord(lat),
+          lng: roundTrailCoord(lng),
           t: Number(pt?.t || now),
           ...(Number.isFinite(Number(pt?.acc)) ? { acc: Math.round(Number(pt.acc)) } : {}),
           ...(Number.isFinite(Number(pt?.alt)) ? { alt: Math.round(Number(pt.alt)) } : {})
@@ -876,14 +1182,15 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       const especie = clean(body.especie || '', 200, false, 'a espécie');
       const descricao = cleanMultiline(body.descricao || '', 2000, false, 'a descrição');
       const [lat, lng] = validCoord(body.latitude, body.longitude);
+      enforceAccountCap(state, g.vegetacao, account, GUARDIAO_LIMITES.vegetacaoPorConta, 'marcações de vegetação', now);
       const item = {
         id: randomUUID(),
         tipo,
         nome,
         especie,
         descricao,
-        latitude: Number(lat.toFixed(6)),
-        longitude: Number(lng.toFixed(6)),
+        latitude: roundSafeCoord(lat),
+        longitude: roundSafeCoord(lng),
         imageIds,
         authorId: account.id,
         autor_nome: account.name || 'Membro',
@@ -910,6 +1217,16 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       if (!veg) fail(404, 'Marcação de vegetação não encontrada.');
       const texto = cleanMultiline(body.texto, 2000, true, 'o comentário');
       veg.comentarios ||= [];
+      if (veg.comentarios.length >= GUARDIAO_LIMITES.comentariosPorVegetacao) {
+        fail(429, `Limite de ${GUARDIAO_LIMITES.comentariosPorVegetacao} comentários por marcação de vegetação atingido.`);
+      }
+      const meusComentarios = g.vegetacao.reduce((n, v) => n + (v.comentarios || []).filter(c => c && c.authorId === account.id).length, 0);
+      if (meusComentarios >= GUARDIAO_LIMITES.comentariosPorConta) {
+        fail(429, `Limite de ${GUARDIAO_LIMITES.comentariosPorConta} comentários por conta atingido.`);
+      }
+      if (meusComentarios + 1 === Math.ceil(GUARDIAO_LIMITES.comentariosPorConta * 0.8)) {
+        appendAudit(state, account, 'Limite próximo: comentários', `${meusComentarios + 1}/${GUARDIAO_LIMITES.comentariosPorConta}`, 'Aviso automático do Guardião (80% do teto por conta).', now);
+      }
       const cmt = { id: randomUUID(), authorId: account.id, autor_nome: account.name || 'Membro', texto, createdAt: now };
       veg.comentarios.push(cmt);
       return { commentId: cmt.id, guardiao: guardiaoView(state, account, env) };
@@ -1405,6 +1722,51 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
 // O navegador só conversa com o próprio servidor do Etnias (zero requisições externas, CSP 'self', cache em disco).
 const tileInFlight = new Map();
 
+// UTAC 038 (G-03/R2): o proxy OSM deixou de ser aberto — limite por conta, teto de disco e zoom restrito.
+export const TILE_LIMITS = Object.freeze({
+  maxZoom: 15,
+  maxCacheBytes: 200 * 1024 * 1024,
+  porContaPorMinuto: 240,
+  anonimoPorMinuto: 60
+});
+const tileRate = new Map();
+let tileCacheBytes = -1;
+
+export function tileRateCheck(accountId) {
+  const key = accountId ? `u:${accountId}` : 'anon';
+  const limit = accountId ? TILE_LIMITS.porContaPorMinuto : TILE_LIMITS.anonimoPorMinuto;
+  const now = Date.now();
+  const win = tileRate.get(key);
+  if (!win || now - win.start >= 60000) {
+    if (tileRate.size > 5000) {
+      for (const [k, v] of tileRate) if (now - v.start >= 60000) tileRate.delete(k);
+    }
+    tileRate.set(key, { start: now, count: 1 });
+    return;
+  }
+  if (win.count >= limit) fail(429, 'Muitos blocos de mapa solicitados. Aguarde um minuto.');
+  win.count++;
+}
+
+async function dirSizeBytes(dir) {
+  let total = 0;
+  let entries = [];
+  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return 0; }
+  for (const e of entries) {
+    const full = join(dir, e.name);
+    if (e.isDirectory()) total += await dirSizeBytes(full);
+    else if (e.isFile()) { try { total += (await stat(full)).size; } catch {} }
+  }
+  return total;
+}
+
+export async function tileCacheHasRoom(dataDir, incomingBytes) {
+  if (tileCacheBytes < 0) tileCacheBytes = await dirSizeBytes(join(dataDir, 'map-tiles'));
+  if (tileCacheBytes + incomingBytes > TILE_LIMITS.maxCacheBytes) return false;
+  tileCacheBytes += incomingBytes;
+  return true;
+}
+
 function tileBounds(z, x, y) {
   const n = Math.pow(2, z);
   const lngW = (x / n) * 360 - 180;
@@ -1414,12 +1776,13 @@ function tileBounds(z, x, y) {
   return { latN, latS, lngW, lngE };
 }
 
-export async function guardiaoMapTile(params, dataDir) {
+export async function guardiaoMapTile(params, dataDir, account = null) {
   const z = Number(params.get('z'));
   const x = Number(params.get('x'));
   const y = Number(params.get('y'));
   if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y)) fail(400, 'Coordenadas de bloco inválidas.');
-  if (z < 3 || z > 16) fail(400, 'Nível de zoom fora do intervalo suportado (3–16).');
+  if (z < 3 || z > TILE_LIMITS.maxZoom) fail(400, `Nível de zoom fora do intervalo suportado (3–${TILE_LIMITS.maxZoom}).`);
+  tileRateCheck(account?.id || '');
   const maxIdx = Math.pow(2, z) - 1;
   if (x < 0 || x > maxIdx || y < 0 || y > maxIdx) fail(400, 'Índice de bloco inválido.');
 
@@ -1455,8 +1818,10 @@ export async function guardiaoMapTile(params, dataDir) {
     if (!r.ok) fail(502, 'Não foi possível obter o bloco cartográfico.');
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length < 100 || buf.length > 1024 * 1024) fail(502, 'Bloco cartográfico inválido.');
-    await mkdir(dir, { recursive: true });
-    await writeFile(filePath, buf).catch(() => {});
+    if (await tileCacheHasRoom(dataDir, buf.length)) {
+      await mkdir(dir, { recursive: true });
+      await writeFile(filePath, buf).catch(() => {});
+    }
     return buf;
   })();
 

@@ -55,10 +55,13 @@ services:
       OPY_STORAGE_ENGINE: ${OPY_STORAGE_ENGINE:-sqlite}
       OPY_BEHIND_PROXY: ${OPY_BEHIND_PROXY:-1}
       OPY_STORE_FLUSH_MS: ${OPY_STORE_FLUSH_MS:-1500}
-      COMMIT_NO_AR: ${COMMIT_NO_AR:-}
+      # UTAC 042.2.1: o publicar.sh passa o commit; um `up -d` feito fora do pipeline não passa nada e o health
+      # lê o arquivo que o publicar.sh grava, montado abaixo (só esse arquivo, só leitura; a pasta tem o .env e as cópias do banco).
+      COMMIT_NO_AR: ${COMMIT_NO_AR:-/srv/casa-opy/COMMIT_NO_AR}
     networks: [default, realtime]
     volumes:
       - opy-data:/data
+      - /srv/casa-opy/COMMIT_NO_AR:/srv/casa-opy/COMMIT_NO_AR:ro
       # Leitura e escrita: a exclusão definitiva de conta (LGPD) apaga também as gravações de live da pessoa.
       - live-recordings:/recordings
   video-worker:

@@ -156,6 +156,66 @@ function go(nextTab) {
   render();
 }
 
+// UTAC 038: paginação — carrega a página seguinte das listas (trilhas/pontos/vegetação/denúncias) e junta ao que já está na tela.
+let loadingMore = false;
+function hasMorePages() {
+  return Object.values(data?.paginacao || {}).some(p => p && p.hasMore);
+}
+async function loadMore() {
+  if (loadingMore || !data) return;
+  loadingMore = true;
+  try {
+    const q = new URLSearchParams();
+    const pg = data.paginacao || {};
+    const add = (k, param) => { if (pg[k]?.hasMore) q.set(param, String(pg[k].pagina + 1)); };
+    add('denuncias', 'denunciasPagina');
+    add('myPending', 'pendentesPagina');
+    add('allDenuncias', 'todasDenunciasPagina');
+    add('trilhas', 'trilhasPagina');
+    add('pontos', 'pontosPagina');
+    add('vegetacao', 'vegetacaoPagina');
+    const r = await fetch('/api/community?view=guardiao&' + q.toString(), { credentials: 'same-origin', cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(j.error || 'Não foi possível carregar mais.');
+    const mergeById = (cur, next) => {
+      const seen = new Set((cur || []).map(x => x.id));
+      return [...(cur || []), ...(next || []).filter(x => !seen.has(x.id))];
+    };
+    data.denuncias = mergeById(data.denuncias, j.denuncias);
+    data.myPending = mergeById(data.myPending, j.myPending);
+    if (j.allDenuncias) data.allDenuncias = mergeById(data.allDenuncias, j.allDenuncias);
+    if (j.paginacao?.allDenuncias) data.paginacao = { ...data.paginacao, allDenuncias: j.paginacao.allDenuncias };
+    data.trilhas = mergeById(data.trilhas, j.trilhas);
+    data.pontos = mergeById(data.pontos, j.pontos);
+    data.vegetacao = mergeById(data.vegetacao, j.vegetacao);
+    data.paginacao = j.paginacao || data.paginacao;
+    data.stats = j.stats || data.stats;
+    render();
+  } catch (err) {
+    toast(err.message || 'Não foi possível carregar mais.', true);
+  } finally {
+    loadingMore = false;
+  }
+}
+
+// UTAC 038 (R6): a lista trunca descrição/cosmovisão; o texto completo vem por pedido próprio.
+function precisaExpandir(d) {
+  return !!(d && (d.descricaoTruncada || d.cosmovisaoTruncada));
+}
+async function abrirDenunciaCompleta(d) {
+  try {
+    const r = await fetch(`/api/community?view=guardiao_denuncia&id=${encodeURIComponent(d.id)}`, { credentials: 'same-origin', cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(j.error || 'Não foi possível abrir a denúncia.');
+    const full = j.denuncia || {};
+    if (full.descricao) d.descricao = full.descricao;
+    d.descricaoTruncada = false;
+    if (full.cosmovisao) { d.cosmovisao = full.cosmovisao; d.cosmovisaoTruncada = false; }
+    if (Array.isArray(full.historico)) { d.historico = full.historico; d.historicoTotal = full.historicoTotal; }
+    render();
+  } catch (err) { toast(err.message || 'Não foi possível abrir a denúncia.', true); }
+}
+
 async function reload() {
   try {
     data = await apiGet();
@@ -198,9 +258,9 @@ function renderMapaTab(host) {
   };
   layersBar.append(
     mkLayer(`Terras indígenas (${(data.terras || []).length})`, showTerras, () => { showTerras = !showTerras; }),
-    mkLayer(`Pontos (${(data.pontos || []).length})`, showPontos, () => { showPontos = !showPontos; }),
-    mkLayer(`Trilhas (${(data.trilhas || []).length})`, showTrilhas, () => { showTrilhas = !showTrilhas; }),
-    mkLayer(`Vegetação (${(data.vegetacao || []).length})`, showVeg, () => { showVeg = !showVeg; })
+    mkLayer(`Pontos (${data.stats?.pontosTotal ?? (data.pontos || []).length})`, showPontos, () => { showPontos = !showPontos; }),
+    mkLayer(`Trilhas (${data.stats?.trilhasTotal ?? (data.trilhas || []).length})`, showTrilhas, () => { showTrilhas = !showTrilhas; }),
+    mkLayer(`Vegetação (${data.stats?.vegetacaoTotal ?? (data.vegetacao || []).length})`, showVeg, () => { showVeg = !showVeg; })
   );
   const actionsBar = el('div', undefined, 'gf-layer-actions');
   const fullBtn = btn('⛶ Tela inteira', () => mapApi?.toggleFullscreen?.(), 'preview-secondary gf-full-btn');
@@ -210,6 +270,13 @@ function renderMapaTab(host) {
     fullBtn
   );
   layersRow.append(layersBar, actionsBar);
+  if (hasMorePages()) {
+    const restantes = Object.entries(data.paginacao || {})
+      .filter(([, p]) => p && p.hasMore)
+      .map(([k, p]) => `${Math.max(0, (p.total || 0) - ((p.pagina || 1) * (p.porPagina || 0)))} ${k}`)
+      .join(' · ');
+    layersRow.append(btn(`Carregar mais (${restantes})`, () => loadMore(), 'preview-secondary gf-load-more'));
+  }
 
   // Grid principal: Planeta Brasil 3D / Mapa próprio + Lista ou Painel Rápido de Incêndio
   const grid = el('div', undefined, 'gf-map-grid');
@@ -443,6 +510,7 @@ function renderMapaTab(host) {
         card.append(top);
         card.append(el('small', `${fmtDateBR(d.data_ocorrencia)}${d.comunidade ? ` · ${d.comunidade}` : ''}${!d.anonimo && d.autor_nome ? ` · ${d.autor_nome}` : ' · Anônimo'}`, 'gf-meta'));
         card.append(el('p', d.descricao, 'gf-den-desc'));
+        if (precisaExpandir(d)) card.append(btn('Ler texto completo', () => abrirDenunciaCompleta(d), 'preview-secondary cx-mini-btn'));
         if (d.cosmovisao) {
           const cos = el('blockquote', `Cosmovisão: ${d.cosmovisao}`, 'gf-cosmo');
           card.append(cos);
@@ -1125,7 +1193,8 @@ function renderVegetacaoTab(host) {
 
       // Conversa comunitária
       const cSec = el('div', undefined, 'gf-veg-chat');
-      cSec.append(el('h4', `💬 Conversa (${(sel.comentarios || []).length})`));
+      const totalCmt = sel.comentariosTotal ?? (sel.comentarios || []).length;
+      cSec.append(el('h4', `💬 Conversa (${totalCmt})`));
       if (!(sel.comentarios || []).length) cSec.append(el('p', 'Ninguém comentou ainda. Compartilhe seu saber sobre esta planta/árvore.', 'gf-meta'));
       (sel.comentarios || []).forEach(c => {
         const ci = el('div', undefined, 'gf-veg-cmt');
@@ -1139,6 +1208,21 @@ function renderVegetacaoTab(host) {
         ci.append(ch, el('p', c.texto));
         cSec.append(ci);
       });
+      if ((sel.comentarios || []).length < totalCmt) {
+        cSec.append(btn(`Ver mais comentários (${totalCmt - (sel.comentarios || []).length} restantes)`, async () => {
+          try {
+            const page = Math.floor((sel.comentarios || []).length / 20) + 1;
+            const r = await fetch(`/api/community?view=guardiao_vegetacao_comentarios&vegetacaoId=${encodeURIComponent(sel.id)}&comentariosPagina=${page}`, { credentials: 'same-origin', cache: 'no-store' });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) throw Error(j.error || 'Não foi possível carregar os comentários.');
+            const seen = new Set((sel.comentarios || []).map(c => c.id));
+            sel.comentarios = [...(sel.comentarios || []), ...(j.comentarios || []).filter(c => !seen.has(c.id))]
+              .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+            sel.comentariosTotal = j.total ?? totalCmt;
+            render();
+          } catch (err) { toast(err.message || 'Não foi possível carregar os comentários.', true); }
+        }, 'preview-secondary gf-load-more'));
+      }
       const cForm = el('form', undefined, 'gf-cmt-form');
       const cInp = Object.assign(el('input'), { required: true, maxLength: 2000, placeholder: 'Escreva uma mensagem…' });
       const cSub = el('button', 'Enviar', 'opy-primary'); cSub.type = 'submit';
@@ -1159,7 +1243,7 @@ function renderVegetacaoTab(host) {
       return;
     }
 
-    aside.append(el('h3', `Marcações recentes (${(data.vegetacao || []).length})`));
+    aside.append(el('h3', `Marcações recentes (${data.stats?.vegetacaoTotal ?? (data.vegetacao || []).length})`));
     if (!(data.vegetacao || []).length) {
       aside.append(el('p', 'Nenhuma árvore ou vegetação marcada ainda. Toque no mapa ou clique em "Marcar onde estou".', 'pf-empty'));
     } else {
@@ -1167,11 +1251,15 @@ function renderVegetacaoTab(host) {
         const card = el('article', undefined, 'gf-den-card');
         card.append(
           el('strong', `${v.tipo === 'arvore' ? '🌳' : '🌿'} ${v.nome}`),
-          el('small', `${v.especie || (v.tipo === 'arvore' ? 'Árvore' : 'Vegetação')} · ${(v.comentarios || []).length} coment.`, 'gf-meta')
+          el('small', `${v.especie || (v.tipo === 'arvore' ? 'Árvore' : 'Vegetação')} · ${v.comentariosTotal ?? (v.comentarios || []).length} coment.`, 'gf-meta')
         );
         card.onclick = () => { selectedVegId = v.id; vMap?.flyTo(v.latitude, v.longitude, 0.22); paintAside(); };
         aside.append(card);
       });
+      if (data.paginacao?.vegetacao?.hasMore) {
+        const pv = data.paginacao.vegetacao;
+        aside.append(btn(`Carregar mais marcações (${Math.max(0, (pv.total || 0) - ((pv.pagina || 1) * (pv.porPagina || 0)))} restantes)`, () => loadMore(), 'preview-secondary gf-load-more'));
+      }
     }
   };
   paintAside();
@@ -1189,7 +1277,7 @@ function renderCuradoriaTab(host) {
 
   const subBar = el('div', undefined, 'gf-subtabs');
   const subItems = [
-    ['denuncias', `🛡️ Denúncias (${(data.allDenuncias || []).length})`]
+    ['denuncias', `🛡️ Denúncias (${data.paginacao?.allDenuncias?.total ?? (data.allDenuncias || []).length})`]
   ];
   if (canTerras) {
     const myTerras = isGeneral ? (data.terras || []) : (data.terras || []).filter(t => t.povo_id === gr.povoId);
@@ -1221,7 +1309,17 @@ function renderCuradoriaTab(host) {
     host.append(filterRow);
 
     const items = (data.allDenuncias || []).filter(d => adminDenTab === 'todos' || d.status === adminDenTab);
-    if (!items.length) { host.append(el('p', 'Nenhuma denúncia nesta categoria para o seu território.', 'pf-empty')); return; }
+    const pgAll = data.paginacao?.allDenuncias;
+    const moreBtn = () => {
+      if (!pgAll?.hasMore) return null;
+      return btn(`Carregar mais denúncias (${Math.max(0, (pgAll.total || 0) - ((pgAll.pagina || 1) * (pgAll.porPagina || 0)))} restantes)`, () => loadMore(), 'preview-secondary gf-load-more');
+    };
+    if (!items.length) {
+      host.append(el('p', pgAll?.hasMore ? 'Nenhuma denúncia nesta página para este filtro — carregue mais para continuar.' : 'Nenhuma denúncia nesta categoria para o seu território.', 'pf-empty'));
+      const mb = moreBtn();
+      if (mb) host.append(mb);
+      return;
+    }
 
     const list = el('div', undefined, 'gf-admin-list');
     items.forEach(d => {
@@ -1263,6 +1361,7 @@ function renderCuradoriaTab(host) {
         el('small', `${fmtDateBR(d.data_ocorrencia)}${d.terraNome ? ` · ${d.terraNome}` : ''}${d.povoNome ? ` (${d.povoNome})` : ''}${d.comunidade ? ` · ${d.comunidade}` : ''}${d.anonimo ? ' · Anônimo' : ` · ${d.autor_nome}`} · ${d.latitude.toFixed(2)}°, ${d.longitude.toFixed(2)}°`, 'gf-meta'),
         el('p', d.descricao, 'gf-den-desc')
       );
+      if (precisaExpandir(d)) card.append(btn('Ler texto completo', () => abrirDenunciaCompleta(d), 'preview-secondary cx-mini-btn'));
       if (d.cosmovisao) card.append(el('blockquote', `Cosmovisão: ${d.cosmovisao}`, 'gf-cosmo'));
       if (d.moderacaoNota) card.append(el('small', `Curadoria: ${d.moderacaoNota}`, 'gf-meta'));
       if (d.imagens?.length) {
@@ -1273,6 +1372,10 @@ function renderCuradoriaTab(host) {
       list.append(card);
     });
     host.append(list);
+    if (data.paginacao?.allDenuncias?.hasMore) {
+      const p = data.paginacao.allDenuncias;
+      host.append(btn(`Carregar mais denúncias (${Math.max(0, (p.total || 0) - ((p.pagina || 1) * (p.porPagina || 0)))} restantes)`, () => loadMore(), 'preview-secondary gf-load-more'));
+    }
   }
 
   if (adminSub === 'terras' && canTerras) {
@@ -1467,6 +1570,14 @@ function render() {
   });
   hero.append(heroCopy, heroKpis);
 
+  // UTAC 038 (G-08/R7): aviso de emergência visível na tela do Guardião.
+  const emergencia = el('div', undefined, 'gf-emergencia');
+  emergencia.setAttribute('role', 'note');
+  emergencia.append(
+    el('strong', 'Emergência: '),
+    el('span', 'Bombeiros 193 · Prevfogo/IBAMA (queimadas e crimes ambientais). Em risco imediato, ligue 193. O Guardião complementa o registro oficial — não substitui os órgãos de emergência.')
+  );
+
   // Barra de abas principais
   const nav = el('nav', undefined, 'gf-tabs');
   nav.setAttribute('aria-label', 'Navegação do Guardião da Floresta');
@@ -1500,9 +1611,9 @@ function render() {
         render();
       }, 'opy-primary cx-mini-btn')
     );
-    shell.append(hero, off, nav);
+    shell.append(hero, emergencia, off, nav);
   } else {
-    shell.append(hero, nav);
+    shell.append(hero, emergencia, nav);
   }
 
   const stage = el('div', undefined, 'gf-stage');

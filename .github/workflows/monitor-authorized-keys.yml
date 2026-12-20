@@ -1,0 +1,197 @@
+# UTAC 042.2.4 (Frente B) — monitor de /root/.ssh/authorized_keys.
+#
+# Duas camadas:
+#   1. AUTONOMA (na VPS, sem GitHub): /usr/local/bin/monitor-authorized-keys.sh + /etc/cron.d/monitor-authorized-keys
+#      (root, a cada 15 min). Qualquer chave SEM command= que nao esteja na allowlist (/etc/opy/monitor-allowlist.txt:
+#      pipeline + gate_self) recebe restrict,command="/usr/local/bin/gate-deploy.sh". O acesso continua; o caminho
+#      passa a ser o portao (publicar.sh da main). Alerta no webhook /root/.casa-opy/alert.url, se existir.
+#   2. VERIFICACAO + ISSUE (este workflow): le o estado por SSH (so fingerprints SHA256), compara com a allowlist
+#      versionada (deploy/opy/monitor-allowlist.txt) e com o baseline (_logs/UTAC042.2.4_authorized_keys_baseline.txt),
+#      aplica o monitor se encontrar chave sem portao (remediacao) e abre/actualiza a issue
+#      «[monitor-authorized-keys] …». Fecha-a quando nao ha chaves fora da allowlist nem eventos nas ultimas 24 h.
+#
+# PORQUE NAO TEM `schedule`: o environment `production` (onde vivem os secrets SSH) exige revisor a cada run
+# (protection rule required_reviewers). Um cron de workflow ficaria eternamente «waiting» sem ninguem aprovar — e
+# alterar o environment esta fora do escopo deste UTAC. A camada que corre sozinha, de hora a hora, e a da VPS (1).
+#   Para por o workflow a correr sozinho: tirar o revisor do environment `production` (decisao do operador) e
+#   descomentar o bloco `schedule` abaixo.
+# - So dispara a mao (workflow_dispatch): codigo de fork nunca chega aos secrets. Comandos fixos, sem input livre.
+name: monitor-authorized-keys
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: '17 * * * *'   # hourly (R18-2) — so quando o environment production deixar de exigir revisor
+
+permissions: {}
+
+concurrency:
+  group: monitor-authorized-keys
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: monitor-authorized-keys
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TITULO: '[monitor-authorized-keys] chave SSH fora da allowlist'
+      OUT: ${{ github.workspace }}/monitor.txt
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            deploy/opy/monitor-allowlist.txt
+            deploy/opy/monitor-authorized-keys.sh
+            _logs/UTAC042.2.4_authorized_keys_baseline.txt
+          sparse-checkout-cone-mode: false
+
+      - name: Conectar à tailnet
+        id: ts
+        continue-on-error: true
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Preparar chave SSH e known_hosts estrito
+        id: ssh
+        continue-on-error: true
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/mon_key"
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/mon_known_hosts"
+          chmod 600 "$RUNNER_TEMP/mon_key" "$RUNNER_TEMP/mon_known_hosts"
+
+      - name: Ler o estado (SSH, só fingerprints)
+        id: ler
+        continue-on-error: true
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          cat > "$RUNNER_TEMP/inv.sh" <<'REMOTO'
+          for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
+            [ -f "$f" ] || continue
+            while IFS= read -r linha; do
+              case "$linha" in ''|\#*) continue;; esac
+              saida="$(printf '%s\n' "$linha" | ssh-keygen -lf - 2>/dev/null)" || { echo "CHAVE fp=ILEGIVEL arquivo=$f"; continue; }
+              fp="$(printf '%s' "$saida" | awk '{print $2}')"
+              coment="$(printf '%s' "$saida" | awk '{$1="";$2="";$(NF)="";print}' | sed 's/^ *//;s/ *$//')"
+              case "$coment" in *[!A-Za-z0-9._@-]*) coment="(nao-simples)";; esac
+              opt=nao; case "$linha" in *command=*) opt=sim;; esac
+              echo "CHAVE fp=$fp command=$opt arquivo=$f comentario=${coment:-nenhum}"
+            done < "$f"
+          done
+          echo "--- monitor"
+          ls -la /usr/local/bin/monitor-authorized-keys.sh /etc/opy/monitor-allowlist.txt /etc/cron.d/monitor-authorized-keys 2>&1
+          echo "--- log (24h)"
+          awk -v cut="$(date -u -d '24 hours ago' +%FT%TZ)" '$1 >= cut' /var/log/monitor-authorized-keys.log 2>/dev/null | tail -n 50 || true
+          REMOTO
+          SSH=(ssh -i "$RUNNER_TEMP/mon_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+               -o UserKnownHostsFile="$RUNNER_TEMP/mon_known_hosts" -o GlobalKnownHostsFile=/dev/null \
+               -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
+          {
+            echo "monitor-authorized-keys $(date -u +%FT%TZ) — commit ${GITHUB_SHA}"
+            "${SSH[@]}" 'bash -s' < "$RUNNER_TEMP/inv.sh" || echo "[ssh falhou rc=$?]"
+          } > "$OUT" 2>&1
+          [ -n "${DEPLOY_SSH_HOST:-}" ] && perl -pi -e 's/\Q$ENV{DEPLOY_SSH_HOST}\E/<host>/g' "$OUT"
+          cat "$OUT"
+
+      - name: Avaliar (allowlist + eventos 24 h) e remediar
+        id: aval
+        run: |
+          set +e
+          allow="$(grep -v '^[[:space:]]*#' deploy/opy/monitor-allowlist.txt | grep -o 'SHA256:[A-Za-z0-9+/=]*' || true)"
+          ungated=""
+          while IFS= read -r l; do
+            case "$l" in CHAVE*) ;; *) continue;; esac
+            fp="$(printf '%s' "$l" | sed -n 's/.*fp=\([^ ]*\).*/\1/p')"
+            cmd="$(printf '%s' "$l" | sed -n 's/.*command=\([^ ]*\).*/\1/p')"
+            [ -n "$fp" ] || continue
+            if [ "$cmd" = nao ] && ! printf '%s\n' "$allow" | grep -qxF "$fp"; then ungated="$ungated $fp"; fi
+          done < "$OUT"
+          echo "UNGATED=${ungated:-nenhum}"
+
+          remediado=nao
+          if [ -n "$ungated" ] && [ "${GITHUB_SHA:-}" != "" ]; then
+            echo "::warning::chave(s) sem portao fora da allowlist:$ungated — a correr o monitor na VPS"
+            SSH=(ssh -i "$RUNNER_TEMP/mon_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+                 -o UserKnownHostsFile="$RUNNER_TEMP/mon_known_hosts" -o GlobalKnownHostsFile=/dev/null \
+                 -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
+            "${SSH[@]}" /usr/local/bin/monitor-authorized-keys.sh 2>&1 | tee "$RUNNER_TEMP/gate.log"
+            remediado=sim
+            # reler depois de remediar
+            "${SSH[@]}" 'bash -s' < "$RUNNER_TEMP/inv.sh" >> "$RUNNER_TEMP/pos.txt" 2>&1
+            ungated=""
+            while IFS= read -r l; do
+              case "$l" in CHAVE*) ;; *) continue;; esac
+              fp="$(printf '%s' "$l" | sed -n 's/.*fp=\([^ ]*\).*/\1/p')"
+              cmd="$(printf '%s' "$l" | sed -n 's/.*command=\([^ ]*\).*/\1/p')"
+              [ -n "$fp" ] || continue
+              if [ "$cmd" = nao ] && ! printf '%s\n' "$allow" | grep -qxF "$fp"; then ungated="$ungated $fp"; fi
+            done < "$RUNNER_TEMP/pos.txt"
+            echo "UNGATED_DEPOIS=${ungated:-nenhum}"
+          fi
+
+          eventos="$(awk '/^--- log/{f=1;next} f' "$OUT" | grep -E 'GATE_APLICADO|ERRO|WARN' || true)"
+          echo "EVENTOS_24H=$(printf '%s' "$eventos" | grep -c . || echo 0)"
+          {
+            echo "ungated=${ungated}"
+            echo "remediado=$remediado"
+            echo "eventos<<EOF"
+            printf '%s\n' "$eventos"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          if [ -n "$ungated" ] || [ -n "$eventos" ]; then echo "ACCAO=issue" >> "$GITHUB_OUTPUT"; else echo "ACCAO=ok" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Abrir ou actualizar a issue
+        if: steps.aval.outputs.ACCAO == 'issue'
+        env:
+          UNGATED: ${{ steps.aval.outputs.ungated }}
+          REMEDIADO: ${{ steps.aval.outputs.remediado }}
+          EVENTOS: ${{ steps.aval.outputs.eventos }}
+        run: |
+          set -euo pipefail
+          n="$(gh issue list -R "$REPO" --state open -L 100 --json number,title --jq '.[] | select(.title | startswith("[monitor-authorized-keys]")) | .number' | head -1)"
+          {
+            echo "O monitor de \`authorized_keys\` de $(date -u +%Y-%m-%dT%H:%M:%SZ) encontrou chave(s) SSH **fora da allowlist** (run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}):"
+            echo
+            echo "- chaves sem \`command=\` fora da allowlist (depois de remediar): \`${UNGATED}\`"
+            echo "- o monitor da VPS foi corrido neste run: **${REMEDIADO}** (aplica \`restrict,command=\"/usr/local/bin/gate-deploy.sh\"\`)"
+            echo
+            echo 'Eventos das ultimas 24 h no log do monitor (`/var/log/monitor-authorized-keys.log`, só fingerprints):'
+            echo '```'
+            printf '%s\n' "${EVENTOS}"
+            echo '```'
+            echo
+            echo '**A verificar com o Karuan:** o acesso continua (não se tira nada); a chave passou a publicar a main pelo portão. Se for uma chave legítima que deve ficar sem portão, actualizar `deploy/opy/monitor-allowlist.txt` por PR e o baseline `_logs/UTAC042.2.4_authorized_keys_baseline.txt`.'
+          } > corpo.md
+          if [ -n "$n" ]; then gh issue comment "$n" -R "$REPO" --body-file corpo.md; else gh issue create -R "$REPO" --title "$TITULO" --body-file corpo.md; fi
+
+      - name: Fechar a issue (nada fora da allowlist, sem eventos em 24 h)
+        if: steps.aval.outputs.ACCAO == 'ok'
+        run: |
+          set -euo pipefail
+          n="$(gh issue list -R "$REPO" --state open -L 100 --json number,title --jq '.[] | select(.title | startswith("[monitor-authorized-keys]")) | .number' | head -1)"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" -R "$REPO" --body "Sem chaves fora da allowlist e sem eventos nas últimas 24 h ($(date -u +%Y-%m-%dT%H:%M:%SZ), run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}). Fecho."
+            gh issue close "$n" -R "$REPO"
+          fi
+
+      - name: Limpar credenciais temporárias
+        if: always()
+        run: rm -f "$RUNNER_TEMP/mon_key" "$RUNNER_TEMP/mon_known_hosts" "$RUNNER_TEMP/inv.sh"

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { iceServers } from './calls.mjs';
+import { roleOf } from './admin.mjs';
 
 // Chamada em grupo (até 10 pessoas) numa conversa de grupo. Malha WebRTC: cada participante se liga direto aos outros
 // (ou pelo TURN próprio). O servidor só guarda quem está na sala e repassa ofertas/respostas SDP completas entre pares.
@@ -77,10 +78,14 @@ export function groupCallAction(state, me, body, now = Date.now()) {
 export function groupCallsView(state, me, params = new URLSearchParams(), env = process.env, now = Date.now()) {
   const mine = keyOf(me), since = Number(params.get('since')) || 0;
   const groups = new Set((state.chatGroups || []).filter(g => g.members.includes(mine)).map(g => `group:${g.id}`));
+  // F3 (Ronda 5): a sala de chamada de grupo também é projecção — o nome de quem pediu exclusão/desativou a conta
+  // não é repetido para os pares; a equipa (admin/moderação da rede) continua a ver a sala como está.
+  const staff = ['admin', 'moderator'].includes(roleOf(me));
+  const oculto = key => { if (staff || key === mine) return false; const a = (state.accounts || []).find(x => keyOf(x) === key); return !!a && (!!a.deletionRequestedAt || !!a.deactivatedAt); };
   const calls = (state.groupCalls || []).filter(c => !c.endedAt && groups.has(c.groupKey) && present(c, now).length).map(c => {
     const joined = !!c.members[mine] && now - c.members[mine].seen < STALE_MS;
     return { id: c.id, groupKey: c.groupKey, groupName: c.groupName, kind: c.kind, joined,
-      members: present(c, now).map(([key, m]) => ({ key, name: m.name, joinedAt: m.joinedAt })),
+      members: present(c, now).map(([key, m]) => ({ key, name: oculto(key) ? '' : m.name, joinedAt: m.joinedAt })),
       ...(joined ? { signals: c.signals.filter(s => s.to === mine && s.seq > since).map(({ seq, from, type, sdp }) => ({ seq, from, type, sdp })) } : {}) };
   });
   return { me: mine, calls, iceServers: iceServers(me, env, now), max: GCALL_MAX };

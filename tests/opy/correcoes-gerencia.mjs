@@ -21,7 +21,7 @@ registerHooks({
     return next(specifier, context);
   },
   load(url, context, next) {
-    if (url === 'opy-test:store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyIntegrationStore;export const mediaFile=async()=>null;export const localDataDir=()=>"";', shortCircuit: true };
+    if (url === 'opy-test:store') return { format: 'module', source: 'export const {readState,transact,saveMedia,readMedia,deleteMedia,archiveAvatar}=globalThis.opyIntegrationStore; export const mediaFile = globalThis.opyIntegrationStore?.mediaFile || (async () => null); export const localDataDir = globalThis.opyIntegrationStore?.localDataDir || (() => ""); export const getStateVersion = globalThis.opyIntegrationStore?.getStateVersion || (() => 0); export const flushState = globalThis.opyIntegrationStore?.flushState || (async () => {});', shortCircuit: true };
     return next(url, context);
   }
 });
@@ -73,8 +73,10 @@ const png = Buffer.alloc(2000); Buffer.from('89504e470d0a1a0a', 'hex').copy(png)
 const withPhoto = await api({ action: 'comment', postId: p2.id, text: '', media: { name: 'f.png', data: 'data:image/png;base64,' + png.toString('base64') } }, bia.cookie);
 assert.equal(withPhoto.status, 200, withPhoto.data.error);
 const cm = withPhoto.data.posts.find(p => p.id === p2.id).comments[0];
-assert.match(cm.media.url, /^\/api\/media\?id=/);
-const mid = state.posts.find(p => p.id === p2.id).comments[0].media.id;
+// UTAC 038.1a (merge): o comentário passou a guardar `media` como LISTA (MEGA-UTAC3 A, até 4 fotos); este
+// teste vinha da main com o objeto único do COMENT-003. O formato antigo ({name,data}) continua aceito no POST.
+assert.match(cm.media[0].url, /^\/api\/media\?id=/);
+const mid = state.posts.find(p => p.id === p2.id).comments[0].media[0].id;
 assert.ok(media.has(mid));
 const pdf = await api({ action: 'comment', postId: p2.id, text: 'x', media: { name: 'a.pdf', data: 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4 teste').toString('base64') } }, bia.cookie);
 assert.equal(pdf.status, 400, 'comentário não aceita documento');

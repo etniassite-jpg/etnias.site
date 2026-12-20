@@ -347,12 +347,15 @@ export function profilePhotosOf(account) {
   return out;
 }
 
-export function conexaoMedia(state, id) {
+export function conexaoMedia(state, id, hidden) {
   if (!UUID_RE.test(String(id || ''))) return null;
   const hit = (state.accounts || []).some(a =>
-    a.avatarId === id ||
+    (a.avatarId === id ||
     a.coverId === id ||
-    (Array.isArray(a.profilePhotos) && a.profilePhotos.includes(id))
+    (Array.isArray(a.profilePhotos) && a.profilePhotos.includes(id))) &&
+    // F4b (Ronda 5): a foto de perfil/capa de conta em exclusão/desativada não é servida a terceiros.
+    // `hidden` é o mesmo conjunto de hiddenKeysFor (vazio para admin/moderação, que continua a ver).
+    !hidden?.has(`id:${a.id}`)
   );
   return hit ? { kind: 'image', name: 'perfil.jpg' } : null;
 }

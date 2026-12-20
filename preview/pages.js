@@ -31,7 +31,8 @@ const get = async qs => {
 
 const input = (label, name, opts = {}) => {
   const l = make('label'); l.append(make('span', label, 'pg-label'));
-  const el = document.createElement(opts.area ? 'textarea' : opts.select ? 'select' : 'input');
+  // Escolhas usam o select próprio (OpyUI.select): devolve o <input hidden> com o mesmo name, então o resto lê .value igual.
+  const el = document.createElement(opts.area ? 'textarea' : 'input');
   el.name = name;
   if (opts.max) el.maxLength = opts.max;
   if (opts.type) el.type = opts.type;
@@ -575,8 +576,7 @@ function eventItem(pg, e) {
   }
   if (pg.canEvents) {
     const ed = make('button', 'Editar', 'pg-link'); ed.type = 'button'; ed.onclick = () => openEvent(pg, e);
-    const del = make('button', 'Apagar', 'pg-link'); del.type = 'button';
-    del.onclick = async () => { if (!confirm('Apagar o evento “' + e.title + '”?')) return; try { await change({ action: 'page_event_delete', pageId: pg.id, id: e.id }); await paintPage(pg.id); } catch (er) { showError(er.message); } };
+    const del = make('button', 'Apagar', 'pg-link'); del.type = 'button'; del.onclick = async () => { if (!await OpyUI.confirm('Apagar o evento “' + e.title + '”?')) return; try { await change({ action: 'page_event_delete', pageId: pg.id, id: e.id }); await paintPage(pg.id); } catch (er) { showError(er.message); } };
     acts.append(ed, del);
   }
   li.append(acts);
@@ -755,7 +755,7 @@ function manageSection(pg) {
 
   if (pg.role === 'owner') {
     const del = make('button', 'Apagar página', 'preview-secondary pg-danger'); del.type = 'button';
-    del.onclick = async () => { if (!confirm('Apagar a página “' + pg.name + '” e a agenda dela? Não dá para desfazer.')) return; try { await change({ action: 'page_delete', pageId: pg.id }); location.href = '/paginas/'; } catch (er) { showError(er.message); } };
+    del.onclick = async () => { if (!(window.OpyUI?.confirm ? await OpyUI.confirm('Apagar a página “' + pg.name + '” e a agenda dela? Não dá para desfazer.') : confirm('Apagar a página “' + pg.name + '” e a agenda dela? Não dá para desfazer.'))) return; try { await change({ action: 'page_delete', pageId: pg.id }); location.href = '/paginas/'; } catch (er) { showError(er.message); } };
     teamBox.append(del);
   }
   wrap.append(teamBox);

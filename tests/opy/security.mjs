@@ -59,10 +59,13 @@ test('login refaz o hash antigo com o custo atual', async () => {
 });
 
 test('senha provisória: expira em 48 h e bloqueia tudo, no servidor, até ser trocada', async () => {
-  const s = await startServer({ env: { OPY_ADMIN_USERNAMES: 'chefe' } });
+  // Admin pelo ID (MEGA-UTAC1): cadastra, lê o ID e sobe o servidor de novo com OPY_ADMIN_IDS e os mesmos dados (sessões incluídas).
+  const s0 = await startServer();
+  const chefe = await s0.api(reg('chefe')); const bia = await s0.api(reg('bia'));
+  const seed = JSON.parse(await s0.file()); await s0.stop();
+  const s = await startServer({ seed, env: { OPY_ADMIN_IDS: seed.accounts.find(a => a.username === 'chefe').id } });
   try {
-    const chefe = await s.api(reg('chefe')); const bia = await s.api(reg('bia'));
-    const biaId = (JSON.parse(await s.file())).accounts.find(a => a.username === 'bia').id;
+    const biaId = seed.accounts.find(a => a.username === 'bia').id;
     const r = await s.api({ action: 'admin_reset_password', userKey: 'id:' + biaId, reason: 'Pediu pelo WhatsApp' }, { cookie: chefe.cookie });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     const temp = JSON.stringify(r.data).match(/"temporaryPassword":"([^"]+)"/)[1];
@@ -72,9 +75,11 @@ test('senha provisória: expira em 48 h e bloqueia tudo, no servidor, até ser t
     assert.equal(entrada.status, 200);
     const publicar = await s.api({ action: 'publish', text: 'oi', audience: 'public' }, { cookie: entrada.cookie });
     assert.equal(publicar.status, 403, 'qualquer ação é barrada com senha provisória');
-    const troca = await s.api({ action: 'password_change', current: temp, next: 'Nova-senha-2026!' }, { cookie: entrada.cookie });
+    // A senha nova tem "<" colado a letra: a sanitização XSS do corpo não pode alterá-la (SEG4), senão o login seguinte falha.
+    const troca = await s.api({ action: 'password_change', current: temp, next: 'Nova<senha-2026!' }, { cookie: entrada.cookie });
     assert.equal(troca.status, 200, JSON.stringify(troca.data));
     assert.equal((await s.api({ action: 'publish', text: 'oi', audience: 'public' }, { cookie: entrada.cookie })).status, 200);
+    assert.equal((await s.api({ action: 'login', username: 'bia', password: 'Nova<senha-2026!' })).status, 200, 'entra com a senha nova exatamente como digitada');
   } finally { await s.stop(); }
 });
 

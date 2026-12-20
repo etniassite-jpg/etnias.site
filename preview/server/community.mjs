@@ -46,6 +46,7 @@ import { liveActions, liveAction, liveAuth, liveEnabled, settleLives, projectLiv
 import { sendFile, sendBuffer } from './files.mjs';
 import { getDisplayImageVariant } from './image-variants.mjs';
 import { plainText } from './plain-text.mjs';
+import { sanitizeBody } from './sanitize.mjs';
 import { mp4Seconds, MAX_VIDEO_SECONDS } from './video-meta.mjs';
 import { linkPreview, linkImage } from './link-preview.mjs';
 import { postMediaIds, orphanMediaIds, findPostMedia } from './post-media.mjs';
@@ -133,6 +134,8 @@ import { ensureCommunitiesConfig, activeCommunityCategoriesOf } from './communit
 import { conexaoActions, conexaoUploadActions, conexaoAction, conexaoPrepareUpload, conexaoDiscoveryView, conexaoMedia, conexaoPrefsOf, profilePhotosOf, conexaoMaracaItems } from './conexao.mjs';
 import { paymentUserActions, createPayment, submitPaymentReceipt, cancelPayment, getPaymentById, userFinancialHistory, paymentsMaracaItems, publicReceivingMethodsView, parseCents } from './payments.mjs';
 import { shippingUserActions, shippingAdminActions, handleShippingUserAction, handleShippingAdminAction, buyerDeliveriesView, sellerDeliveriesView, shippingMaracaItems } from './shipping.mjs';
+import { filmeActions, filmeAction, filmeList, filmeMedia } from './filmes.mjs';
+import { paymentActions, paymentAction } from './pagamentos.mjs';
 
 const reactions = ['like', 'heart', 'laugh', 'wow', 'sad'];
 const feelings = ['feliz', 'agradecido', 'pensativo', 'animado'];
@@ -165,6 +168,17 @@ function postBudget(state, me) {
 // Índice id da mídia -> publicações, refeito quando a lista de publicações muda (tamanho, primeira ou última). Mídia de publicação não muda
 // depois de criada; cada resultado ainda é conferido antes de ser entregue.
 const mediaIndexes = new WeakMap();
+// MEGA-UTAC3 A: foto anexada a comentário — quem vê a publicação vê a foto.
+const commentMediaIds = comments => (comments || []).flatMap(c => (c.media || []).map(m => m.id)).filter(Boolean);
+// F4 (Ronda 3): a foto de um comentário que a projeção já não mostra não é entregue — o id circulou para quem
+// viu o comentário antes da exclusão e continuava a devolver 200. `hidden` é o mesmo conjunto do feedContext.
+function commentMedia(state, me, id, hidden) {
+  for (const p of state.posts) for (const c of p.comments || []) {
+    if (hidden?.has(c.authorKey)) continue;
+    const m = (c.media || []).find(x => x.id === id); if (m) return visible(p, me, state) ? { kind: 'image', name: m.name || 'foto' } : null;
+  }
+  return null;
+}
 function postsWithMedia(state, id) {
   let entry = mediaIndexes.get(state.posts);
   if (!entry || entry.size !== state.posts.length || entry.first !== state.posts[0] || entry.last !== state.posts.at(-1)) {
@@ -330,6 +344,12 @@ function ensureTupanBotAccount(state) {
 function povosOf(state) { const count = new Map(); for (const a of state.accounts || []) if (a.belonging === 'indigena' && a.povo) count.set(a.povo, (count.get(a.povo) || 0) + 1); return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 80).map(([name]) => name); }
 // Reações rápidas aos stories (como nas redes que as pessoas já usam); a resposta em texto vai pelo chat.
 const storyReactions = ['❤️', '😂', '😮', '😢', '👏', '🙏'];
+// F4 (Ronda 3): a mesma classe de contas que o feed esconde (exclusão pedida ou conta desativada), num sítio só —
+// o feed, o /api/media e o que mais precisar. A EQUIPA (admin/moderação da rede) não é filtrada.
+function hiddenKeysFor(state, me) {
+  return ['admin', 'moderator'].includes(roleOf(me)) ? new Set()
+    : new Set((state.accounts || []).filter(a => a.deletionRequestedAt || a.deactivatedAt).map(a => `id:${a.id}`));
+}
 // Contexto por requisição: tudo que a projeção de um post ou de uma pessoa precisa, calculado uma vez.
 function feedContext(state, me) {
   const myKey = `id:${me.id}`;
@@ -341,7 +361,13 @@ function feedContext(state, me) {
     reactionIds: reactionIds(state),
     followed: new Set(Array.isArray(state.follows?.[me.id]) ? state.follows[me.id] : []),
     friends: new Set(state.friends?.[myKey] || []),
-    accountsById: new Map((state.accounts || []).map(a => [a.id, a]))
+    accountsById: new Map((state.accounts || []).map(a => [a.id, a])),
+    // P1-3/P2-9: contas com exclusão pedida (carência de 30 dias) OU desativadas — o texto dos dois diálogos promete
+    // que perfil e comentários saem da rede. Os posts delas já não são visíveis (rules.inactive → 'none'); os
+    // comentários e o nome nas reacções passam a seguir a mesma regra.
+    // A EQUIPA não é filtrada: se o comentário não chega ao feed dela, também não chega o id e o botão de apagar —
+    // a moderação ficava cega precisamente nas contas desativadas (medido na Ronda 2). Privacidade vale para pares.
+    hiddenKeys: hiddenKeysFor(state, me)
   };
 }
 const avatarOfKey = (ctx, key) => String(key || '').startsWith('id:') ? personAvatar(ctx.accountsById.get(key.slice(3))) : '';
@@ -349,7 +375,8 @@ const avatarOfKey = (ctx, key) => String(key || '').startsWith('id:') ? personAv
 function reactorNames(p, me, ctx) {
   const ids = Object.entries(p.reactions || {}).filter(([, r]) => r).map(([id]) => id);
   const names = ids.includes(me.id) ? ['você'] : [];
-  for (const id of ids) { if (names.length >= 3) break; if (id === me.id) continue; const name = ctx.accountsById.get(id)?.name; if (name) names.push(name); }
+  // P1-3: o nome de quem pediu exclusão (ou desativou a conta) não pode aparecer nas reacções de outra pessoa.
+  for (const id of ids) { if (names.length >= 3) break; if (id === me.id) continue; if (ctx.hiddenKeys?.has(`id:${id}`)) continue; const name = ctx.accountsById.get(id)?.name; if (name) names.push(name); }
   return names;
 }
 // @usuario no texto marca a pessoa: guarda o id (o usuário pode mudar depois). Só contas que existem, até 10 por texto.
@@ -369,12 +396,19 @@ function projectPost(p, me, state, ctx) {
   const aKey = authorKeyOf(p);
   const author = ctx.accountsById.get(p.authorId);
   const page = p.pageId ? (state.pages || []).find(x => x.id === p.pageId) : null;
+  // P1-3: os comentários de quem pediu exclusão saem da projecção. Uma RESPOSTA a um deles sobe para o nível do
+  // post: se ficasse com o pai oculto, era órfã e a UI (que só renderiza respostas debaixo do pai) escondia o
+  // texto de OUTRA pessoa — efeito colateral medido e aqui fechado.
+  const comentariosOcultos = new Set((p.comments || []).filter(c => ctx.hiddenKeys.has(c.authorKey)).map(c => c.id));
+  // F1 (Ronda 4): o bloco da live no feed também não nomeia o convidado que pediu exclusão/desativou a conta.
+  const liveProj = projectLive(p);
+  if (liveProj && p.live?.guest?.userId && ctx.hiddenKeys.has(`id:${p.live.guest.userId}`)) liveProj.guest = '';
   return {
     ...(page ? { page: { id: page.id, name: page.name, avatar: pageAvatar(page) }, ...(p.visitorPost ? { pageVisitorPost: true } : {}) } : {}),
     id: p.id, text: p.text, mentions: mentionKeys(p.mentions, ctx), author: p.author, authorKey: aKey, following: ctx.followed.has(aKey), friendStatus: friendStatusOf(state, ctx.myKey, aKey),
     origin: p.origin || 'preview', createdAt: p.createdAt, alt: p.alt || '', image: p.image || '', images: p.photos?.length > 1 ? p.photos.map(m => `/api/media?id=${m.id}`) : Array.isArray(p.images) && p.images.length > 1 ? p.images : [],
     avatar: archiveAvatar(p) || personAvatar(author), verified: !!author?.verified, attachmentMissing: !!p.attachmentMissing,
-    media: mapMedia(p.media), ...(Array.isArray(p.subtitles) && p.subtitles.length ? { subtitles: p.subtitles } : {}), file: mapMedia(p.file), audio: mapMedia(p.audio), link: p.link || null, location: p.location || '', live: projectLive(p),
+    media: mapMedia(p.media), ...(Array.isArray(p.subtitles) && p.subtitles.length ? { subtitles: p.subtitles } : {}), file: mapMedia(p.file), audio: mapMedia(p.audio), link: p.link || null, location: p.location || '', live: liveProj,
     communityId: p.communityId || '', communityName: p.communityId ? (ctx.communityNames.get(p.communityId) || p.communityName || '') : '',
     communityVisibility: p.communityVisibility || 'public', communityApproval: p.communityApproval || '', communityHidden: !!p.communityHidden,
     audience: p.audience, feeling: p.feeling || '', bgColor: p.bgColor || '', own: p.authorId === me.id,
@@ -382,8 +416,10 @@ function projectPost(p, me, state, ctx) {
     repostOf: p.repostOf ? { ...p.repostOf, media: mapMedia(p.repostOf.media), file: mapMedia(p.repostOf.file), audio: mapMedia(p.repostOf.audio), images: p.repostOf.photos?.length > 1 ? p.repostOf.photos.map(m => `/api/media?id=${m.id}`) : p.repostOf.images || [], photos: undefined } : null,
     reactions: Object.fromEntries(ctx.reactionIds.map(r => [r, Object.values(p.reactions || {}).filter(v => v === r).length])), reaction: p.reactions?.[me.id] || '',
     reactedBy: reactorNames(p, me, ctx),
-    comments: (p.comments || []).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), verified: !!(c.authorKey?.startsWith('id:') && ctx.accountsById.get(c.authorKey.slice(3))?.verified), text: c.text, media: c.media ? { url: `/api/media?id=${c.media.id}`, kind: 'image' } : null, sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: (c.sticker.id ? stickerById(state, c.sticker.id)?.assetUrl : '') || c.sticker.assetUrl || `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
-      parentId: c.parentId || '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), authorLiked: !!p.authorId && (c.likes || []).includes(`id:${p.authorId}`), own: c.authorKey === ctx.myKey })),
+    // P1-3 (UTAC UX-FIX): durante os 30 dias de carência a conta continua na base (a exclusão tem de ser reversível),
+    // mas os comentários dela NÃO são projectados: some o nome e o texto públicos. Cancelar a exclusão faz reaparecer.
+    comments: (p.comments || []).filter(c => !comentariosOcultos.has(c.id)).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), verified: !!(c.authorKey?.startsWith('id:') && ctx.accountsById.get(c.authorKey.slice(3))?.verified), text: c.text, media: (Array.isArray(c.media) ? c.media : (c.media ? [c.media] : [])).map(m => ({ id: m.id, kind: 'image', type: m.type || '', name: m.name || '', url: `/api/media?id=${m.id}` })), sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: (c.sticker.id ? stickerById(state, c.sticker.id)?.assetUrl : '') || c.sticker.assetUrl || `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
+      parentId: (c.parentId && !comentariosOcultos.has(c.parentId)) ? c.parentId : '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), authorLiked: !!p.authorId && (c.likes || []).includes(`id:${p.authorId}`), own: c.authorKey === ctx.myKey })),
     editedAt: p.editedAt || 0, saved: (p.saves || []).includes(me.id), commentsClosed: (!!p.authorId && !canComment(state, me.id, p.authorId)) || (!!page && page.allowComments === false && !pageRole(page, ctx.accountsById.get(me.id))),
     tupanScoreboard: p.tupanScoreboard || null,
     turiawaraMatch: p.turiawaraMatch || null,
@@ -496,7 +532,9 @@ function peopleFor(state, me, ctx, pagePosts, counts) {
   // Sugestões com motivo: quem divide comunidade comigo ou é amizade de amizade vem antes de quem só é popular.
   const reasons = new Map();
   for (const c of ctx.communities) if (c.joined) for (const m of c.members || []) if (!reasons.has(m.key)) reasons.set(m.key, `Na comunidade ${c.name}`);
-  for (const f of ctx.friends) { const friend = ctx.accountsById.get(f.slice(3)); if (friend) for (const k of state.friends?.[f] || []) if (!reasons.has(k)) reasons.set(k, `Amizade de ${friend.name}`); }
+  // F2 (Ronda 3): a razão da sugestão («Amizade de X») nomeia uma pessoa — nem o intermediário nem o sugerido
+  // podem ser contas em exclusão/desativadas. Sem isto o nome dela voltava ao diretório por uma frase.
+  for (const f of ctx.friends) { if (ctx.hiddenKeys?.has(f)) continue; const friend = ctx.accountsById.get(f.slice(3)); if (friend) for (const k of state.friends?.[f] || []) if (!reasons.has(k) && !ctx.hiddenKeys?.has(k)) reasons.set(k, `Amizade de ${friend.name}`); }
   const followers = a => counts.followers.get(`id:${a.id}`) || 0;
   const featured = a => planOf(a).destaque;
   for (const a of state.accounts || []) if (featured(a) && !reasons.has(`id:${a.id}`)) reasons.set(`id:${a.id}`, 'Membro em destaque');
@@ -519,8 +557,16 @@ function notificationItems(state, me, ctx) {
   const excerpt = p => (p.text || '').replace(/\s+/g, ' ').trim().slice(0, 60) || (p.media ? 'sua foto' : 'sua publicação');
   const now = Date.now();
   const items = [];
-  for (const k of state.friendRequests?.[ctx.myKey] || []) items.push({ id: `friend:${k}`, kind: 'friend', key: k, actor_user_id: uidOf(k), destination_type: 'profile', destination_id: k, text: `${nameOf(k)} enviou uma solicitação de amizade.`, avatar: avatarOfKey(ctx, k), href: `/perfil/?u=${encodeURIComponent(k)}`, createdAt: now, actionable: true });
-  for (const k of state.followRequests?.[ctx.myKey] || []) items.push({ id: `follow-req:${k}`, kind: 'follow_request', key: k, actor_user_id: uidOf(k), destination_type: 'settings', destination_id: 'seguidores', text: `${nameOf(k)} pediu para seguir você.`, avatar: avatarOfKey(ctx, k), href: '/configuracoes/#seguidores', createdAt: now, actionable: true });
+  // (release) P1-3: notificações são projecção pública — contas em exclusão não aparecem; a equipa vê tudo
+  // (hiddenKeys vazio). Reposto no merge 038.1a: os usos ficaram sem as definições.
+  const naoOculto = key => !ctx.hiddenKeys?.has(key);
+  const comentarios = p => (p.comments || []).filter(c => naoOculto(c.authorKey));
+  // P1-3 (UTAC UX-FIX, Ronda 2): as notificações também são projecção pública. Sem este filtro, o nome e o TEXTO
+  // de um comentário (ou o nome numa reacção, num pedido de amizade ou numa live) de quem pediu exclusão
+  // continuavam a chegar a terceiros pelo sino — a fuga que o feed já não mostrava. A equipa não é filtrada
+  // (ctx.hiddenKeys vazio), para a moderação manter o rasto.
+  for (const k of state.friendRequests?.[ctx.myKey] || []) if (naoOculto(k)) items.push({ id: `friend:${k}`, kind: 'friend', key: k, actor_user_id: uidOf(k), destination_type: 'profile', destination_id: k, text: `${nameOf(k)} enviou uma solicitação de amizade.`, avatar: avatarOfKey(ctx, k), href: `/perfil/?u=${encodeURIComponent(k)}`, createdAt: now, actionable: true });
+  for (const k of state.followRequests?.[ctx.myKey] || []) if (naoOculto(k)) items.push({ id: `follow-req:${k}`, kind: 'follow_request', key: k, actor_user_id: uidOf(k), destination_type: 'settings', destination_id: 'seguidores', text: `${nameOf(k)} pediu para seguir você.`, avatar: avatarOfKey(ctx, k), href: '/configuracoes/#seguidores', createdAt: now, actionable: true });
   for (const c of ctx.communities) {
     if (c.invited) items.push({ id: `invite:${c.id}`, kind: 'invite', communityId: c.id, destination_type: 'community', destination_id: c.id, text: `Você foi convidada(o) para a comunidade "${c.name}".`, href: `/grupos/?c=${encodeURIComponent(c.id)}`, createdAt: now, actionable: true });
     if (c.canModerate && c.pendingRequests?.length) items.push({ id: `pending:${c.id}`, kind: 'pending', communityId: c.id, destination_type: 'community', destination_id: c.id, text: `${c.pendingRequests.length} ${c.pendingRequests.length === 1 ? 'pedido de entrada pendente' : 'pedidos de entrada pendentes'} em "${c.name}".`, href: `/grupos/?c=${encodeURIComponent(c.id)}`, createdAt: now, actionable: true });
@@ -547,11 +593,11 @@ function notificationItems(state, me, ctx) {
     const storyPreview = (s.text || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'seu Momento';
     items.push({ id: `story-react:${s.id}`, kind: 'story_react', actor_user_id: lastId, story_id: s.id, destination_type: 'story', destination_id: s.id, text: `${summary} ${entries.length === 1 ? `reagiu (${lastRx})` : 'reagiram'} ao seu Momento.`, preview: storyPreview, avatar: avatarOfKey(ctx, `id:${lastId}`), href: `/#story-${encodeURIComponent(s.id)}`, createdAt: times[lastId] || s.createdAt });
   }
-  for (const p of state.posts) if (p.live && !p.live.endedAt && p.authorId !== me.id && ctx.followed.has(authorKeyOf(p))) items.push({ id: `live:${p.id}`, kind: 'live', actor_user_id: p.authorId, post_id: p.id, live_id: p.id, destination_type: 'live', destination_id: p.id, text: `${p.author} está ao vivo agora.`, preview: excerpt(p), avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.startedAt });
-  for (const p of state.posts) if (p.live && !p.live.endedAt && p.live.invites?.[me.id]?.status === 'pending') items.push({ id: `live-invite:${p.id}`, kind: 'live_invite', actor_user_id: p.authorId, post_id: p.id, live_id: p.id, destination_type: 'live_invite', destination_id: p.id, text: `${p.author} convidou você para participar da live.`, preview: excerpt(p), avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.invites[me.id].at, actionable: true });
+  for (const p of state.posts) if (p.live && !p.live.endedAt && naoOculto(authorKeyOf(p)) && visible(p, me, state) && p.authorId !== me.id && ctx.followed.has(authorKeyOf(p))) items.push({ id: `live:${p.id}`, kind: 'live', actor_user_id: p.authorId, post_id: p.id, live_id: p.id, destination_type: 'live', destination_id: p.id, text: `${p.author} está ao vivo agora.`, preview: excerpt(p), avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.startedAt });
+  for (const p of state.posts) if (p.live && !p.live.endedAt && naoOculto(authorKeyOf(p)) && visible(p, me, state) && p.live.invites?.[me.id]?.status === 'pending') items.push({ id: `live-invite:${p.id}`, kind: 'live_invite', actor_user_id: p.authorId, post_id: p.id, live_id: p.id, destination_type: 'live_invite', destination_id: p.id, text: `${p.author} convidou você para participar da live.`, preview: excerpt(p), avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.live.invites[me.id].at, actionable: true });
   for (const p of state.posts) {
     const mentioned = p.mentions?.includes(me.id);
-    const mentionComment = (p.comments || []).filter(c => c.mentions?.includes(me.id)).at(-1);
+    const mentionComment = comentarios(p).filter(c => c.mentions?.includes(me.id)).at(-1);
     if ((mentioned || mentionComment) && visible(p, me, state)) {
       if (mentioned) items.push({ id: `mention:${p.id}`, kind: 'mention', actor_user_id: p.authorId, post_id: p.id, destination_type: 'post', destination_id: p.id, text: `${p.author} mencionou você: "${excerpt(p)}"`, preview: excerpt(p), avatar: avatarOfKey(ctx, authorKeyOf(p)), href: `/#post-${p.id}`, createdAt: p.createdAt });
       if (mentionComment) items.push({ id: `mention-comment:${p.id}`, kind: 'mention', actor_user_id: uidOf(mentionComment.authorKey), post_id: p.id, comment_id: mentionComment.id, destination_type: 'comment', destination_id: mentionComment.id, text: `${nameOf(mentionComment.authorKey)} mencionou você em um comentário: "${mentionComment.text.slice(0, 80)}"`, preview: excerpt(p), avatar: avatarOfKey(ctx, mentionComment.authorKey), href: `/#post-${p.id}?comment=${encodeURIComponent(mentionComment.id)}`, createdAt: mentionComment.createdAt });
@@ -561,9 +607,9 @@ function notificationItems(state, me, ctx) {
     const href = `/#post-${p.id}`;
     const postExcerpt = excerpt(p);
     if (p.authorId === me.id) {
-      const reactors = Object.entries(p.reactions || {}).filter(([id, r]) => r && id !== me.id).map(([id]) => `id:${id}`);
+      const reactors = Object.entries(p.reactions || {}).filter(([id, r]) => r && id !== me.id && naoOculto(`id:${id}`)).map(([id]) => `id:${id}`);
       if (reactors.length) items.push({ id: `react:${p.id}`, kind: 'react', actor_user_id: uidOf(reactors[0]), post_id: p.id, destination_type: 'post', destination_id: p.id, text: `${others(reactors.slice(0, 2).map(nameOf).concat(reactors.length > 2 ? Array(reactors.length - 2).fill('') : []))} ${reactors.length === 1 ? 'reagiu' : 'reagiram'} a "${postExcerpt}".`, preview: postExcerpt, avatar: avatarOfKey(ctx, reactors[0]), href, createdAt: p.reactedAt || p.createdAt });
-      const comments = (p.comments || []).filter(c => c.authorKey !== ctx.myKey);
+      const comments = comentarios(p).filter(c => c.authorKey !== ctx.myKey);
       if (comments.length) {
         const last = comments.at(-1);
         const authors = [...new Set(comments.map(c => c.authorKey))];
@@ -571,9 +617,9 @@ function notificationItems(state, me, ctx) {
         items.push({ id: `comment:${p.id}`, kind: 'comment', actor_user_id: uidOf(last.authorKey), post_id: p.id, comment_id: last.id, ...(last.parentId ? { reply_id: last.id } : {}), destination_type: last.parentId ? 'reply' : 'comment', destination_id: last.id, text: `${others(authors.slice(0, 2).map(nameOf).concat(authors.length > 2 ? Array(authors.length - 2).fill('') : []))} ${authors.length === 1 ? 'comentou' : 'comentaram'}: "${last.text.slice(0, 80)}"`, preview: postExcerpt, avatar: avatarOfKey(ctx, last.authorKey), href: cHref, createdAt: last.createdAt });
       }
     } else {
-      const mine = new Set((p.comments || []).filter(c => c.authorKey === ctx.myKey).map(c => c.id));
-      const myThreads = new Set((p.comments || []).filter(c => c.authorKey === ctx.myKey && c.parentId).map(c => c.parentId));
-      const replies = (p.comments || []).filter(c => c.parentId && (mine.has(c.parentId) || myThreads.has(c.parentId)) && c.authorKey !== ctx.myKey);
+      const mine = new Set(comentarios(p).filter(c => c.authorKey === ctx.myKey).map(c => c.id));
+      const myThreads = new Set(comentarios(p).filter(c => c.authorKey === ctx.myKey && c.parentId).map(c => c.parentId));
+      const replies = comentarios(p).filter(c => c.parentId && (mine.has(c.parentId) || myThreads.has(c.parentId)) && c.authorKey !== ctx.myKey);
       if (replies.length) {
         const last = replies.at(-1);
         const rHref = `/#post-${p.id}?comment=${encodeURIComponent(last.id)}`;
@@ -664,7 +710,7 @@ function profileView(state, me, params) {
   const myKey = `id:${me.id}`;
   const communities = !person.locked && key.startsWith('id:')
     ? ensureCommunities(state).filter(c => c.members.includes(key) && (c.visibility === 'public' || c.members.includes(myKey) || (c.admins || []).includes(myKey) || (c.moderators || []).includes(myKey)))
-      .map(c => ({ id: c.id, name: c.name, category: c.category, visibility: c.visibility, membersCount: c.members.length })).sort((x, y) => y.membersCount - x.membersCount)
+      .map(c => { const proj = ctx.communities.find(x => x.id === c.id); return { id: c.id, name: c.name, category: c.category, visibility: c.visibility, membersCount: proj ? proj.membersCount : c.members.length }; }).sort((x, y) => y.membersCount - x.membersCount)
     : [];
   const blog = !person.locked && key.startsWith('id:') ? authorBlogForProfile(state, me.id, key.slice(3)) : null;
   const targetAcc = !person.locked && key.startsWith('id:') ? ctx.accountsById.get(key.slice(3)) : null;
@@ -681,7 +727,9 @@ function snapshot(state, me) {
   const sponsored = pick && !pick.inPage ? { ...projectPost(pick.post, me, state, ctx), sponsored: tag } : null;
   const posts = page.posts;
   const directory = peopleFor(state, me, ctx, posts, socialCounts(state, me));
-  const dms = (Array.isArray(state.dms) ? state.dms : []).filter(m => !m.toKey.startsWith('group:') && !m.hiddenFor?.includes(myKey) && (m.fromKey === myKey || m.toKey === myKey)).slice(-30).map(m => ({ id:m.id, fromKey:m.fromKey, fromName:m.fromName, toKey:m.toKey, text:m.deleted ? '' : m.text, createdAt:m.createdAt }));
+  // F3 (Ronda 3): o snapshot levava nome e texto da conta em exclusão/desativada ('fromName', 'text'). A equipa
+  // continua a ver tudo (hiddenKeys vazio); para os pares a mensagem dela não entra na projeção.
+  const dms = (Array.isArray(state.dms) ? state.dms : []).filter(m => !m.toKey.startsWith('group:') && !m.hiddenFor?.includes(myKey) && (m.fromKey === myKey || m.toKey === myKey) && (m.fromKey === myKey || !ctx.hiddenKeys?.has(m.fromKey))).slice(-30).map(m => ({ id:m.id, fromKey:m.fromKey, fromName: ctx.hiddenKeys?.has(m.fromKey) ? '' : m.fromName, toKey:m.toKey, text:m.deleted ? '' : m.text, createdAt:m.createdAt }));
   const saberes = Object.fromEntries(saberTracks.map(id => {
     const list = Array.isArray(state.saberes?.[id]) ? state.saberes[id] : [];
     return [id, { enrolled: list.includes(me.id), count: list.length }];
@@ -702,7 +750,9 @@ function snapshot(state, me) {
   }));
   // Stories seguem as mesmas regras de visibilidade do perfil (bloqueio, conta desativada, perfil só para amizades).
   const stories = (state.stories || []).filter(item => item.expiresAt > Date.now() && (!item.authorId || (profileAccess(state, me.id, item.authorId) === 'full' && canSeeStory(state, me.id, item.authorId)))).map(item => {
-    const own = item.authorId === me.id, given = Object.values(item.reactions || {}), viewerIds = Object.keys(item.views || {});
+    // P1-3 (Ronda 2): quem viu e quem reagiu também eram nomes/contagens de conta em exclusão projectados para o
+    const oculto = k => ctx.hiddenKeys?.has(`id:${k}`);
+    const own = item.authorId === me.id, given = Object.entries(item.reactions || {}).filter(([id]) => !oculto(id)).map(([, r]) => r), viewerIds = Object.keys(item.views || {}).filter(id => !oculto(id));
     return { id: item.id, author: item.author, authorKey: item.authorId ? `id:${item.authorId}` : `name:${item.author}`, avatar: personAvatar(ctx.accountsById.get(item.authorId)), text: item.text, createdAt: item.createdAt, expiresAt: item.expiresAt, own, media: item.media ? { url: `/api/media?id=${item.media.id}`, kind: item.media.kind, name: item.media.name } : null,
       reactions: storyReactions.map(r => [r, given.filter(v => v === r).length]).filter(([, n]) => n), reaction: item.reactions?.[me.id] || '', canReply: !item.authorId || canReplyStory(state, me.id, item.authorId),
       // Quem viu só aparece para quem publicou.
@@ -935,6 +985,10 @@ export default async function handler(req, res) {
         }
         return res.end(JSON.stringify(adm));
       }
+      if (path.searchParams.get('view') === 'filme_list' && path.pathname.replace(/\/$/, '') === '/api/community') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.end(JSON.stringify({ items: filmeList(state, me) }));
+      }
       if (path.searchParams.get('view') === 'area' && path.pathname.replace(/\/$/, '') === '/api/community') {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         return res.end(JSON.stringify(areaView(state, me, path.searchParams)));
@@ -1076,11 +1130,18 @@ export default async function handler(req, res) {
       }
       if (path.pathname.replace(/\/$/, '') === '/api/media') {
         const id = path.searchParams.get('id');
+        // F4 (Ronda 3): mídia de comentário de conta em exclusão/desativada não é entregue (ver commentMedia).
+        const hidden = hiddenKeysFor(state, me);
         const post = postsWithMedia(state, id).find(p => visible(p, me, state));
         // Story: só quem pode ver o perfil do autor (mesma regra do feed de stories).
         const story = (state.stories || []).find(item => item.expiresAt > Date.now() && item.media?.id === id && (!item.authorId || item.authorId === me.id || (profileAccess(state, me.id, item.authorId) === 'full' && canSeeStory(state, me.id, item.authorId))));
         // Foto de perfil e capa são visíveis para quem está na rede, como em qualquer rede social.
-        const profileOwner = (state.accounts || []).find(a => a.avatarId === id || a.coverId === id);
+        // F4 (Ronda 3): o índice do post inclui as fotos dos COMENTÁRIOS (postMediaIds), por isso a porta do post
+        // servia a foto de um comentário oculto sem passar pelo commentMedia. Aqui o post só responde pelo que é
+        // dele e pelos comentários que a projeção ainda mostra.
+        const postVisivel = post && { ...post, comments: (post.comments || []).filter(c => !hidden.has(c.authorKey)) };
+        // F5 (Ronda 5): a foto de perfil/capa de uma conta em exclusão deixa de ser servida a terceiros.
+        const profileOwner = (state.accounts || []).find(a => (a.avatarId === id || a.coverId === id) && (a.id === me.id || !hidden.has(`id:${a.id}`)));
         const brandingAsset = publicBrandingMediaIds(state, { includeDraft: roleOf(account) === 'admin' }).has(id);
         const campaignAsset = (state.feedCampaigns || []).some(c => c.mediaId === id && (c.active !== false || roleOf(account) === 'admin'));
         const isBlogStaff = !!activeTeamEntry(state, account) && hasPerm(state, account, 'blogs_view');
@@ -1092,7 +1153,7 @@ export default async function handler(req, res) {
           res.setHeader('Cache-Control', 'no-store');
           if (!jobDoc && !coletaDoc && !fgDoc) transact(s => { marketDocMedia(s, (s.accounts || []).find(a => a.id === account?.id), id); }).catch(() => {});
         }
-        const named = docMedia || ((extrasMedia(state, id)) || soundMedia(state, id) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || guardiaoMedia(state, account, id) || fgDoc || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((post && findPostMedia(post, id)) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc));
+        const named = docMedia || (extrasMedia(state, id) || soundMedia(state, id) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id, hidden) || guardiaoMedia(state, account, id) || fgDoc || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((postVisivel && findPostMedia(postVisivel, id)) || commentMedia(state, me, id, hidden) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc || filmeMedia(state, me, id)));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         // Nunca disponibiliza vídeo parcialmente processado (Seção 11): responde 202 enquanto o worker otimiza.
         const proc = await mediaProcessingState(localDataDir(), id);
@@ -1143,6 +1204,7 @@ export default async function handler(req, res) {
     }
     const body = req.body;
     if (!body || typeof body !== 'object' || JSON.stringify(body).length > MAX_BODY_CHARS) fail(413, 'Conteúdo muito grande. Escolha um arquivo menor.');
+    sanitizeBody(body); // XSS: todo texto de entrada é neutralizado aqui, antes de qualquer módulo (chat, páginas, mercado…) gravar no banco.
     // Limite por pessoa em memória, antes de gravar mídia ou o banco (AUD-20): uma ação que falha também conta,
     // e um 429 não regrava nem invalida o estado. Ações frequentes por natureza (live, chamada) têm cota própria.
     if (session) {
@@ -1487,7 +1549,7 @@ export default async function handler(req, res) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.end(JSON.stringify({ ok: true, ...result }));
     }
-    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'tupan_announce', 'turiawara_score_save', 'turiawara_announce', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set'].includes(body.action)) fail(400, 'Ação desconhecida.');
+    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !filmeActions.includes(body.action) && !paymentActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set', 'tupan_announce', 'turiawara_announce', 'turiawara_score_save'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
       if (!['public', 'friends', 'private'].includes(body.audience)) fail(400, 'Escolha quem pode ver a publicação.');
@@ -1539,12 +1601,14 @@ export default async function handler(req, res) {
     if (guardiaoUploadActions.includes(body.action)) upload = await guardiaoPrepareUpload(body, { mediaInput, saveMedia });
     if (fotogravosUploadActions.has(body.action)) upload = await fotogravosPrepareUpload(body, { mediaInput, saveMedia, dataDir: localDataDir() });
     if (extrasUploadActions.includes(body.action)) upload = await extrasPrepareUpload(body, signedIn, { mediaInput, saveMedia });
-    if (soundUploadActions.includes(body.action) && body.media) upload = await soundsPrepareUpload(body, { mediaInput, saveMedia });
-    if (body.action === 'comment' && body.media) {
-      // COMENT-003: foto no comentário (o app já reduz a foto; aqui só imagem de até 2 MB).
-      upload = mediaInput(body.media);
-      if (!upload || upload.kind !== 'image') fail(400, 'No comentário, envie uma foto PNG, JPG, GIF ou WebP.');
-      await saveMedia(upload.id, upload.bytes, upload.type);
+    // MEGA-UTAC3 A: comentário aceita `media` (até 4 fotos, mesmo formato inline das outras ações); salvas antes da escrita e apagadas se a ação falhar.
+    if (body.action === 'comment' && body.media != null) {
+      // Aceita o formato novo (lista, MEGA-UTAC3 A: até 4 fotos) e o antigo da main (um objeto {data,name}).
+      const commentMediaList = Array.isArray(body.media) ? body.media : [body.media];
+      if (!commentMediaList.length || commentMediaList.length > 4 || commentMediaList.some(m => !m || typeof m !== 'object')) fail(400, 'Escolha até 4 fotos por comentário.');
+      photoUploads = commentMediaList.map(mediaInput).filter(Boolean);
+      if (photoUploads.some(p => p.kind !== 'image')) fail(400, 'No comentário, as fotos precisam ser PNG, JPG, GIF ou WebP.');
+      for (const p of photoUploads) await saveMedia(p.id, p.bytes, p.type);
     }
     if (body.action === 'dm') {
       if (body.uploadedMediaId) {
@@ -1622,6 +1686,11 @@ export default async function handler(req, res) {
         marketExtras.variationUploads = variationUploads;
       }
     }
+    if (body.action === 'filme_save' && body.cover) {
+      upload = mediaInput(body.cover);
+      if (upload?.kind !== 'image') fail(400, 'A capa precisa ser uma foto PNG, JPG, GIF ou WebP.');
+      await saveMedia(upload.id, upload.bytes, upload.type);
+    }
     if (body.action === 'story_create') {
       body.text = text(body.text ?? '', 280, false);
       if (body.uploadedMediaId) {
@@ -1649,7 +1718,7 @@ export default async function handler(req, res) {
     const rotateActions = ['contact_update'];
     const rotatedSession = rotateActions.includes(body.action) ? await createSession(signedIn.id, secret) : null;
     if (rotatedSession) stampSession(rotatedSession.session, req.headers['user-agent']);
-    let removedIds = [], saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, gcallResult = null, chatResult = null, etniaRt = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, guardiaoResult = null, guardiaoAdminResult = null, fotogravosResult = null, blogResult = null, communityResult = null, conexaoResult = null, paymentResult = null, planResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
+    let removedIds = [], filmeResult = null, saberResult = null, marketResult = null, marketStoreResult = null, callResult = null, gcallResult = null, chatResult = null, etniaRt = null, adminResult = null, pageResult = null, eventResult = null, jobResult = null, coletaResult = null, guardiaoResult = null, guardiaoAdminResult = null, fotogravosResult = null, blogResult = null, communityResult = null, conexaoResult = null, paymentResult = null, planResult = null, pushNotice = null, mentionNotice = null, liveResult = null, accountResult = null, boostResult = null, followResult = null, didRotateSession = false;
     const idOf = key => /^id:/.test(key || '') ? key.slice(3) : null;
     const { data } = await transact(state => {
       removedIds = [];
@@ -1739,6 +1808,8 @@ export default async function handler(req, res) {
       if (saberesActions.includes(body.action)) { saberResult = saberesAction(state, me, body, upload); removedIds.push(...saberResult.removedIds); return; }
       if (marketActions.includes(body.action)) { marketResult = marketAction(state, me, body, photoUploads, marketExtras); removedIds.push(...marketResult.removedIds); return; }
       if (marketStoreActions.includes(body.action)) { marketStoreResult = marketStoreAction(state, currentAccount, body, upload); if (marketStoreResult?.removedIds) removedIds.push(...marketStoreResult.removedIds); return; }
+      if (filmeActions.includes(body.action)) { filmeResult = filmeAction(state, me, body, upload); removedIds.push(...filmeResult.removedIds); return; }
+      if (paymentActions.includes(body.action)) { paymentResult = paymentAction(state, me, body); return; }
       if (body.action === 'announcement_dismiss') {
         if (!(state.announcements || []).some(a => a.id === body.id)) fail(404, 'Comunicado não encontrado.');
         state.announcementDismiss ||= {}; state.announcementDismiss[me.id] = [...new Set([...(state.announcementDismiss[me.id] || []), body.id])].slice(-100);
@@ -1849,7 +1920,12 @@ export default async function handler(req, res) {
         return;
       }
       const post = state.posts.find(p => p.id === body.postId);
-      if (['repost', 'react', 'comment', 'vote', 'save', 'delete', 'comment_like', 'comment_delete', 'post_edit', 'post_report'].includes(body.action) && (!post || !visible(post, me, state))) fail(404, 'Publicação não encontrada.');
+      // Decisão do operador (2026-11-30): a equipa pode remover um comentário numa publicação de audiência
+      // privada — abuso é abuso, independentemente de quem vê o post. Vale SÓ para comment_delete e SÓ para
+      // admin/moderator: as outras acções continuam a exigir visibilidade, e quem não é equipa continua a 404.
+      const staffCommentDelete = body.action === 'comment_delete' && !!post && ['admin', 'moderator'].includes(roleOf(me));
+      if (['repost', 'react', 'comment', 'vote', 'save', 'delete', 'comment_like', 'comment_delete', 'post_edit', 'post_report'].includes(body.action)
+        && (!post || (!visible(post, me, state) && !staffCommentDelete))) fail(404, 'Publicação não encontrada.');
       switch (body.action) {
         case 'profile_update': {
           const nextName = personName(body.name);
@@ -2105,14 +2181,14 @@ export default async function handler(req, res) {
             if (body.replyTo) { const parent = post.comments.find(c => c.id === body.replyTo); if (!parent) fail(404, 'Comentário não encontrado.'); parentId = parent.parentId || parent.id; }
             const sticker = body.stickerId ? stickerById(state, String(body.stickerId)) : null;
             if (body.stickerId && !sticker) fail(404, 'Figurinha não encontrada.');
-            const comment = { id: randomUUID(), author: me.name, authorKey: `id:${me.id}`, text: (sticker || upload) && !String(body.text || '').trim() ? '' : text(plainText(body.text), 500), createdAt: Date.now(), ...(upload ? { media: { id: upload.id, kind: 'image', type: upload.type, name: upload.name } } : {}), ...(sticker ? { sticker: { id: sticker.id, ...(sticker.mediaId ? { mediaId: sticker.mediaId } : {}), ...(sticker.assetUrl ? { assetUrl: sticker.assetUrl } : {}), name: sticker.name } } : {}), ...(parentId ? { parentId } : {}) };
+             const comment = { id: randomUUID(), author: me.name, authorKey: `id:${me.id}`, text: (sticker || photoUploads.length) && !String(body.text || '').trim() ? '' : text(plainText(body.text), 500), createdAt: Date.now(), ...(photoUploads.length ? { media: photoUploads.map(p => ({ id: p.id, kind: 'image', type: p.type || '', name: p.name || '' })) } : {}), ...(sticker ? { sticker: { id: sticker.id, ...(sticker.mediaId ? { mediaId: sticker.mediaId } : {}), ...(sticker.assetUrl ? { assetUrl: sticker.assetUrl } : {}), name: sticker.name } } : {}), ...(parentId ? { parentId } : {}) };
             post.comments.push(comment);
             const to = [post.authorId, idOf(post.comments.find(c => c.id === parentId)?.authorKey)].filter(id => id && id !== me.id);
-            if (to.length) pushNotice = { to, payload: { title: `${me.name} comentou`, body: comment.text.slice(0, 120), href: `/#post-${post.id}`, tag: `post-${post.id}` } };
+            if (to.length) pushNotice = { to, payload: { title: `${me.name} comentou`, body: (comment.text || 'Foto').slice(0, 120), href: `/#post-${post.id}`, tag: `post-${post.id}` } };
             const tagged = mentionsIn(state, comment.text, me.id).filter(id => visible(post, { id }, state));
             if (tagged.length) comment.mentions = tagged;
             const onlyTagged = tagged.filter(id => !to.includes(id));
-            if (onlyTagged.length) mentionNotice = { to: onlyTagged, payload: { title: `${me.name} mencionou você`, body: comment.text.slice(0, 120), href: `/#post-${post.id}`, tag: `post-${post.id}` } };
+            if (onlyTagged.length) mentionNotice = { to: onlyTagged, payload: { title: `${me.name} mencionou você`, body: (comment.text || 'Foto').slice(0, 120), href: `/#post-${post.id}`, tag: `post-${post.id}` } };
           }
           break;
         case 'comment_like': {
@@ -2122,13 +2198,36 @@ export default async function handler(req, res) {
         }
         case 'comment_delete': {
           const c = post.comments.find(item => item.id === body.commentId); if (!c) fail(404, 'Comentário não encontrado.');
-          const cc = post.communityId && (state.communities || []).find(x => x.id === post.communityId);
-          const commModComment = cc && hasModPerm(cc, `id:${me.id}`, 'comments_delete');
-          const staffComment = c.authorKey !== `id:${me.id}` && post.authorId !== me.id && (roleOf(currentAccount) || commModComment);
-          if (c.authorKey !== `id:${me.id}` && post.authorId !== me.id && !staffComment) fail(403, 'Só quem comentou ou quem publicou pode apagar.');
-          if (staffComment) adminLog(state, currentAccount, 'Comentário excluído pela moderação', c.author, '', { postId: post.id, excerpt: c.text.slice(0, 280) });
-          removedIds = post.comments.filter(item => item.id === c.id || item.parentId === c.id).map(item => item.media?.id).filter(Boolean);
-          post.comments = post.comments.filter(item => item.id !== c.id && item.parentId !== c.id);
+           const cc = post.communityId && (state.communities || []).find(x => x.id === post.communityId);
+           const commModComment = cc && hasModPerm(cc, `id:${me.id}`, 'comments_delete');
+          // P1-1 (UTAC UX-FIX, decisão de produto registada): a moderação pode apagar UM comentário sem demolir o
+          // post inteiro. Antes só o autor e o dono do post podiam — para a equipe, a única ferramenta era apagar o post.
+          const mine = c.authorKey === `id:${me.id}`;
+          const staff = ['admin', 'moderator'].includes(roleOf(me)) || !!commModComment;
+          if (!mine && post.authorId !== me.id && !staff) fail(403, 'S\u00f3 quem comentou ou quem publicou pode apagar.');
+          // P1-1 (Ronda 2): apaga SÓ o alvo. Antes, `item.parentId === c.id` arrastava as respostas de TERCEIROS
+          // para o lixo em silêncio — perda de dados alheios e o adminLog só registava a remoção do alvo. Agora as
+          // respostas sobem para o nível do post (mesma regra da conta oculta): texto de quem não foi moderado fica.
+          const respostasPromovidas = post.comments.filter(item => item.parentId === c.id).length;
+          for (const filho of post.comments) if (filho.parentId === c.id) delete filho.parentId;
+          removedIds = commentMediaIds([c]); // só a mídia do comentário removido; a das respostas mantém-se
+          post.comments = post.comments.filter(item => item.id !== c.id);
+          // B2: exclusão pela equipe fica no registo de transparência (mesmo padrão do admin_remove_post). A exclusão
+          // pelo autor ou pelo dono do post NÃO gera entrada.
+          if (staff && !mine && post.authorId !== me.id) {
+            // Motivo: cortar em vez de recusar (500 caracteres davam 400 e o comentário abusivo ficava de pé).
+            // O limite do campo é contado em unidades UTF-16, portanto o corte também: cortar por code points dava
+            // 301 unidades e o pedido era recusado; e cortar a meio de um par surrogate guardava meio emoji.
+            // Ronda 2: só string entra; um objecto era aceite e ficava «[object Object]» no registo.
+            let motivo = typeof body.reason === 'string' ? body.reason : '';
+            if (motivo.length > 300) motivo = /[\uD800-\uDBFF]$/.test(motivo.slice(0, 300)) ? motivo.slice(0, 299) : motivo.slice(0, 300);
+            // Ronda 2: sem `excerpt`. O texto do comentário apagado não pode sobreviver no adminLog — uma erasure
+            // (LGPD art. 18, VI) deixava a prosa escrita no registo de auditoria para sempre. Fica o rasto por ids.
+            // Ronda 2b: um motivo só de espaços também cai no fallback (antes ficava «   » no registo).
+            const motivoLimpo = text(motivo, 300, false).trim();
+            adminLog(state, currentAccount, 'Comentário excluído pela moderação', c.author || 'Comentário', motivoLimpo || 'Moderação de comentários',
+              { postId: post.id, commentId: c.id, postVisibility: post.audience || 'public', repliesPromoted: respostasPromovidas });
+          }
           break;
         }
         case 'availability_set':
@@ -2166,7 +2265,7 @@ export default async function handler(req, res) {
           if (post.authorId !== me.id && !staff) fail(403, 'Somente quem publicou pode excluir esta publicação.');
           if (staff) adminLog(state, currentAccount, 'Publicação excluída pela moderação', post.author, text(String(body.reason || ''), 300, false), { postId: post.id, excerpt: (post.text || 'Publicação com mídia').slice(0, 280) });
           const remaining = state.posts.filter(p => p.id !== post.id);
-          removedIds = orphanMediaIds(post, remaining);
+          removedIds = [...orphanMediaIds(post, remaining), ...commentMediaIds(post.comments)];
           state.posts = remaining; break;
         }
         case 'join': {
@@ -2417,6 +2516,9 @@ export default async function handler(req, res) {
       return res.end(JSON.stringify({ ...adminView(data, data.accounts.find(a => a.id === activeMe.id), reqParams), ...(adminResult?.temporaryPassword ? { temporaryPassword: adminResult.temporaryPassword, whatsappSent } : {}), ...(adminResult?.backup ? { backup: adminResult.backup } : {}) }));
     }
     if (marketActions.includes(body.action)) return res.end(JSON.stringify(areaView(data, activeMe, new URLSearchParams({ type: 'mercado', id: marketResult.id }))));
+    if (eventActions.includes(body.action)) return res.end(JSON.stringify(areaView(data, activeMe, new URLSearchParams({ type: 'eventos', id: eventResult.id }))));
+    if (filmeActions.includes(body.action)) return res.end(JSON.stringify(areaView(data, activeMe, new URLSearchParams({ type: 'filmes', id: filmeResult.id }))));
+    if (paymentActions.includes(body.action)) return res.end(JSON.stringify(paymentResult));
     if (saberesActions.includes(body.action)) return res.end(JSON.stringify(saberesView(data, activeMe, new URLSearchParams({ id: saberResult.id }))));
     if (callActions.includes(body.action)) return res.end(JSON.stringify(callsView(data, activeMe, new URLSearchParams({ id: callResult?.callId || '' }))));
     if (groupCallActions.includes(body.action)) return res.end(JSON.stringify(groupCallsView(data, activeMe, new URLSearchParams({ since: String(Number(body.since) || 0) }))));
@@ -2464,7 +2566,7 @@ export default async function handler(req, res) {
     if (audioUpload) await deleteMedia(audioUpload.id).catch(() => {});
     for (const p of photoUploads) if (p) await deleteMedia(p.id).catch(() => {});
     res.statusCode = error.status || 503;
-    if (res.statusCode >= 500) console.error(`ERRO ${res.statusCode} ${req.method} ${String(req.url).split('?')[0]}: ${error.message}`);
+    if (res.statusCode >= 500) console.error(`ERRO ${res.statusCode} ${req.method} ${String(req.url).split('?')[0]}: ${error.stack || error.message}`);
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     return res.end(JSON.stringify({ error: error.status ? error.message : 'Não foi possível acessar a comunidade agora. Sua edição foi preservada; tente novamente.', ...(error.extra || {}) }));
   }

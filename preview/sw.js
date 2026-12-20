@@ -1,6 +1,6 @@
 // Etnias — service worker: esqueleto do app guardado para abrir sem internet (e mais rápido em rede lenta), página offline e leitura do que já foi
 // visto. Dados privados (API e imagens da rede) ficam só neste aparelho, expiram em 7 dias e são apagados ao sair da conta.
-const VERSION = 'v64';
+const VERSION = 'v65';
 const SHELL = `opy-shell-${VERSION}`, API = `opy-api-${VERSION}`, MEDIA = `opy-media-${VERSION}`;
 const KEEP = [SHELL, API, MEDIA];
 const MAX_AGE = 7 * 24 * 3600e3;
@@ -91,9 +91,11 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data && event.data.text() }; }
+  const isCall = data.kind === 'call';
   const tasks = [self.registration.showNotification(data.title || 'Etnias', {
-    body: data.body || '', tag: data.tag || undefined, renotify: !!data.tag, data: { href: data.href || '/' },
-    icon: '/assets/opy/icon-192.png', badge: '/assets/opy/icon-192.png'
+    body: data.body || '', tag: data.tag || undefined, renotify: !!data.tag, data: { href: data.href || '/', kind: data.kind || '' },
+    icon: '/assets/opy/icon-192.png', badge: '/assets/opy/icon-192.png',
+    ...(isCall ? { requireInteraction: true, vibrate: [350, 180, 350, 180, 350, 180, 350], actions: [{ action: 'answer', title: 'Atender' }] } : {})
   })];
   if (Number.isFinite(data.unread) && self.navigator && typeof self.navigator.setAppBadge === 'function') {
     tasks.push((data.unread > 0 ? self.navigator.setAppBadge(data.unread) : self.navigator.clearAppBadge()).catch(() => {}));

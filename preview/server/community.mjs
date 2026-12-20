@@ -1729,7 +1729,7 @@ export default async function handler(req, res) {
       settleCalls(state);
       settleGroupCalls(state);
       settleLives(state);
-      if (callActions.includes(body.action)) { callResult = callAction(state, me, body); return; }
+      if (callActions.includes(body.action)) { callResult = callAction(state, me, body); if (callResult.notify?.length) pushNotice = { to: callResult.notify, payload: callResult.push }; return; }
       if (groupCallActions.includes(body.action)) { gcallResult = groupCallAction(state, me, body); if (gcallResult.notify?.length) pushNotice = { to: gcallResult.notify, payload: gcallResult.push }; return; }
       if (liveActions.includes(body.action)) { liveResult = liveAction(state, me, body); if (liveResult.notify?.length) pushNotice = { to: liveResult.notify, payload: liveResult.push }; return; }
       if (guardiaoAdminActions.includes(body.action)) { guardiaoAdminResult = guardiaoAdminAction(state, currentAccount, body); if (guardiaoAdminResult?.removedIds) removedIds.push(...guardiaoAdminResult.removedIds); return; }

@@ -487,8 +487,9 @@ function renderMapaTab(host) {
     aside.replaceChildren();
     const fireCount = (data.denuncias || []).filter(d => d.tipo === 'queimada').length;
     const head = el('div', undefined, 'gf-aside-head');
+    const pgDen = data.paginacao?.denuncias;
     head.append(
-      el('h3', `Monitoramento vivo (${denuncias.length})`),
+      el('h3', `Monitoramento vivo (${denuncias.length}${pgDen?.total > denuncias.length ? ` de ${pgDen.total}` : ''})`),
       el('small', `${fireCount} foco(s) de queimada ativo(s) · Coordenadas arredondadas (~1 km).`, 'set-desc')
     );
     aside.append(head);
@@ -530,6 +531,10 @@ function renderMapaTab(host) {
           paintAside();
         };
         aside.append(card);
+      }
+      if (pgDen?.hasMore) {
+        const restam = Math.max(0, (pgDen.total || 0) - ((pgDen.pagina || 1) * (pgDen.porPagina || 0)));
+        aside.append(btn(`Carregar mais denúncias (${restam} restantes)`, () => loadMore(), 'preview-secondary gf-load-more'));
       }
     }
 
@@ -1296,12 +1301,14 @@ function renderCuradoriaTab(host) {
   host.append(subBar);
 
   if (adminSub === 'denuncias') {
+    const sc = data.allDenunciasStatusCounts || null;
+    const countSt = (st) => sc ? (st === 'todos' ? (sc.todas || 0) : (sc[st] || 0)) : (st === 'todos' ? (data.allDenuncias || []).length : (data.allDenuncias || []).filter(x => x.status === st).length);
+    if (adminDenTab === 'pendente' && countSt('pendente') === 0 && countSt('todos') > 0) adminDenTab = 'todos';
     const filterRow = el('div', undefined, 'gf-filter-bar');
     const stSel = el('select', undefined, 'pg-cat-select gf-select');
     stSel.setAttribute('aria-label', 'Filtrar denúncias por status');
     [['pendente', 'Pendentes'], ['em_analise', 'Em análise'], ['info_solicitada', 'Info solicitada'], ['encaminhado', 'Encaminhadas'], ['aprovado', 'Aprovadas'], ['verificado', 'Verificadas'], ['rejeitado', 'Rejeitadas'], ['todos', 'Todas']].forEach(([st, lbl]) => {
-      const cnt = st === 'todos' ? (data.allDenuncias || []).length : (data.allDenuncias || []).filter(x => x.status === st).length;
-      stSel.append(new Option(`${lbl} (${cnt})`, st));
+      stSel.append(new Option(`${lbl} (${countSt(st)})`, st));
     });
     stSel.value = adminDenTab;
     stSel.onchange = () => { adminDenTab = stSel.value; render(); };

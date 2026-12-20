@@ -116,21 +116,39 @@
     // 1. DENÚNCIAS
     if (subTab === 'denuncias') {
       const list = ga.denuncias || [];
+      const sc = ga.statusCounts || null;
+      const countOf = (st) => sc ? (sc[st] || 0) : (st === 'todas' ? list.length : list.filter(d => d.status === st).length);
+      if (statusFilter === 'pendente' && countOf('pendente') === 0 && (ga.denunciasTotal || list.length) > 0) {
+        statusFilter = 'todas';
+      }
       const filters = el('div', undefined, 'adm-filter-bar opy-adm-filters');
       const stSel = el('select', undefined, 'adm-filter-select');
       stSel.setAttribute('aria-label', 'Filtrar denúncias por status');
       [
-        ['pendente', `Pendentes (${list.filter(d => d.status === 'pendente').length})`],
-        ['em_analise', `Em análise (${list.filter(d => d.status === 'em_analise').length})`],
-        ['info_solicitada', `Info solicitada (${list.filter(d => d.status === 'info_solicitada').length})`],
-        ['encaminhado', `Encaminhadas (${list.filter(d => d.status === 'encaminhado').length})`],
-        ['aprovado', `Aprovadas (${list.filter(d => d.status === 'aprovado').length})`],
-        ['verificado', `Verificadas (${list.filter(d => d.status === 'verificado').length})`],
-        ['rejeitado', `Rejeitadas (${list.filter(d => d.status === 'rejeitado').length})`],
-        ['todas', `Todas (${list.length})`]
+        ['pendente', `Pendentes (${countOf('pendente')})`],
+        ['em_analise', `Em análise (${countOf('em_analise')})`],
+        ['info_solicitada', `Info solicitada (${countOf('info_solicitada')})`],
+        ['encaminhado', `Encaminhadas (${countOf('encaminhado')})`],
+        ['aprovado', `Aprovadas (${countOf('aprovado')})`],
+        ['verificado', `Verificadas (${countOf('verificado')})`],
+        ['rejeitado', `Rejeitadas (${countOf('rejeitado')})`],
+        ['todas', `Todas (${sc ? (sc.todas || ga.denunciasTotal || list.length) : (ga.denunciasTotal || list.length)})`]
       ].forEach(([k, lbl]) => stSel.append(new Option(lbl, k)));
       stSel.value = statusFilter;
-      stSel.onchange = () => { statusFilter = stSel.value; render(); };
+      stSel.onchange = async () => {
+        statusFilter = stSel.value;
+        try {
+          const r = await fetch(`/api/community?view=guardiao_admin&todasDenunciasPagina=1&todasDenunciasStatus=${encodeURIComponent(statusFilter)}`, { credentials: 'same-origin', cache: 'no-store' });
+          const j = await r.json().catch(() => ({}));
+          if (r.ok && j.guardiaoAdmin) {
+            const ga2 = j.guardiaoAdmin;
+            ga.denuncias = ga2.denuncias || [];
+            ga.paginacao = ga2.paginacao || ga.paginacao;
+            ga.statusCounts = ga2.statusCounts || ga.statusCounts;
+          }
+        } catch {}
+        render();
+      };
       filters.append(stSel);
       box.append(filters);
 
@@ -257,7 +275,7 @@
         const restam = Math.max(0, (pgDen.total || 0) - ((pgDen.pagina || 1) * (pgDen.porPagina || 0)));
         box.append(btn(`Carregar mais denúncias (${restam} restantes)`, async () => {
           try {
-            const r = await fetch(`/api/community?view=guardiao_admin&todasDenunciasPagina=${(pgDen.pagina || 1) + 1}`, { credentials: 'same-origin', cache: 'no-store' });
+            const r = await fetch(`/api/community?view=guardiao_admin&todasDenunciasPagina=${(pgDen.pagina || 1) + 1}&todasDenunciasStatus=${encodeURIComponent(statusFilter)}`, { credentials: 'same-origin', cache: 'no-store' });
             const j = await r.json().catch(() => ({}));
             if (!r.ok) throw Error(j.error || 'Não foi possível carregar mais.');
             const ga2 = j.guardiaoAdmin || {};

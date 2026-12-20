@@ -173,3 +173,25 @@ Relatório: `UTAC042.6.1_SEG-4_VALIDADOR_R5_RELATORIO.md`. Brutos: `C:\Users\Mol
   - teste novo `tests/opy/rum-validador-r5.mjs`.
 - **Patch 14:** o `purgeRum` faz o TRUNCATE em todas as purgas horárias; teste novo `tests/opy/rum-validador-r5-leitor.mjs`.
 - **Verificação:** `rum*` **53/53**; `preview.js` inalterado (394 852 B).
+
+## Ronda 6 (curta, sobre `c6b5ecd4`: só os patches 13 e 14 e os gates) — APROVADO (0 GRAVE, 0 MÉDIO; 2 MENOR, 4 INFO)
+Relatório: `UTAC042.6.1_SEG-4_VALIDADOR_R6_RELATORIO.md`. Brutos: `C:\Users\Moltbot\utac042\u04261v6\`.
+- **Setup e higiene:** worktree próprio e servidores frescos (8171–8177), todos parados; worktree removido. 0 valores de cookie ou segredo.
+- **MENOR 1, defeito real raro, só ao misturar teclado com toque ou rato:**
+  - **Sequência:** reabrir o aviso pelo rodapé com o teclado, subir a página e clicar ou tocar no botão que já tinha o foco do teclado.
+  - **Efeito:** o `:focus-visible` mantém-se e a página salta para o rodapé (0 → 2127). O consentimento fica certo.
+  - **Não salta:** só com toque, só com rato, ou ao clicar no outro botão.
+  - **Correção sugerida para o 042.6.2:** `event.detail === 0` como sinal de teclado.
+- **MENOR 2, lacuna de teste:** o mutante A08 (`catch { teclado = true }`) sobrevive. No Chrome, com o `matches` a lançar, o HEAD comporta-se bem.
+- **INFO:**
+  - a purga seguinte não foi medida pelo temporizador real (seria mais de 1 h); foi medida com o mesmo `purgeRum`;
+  - **INFO do WAL (conhecido):** um leitor aberto no instante da purga adia o TRUNCATE para a purga seguinte, que agora trunca mesmo com n=0. Remanência máxima: cerca de 1 h mais a duração do leitor;
+  - custo do TRUNCATE com n=0: mediana 0,14 a 2,2 ms, p95 4,7 ms, uma vez por hora;
+  - violação CSP do `<style>` inline na /privacidade/: herdada, não vem do `rum.js`.
+- **Cumpre:**
+  - M3 da R5 0→0; o teclado traz o rodapé à vista com `focus-visible`; o foco no campo não é roubado; o 1.º aviso não mudou;
+  - CLS 0, 0 violações de CSP do `rum.js`, 0 `pageerror`;
+  - patch 14: purga n=0 depois de um leitor deixa 0 B no `-wal`; sem banco, devolve 0 e não cria nada; 572/572 envios 204 com leitor, 0 perdidos, 0 5xx.
+- **Gates:** `--verificar` igual/igual; `scripts/gate-baseline.sh` 23/23; `node --check` ok; `preview.js` 394 852 B (folga 5 148 B); `rum.js?v=20261220.5` 2×; `rum*` 53/53.
+- **Mutantes (19):** 17 mortos, 1 vivo (A08), 1 equivalente.
+- **Regra de saída do operador:** só GRAVE ou MÉDIO bloqueiam, e os MENOR/INFO vão para o 042.6.2. **Resultado:** segue para merge e deploy, depois do deploy do #34.

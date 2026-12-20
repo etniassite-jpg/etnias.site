@@ -13,8 +13,14 @@ const ui = readFileSync(join(root, 'ui.js'), 'utf8');
 function ficheirosJs(dir) {
   const out = [];
   for (const nome of readdirSync(dir)) {
+    // Só fontes: node_modules (dependências) e dist (gerado pelo export) não são código nosso e, no CI, o
+    // `npm ci` + `ln -s ../preview/node_modules tests/node_modules` deixa lá um link pendente que fazia
+    // statSync lançar ENOENT e falhar estes dois testes sem qualquer ficheiro culpado (medido no run 50578677193).
+    if (nome === 'node_modules' || nome === 'dist') continue;
     const p = join(dir, nome);
-    if (statSync(p).isDirectory()) out.push(...ficheirosJs(p));
+    let info;
+    try { info = statSync(p); } catch { continue; } // link quebrado/sem permissão: não é fonte
+    if (info.isDirectory()) out.push(...ficheirosJs(p));
     else if (/\.(js|mjs|php)$/.test(nome)) out.push(p);
   }
   return out;

@@ -50,7 +50,7 @@
     // Fixo no rodapé (position: fixed): não empurra o conteúdo, CLS 0. Estilo por CSSOM, permitido pela CSP (style-src 'self').
     b.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483000;max-width:560px;margin:0 auto;padding:12px 14px;border-radius:12px;background:#2b2320;color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)';
     const p = document.createElement('p'); p.style.margin = '0 0 10px';
-    p.append('Podemos medir a velocidade do Etnias neste aparelho? Só tempos de carregamento e de resposta, sem conta, sem IP e sem identificar você. Apagamos em 90 dias. ');
+    p.append('Podemos medir a velocidade do Etnias neste aparelho? Só tempos de carregamento e de resposta, sem conta e sem guardar IP ou identificador. Apagamos em 90 dias. ');
     const a = document.createElement('a'); a.href = '/privacidade/#desempenho'; a.textContent = 'Saiba mais'; a.style.color = '#ffd9a8'; p.append(a);
     const fila = document.createElement('div'); fila.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end';
     const botao = (txt, sim, forte) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = txt; x.dataset.rum = sim ? 'sim' : 'nao';

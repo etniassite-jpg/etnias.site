@@ -12,6 +12,18 @@ export const RUM_RETENCAO_DIAS = 90;
 export const RUM_MAX_CORPO = 2048;
 const LIMITE = 30, JANELA = 10 * 60_000; // por IP (em memória): 30 envios a cada 10 min
 const HORA = 3600_000;
+// Validador R1: o /api/rum é público e sem sessão. Teto global de linhas por hora (rodar endereços reais não enche o disco)
+// e limite por /64 em IPv6 (uma ligação recebe um /64 inteiro; contar por endereço dava 2^64 chaves ao mesmo aparelho).
+export const RUM_MAX_POR_HORA = 2000;
+let cota = { hora: -1, n: 0 };
+export function chaveIp(ip) {
+  const s = String(ip || '?').trim().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  if (!s.includes(':')) return s;
+  if (/^::ffff:\d+\.\d+\.\d+\.\d+$/i.test(s)) return s.slice(7);
+  const [a, b = ''] = s.split('::'), A = a ? a.split(':') : [], B = b ? b.split(':') : [];
+  const g = s.includes('::') ? [...A, ...Array(Math.max(0, 8 - A.length - B.length)).fill('0'), ...B] : A;
+  return g.slice(0, 4).map(x => (parseInt(x, 16) || 0).toString(16)).join(':') + '::/64';
+}
 // Rotas que o page.php conhece (data-preview-route) e as páginas legais; o resto vira «outra» (nada de caminhos livres).
 export const RUM_ROTAS = new Set(['home', 'entrar', 'etnia', 'iara', 'search', 'conexao', 'suggested-groups', 'suggested-pages', 'blogs', 'products', 'events', 'movies', 'jobs', 'funding', 'games', 'terms', 'messages', 'notifications', 'account', 'profile', 'admin', 'help', 'saved-posts', 'albums', 'memories', 'joined_groups', 'liked-pages', 'setting', 'saberes', 'guardiao', 'fotografos', 'musica', 'doar', 'privacidade', 'termos', 'offline']);
 const METRICAS = { lcp: 120_000, fcp: 120_000, inp: 60_000, ttfb: 120_000, cls: 50, nav: 120_000 }; // nav = saída da página anterior → LCP desta // teto plausível; fora disso = null
@@ -34,7 +46,7 @@ export function rumDb(dir) {
   aberto = { dir, db };
   return db;
 }
-export function fecharRumDb() { aberto?.db.close(); aberto = null; }
+export function fecharRumDb() { aberto?.db.close(); aberto = null; cota = { hora: -1, n: 0 }; }
 
 // Família do navegador e do sistema a partir do User-Agent do pedido (o cliente não escolhe estes campos).
 export function resumoUA(ua = '') {
@@ -60,14 +72,14 @@ export function linhaRum(body, ua, now = Date.now()) {
   };
 }
 
-export async function handleRum(req, res, { dataDir, now = Date.now() }) {
+export async function handleRum(req, res, { dataDir, now = Date.now(), maxPorHora = RUM_MAX_POR_HORA }) {
   const fim = (status, headers = {}) => { res.writeHead(status, { 'Cache-Control': 'no-store', ...headers }); res.end(); };
   if (req.method !== 'POST') return fim(405, { Allow: 'POST' });
   // Só o próprio site envia (navigator.sendBeacon manda Origin em POST); pedidos de outros sites ou sem Origin saem aqui.
   const host = String(req.headers.host || '');
   const origem = String(req.headers.origin || '');
   if (!host || (origem !== `https://${host}` && origem !== `http://${host}`)) return fim(403);
-  const chave = 'rum:' + clientIp(req);
+  const chave = 'rum:' + chaveIp(clientIp(req));
   if (tooMany(chave, LIMITE, JANELA, now)) return fim(429, { 'Retry-After': '600' });
   if (Number(req.headers['content-length'] || 0) > RUM_MAX_CORPO) return fim(413, { Connection: 'close' });
   const partes = []; let tamanho = 0;
@@ -76,6 +88,10 @@ export async function handleRum(req, res, { dataDir, now = Date.now() }) {
   let body; try { body = JSON.parse(Buffer.concat(partes).toString('utf8')); } catch { return fim(400); }
   const linha = linhaRum(body, req.headers['user-agent'], now);
   if (!linha) return fim(400);
+  const h = Math.floor(now / HORA);
+  if (cota.hora !== h) cota = { hora: h, n: 0 };
+  if (cota.n >= maxPorHora) return fim(429, { 'Retry-After': '3600' });
+  cota.n++;
   const cols = Object.keys(linha);
   rumDb(dataDir).prepare(`INSERT INTO rum_events (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map(c => linha[c]));
   return fim(204);

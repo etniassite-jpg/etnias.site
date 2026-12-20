@@ -173,9 +173,10 @@ const commentMediaIds = comments => (comments || []).flatMap(c => (c.media || []
 // F4 (Ronda 3): a foto de um comentário que a projeção já não mostra não é entregue — o id circulou para quem
 // viu o comentário antes da exclusão e continuava a devolver 200. `hidden` é o mesmo conjunto do feedContext.
 function commentMedia(state, me, id, hidden) {
-  for (const p of state.posts) for (const c of p.comments || []) {
+  for (const p of state.posts || []) for (const c of p.comments || []) {
     if (hidden?.has(c.authorKey)) continue;
-    const m = (c.media || []).find(x => x.id === id); if (m) return visible(p, me, state) ? { kind: 'image', name: m.name || 'foto' } : null;
+    const list = Array.isArray(c.media) ? c.media : (c.media ? [c.media] : []);
+    const m = list.find(x => x && x.id === id); if (m) return visible(p, me, state) ? { kind: 'image', name: m.name || 'foto' } : null;
   }
   return null;
 }
@@ -1132,28 +1133,26 @@ export default async function handler(req, res) {
         const id = path.searchParams.get('id');
         // F4 (Ronda 3): mídia de comentário de conta em exclusão/desativada não é entregue (ver commentMedia).
         const hidden = hiddenKeysFor(state, me);
-        const post = postsWithMedia(state, id).find(p => visible(p, me, state));
-        // Story: só quem pode ver o perfil do autor (mesma regra do feed de stories).
         const story = (state.stories || []).find(item => item.expiresAt > Date.now() && item.media?.id === id && (!item.authorId || item.authorId === me.id || (profileAccess(state, me.id, item.authorId) === 'full' && canSeeStory(state, me.id, item.authorId))));
-        // Foto de perfil e capa são visíveis para quem está na rede, como em qualquer rede social.
-        // F4 (Ronda 3): o índice do post inclui as fotos dos COMENTÁRIOS (postMediaIds), por isso a porta do post
-        // servia a foto de um comentário oculto sem passar pelo commentMedia. Aqui o post só responde pelo que é
-        // dele e pelos comentários que a projeção ainda mostra.
-        const postVisivel = post && { ...post, comments: (post.comments || []).filter(c => !hidden.has(c.authorKey)) };
-        // F5 (Ronda 5): a foto de perfil/capa de uma conta em exclusão deixa de ser servida a terceiros.
-        const profileOwner = (state.accounts || []).find(a => (a.avatarId === id || a.coverId === id) && (a.id === me.id || !hidden.has(`id:${a.id}`)));
-        const brandingAsset = publicBrandingMediaIds(state, { includeDraft: roleOf(account) === 'admin' }).has(id);
-        const campaignAsset = (state.feedCampaigns || []).some(c => c.mediaId === id && (c.active !== false || roleOf(account) === 'admin'));
-        const isBlogStaff = !!activeTeamEntry(state, account) && hasPerm(state, account, 'blogs_view');
-        const jobDoc = jobsMedia(state, account, id);
-        const coletaDoc = coletaMedia(state, account, id);
-        const fgDoc = fotogravosMedia(state, account, id);
-        const docMedia = marketDocMedia(state, account, id) || (jobDoc?.privateNoStore ? jobDoc : null) || (coletaDoc?.privateNoStore ? coletaDoc : null) || (fgDoc?.privateNoStore ? fgDoc : null);
-        if (docMedia?.privateNoStore) {
-          res.setHeader('Cache-Control', 'no-store');
-          if (!jobDoc && !coletaDoc && !fgDoc) transact(s => { marketDocMedia(s, (s.accounts || []).find(a => a.id === account?.id), id); }).catch(() => {});
+        let docMedia = null;
+        let named = story?.media || null;
+        if (!named) {
+          const post = postsWithMedia(state, id).find(p => visible(p, me, state));
+          const postVisivel = post && { ...post, comments: (post.comments || []).filter(c => !hidden.has(c.authorKey)) };
+          const profileOwner = (state.accounts || []).find(a => (a.avatarId === id || a.coverId === id) && (a.id === me.id || !hidden.has(`id:${a.id}`)));
+          const brandingAsset = publicBrandingMediaIds(state, { includeDraft: roleOf(account) === 'admin' }).has(id);
+          const campaignAsset = (state.feedCampaigns || []).some(c => c.mediaId === id && (c.active !== false || roleOf(account) === 'admin'));
+          const isBlogStaff = !!activeTeamEntry(state, account) && hasPerm(state, account, 'blogs_view');
+          const jobDoc = jobsMedia(state, account, id);
+          const coletaDoc = coletaMedia(state, account, id);
+          const fgDoc = fotogravosMedia(state, account, id);
+          docMedia = marketDocMedia(state, account, id) || (jobDoc?.privateNoStore ? jobDoc : null) || (coletaDoc?.privateNoStore ? coletaDoc : null) || (fgDoc?.privateNoStore ? fgDoc : null);
+          if (docMedia?.privateNoStore) {
+            res.setHeader('Cache-Control', 'no-store');
+            if (!jobDoc && !coletaDoc && !fgDoc) transact(s => { marketDocMedia(s, (s.accounts || []).find(a => a.id === account?.id), id); }).catch(() => {});
+          }
+          named = docMedia || (extrasMedia(state, id) || soundMedia(state, id) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id, hidden) || guardiaoMedia(state, account, id) || fgDoc || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((postVisivel && findPostMedia(postVisivel, id)) || commentMedia(state, me, id, hidden) || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc || filmeMedia(state, me, id)));
         }
-        const named = docMedia || (extrasMedia(state, id) || soundMedia(state, id) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id, hidden) || guardiaoMedia(state, account, id) || fgDoc || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((postVisivel && findPostMedia(postVisivel, id)) || commentMedia(state, me, id, hidden) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc || filmeMedia(state, me, id)));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         // Nunca disponibiliza vídeo parcialmente processado (Seção 11): responde 202 enquanto o worker otimiza.
         const proc = await mediaProcessingState(localDataDir(), id);

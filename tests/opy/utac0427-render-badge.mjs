@@ -29,9 +29,11 @@ function pecasReais() {
   assert.ok(decl, 'declaração de topo de chatHeaderLink não encontrada');
   const paint = js.match(/const paintUnread=function[\s\S]*?\n \};/);
   assert.ok(paint, 'paintUnread não encontrado');
-  const chamadas = [...corpoDeRender().matchAll(/^\s*paintUnread\(([^\n]*?),'Mensagens',/gm)];
+  // Validador 042.7: a instrução INTEIRA (os 3 argumentos), não só o 1.º — senão um contador trocado
+  // (state.unreadNotifications, 0 fixo) na mesma linha passava 3/3.
+  const chamadas = [...corpoDeRender().matchAll(/^\s*(paintUnread\(([^\n]*?),'Mensagens',[^\n]*\);)\s*$/gm)];
   assert.equal(chamadas.length, 1, `esperava 1 chamada paintUnread(…,'Mensagens',…) em render(), achei ${chamadas.length}`);
-  return { dolar: dolar[0], decl: decl[0], paint: paint[0], arg: chamadas[0][1] };
+  return { dolar: dolar[0], decl: decl[0], paint: paint[0], arg: chamadas[0][2], call: chamadas[0][1] };
 }
 
 // DOM mínimo: um link de cabeçalho que é um elemento a sério para o `$` real (tem querySelector/append/setAttribute).
@@ -58,21 +60,22 @@ test('UTAC042.7: render() passa ao paintUnread o ELEMENTO do link de mensagens, 
 });
 
 test('UTAC042.7: a chamada REAL de render() não lança e pinta o contador (1 → 0)', () => {
-  const { dolar, decl, paint, arg } = pecasReais();
+  const { dolar, decl, paint, call } = pecasReais();
   const { link, document, make } = dom();
-  const ctx = vm.createContext({ document, make, state: { unreadChatCount: 1 } });
-  const chamar = () => vm.runInContext(`${dolar}\n${decl}\n${paint}\npaintUnread(${arg},'Mensagens',state.unreadChatCount||0);`, ctx);
+  // unreadNotifications ≠ unreadChatCount: o contador das mensagens não pode vir de outro campo.
+  const ctx = vm.createContext({ document, make, state: { unreadChatCount: 1, unreadNotifications: 7 } });
+  const chamar = () => vm.runInContext(`${dolar}\n${decl}\n${paint}\n${call}`, ctx);
   assert.doesNotThrow(chamar, 'a chamada de render() lança com o $ real');
   assert.equal(link._badge?.textContent, '1');
   assert.equal(link.getAttribute('aria-label'), 'Mensagens: 1 sem ler');
   ctx.state.unreadChatCount = 0;
-  vm.runInContext(`paintUnread(${arg},'Mensagens',state.unreadChatCount||0);`, ctx);
+  vm.runInContext(call, ctx);
   assert.equal(link._badge, null, 'ao voltar a 0 o balão ficou pendurado');
   assert.equal(link.getAttribute('aria-label'), 'Mensagens');
 });
 
 test('UTAC042.7: sem link de mensagens na página, a chamada de render() não lança', () => {
-  const { dolar, decl, paint, arg } = pecasReais();
+  const { dolar, decl, paint, call } = pecasReais();
   const ctx = vm.createContext({ document: { querySelector: () => null }, make: () => ({}), state: { unreadChatCount: 3 } });
-  assert.doesNotThrow(() => vm.runInContext(`${dolar}\n${decl}\n${paint}\npaintUnread(${arg},'Mensagens',state.unreadChatCount||0);`, ctx));
+  assert.doesNotThrow(() => vm.runInContext(`${dolar}\n${decl}\n${paint}\n${call}`, ctx));
 });

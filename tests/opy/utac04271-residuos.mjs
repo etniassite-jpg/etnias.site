@@ -66,6 +66,8 @@ function intervalo(pref) {
 test('UTAC0427.1 A-5: marketStatusLabel existe e areaDetail (uso real) resolve o rótulo do anúncio de membro', () => {
   const decl = linhaQue(/^function marketStatusLabel\(x\)\{/);
   const uso = linhaQue(/if\(type==='mercado'\)facts\.push\(/);
+  const rend5 = linhaQue(/^function render\(\)\{/);
+  assert.equal(profundidade[decl.n - 1], profundidade[rend5.n - 1], `marketStatusLabel (linha ${decl.n}) não é de topo`);
   assert.match(uso.txt, /x\.member\?marketStatusLabel\(x\)/, 'o uso em areaDetail mudou de forma: rever este teste');
   const expr = uso.txt.match(/if\(type==='mercado'\)facts\.push\((.+)\);/)[1];
   const ctx = vm.createContext({});
@@ -109,8 +111,8 @@ test('UTAC0427.1 A-6: o listener real do campo de comentário corre com a const 
 test('UTAC0427.1 A-7: readCommentPhoto é de topo (mesmo escopo de renderPost), não vive dentro de openCommentsSheet', async () => {
   const decl = linhaQue(/^async function readCommentPhoto\(file\)\{/);
   const render = linhaQue(/^function render\(\)\{/);
-  assert.equal(profundidade[decl.n], profundidade[render.n],
-    `readCommentPhoto (linha ${decl.n}, profundidade ${profundidade[decl.n]}) não está no mesmo nível de render (profundidade ${profundidade[render.n]})`);
+  assert.equal(profundidade[decl.n - 1], profundidade[render.n - 1],
+    `readCommentPhoto (linha ${decl.n}, profundidade ${profundidade[decl.n - 1]}) não está no mesmo nível de render (profundidade ${profundidade[render.n - 1]})`);
   const sheet = intervalo('openCommentsSheet');
   const pos = js.split('\n').slice(0, decl.n - 1).join('\n').length + 1;
   assert.ok(!(pos > sheet.ini && pos < sheet.fim), 'readCommentPhoto continua dentro de openCommentsSheet');
@@ -126,6 +128,8 @@ test('UTAC0427.1 A-7: readCommentPhoto é de topo (mesmo escopo de renderPost), 
 test('UTAC0427.1 A-2: o link de mensagens do cabeçalho recebe o bind do openInboxPopover (uma só vez)', () => {
   const bind = linhaQue(/inboxLink\.addEventListener\('click',openInboxPopover\)/);
   assert.match(bind.txt, /!inboxLink\.dataset\.inbox/, 'o bind tem de ter a guarda dataset.inbox (render corre a cada estado)');
+  const rend2 = linhaQue(/^function render\(\)\{/), ri = intervalo('render'), pb = js.indexOf(bind.txt);
+  assert.ok(pb > ri.ini && pb < ri.fim && profundidade[bind.n - 1] === profundidade[rend2.n - 1] + 1, `o bind (linha ${bind.n}) não está no corpo de render()`);
   const declLink = linhaQue(/^const chatHeaderLink=\(\)=>/);
   let handlers = [];
   const link = { dataset: {}, addEventListener: (ev, h) => handlers.push([ev, h]) };
@@ -179,4 +183,12 @@ test('UTAC0427.1 A-1: erro de código no render() não é reportado como «Conex
   await vm.runInContext('refresh()', ctxRede);
   assert.match(conexao.textContent, /Conexão indisponível/, 'falha de rede tem de continuar a dizer «Conexão indisponível»');
   assert.match(chamadas.erro.at(-1) || '', /servidor/i);
+
+  // C: 401 — redirect para /entrar/?next=…, sem banner nem «Conexão indisponível».
+  conexao.textContent = ''; chamadas.erro.length = 0; const saiu = [];
+  const ctx401 = base({ api: async () => { throw Object.assign(Error('Sessão expirada'), { status: 401 }); }, render: () => { throw Error('não devia desenhar'); }, location: { pathname: '/mercado/', search: '?id=1', replace: (u) => saiu.push(u) } });
+  vm.runInContext('var state=null;' + fonte, ctx401);
+  await vm.runInContext('refresh()', ctx401);
+  assert.deepEqual(saiu, ['/entrar/?next=' + encodeURIComponent('/mercado/?id=1')], '401 não redirecionou para /entrar/');
+  assert.equal(chamadas.erro.length, 0); assert.equal(conexao.textContent, '');
 });

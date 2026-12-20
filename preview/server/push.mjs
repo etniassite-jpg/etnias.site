@@ -38,7 +38,8 @@ export async function sendPush(store, accountIds, payload, env = process.env, se
   let sent = 0;
   await Promise.all([...new Set(accountIds)].flatMap(id => (data.pushSubscriptions?.[id] || []).map(async s => {
     if (!pushEndpointAllowed(s.endpoint)) { dead.push([id, s.endpoint]); return; }
-    try { await send({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: 86400, timeout: 10000 }); sent++; }
+    const opts = { TTL: Number.isFinite(payload?.ttl) ? payload.ttl : 86400, timeout: 10000, ...(payload?.urgency ? { urgency: payload.urgency } : {}) };
+    try { await send({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), opts); sent++; }
     catch (error) { if (error.statusCode === 404 || error.statusCode === 410) dead.push([id, s.endpoint]); else console.error('push:', error.statusCode || '', error.message); }
   })));
   if (dead.length) await store.transact(state => { for (const [id, endpoint] of dead) if (state.pushSubscriptions?.[id]) state.pushSubscriptions[id] = state.pushSubscriptions[id].filter(s => s.endpoint !== endpoint); });

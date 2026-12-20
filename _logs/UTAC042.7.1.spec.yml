@@ -1,0 +1,33 @@
+schema: utac/1
+name: UTAC042.7.1
+title: "FIX: residuos do merge 038.1a — A-5 (marketStatusLabel), A-6, A-7, A-2, A-1 + higiene data/"
+type: produto
+baseline: 64dd4cad   # origin/main em 20/12 09:00Z; codigo da app = 1b23c9c1 (producao, /api/health)
+motivo: >-
+  O merge 038.1a deixou referencias a simbolos que nao existem no preview.js (A-5 marketStatusLabel em
+  areaDetail, A-6 commentPhotos no form de comentario, A-7 readCommentPhoto fora de escopo), perdeu o bind
+  do openInboxPopover (A-2) e o refresh() do 042.7 mostrou que qualquer erro de render vira «Conexao
+  indisponivel» (A-1/A-8). A suite cria data/*.sqlite na raiz e data/ nao estava no .gitignore (A-6b).
+frentes:
+  - { id: A, nome: Diagnostico (Fase 0, read-only), entrega: [_logs/UTAC042.7.1_SEG-1_DIAGNOSTICO.md, R18-1..R18-8] }
+  - { id: B, nome: Fix + testes de mutacao (Fase 1), entrega: [preview/preview.js, preview/entrar.js, tests/opy/utac04271-residuos.mjs, .gitignore] }
+  - { id: C, nome: CI + PR + validador (1 ronda) + deploy + fecho, entrega: [_logs/UTAC042.7.1_SEG-2..5, Desktop/RELATORIO-UTAC042.7.1.txt] }
+autoriza:
+  - Fase 0 — leitura local, git history (aec83a62^, c98afa09, 8a14992f), servidor local fresco com dados sinteticos, browser local
+  - Fase 1 — preview/*.js, tests/opy/, .gitignore, _logs/, scripts/gerar-entrar-bundle.mjs (bundle do /entrar/)
+  - worktree novo wt-utac042.7.1 (branch utac042.7.1/residuos, a partir de origin/main)
+proibe:
+  - tocar no branch utac042.6/rum ou no wt-utac042.6; git add -A; continue-on-error
+  - instalar servicos externos; coletar PII; alterar community.sqlite; criar contas em producao
+  - deploy sem CI verde e sem autorizacao; declarar medido o que nao foi medido
+  - incluir A-4 (CI gap, 036.2) ou 042.6.1 (RUM)
+dependencias:
+  - producao = 1b23c9c1 (/api/health 09:0xZ) — OK
+  - origin/main = 64dd4cad (git fetch 09:0xZ) — OK
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]
+regras_extra: []
+stop_conditions_extra: []
+ressalvas:
+  - preview.js <= 400 000 B (gate-baseline); bundle /entrar/ regenerado + --verificar
+  - Validador adversarial: 1 ronda, tenta refutar cada fix e cada teste
+  - HI5 90 min (diagnostico 30 + fix 60); checkpoint aos 45; modo xHigh

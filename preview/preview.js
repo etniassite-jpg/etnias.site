@@ -61,7 +61,7 @@ function mergePage(list,page){const seen=new Set(page.map(p=>p.id));return [...p
 const lastRead=new Map(), notModified=new WeakSet();
 const apiGet=params=>api(null,'?'+new URLSearchParams(params));
 const profilePrefetch=(()=>{if(document.body.dataset.previewRoute!=='profile')return null;const key=new URLSearchParams(location.search).get('u');if(!key)return null;const req=apiGet({view:'profile',key});req.catch(()=>{});return {key,req};})();
-const expandedComments=new Set(), expandedReplies=new Set(), openCommentForms=new Set(), replyTargets=new Map();
+const expandedComments=new Set(), expandedReplies=new Set(), openCommentForms=new Set(), replyTargets=new Map(), commentPhotos=new Map();
 let profileTab=location.hash==='#agenda'?'agenda':location.hash==='#profissional'?'profissional':'posts', dockChatKey='';
 const seenStories=new Set((()=>{try{return JSON.parse(localStorage.getItem('opy_seen_stories')||'[]');}catch{return[];}})());
 const markStorySeen=id=>{seenStories.add(id);try{localStorage.setItem('opy_seen_stories',JSON.stringify([...seenStories].slice(-200)));}catch{}};
@@ -191,6 +191,37 @@ function shortTime(ms){
  const d=Math.floor(h/24);if(d<30)return d+' d';
  return Math.floor(d/30)+' m';
 }
+async function readCommentPhoto(file){
+ if(!file)return null;
+ const extImg=/\.(jpe?g|jfif|png|webp|gif|heic|heif|bmp|avif|tiff?)$/i.test(file.name||'');
+ const isImg=/^image\//i.test(file.type||'')||(!file.type&&extImg);
+ if(!isImg)throw Error('Escolha uma foto válida (JPG, PNG, WebP ou GIF).');
+ const isGif=file.type==='image/gif'||(!file.type&&/\.gif$/i.test(file.name||''));
+ let prepared=file;
+ const unsupported=!/^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type||'');
+ if(!(isGif&&file.size<=1.8*1024*1024)&&(unsupported||file.size>900*1024)){
+  let img,tmpUrl='';
+  try{
+   if(typeof createImageBitmap==='function'){try{img=await createImageBitmap(file);}catch{img=null;}}
+   if(!img){img=await new Promise((ok,no)=>{const i=new Image();tmpUrl=URL.createObjectURL(file);i.onload=()=>ok(i);i.onerror=()=>no(Error('Não foi possível abrir esta foto para o comentário. Tente JPG ou PNG.'));i.src=tmpUrl;});}
+   const w=img.width||img.naturalWidth,h=img.height||img.naturalHeight;
+   if(!w||!h)throw Error('Não foi possível ler as dimensões desta foto.');
+   let best=null;
+   for(const [side,q] of [[1280,.82],[1024,.75],[800,.68],[640,.58],[480,.5]]){
+    const k=Math.min(1,side/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',q));
+    if(blob&&(!best||blob.size<best.size))best=blob;
+    if(blob&&blob.size<=900*1024){prepared=new File([blob],(file.name||'comentario').replace(/\.\w+$/,'')+'.jpg',{type:'image/jpeg'});break;}
+   }
+   if(prepared===file&&best&&best.size<=1.9*1024*1024)prepared=new File([best],(file.name||'comentario').replace(/\.\w+$/,'')+'.jpg',{type:'image/jpeg'});
+  }finally{if(tmpUrl)URL.revokeObjectURL(tmpUrl);if(img&&typeof img.close==='function')try{img.close();}catch{}}
+ }
+ if(prepared.size>2*1024*1024)throw Error('A foto do comentário excede 2 MB. Escolha outra imagem menor.');
+ const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Não foi possível ler a foto do comentário.'));reader.readAsDataURL(prepared);});
+ return {name:prepared.name||'foto.jpg',data:typedDataUrl(prepared,data),bytes:prepared.size};
+}
+
 function openCommentsSheet(initialPost, communityContext=null, highlightCommentId=''){
  document.querySelectorAll('dialog.ig-sheet-dlg').forEach(d=>{try{d.close();}catch{}d.remove();});
  let post=initialPost;
@@ -390,36 +421,6 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
   });
  };
 
-async function readCommentPhoto(file){
- if(!file)return null;
- const extImg=/\.(jpe?g|jfif|png|webp|gif|heic|heif|bmp|avif|tiff?)$/i.test(file.name||'');
- const isImg=/^image\//i.test(file.type||'')||(!file.type&&extImg);
- if(!isImg)throw Error('Escolha uma foto válida (JPG, PNG, WebP ou GIF).');
- const isGif=file.type==='image/gif'||(!file.type&&/\.gif$/i.test(file.name||''));
- let prepared=file;
- const unsupported=!/^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type||'');
- if(!(isGif&&file.size<=1.8*1024*1024)&&(unsupported||file.size>900*1024)){
-  let img,tmpUrl='';
-  try{
-   if(typeof createImageBitmap==='function'){try{img=await createImageBitmap(file);}catch{img=null;}}
-   if(!img){img=await new Promise((ok,no)=>{const i=new Image();tmpUrl=URL.createObjectURL(file);i.onload=()=>ok(i);i.onerror=()=>no(Error('Não foi possível abrir esta foto para o comentário. Tente JPG ou PNG.'));i.src=tmpUrl;});}
-   const w=img.width||img.naturalWidth,h=img.height||img.naturalHeight;
-   if(!w||!h)throw Error('Não foi possível ler as dimensões desta foto.');
-   let best=null;
-   for(const [side,q] of [[1280,.82],[1024,.75],[800,.68],[640,.58],[480,.5]]){
-    const k=Math.min(1,side/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
-    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-    const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',q));
-    if(blob&&(!best||blob.size<best.size))best=blob;
-    if(blob&&blob.size<=900*1024){prepared=new File([blob],(file.name||'comentario').replace(/\.\w+$/,'')+'.jpg',{type:'image/jpeg'});break;}
-   }
-   if(prepared===file&&best&&best.size<=1.9*1024*1024)prepared=new File([best],(file.name||'comentario').replace(/\.\w+$/,'')+'.jpg',{type:'image/jpeg'});
-  }finally{if(tmpUrl)URL.revokeObjectURL(tmpUrl);if(img&&typeof img.close==='function')try{img.close();}catch{}}
- }
- if(prepared.size>2*1024*1024)throw Error('A foto do comentário excede 2 MB. Escolha outra imagem menor.');
- const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Não foi possível ler a foto do comentário.'));reader.readAsDataURL(prepared);});
- return {name:prepared.name||'foto.jpg',data:typedDataUrl(prepared,data),bytes:prepared.size};
-}
  photoInp.onchange=async()=>{
   const f=photoInp.files[0];photoInp.value='';if(!f)return;
   preparingPhoto=true;pendingPhoto=null;paintPhotoPreview();
@@ -2269,6 +2270,9 @@ const AREA_META={
 };
 const areaDate=v=>{if(!v)return '';const d=typeof v==='number'?new Date(v):new Date(String(v).replace(' ','T'));return isNaN(d)?'':new Intl.DateTimeFormat('pt-BR',{dateStyle:'medium',...(typeof v==='string'&&/\d:\d/.test(v)&&!/00:00:00$/.test(v)?{timeStyle:'short'}:{})}).format(d);};
 const areaMoney=(v,cur)=>{try{return new Intl.NumberFormat('pt-BR',{style:'currency',currency:cur||'BRL'}).format(v||0);}catch{return (v||0)+' '+(cur||'');}};
+// Rótulo do estado do anúncio de membro no detalhe. O merge 038.1a (ee90d59b) deixou o uso em areaDetail e apagou
+// esta função: abrir /mercado/?id=… de um anúncio de membro dava ReferenceError. Texto reposto igual ao do release.
+function marketStatusLabel(x){if(x.status==='vendido')return 'Vendido';if(x.status==='expirado')return 'Expirado';return x.expiresAt?'Ativo até '+areaDate(x.expiresAt):'Ativo';}
 const areaCover=x=>x.cover||x.image||(x.images&&x.images[0])||x.avatar||'';
 function areaLink(type,extra){const u=new URL(location.href);for(const [k,v] of Object.entries(extra)){if(v)u.searchParams.set(k,v);else u.searchParams.delete(k);}return u.pathname+u.search;}
 function areaAuthor(a,label){const box=make('div',undefined,'area-author');if(!a){box.append(make('small','Publicado no Etnias 1.0'));return box;}const link=make('a',undefined,'area-author-link');link.href='/perfil/?u='+encodeURIComponent(a.key);link.append(avatarNode(a.name,a.avatar,32),make('span',(label?label+' ':'')+a.name));box.append(link);return box;}
@@ -2453,6 +2457,9 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
   }
  };
  paintUnread(chatHeaderLink(),'Mensagens',state.unreadChatCount||0);
+ // O link de mensagens do cabeçalho abre o painel de conversas recentes (telas largas). O merge 038.1a perdeu
+ // este bind (existia em c98afa09); openInboxPopover ficou sem chamador nenhum.
+ {const inboxLink=chatHeaderLink();if(inboxLink&&!inboxLink.dataset.inbox){inboxLink.dataset.inbox='1';inboxLink.addEventListener('click',openInboxPopover);}}
  paintRequests();
  const notifCount=state.unreadNotifications||0;
  // Número no ícone do app instalado (avisos + conversas), onde o sistema oferece.
@@ -3057,7 +3064,16 @@ function restoreFeedFromSession(){
   if(saved.view&&saved.view!==view){view=saved.view;all('[data-feed-view]').forEach(v=>v.setAttribute('aria-pressed',String(v.dataset.feedView===view)));}
   feed.posts=saved.posts;feed.hasMore=saved.hasMore;feed.restoreY=saved.y||1;feed.restoreAnchor=saved.anchor?{id:saved.anchor,top:saved.anchorTop}:null;}catch{}
 }
-async function refresh(){try{const g=feedGen;const next=await api();if(g!==feedGen||notModified.has(next))return;state=next;restoreFeedFromSession();if(document.body.dataset.previewRoute==='entrar'){location.replace(safeNext(new URLSearchParams(location.search).get('next')));return;}if(state.me?.mustChangePassword)openPasswordDialog(true);if(!all('#preview-feed input, #preview-feed textarea').some(el=>el.value))render();}catch(e){if(e.status===401&&document.body.dataset.previewRoute!=='entrar'){location.replace('/entrar/?next='+encodeURIComponent(location.pathname+location.search));return;}if(document.body.dataset.previewRoute==='entrar')return;showError(e.message);if($('#community-connection'))$('#community-connection').textContent='Conexão indisponível · tente atualizar';}}
+async function refresh(){
+ let next;
+ // 1.º try: só a ida à API (rede/HTTP). Aqui «Conexão indisponível» é a verdade.
+ try{const g=feedGen;next=await api();if(g!==feedGen||notModified.has(next))return;}
+ catch(e){if(e.status===401&&document.body.dataset.previewRoute!=='entrar'){location.replace('/entrar/?next='+encodeURIComponent(location.pathname+location.search));return;}if(document.body.dataset.previewRoute==='entrar')return;showError(e.message);if($('#community-connection'))$('#community-connection').textContent='Conexão indisponível · tente atualizar';return;}
+ // 2.º try: estado e desenho. Um erro aqui é do código, não da rede: dizer «Conexão indisponível» enganava
+ // quem estava a ver e escondia o stack (UTAC042.7.1 A-1/A-8).
+ try{state=next;restoreFeedFromSession();if(document.body.dataset.previewRoute==='entrar'){location.replace(safeNext(new URLSearchParams(location.search).get('next')));return;}if(state.me?.mustChangePassword)openPasswordDialog(true);if(!all('#preview-feed input, #preview-feed textarea').some(el=>el.value))render();}
+ catch(e){console.error('[Opy] falha ao desenhar a tela:',e);showError('Falha ao desenhar a tela · recarregue a página');}
+}
 const switchFeedView=v=>{if(v==='videos'){openVideosPlayer();return;}view=v;all('[data-feed-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.feedView===view)));render();};
 window.OpyFeedView=switchFeedView;
 all('[data-community-refresh]').forEach(b=>b.onclick=refresh);all('[data-feed-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.feedFilter;all('[data-feed-filter]').forEach(v=>v.setAttribute('aria-pressed',String(v===b)));render();});all('[data-feed-view]').forEach(b=>b.onclick=()=>{switchFeedView(b.dataset.feedView);b.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});});$('#feed-location-query')?.addEventListener('input',()=>render());

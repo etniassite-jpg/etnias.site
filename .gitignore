@@ -22,6 +22,9 @@ public_html/error_log
 preview/node_modules/
 preview/dist/
 preview/local-data/
+
+# Bancos que a suite local cria na raiz (payments.sqlite, shipping.sqlite): producao usa /data dentro do container.
+/data/
 iara/local/
 deploy/.env
 deploy/backups/

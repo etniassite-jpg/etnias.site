@@ -65,6 +65,16 @@ copy($root . '/preview/fonts/OFL-funnel-display.txt', $folder . '/OFL-funnel-dis
 file_put_contents($destination . '/robots.txt', "User-agent: *\nDisallow: /\n");
 copy($root . '/preview/manifest.webmanifest', $destination . '/manifest.webmanifest');
 copy($root . '/preview/sw.js', $destination . '/sw.js');
+$turiwaraSrc = $root . '/games/turiawara';
+if (is_dir($turiwaraSrc)) {
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($turiwaraSrc, RecursiveDirectoryIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($it as $item) {
+        $rel = substr($item->getPathname(), strlen($turiwaraSrc) + 1);
+        $target = $destination . '/jogos/turiawara/' . str_replace('\\', '/', $rel);
+        if ($item->isDir()) { if (!is_dir($target)) mkdir($target, 0755, true); }
+        else { $parent = dirname($target); if (!is_dir($parent)) mkdir($parent, 0755, true); copy($item->getPathname(), $target); }
+    }
+}
 $config = array('framework'=>null,'outputDirectory'=>'public','buildCommand'=>null,'installCommand'=>'npm ci --ignore-scripts','regions'=>array('iad1'),'functions'=>array('api/*.js'=>array('maxDuration'=>30)),'cleanUrls'=>true,'trailingSlash'=>true,'rewrites'=>array(array('source'=>'/p/:id','destination'=>'/api/share?id=:id'),array('source'=>'/p/:id/','destination'=>'/api/share?id=:id')),'headers'=>array(
     array('source'=>'/manifest.webmanifest','headers'=>array(array('key'=>'Content-Type','value'=>'application/manifest+json'),array('key'=>'X-Robots-Tag','value'=>'noindex, nofollow'))),
     array('source'=>'/(.*)','headers'=>array(array('key'=>'X-Robots-Tag','value'=>'noindex, nofollow'),array('key'=>'X-Content-Type-Options','value'=>'nosniff'),array('key'=>'Strict-Transport-Security','value'=>'max-age=31536000; includeSubDomains'),array('key'=>'Permissions-Policy','value'=>'camera=(self), microphone=(self), geolocation=(self)'),array('key'=>'Referrer-Policy','value'=>'strict-origin-when-cross-origin'),array('key'=>'Content-Security-Policy','value'=>"default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")))

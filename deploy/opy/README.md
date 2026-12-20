@@ -96,7 +96,7 @@ Validado localmente em 2026-11-07: imagem construída, container servindo com CS
 ## Dados e backup
 
 - Tudo fica no volume `casa-opy_opy-data` (`/data/community.json`, sessão e mídia).
-- Backup diário: `docker run --rm -v casa-opy_opy-data:/d -v "$PWD":/b alpine tar czf /b/opy-$(date +%F).tgz -C /d .`
+- Backup diário: `docker run --rm -v casa-opy_opy-data:/d -v "$PWD":/b alpine tar czf /b/opy-$(date +%F).tgz --exclude='rum.sqlite*' -C /d .` (o `rum.sqlite` fica fora, como no `backup/opy-backup.sh`: LGPD, UTAC 042.6.1)
 - Restaurar exige parar o container `opy` antes de extrair no volume.
 
 ## Limites conhecidos

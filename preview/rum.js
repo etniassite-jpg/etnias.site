@@ -43,9 +43,16 @@
     if (sim) { gravar(CHAVE, 'sim:' + VERSAO); medir(); }
     else { gravar(CHAVE, 'nao'); gravar(DIA, null); try { sessionStorage.removeItem(SAIDA); } catch {} enviado = true; }
     document.getElementById('opy-rum-banner')?.remove();
+    sincronizar();
   }
-  function banner() {
-    if (ler(CHAVE) !== null || document.getElementById('opy-rum-banner')) return;
+  // Validador R3 (L6): os controlos (rodapé do /entrar/ e Configurações) mostram sempre o estado real, também depois de
+  // uma escolha feita no aviso na mesma página (antes: «Permitir» no aviso e o rodapé continuava «desligada (ligar)»).
+  function sincronizar() {
+    const x = document.getElementById('opy-rum-rodape'); if (x) x.textContent = consentiu() ? 'Medição de desempenho: ligada (desligar)' : 'Medição de desempenho: desligada (ligar)';
+    const c = document.getElementById('opy-rum-toggle'); if (c) c.checked = consentiu();
+  }
+  function banner(deNovo) {
+    if ((ler(CHAVE) !== null && !deNovo) || document.getElementById('opy-rum-banner')) return;
     const b = document.createElement('section'); b.id = 'opy-rum-banner'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Medição de desempenho');
     // Fixo no rodapé (position: fixed): não empurra o conteúdo, CLS 0. Estilo por CSSOM, permitido pela CSP (style-src 'self').
     b.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483000;max-width:560px;margin:0 auto;padding:12px 14px;border-radius:12px;background:#2b2320;color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)';
@@ -73,9 +80,11 @@
     const p = document.querySelector?.('.landing-footer p'); if (!p || document.getElementById('opy-rum-rodape')) return;
     const x = document.createElement('button'); x.type = 'button'; x.id = 'opy-rum-rodape';
     x.style.cssText = 'border:0;background:none;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer';
-    const rotulo = () => { x.textContent = consentiu() ? 'Medição de desempenho: ligada (desligar)' : 'Medição de desempenho: desligada (ligar)'; };
-    x.addEventListener('click', () => { escolher(!consentiu()); rotulo(); }); rotulo();
-    p.append(' · ', x);
+    // Desligar é direto (LGPD art. 8 § 5). Ligar volta a mostrar o aviso, com a informação completa: só «Permitir» consente
+    // (é o caminho que a /privacidade/ descreve), e não um botão de rodapé sem explicação.
+    // O foco (teclado, leitor de ecrã) vai para o aviso.
+    x.addEventListener('click', () => { if (consentiu()) return escolher(false); banner(true); document.getElementById('opy-rum-banner')?.querySelector?.('button')?.focus?.(); });
+    p.append(' · ', x); sincronizar();
   }
   window.OpyRum = { consentiu, permitir: () => escolher(true), recusar: () => escolher(false), renderSettings };
   if (consentiu()) medir();

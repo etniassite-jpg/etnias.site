@@ -59,3 +59,41 @@ Data: 2026-12-20. Cada ronda correu num subagente Claude Code, em worktree próp
 - **Testes:**
   - `tests/opy/rum*.mjs`: **31/31**.
   - Suíte completa isolada: **372 · 358 pass · 5 fail**. As 5 estão no conjunto das 6 que já falham na base `1de30fac` (Fotógrafos, multistore-full-e2e, Pagamentos 2.0, shipping-multistore, vídeo leve). Nenhuma é nova.
+
+## Ronda 3 (sobre `1648be81`) — APROVADO (0 GRAVE, 0 MÉDIO; 3 MENOR com patch)
+Relatório completo: `UTAC042.6.1_SEG-4_VALIDADOR_R3_RELATORIO.md`. Evidência em bruto: `C:\Users\Moltbot\utac042\u04261v3\`.
+- **Setup:** worktree próprio (`wt-utac042.6.1-val3`, destacado) com `node_modules` copiados e 0 junctions criadas. Um servidor fresco por caso (`dados-1`…`dados-11`), só dados sintéticos.
+- **No fim:** servidores parados, worktree removido, 0 valores de cookie ou segredo na pasta de saída.
+- **MENOR 1 (L6):** depois de «Permitir» no aviso, na mesma página, o rodapé do /entrar/ continuava a dizer «desligada (ligar)» e o interruptor de Configurações continuava desmarcado. Tocar «(ligar)» desligava. Não é fuga: sem «Permitir» nada sai.
+- **MENOR 2 (consentimento informado):** depois de «Agora não», o «(ligar)» do rodapé gravava `sim:rum-v1` sem mostrar o aviso. A /privacidade/ só descreve o «Permitir» do aviso e as Configurações.
+- **MENOR 3:** 8 mutantes reais sobreviviam: P04, P05, P09, P11, P13, T02, Q07, B07 (um `--exclude` a mais que tirasse o `community.sqlite` passava).
+- **INFO:**
+  - `secure_delete=0`: os bytes das linhas purgadas ficavam nas páginas livres;
+  - o README §«Dados e backup» ainda mostrava o tar sem a exclusão;
+  - o busybox foi verificado só pela fonte (não há docker, WSL nem busybox.exe); a imagem `alpine` não tem versão fixa. Se faltasse a opção, o backup falhava com aviso do monitor, nunca levava o `rum.sqlite`;
+  - nenhum outro caminho leva o conteúdo do `rum.sqlite` para fora do host;
+  - o aviso cobre o controlo do rodapé em 412×915 enquanto não tem resposta;
+  - +2 falhas de ambiente sem o export PHP;
+  - a /privacidade/ não diz `movel` nem `midia_pedidos` (já vinha da R2).
+- **Sem regressão:**
+  - patch 04: retirar por teclado, 0 beacons depois, religar +1 linha;
+  - patch 05: cada afirmação da /privacidade/ bate com o código; a varredura em bruto do banco, do WAL e do SHM dá 0 PII;
+  - backup: GNU tar 1.35 e bsdtar 3.8.9 com o padrão da própria linha; restauro sem `rum.sqlite`, que nasce no 1.º envio e a purga não cria;
+  - patch 06: 2000, depois 429/3600; ao reiniciar na mesma hora, 5× 429 e ficam 2000;
+  - A–F, as 2 tags do `rum.js`, bundle igual, `preview.js` 394 852 B, `sw.js` v64 = main.
+- **Mutantes (75):** 61 mortos, 6 equivalentes, 8 vivos. Com os patches 08+09, os 13 sobre o código novo morrem (13/13).
+- **Suítes do validador:** `rum*` 31/31. Completa isolada: 372 · 359 pass · 4 fail, todas do conjunto conhecido.
+
+### Aplicado depois da R3 (construtor)
+- **Patch 08:**
+  - o `rum.js` sincroniza o rodapé e o interruptor de Configurações depois de qualquer escolha;
+  - no rodapé, desligar continua direto; «(ligar)» reabre o aviso, com o foco nele, e só «Permitir» consente;
+  - teste `rum-rodape-estado.mjs`.
+  - O texto aprovado da /privacidade/ não muda e passa a ser literalmente verdadeiro.
+- **Patch 09:** só testes (`rum-validador-r3.mjs`): um único `tar c`, com só `--exclude='rum.sqlite*'`, mais o Retry-After 3600 do teto global.
+- **Patch 10:**
+  - `PRAGMA secure_delete=ON` no `rum.sqlite`, para que a purga zere os bytes;
+  - README §«Dados e backup» com a exclusão.
+- **Versão e bundle:** `rum.js?v=20261220.3` (2×) no `page.php`; bundle do /entrar/ regenerado (só o cabeçalho) e `--verificar` igual.
+- **Verificação:** `tests/opy/rum*.mjs` **39/39**; `node --check preview/rum.js` ok; `preview.js` inalterado (394 852 B).
+- **A regra do operador** (corrigir e fazer a 4.ª ronda) aplica-se: a ronda 4 corre sobre o commit com 08+09+10.

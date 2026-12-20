@@ -36,7 +36,8 @@ export function rumDb(dir) {
   const db = new DatabaseSync(join(dir, 'rum.sqlite'));
   // UTAC 042.6.1: o DDL do 042.6 declarava «nav» duas vezes (família do navegador e métrica de navegação) e o CREATE falhava
   // («duplicate column name»); o handle ficava aberto e o Windows dava EBUSY na limpeza. Se o DDL falhar, fecha e relança.
-  try { db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+  // Validador R3: secure_delete zera o conteúdo das linhas apagadas pela purga (sem isto os bytes ficavam nas páginas livres).
+  try { db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON;
     CREATE TABLE IF NOT EXISTS rum_events (
       id INTEGER PRIMARY KEY, dia TEXT NOT NULL, hora INTEGER NOT NULL, rota TEXT NOT NULL,
       navegador TEXT NOT NULL, so TEXT NOT NULL, movel INTEGER NOT NULL,

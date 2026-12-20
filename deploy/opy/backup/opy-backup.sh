@@ -8,7 +8,10 @@ DAY=$(date -u +%Y-%m-%d); OUT=/var/backups/casa-opy; HERE=$(cd "$(dirname "$0")"
 ST=/var/log/casa-opy-status; mkdir -p "$OUT" "$ST"; chmod 700 "$OUT"
 fail() { echo "$(date -u +%FT%TZ) FALHA: $1" >> /var/log/casa-opy-backup.log; echo "$1" > "$ST/backup.erro"; exit 1; }
 rm -f "$ST/backup.erro"
-docker run --rm -v casa-opy_opy-data:/d:ro -v "$OUT":/o alpine tar czf "/o/opy-$DAY.tgz" -C /d . || fail "tar"
+# UTAC 042.6.1 (LGPD): o rum.sqlite (medição de desempenho, só com consentimento) e o -wal/-shm ficam FORA do backup.
+# A /privacidade/#desempenho promete «só no servidor do Etnias, sem serviços de terceiros, apagados em 90 dias»; o Blob
+# da Vercel é terceiro e guardaria 14 dias a mais. Perder o RUM num restauro é aceitável (volta a encher em dias).
+docker run --rm -v casa-opy_opy-data:/d:ro -v "$OUT":/o alpine tar czf "/o/opy-$DAY.tgz" --exclude='rum.sqlite*' -C /d . || fail "tar"
 openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$OUT/opy-$DAY.tgz" -out "$OUT/opy-$DAY.tgz.enc" -pass file:/root/.casa-opy/backup.key || fail "criptografia"
 rm -f "$OUT/opy-$DAY.tgz"
 (cd "$OUT" && sha256sum "opy-$DAY.tgz.enc" > "opy-$DAY.tgz.enc.sha256")

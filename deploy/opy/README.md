@@ -40,7 +40,7 @@ Validado localmente em 2026-11-07: imagem construída, container servindo com CS
 **Arquitetura:** produção na VPS; backup diário criptografado no Blob privado da Vercel; o app da Vercel (casa-opy-preview.vercel.app) serve de reserva de emergência, porque lê o mesmo formato de dados.
 
 - **Quando:** todo dia às 03:30 de Brasília (`/etc/cron.d/casa-opy-backup`), log em `/var/log/casa-opy-backup.log`.
-- **O quê:** volume `casa-opy_opy-data` inteiro (contas, publicações, mensagens, fotos e anexos), compactado e criptografado com AES-256 (`openssl enc -aes-256-cbc -pbkdf2 -iter 200000`).
+- **O quê:** volume `casa-opy_opy-data` inteiro (contas, publicações, mensagens, fotos e anexos), **exceto o `rum.sqlite`** (medição de desempenho com consentimento; fica fora por LGPD, UTAC 042.6.1), compactado e criptografado com AES-256 (`openssl enc -aes-256-cbc -pbkdf2 -iter 200000`).
 - **Onde:** `backups/casa-opy/opy-AAAA-MM-DD.tgz.enc` no Blob da Vercel (14 dias) e `/var/backups/casa-opy` na VPS (7 dias).
 - **Chaves (só root, permissão 600):** `/root/.casa-opy/backup.key` (criptografia) e `/root/.casa-opy/blob.env` (acesso ao Blob). Há uma cópia da chave de criptografia nas Senhas do Mac do responsável, no item **“Casa Opy - chave do backup”**. Sem ela os backups não abrem.
 - **Testado em 2026-11-07:** backup enviado; restauração num local de teste do Blob com `community.json` idêntico byte a byte ao da VPS; anexo sintético restaurado idêntico; local de teste apagado.

@@ -38,3 +38,24 @@ Data: 2026-12-20. Cada ronda correu num subagente Claude Code, em worktree próp
 4. Depois disso: CI, merge, deploy (aprovação via API, R18-deploy), verificação pós-deploy, SEG-5/6 e o relatório no Desktop.
 
 **Produção continua em `1de30fac`.** Não houve merge nem deploy. O PR #30 continua aberto.
+
+## Decisões do operador depois da R2 (2026-12-20) e aplicação
+- **Patch 05: APROVADO como está.** A `/privacidade/#desempenho` passa a dizer «ou, sem conta, no rodapé da página de entrada («Medição de desempenho»)». Teste: `tests/opy/rum-retirar-texto.mjs`.
+- **Backup: TIRAR o `rum.sqlite` do tar** (o texto não muda). Razão do operador: o Vercel Blob é terceiro; a exclusão mantém a promessa literal e os 90 dias exatos, sem 14 dias extra, e não acrescenta a Vercel como sub-processador do RUM. O RUM é descartável num restauro.
+  - `deploy/opy/backup/opy-backup.sh`: `tar czf … --exclude='rum.sqlite*' -C /d .`, com comentário a explicar. O padrão apanha também o `-wal` e o `-shm`.
+  - `deploy/opy/README.md` («O quê»): «exceto o `rum.sqlite`».
+  - **Como chega à VPS:** o `publicar.sh:74` faz rsync de `deploy/opy/backup`, por isso entra com o deploy. O caminho exato que o cron chama (`/etc/cron.d/casa-opy-backup`) **não foi lido** nesta sessão.
+  - **O tar da VPS é o busybox do `alpine`.** Foi conferido pela fonte, **não executado** (não há docker nesta máquina):
+    - a config do aports (Busybox 1.38.0) tem `CONFIG_FEATURE_TAR_FROM=y`, `CONFIG_FEATURE_TAR_LONG_OPTIONS=y` e `CONFIG_FEATURE_TAR_CREATE=y`;
+    - o `exclude_file()` do `archival/tar.c` casa um padrão relativo no início do nome e depois de cada «/», por isso apanha `./rum.sqlite*`.
+  - **Teste `tests/opy/rum-backup.mjs`:**
+    - confere a linha do script;
+    - corre o mesmo padrão com o tar do sistema (GNU no CI, GNU do Git no Windows) sobre dados sintéticos. Saem o `rum.sqlite`, o `-wal` e o `-shm`; ficam `community.sqlite(-wal)`, `payments.sqlite` e `media/`;
+    - morre nos 4 mutantes: sem exclusão, sem `*`, só `-wal`, e `*.sqlite*`, que tira tudo;
+    - `sh -n` ok.
+- **A `main` avançou durante a pausa.** Os PRs #31–#33 (stories) foram publicados por terceiros e `/api/health` = `2e6f5844`. A linha «Produção continua em `1de30fac`» acima valia no ponto seguro; agora a produção está em `2e6f5844`.
+  - Merge `a87ceed7` (`origin/main` → ramo). O conflito ficou só na linha `<head>` do `page.php`: fica a da main, com as 2 tags do `rum.js`.
+  - Bundle do /entrar/: `--verificar` igual.
+- **Testes:**
+  - `tests/opy/rum*.mjs`: **31/31**.
+  - Suíte completa isolada: **372 · 358 pass · 5 fail**. As 5 estão no conjunto das 6 que já falham na base `1de30fac` (Fotógrafos, multistore-full-e2e, Pagamentos 2.0, shipping-multistore, vídeo leve). Nenhuma é nova.

@@ -114,20 +114,35 @@ test('F4 (Ronda 3): /api/media devolve 404 para a foto de um comentário de cont
 // F5 — staff GLOBAL via membros e pendentes de qualquer comunidade (communities.mjs:222).
 test('F5 (Ronda 3): o staff global vê membros e pedidos pendentes de uma comunidade privada', async t => {
   let s = await startServer({ env: {} });
+  // Registado ANTES de qualquer asserção: falhando a meio, o servidor filho não fica vivo a segurar os pipes
+  // (foi assim que o `node --test` da suíte ficou pendurado, sem resumo, depois de ronda3.mjs).
+  t.after(() => s.stop().catch(() => {}));
   const ana = await conta(s.api, 'ana'), beto = await conta(s.api, 'beto'), equipe = await conta(s.api, 'staff.f5');
   const criada = await s.api({ action: 'community_create', name: 'Conselho F5', category: 'Território & Guardiões', visibility: 'private', description: 'Comunidade privada do teste F5.' }, { cookie: ana.cookie });
   assert.equal(criada.status, 200, JSON.stringify(criada.data));
   const cid = criada.data.id || criada.data.communityId || (criada.data.communities || []).at(-1)?.id;
   assert.ok(cid, 'não foi possível identificar a comunidade criada');
-  assert.equal((await s.api({ action: 'community_join', communityId: cid }, { cookie: beto.cookie })).status, 200);
+
+  // Portão da main (§17, communities.mjs:706/860): comunidade nova nasce 'aguardando_aprovacao' e o join de
+  // terceiro é recusado até o staff global aprovar. Controlo do portão: sem esta asserção, um 403 passaria por
+  // «pedido pendente» e o teste ficaria cego.
+  assert.equal((await s.api({ action: 'community_join', communityId: cid }, { cookie: beto.cookie })).status, 403,
+    'controlo do portão da main: comunidade aguardando aprovação não aceita participantes');
+
+  // O staff global aprova (opy_comm_approve, permissão communities_approve) — é o caminho que a main exige.
+  s = await reiniciarComAdmin(s, 'staff.f5');
+  const aprovada = await s.api({ action: 'opy_comm_approve', communityId: cid, reason: 'F5: liberar a comunidade privada do teste' }, { cookie: equipe.cookie });
+  assert.equal(aprovada.status, 200, JSON.stringify(aprovada.data).slice(0, 200));
+
+  // Já visível: privada ⇒ o join do beto entra como pedido pendente.
+  assert.equal((await s.api({ action: 'community_join', communityId: cid }, { cookie: beto.cookie })).status, 200,
+    'a comunidade aprovada devia aceitar o pedido de entrada');
 
   // Controlo positivo: a administradora da comunidade vê os dois.
   const daAna = (await s.api(undefined, { cookie: ana.cookie })).data.communities.find(c => c.id === cid);
   assert.equal(daAna.members.length, 1, 'controlo: a administradora vê os membros');
   assert.equal(daAna.pendingRequests.length, 1, 'controlo: a administradora vê os pedidos');
 
-  s = await reiniciarComAdmin(s, 'staff.f5');
-  t.after(() => s.stop());
   const daEquipe = (await s.api(undefined, { cookie: equipe.cookie })).data.communities.find(c => c.id === cid);
   assert.ok(daEquipe, 'a equipa global devia ver a comunidade');
   assert.deepEqual(daEquipe.members.map(m => m.name), ['ana'], 'o staff global ficou cego nos membros');

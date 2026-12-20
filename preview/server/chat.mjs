@@ -380,7 +380,7 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
     const found = [];
     if (term.length >= 2) {
       for (const a of state.accounts || []) {
-        if (a.id === me.id || a.deactivatedAt) continue;
+        if (a.id === me.id || oculto(a)) continue;
         if ((a.name + ' ' + (a.username || '')).toLocaleLowerCase('pt-BR').includes(term)) {
           const ak = `id:${a.id}`;
           found.push({ key: ak, name: a.name, username: a.username || '', avatar: avatarOf(a), verified: !!a.verified, blocked: blocks.has(ak) });
@@ -425,7 +425,7 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
   if (term.length >= 2) {
     for (let i = 0; i < accounts.length && found.length < 15; i++) {
       const a = accounts[i];
-      if (a.id === me.id) continue;
+      if (a.id === me.id || oculto(a)) continue;
       if ((a.name + ' ' + (a.username || '')).toLocaleLowerCase('pt-BR').includes(term)) {
         const ak = `id:${a.id}`;
         found.push(cardWithRel(a, relationFast(ak)));

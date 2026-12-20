@@ -285,13 +285,18 @@ test('B1 (Ronda 2b): admin_remove_post não guarda o texto da publicação no re
 
 test('A2 (Ronda 2b): administradora de comunidade em exclusão não aparece em admins', async t => {
   // Achado N3: members/membersCount filtravam, mas o bloco admins/moderators continuava cru.
-  const s = await startServer({ env: {} });
-  t.after(() => s.stop());
+  let s = await startServer({ env: {} });
+  t.after(() => s.stop().catch(() => {}));
   const a = await conta(s.api, 'ana'), b = await conta(s.api, 'beto');
   const criar = await s.api({ action: 'community_create', name: 'Comunidade da Ana', visibility: 'public', category: 'Projeto & Rede', description: 'x' }, { cookie: a });
   assert.equal(criar.status, 200, JSON.stringify(criar.data));
   const comm = (await s.api(undefined, { cookie: a })).data.communities.find(c => c.name === 'Comunidade da Ana');
   assert.ok(comm, 'a comunidade não foi criada');
+  // Portão da main (§17): comunidade nova nasce 'aguardando_aprovacao' e não aparece a terceiros até o staff
+  // global aprovar. O objeto deste teste é o filtro de exclusão em admins/members, não o portão.
+  const equipa = await conta(s.api, 'staff.ux');
+  s = await reiniciarComAdmin(s, 'staff.ux');
+  (await s.api({ action: 'opy_comm_approve', communityId: comm.id, reason: 'UX-FIX: liberar a comunidade do teste' }, { cookie: equipa })).status === 200 || assert.fail('opy_comm_approve falhou');
   const antes = (await s.api(undefined, { cookie: b })).data.communities.find(c => c.id === comm.id);
   assert.ok((antes.admins || []).some(x => x.name === 'ana'), 'controlo: a ana devia ser admin antes da exclusão');
 
@@ -305,12 +310,17 @@ test('A2 (Ronda 2b): administradora de comunidade em exclusão não aparece em a
 test('A2 (Ronda 2b): roster do chat da comunidade não mostra a conta em exclusão', async t => {
   // Achado A2 da Ronda 2: o grupo da comunidade sincroniza g.members = c.members, e o roster do chat
   // (selected.members, contactos, busca) lia o nome sem filtro — a mesma lista de membros por outra porta.
-  const s = await startServer({ env: {} });
-  t.after(() => s.stop());
+  let s = await startServer({ env: {} });
+  t.after(() => s.stop().catch(() => {}));
   const a = await conta(s.api, 'ana'), b = await conta(s.api, 'beto');
   const cr = await s.api({ action: 'community_create', name: 'Comunidade Chat', visibility: 'public', category: 'Projeto & Rede', description: 'x' }, { cookie: a });
   assert.equal(cr.status, 200, JSON.stringify(cr.data));
-  const comm = (await s.api(undefined, { cookie: b })).data.communities.find(c => c.name === 'Comunidade Chat');
+  const comm = (await s.api(undefined, { cookie: a })).data.communities.find(c => c.name === 'Comunidade Chat');
+  assert.ok(comm, 'a comunidade não foi criada');
+  // Portão da main (§17): aprovar antes de aceitar participantes (o objeto do teste é o roster, não o portão).
+  const equipa = await conta(s.api, 'staff.ux');
+  s = await reiniciarComAdmin(s, 'staff.ux');
+  assert.equal((await s.api({ action: 'opy_comm_approve', communityId: comm.id, reason: 'UX-FIX: liberar a comunidade do teste' }, { cookie: equipa })).status, 200);
   assert.equal((await s.api({ action: 'community_join', communityId: comm.id }, { cookie: b })).status, 200);
   assert.equal((await s.api({ action: 'community_chat', communityId: comm.id }, { cookie: b })).status, 200);
   const chatKey = (await s.api(undefined, { cookie: b })).data.communities.find(c => c.id === comm.id).chatKey;

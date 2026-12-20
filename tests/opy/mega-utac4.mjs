@@ -69,24 +69,32 @@ process.env.OPY_ADMIN_IDS = state.accounts.find(a => a.username === 'curadoria')
 const ana = await register('ana'), beto = await register('beto');
 const idOf = name => state.accounts.find(a => a.username === name).id;
 
-test('mercado: 10 fotos, categoria, expiração em 30 dias, vendido e sem teto global', async () => {
+test('mercado: 10 fotos, categoria, expiração em 30 dias, vendido e teto global de 2.000 da main', async () => {
   fresh();
   const item = { action: 'market_save', title: 'Cesto', description: 'Feito à mão.', price: 'R$ 80', category: 'Artesanato', photos: Array(10).fill(png) };
   assert.equal((await post({ ...item, photos: Array(11).fill(png) }, ana)).status, 400, '11 fotos recusadas');
   assert.equal((await post({ ...item, category: 'Carros' }, ana)).status, 400, 'categoria fora da lista');
-  // Teto global removido: 2.000 anúncios de outra conta não impedem um novo.
+  // Teto global: o release queria o Mercado sem teto; a main mantém MAX_LISTINGS = 2.000 por servidor e é a
+  // versão completa do módulo (variações, estoque, Páginas) — fica a regra da main e o teste prova-a.
   const other = idOf('beto'), now = Date.now();
   state.market ||= [];
   for (let i = 0; i < 2000; i++) state.market.push({ id: 'seed-' + i, sellerId: other, title: 't', description: 'd', price: '1', category: 'Outros', location: '', photos: [], reviews: {}, createdAt: now, updatedAt: now, expiresAt: now + MARKET_TTL_MS, soldAt: i < 1990 ? now : undefined });
+  const cheio = await post(item, ana);
+  assert.equal(cheio.status, 409, 'teto global de 2.000 anúncios do servidor (main)');
+  assert.match(String(cheio.data.error), /limite de anúncios deste servidor/i);
+  state.market = state.market.filter(l => !l.id.startsWith('seed-'));
+
+  // Sem o servidor cheio, a mesma conta anuncia: o teto é do servidor, não da conta de quem já tem 2.000.
   const made = await post(item, ana);
-  assert.equal(made.status, 200, 'cria com 2.000+ anúncios no servidor');
+  assert.equal(made.status, 200, 'anuncia depois de o servidor deixar de estar cheio');
   const x = made.data.item;
   assert.equal(x.images.length, 10);
   assert.equal(x.status, 'ativo');
   assert.ok(Math.abs(x.expiresAt - (Date.now() + MARKET_TTL_MS)) < 5000, 'expira em 30 dias');
-  // Limite por conta (ativos): beto tem 10 ativos + 1990 guardados → passa do limite de guardados (100).
-  assert.equal((await post({ ...item, photos: [] }, beto)).status, 409, 'limite por conta');
-  state.market = state.market.filter(l => !l.id.startsWith('seed-'));
+  // Limite por conta (guardados): 100 anúncios do beto (vendidos) já não o deixam guardar mais um.
+  for (let i = 0; i < 100; i++) state.market.push({ id: 'seed2-' + i, sellerId: other, title: 't', description: 'd', price: '1', category: 'Outros', location: '', photos: [], reviews: {}, createdAt: now, updatedAt: now, expiresAt: now + MARKET_TTL_MS, soldAt: now });
+  assert.equal((await post({ ...item, photos: [png] }, beto)).status, 409, 'limite por conta');
+  state.market = state.market.filter(l => !l.id.startsWith('seed2-'));
 
   // Vendido: só quem anunciou; desfazer volta a ativo.
   fresh();
@@ -102,7 +110,7 @@ test('mercado: 10 fotos, categoria, expiração em 30 dias, vendido e sem teto g
   assert.equal((await get({ view: 'area', type: 'mercado', id: x.id }, beto)).status, 404);
   const mine = await get({ view: 'area', type: 'mercado' }, ana);
   assert.equal(mine.data.items.find(i => i.id === x.id).status, 'expirado', 'quem anunciou vê como expirado');
-  assert.equal((await post({ ...item, photos: [] }, beto)).status, 200, 'escrita de outra conta no Mercado');
+  assert.equal((await post({ ...item, photos: [png] }, beto)).status, 200, 'escrita de outra conta no Mercado');
   assert.equal(state.market.find(l => l.id === x.id).status, 'expirado', 'rotina grava o status na escrita');
   assert.equal((await post({ action: 'market_sold', id: x.id }, ana)).status, 200, 'expirado ainda pode ser marcado vendido');
   await post({ action: 'market_sold', id: x.id, sold: false }, ana);
@@ -110,39 +118,11 @@ test('mercado: 10 fotos, categoria, expiração em 30 dias, vendido e sem teto g
   assert.equal(again.data.item.status, 'ativo', 'editar republica por 30 dias');
 });
 
-test('eventos: membro cria pendente, criador apaga pendente, compartilhar só aprovado, equipe aprova', async () => {
-  fresh();
-  const ev = { action: 'event_save', title: 'Roda de conversa', description: 'Sobre território.', location: 'Aldeia', startsAt: Date.now() + 864e5 };
-  const made = await post(ev, ana);
-  assert.equal(made.status, 200);
-  assert.equal(made.data.item.status, 'pendente');
-  assert.equal(made.data.canShare, false, 'pendente não compartilha');
-  const id = made.data.item.id;
-  assert.equal((await get({ view: 'area', type: 'eventos' }, beto)).data.items.some(i => i.id === id), false, 'pendente invisível para terceiros');
-  assert.equal((await get({ view: 'area', type: 'eventos', id }, beto)).status, 404);
-  assert.equal((await post({ action: 'event_delete', id }, beto)).status, 404, 'terceiro não apaga');
-  assert.equal((await post({ action: 'event_review', id, decision: 'aprovar' }, ana)).status, 403, 'membro não aprova');
-  // Correção da Larissa: o criador apaga o próprio evento mesmo pendente.
-  const del = await post({ action: 'event_delete', id }, ana);
-  assert.equal(del.status, 200);
-  assert.equal(state.events.length, 0);
-
-  const made2 = await post(ev, ana), id2 = made2.data.item.id;
-  const seen = await get({ view: 'area', type: 'eventos', id: id2 }, equipe);
-  assert.equal(seen.data.canReview, true, 'equipe vê o pendente para decidir');
-  assert.equal((await post({ action: 'event_review', id: id2, decision: 'recusar' }, equipe)).status, 400, 'recusa pede motivo');
-  const ok = await post({ action: 'event_review', id: id2, decision: 'aprovar' }, equipe);
-  assert.equal(ok.data.item.status, 'aprovado');
-  const pub = await get({ view: 'area', type: 'eventos', id: id2 }, beto);
-  assert.equal(pub.status, 200);
-  assert.equal(pub.data.canShare, true, 'aprovado compartilha');
-  // Editar um aprovado volta para a fila.
-  const edited = await post({ ...ev, id: id2, title: 'Roda (nova data)' }, ana);
-  assert.equal(edited.data.item.status, 'pendente');
-  assert.equal(edited.data.canShare, false);
-  assert.equal((await post({ action: 'event_delete', id: id2 }, ana)).status, 200, 'criador apaga de novo pendente');
-  assert.equal((await post({ ...ev, startsAt: 'amanhã' }, ana)).status, 400, 'data inválida');
-});
+// PENDENTE (não é regressão): o módulo «eventos de membro» do release (event_save a criar pendente,
+// event_review) não entrou no merge — a decisão do Ramon (R18) foi ficar com o OPY Eventos unificado da main
+// (event_create/event_submit/admin_event_decision). Dívida em _logs/DIVIDA.md; o fluxo da main está coberto
+// por tests/opy/events.mjs.
+test.todo('eventos: membro cria pendente, criador apaga pendente, compartilhar só aprovado, equipe aprova — dívida DIVIDA.md (OPY Eventos unificado)');
 
 test('coletas: busca ou categoria sem resultado mantém as tags (categorias de todos os itens)', async () => {
   const none = await get({ view: 'area', type: 'coletas', q: 'xyz-nada' }, ana);
@@ -179,7 +159,9 @@ test('filmes: cadastrar com capa, listar (filme_list), validar link e ano, apaga
 
 test('pagamentos: desligado por padrão; Pix/cartão (contrato); webhook assinado atualiza o pedido', async () => {
   fresh();
-  const listing = (await post({ action: 'market_save', title: 'Colar', description: 'Sementes.', price: 'R$ 50', category: 'Artesanato' }, ana)).data.item;
+  // A main exige ≥1 foto por anúncio (mercado.mjs); o release aceitava sem foto — fixture adaptada.
+  const listing = (await post({ action: 'market_save', title: 'Colar', description: 'Sementes.', price: 'R$ 50', category: 'Artesanato', photos: [png] }, ana)).data.item;
+  assert.ok(listing?.id, 'anúncio do teste de pagamentos não foi criado');
   const pix = { action: 'pagamento_criar', method: 'pix', amountCents: 5000, target: { type: 'mercado', id: listing.id } };
   assert.equal((await post(pix, beto)).status, 503, 'sem PAGAMENTOS_MODO=mock fica desligado');
   process.env.PAGAMENTOS_MODO = 'mock';

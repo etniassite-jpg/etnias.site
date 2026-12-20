@@ -37,6 +37,22 @@ export async function startServer({ env = {}, seed } = {}) {
       }
       return readFile(join(dir, 'community.json'), 'utf8').catch(() => '');
     },
-    stop: async () => { child.kill('SIGKILL'); await rm(dir, { recursive: true, force: true }); }
+    // Teardown: no Windows (e às vezes no Linux) o SQLite do filho ainda segura os ficheiros quando o kill
+    // regressa — apagar o diretório na mesma linha dava EBUSY/EPERM e falhava o teste sem ser regressão.
+    // Espera-se pelo `exit` do filho e repetem-se as tentativas de remoção.
+    stop: async () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 5000);
+          child.once('exit', () => { clearTimeout(timer); resolve(); });
+          try { child.kill('SIGKILL'); } catch { clearTimeout(timer); resolve(); }
+        });
+      }
+      for (let i = 0; i < 12; i++) {
+        try { await rm(dir, { recursive: true, force: true }); return; }
+        catch { await new Promise(r => setTimeout(r, 100)); }
+      }
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
   };
 }

@@ -2435,13 +2435,24 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
   commTarget.replaceChildren(new Option('Feed geral da aldeia',''),...joined.map(c=>new Option(`Comunidade: ${c.name}${(c.visibility||c.privacy)==='private'?' (Privada)':''}`,c.id)),...(state.myPages||[]).map(p=>new Option(`Como Página: ${p.name}`,'page:'+p.id)));
   if([...commTarget.options].some(o=>o.value===prev))commTarget.value=prev;
  }
- const chatHeaderLink=$('.messages-notification-container a');
- if(chatHeaderLink){
-  let badge=$('.opy-header-badge',chatHeaderLink);
-  const count=state.unreadChatCount||0;
-  if(count>0){if(!badge){badge=make('span',undefined,'opy-header-badge');chatHeaderLink.append(badge);}badge.textContent=count>99?'99+':String(count);}
-  else if(badge)badge.remove();
- }
+ // P2-8 (UTAC UX-FIX, reposto no merge 038.1a): o balão do contador é TEXTO VISÍVEL dentro do link. Se a
+ // contagem não entrar no nome acessível, o axe acusa label-content-name-mismatch (WCAG 2.5.3) logo que exista
+ // 1 mensagem por ler. O balão passa a aria-hidden e a contagem entra no rótulo: «Mensagens: 1 sem ler».
+ const paintUnread=function(link,base,count){
+  if(!link)return;
+  let badge=$('.opy-header-badge',link);
+  if(count>0){
+   if(!badge){badge=make('span',undefined,'opy-header-badge');link.append(badge);}
+   badge.setAttribute('aria-hidden','true');
+   const text=count>99?'99+':String(count);
+   badge.textContent=text;
+   link.setAttribute('aria-label',`${base}: ${text} sem ler`);
+  }else{
+   if(badge)badge.remove();
+   link.setAttribute('aria-label',base);
+  }
+ };
+ paintUnread(chatHeaderLink,'Mensagens',state.unreadChatCount||0);
  paintRequests();
  const notifCount=state.unreadNotifications||0;
  // Número no ícone do app instalado (avisos + conversas), onde o sistema oferece.
@@ -2985,7 +2996,23 @@ function bindWelcome(){
    sendBtn.textContent=ch==='email'?'Enviar código por e-mail':'Enviar código por WhatsApp';
    const active=!!recoveryChannels[ch];
    if(!active){
-    note.textContent=ch==='email'?'O envio automático por e-mail ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.':'O envio automático por WhatsApp ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.';
+    // P1-2 (UTAC UX-FIX, reposto no merge 038.1a): o aviso leva os canais REAIS da equipe, definidos em
+    // <meta name="opy-support" content="mailto:…|https://wa.me/…"> (page.php). Um ou mais, separados por «|»;
+    // sem meta válida cai no texto de sempre, nunca fica sem destino.
+    note.textContent=(ch==='email'?'O envio automático por e-mail ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.':'O envio automático por WhatsApp ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.')+' ';
+    const canais=(document.querySelector('meta[name="opy-support"]')?.content||'').split('|').map(v=>v.trim())
+      .filter(v=>/^(mailto:|tel:|https:\/\/wa\.me\/)/i.test(v));
+    const rotulo=v=>/^mailto:/i.test(v)?'Fale com a equipe por e-mail':/^tel:/i.test(v)?'Ligue para a equipe':'Fale com a equipe pelo WhatsApp';
+    if(canais.length){
+      note.append('Fale com a equipe: ');
+      canais.forEach((v,i)=>{
+        if(i)note.append(i===canais.length-1?' ou ':', ');
+        const a=make('a',rotulo(v),'welcome-link');a.href=v;
+        if(/^https:/i.test(v)){a.target='_blank';a.rel='noopener';}
+        note.append(a);
+      });
+      note.append('.');
+    }
     note.hidden=false;
    }else note.hidden=true;
   }

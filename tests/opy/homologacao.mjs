@@ -63,16 +63,11 @@ test('homologação: comentário com foto → /api/media serve → apagar leva a
   assert.ok(mediasNoDisco(s.dir).length < antes, 'a foto do comentário ficou no disco (órfã)');
 });
 
-test('homologação: evento nasce pendente, não partilha, e o criador apaga-o', async t => {
-  const s = await startServer({ env });
-  t.after(() => s.stop());
-  const cookie = await conta(s.api, 'ana');
-  const made = await s.api({ action: 'event_save', title: 'Roda', description: 'Sobre território.', location: 'Aldeia', startsAt: Date.now() + 864e5 }, { cookie });
-  assert.equal(made.status, 200, JSON.stringify(made.data));
-  assert.equal(made.data.item.status, 'pendente');
-  assert.equal(made.data.canShare, false, 'pendente não pode partilhar');
-  assert.equal((await s.api({ action: 'event_delete', id: made.data.item.id }, { cookie })).status, 200);
-});
+// PENDENTE (não é regressão): o «evento de membro» do release (event_save a criar pendente + event_review) não
+// entrou no merge — a decisão do Ramon (R18) foi ficar com o OPY Eventos unificado da main
+// (event_create/event_submit/admin_event_decision). A dívida de portar o fluxo está em _logs/DIVIDA.md e o
+// fluxo equivalente da main está coberto por tests/opy/events.mjs.
+test.todo('homologação: evento de membro nasce pendente, não partilha, e o criador apaga-o — dívida DIVIDA.md (OPY Eventos unificado)');
 
 test('homologação: mercado aceita 10 fotos, recusa 11, e vendido vence a expiração', async t => {
   const s = await startServer({ env });
@@ -115,7 +110,10 @@ test('homologação: webhook de pagamento — 503 sem modo mock, 401 com assinat
   t.after(() => s.stop());
   const cookie = await conta(s.api, 'ana');
   const comprador = await conta(s.api, 'beto');
-  const item = await s.api({ action: 'market_save', title: 'Cesto', description: 'x', price: '10', category: 'Artesanato', photos: [] }, { cookie });
+  // A main exige ≥1 fotografia/vídeo por anúncio (mercado.mjs: 'Adicione pelo menos 1 fotografia ou vídeo do
+  // produto.'); o release aceitava anúncio sem foto. Fixture adaptada à regra da main.
+  const item = await s.api({ action: 'market_save', title: 'Cesto', description: 'x', price: '10', category: 'Artesanato', photos: [PNG] }, { cookie });
+  assert.equal(item.status, 200, JSON.stringify(item.data).slice(0, 200));
   const pay = await s.api({ action: 'pagamento_criar', method: 'pix', target: { type: 'mercado', id: item.data.item.id }, amountCents: 1000 }, { cookie: comprador });
   assert.equal(pay.status, 200, JSON.stringify(pay.data));
   const tx = pay.data.pagamento.transactionId;

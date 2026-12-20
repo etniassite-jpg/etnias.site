@@ -1137,7 +1137,6 @@ export default async function handler(req, res) {
         const story = (state.stories || []).find(item => item.expiresAt > Date.now() && item.media?.id === id && (!item.authorId || item.authorId === me.id || (profileAccess(state, me.id, item.authorId) === 'full' && canSeeStory(state, me.id, item.authorId))));
         // Foto de perfil e capa são visíveis para quem está na rede, como em qualquer rede social.
         // F4 (Ronda 3): o índice do post inclui as fotos dos COMENTÁRIOS (postMediaIds), por isso a porta do post
-        // F4 (Ronda 3): o índice do post inclui as fotos dos COMENTÁRIOS (postMediaIds), por isso a porta do post
         // servia a foto de um comentário oculto sem passar pelo commentMedia. Aqui o post só responde pelo que é
         // dele e pelos comentários que a projeção ainda mostra.
         const postVisivel = post && { ...post, comments: (post.comments || []).filter(c => !hidden.has(c.authorKey)) };
@@ -1154,7 +1153,7 @@ export default async function handler(req, res) {
           res.setHeader('Cache-Control', 'no-store');
           if (!jobDoc && !coletaDoc && !fgDoc) transact(s => { marketDocMedia(s, (s.accounts || []).find(a => a.id === account?.id), id); }).catch(() => {});
         }
-        const named = docMedia || (extrasMedia(state, id) || soundMedia(state, id) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id) || guardiaoMedia(state, account, id) || fgDoc || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((postVisivel && findPostMedia(postVisivel, id)) || commentMedia(state, me, id, hidden) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc || filmeMedia(state, me, id)));
+        const named = docMedia || (extrasMedia(state, id) || soundMedia(state, id) || pageMedia(state, id) || communityMedia(state, id) || blogMedia(state, id, me, isBlogStaff) || conexaoMedia(state, id, hidden) || guardiaoMedia(state, account, id) || fgDoc || profileOwner || brandingAsset || campaignAsset ? { kind: 'image', name: 'perfil' } : ((postVisivel && findPostMedia(postVisivel, id)) || commentMedia(state, me, id, hidden) || story?.media || chatMedia(state, me, id) || saberMedia(state, id) || marketMedia(state, me, id) || eventMedia(state, id) || jobDoc || filmeMedia(state, me, id)));
         if (!named || !/^[a-f0-9-]{36}$/.test(id || '')) fail(404, 'Anexo não encontrado.');
         // Nunca disponibiliza vídeo parcialmente processado (Seção 11): responde 202 enquanto o worker otimiza.
         const proc = await mediaProcessingState(localDataDir(), id);

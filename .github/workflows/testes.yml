@@ -13,6 +13,11 @@ jobs:
   unit:
     name: unit
     runs-on: ubuntu-latest
+    # UTAC 038.1a: sem timeout explícito o job herdava 360 min do GitHub e ficou 49 min in_progress
+    # (um teste que falhava antes do t.after deixava o servidor filho vivo e o `node --test` nunca
+    # terminava — causa já corrigida em tests/opy/ronda3.mjs e no teardown de helpers-server.mjs).
+    # 20 min é ~3x o tempo normal da suíte (4m41s local, 8 núcleos) e um guarda real contra novo pendura.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:

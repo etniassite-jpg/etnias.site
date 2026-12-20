@@ -1,0 +1,34 @@
+schema: utac/1
+name: UTAC042.6.1
+title: "RUM com consentimento LGPD (Fase 1 do 042.6) — rebase sobre 1de30fac + re-medição A-3 + fecho + validador 2 rondas + deploy"
+type: lgpd   # + produto (feat RUM) + diagnostico (re-medição Fase 0)
+baseline: bf8a21e1   # origin/main 20/12 (git fetch); código da app = 1de30fac (produção, /api/health)
+motivo: >-
+  O 042.6 fechou a Fase 0 (LAB) e deixou o RUM em WIP local (f9c714d5 + 57e336c6) sobre dace9c84, que contém o P1 do
+  042.7 (render() abortava nas rotas com sessão) e os resíduos do 042.7.1. As medições das 4 rotas com sessão foram feitas
+  com o render partido (A-3 do 042.7). Este UTAC faz o rebase, re-mede essas rotas e fecha a Fase 1.
+frentes:
+  - { id: A, nome: "Fase 0 — rebase + re-medição A-3", entrega: [_logs/UTAC042.6.1_SEG-1_REBASE_MEDICAO.md, _logs/UTAC042.6_SEG-1-ADENDO.md] }
+  - { id: B, nome: "Fase 1 — 2 testes + E2E banner + suíte completa (HI1)", entrega: [preview/server/rum.mjs, tests/opy/rum.mjs, _logs/UTAC042.6.1_SEG-2_EXECUCAO.md] }
+  - { id: C, nome: "PR + validador 2 rondas + deploy API + verificação + fecho", entrega: [_logs/UTAC042.6.1_SEG-4/5/6, Desktop/RELATORIO-UTAC042.6.1.txt] }
+autoriza:
+  - Fase 0 — rebase local, rebuild do bundle /entrar/, Chrome/puppeteer local, leitura, servidores locais com dados sintéticos
+  - Fase 1 — preview/server/rum*.mjs, preview/rum.js, preview/page.php, preview/legal.php, preview/preview.js (1 linha),
+    scripts/opy-preview-server.mjs, scripts/export-opy-preview.php, tests/opy/rum.mjs, _logs/, deploy/opy/compose.yaml, .github/workflows/ (se necessário)
+  - PR + merge + deploy.yml + aprovação pending_deployment via API (R18-deploy)
+  - scratch fora do repo (C:/Users/Moltbot/utac042/u04261)
+proibe:
+  - GA/Plausible/Sentry ou qualquer serviço externo; dados para fora do host; dashboard externo
+  - PII (IP completo, user id, e-mail, cookie de tracking); IP gravado em rum.sqlite
+  - alterar community.sqlite (039); tocar no 042.7/042.7.1; rollback de 1de30fac
+  - continue-on-error; git add -A; declarar medido o que não foi medido; re-perguntar as 8 R18 do 042.6
+dependencias:
+  - produção = 1de30fac (/api/health 20/12) — OK
+  - origin/main = bf8a21e1 (git fetch 20/12) — OK
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]
+regras_extra: [L6]
+stop_conditions_extra: [preview.js > 400 000 B (R18-teto), falhas da suíte além das 6 Windows (R18-suíte)]
+ressalvas:
+  - HI5 120 min (Fase 0 30 + Fase 1 90); checkpoint aos 60; modo xHigh
+  - validador adversarial 2 rondas, cada uma em worktree próprio; 3.ª ronda se a 2.ª achar algo grave
+  - estouro do HI5 → fechar Fase 0 e declarar o resto 042.6.2 pendente

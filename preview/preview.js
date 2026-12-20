@@ -2452,7 +2452,7 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
    link.setAttribute('aria-label',base);
   }
  };
- paintUnread(chatHeaderLink,'Mensagens',state.unreadChatCount||0);
+ paintUnread(chatHeaderLink(),'Mensagens',state.unreadChatCount||0);
  paintRequests();
  const notifCount=state.unreadNotifications||0;
  // Número no ícone do app instalado (avisos + conversas), onde o sistema oferece.

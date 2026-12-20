@@ -1,4 +1,4 @@
-/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=5a258b2546243cce preview/preview.css=a4807a068525b71d public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=b400cb1271de1793 scripts/gerar-entrar-bundle.mjs=d290c3170d5cebab corpo=2a3fbc75829317fa */
+/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=8b28a68adbea9beb preview/preview.css=a4807a068525b71d public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=b400cb1271de1793 scripts/gerar-entrar-bundle.mjs=d290c3170d5cebab corpo=992022476946dac3 */
 (() => {
 'use strict';
 const $ = (s, root=document) => root.querySelector(s);
@@ -211,7 +211,23 @@ function bindWelcome(){
    sendBtn.textContent=ch==='email'?'Enviar código por e-mail':'Enviar código por WhatsApp';
    const active=!!recoveryChannels[ch];
    if(!active){
-    note.textContent=ch==='email'?'O envio automático por e-mail ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.':'O envio automático por WhatsApp ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.';
+    // P1-2 (UTAC UX-FIX, reposto no merge 038.1a): o aviso leva os canais REAIS da equipe, definidos em
+    // <meta name="opy-support" content="mailto:…|https://wa.me/…"> (page.php). Um ou mais, separados por «|»;
+    // sem meta válida cai no texto de sempre, nunca fica sem destino.
+    note.textContent=(ch==='email'?'O envio automático por e-mail ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.':'O envio automático por WhatsApp ainda não está configurado neste servidor. Solicite uma senha provisória à equipe do Etnias.')+' ';
+    const canais=(document.querySelector('meta[name="opy-support"]')?.content||'').split('|').map(v=>v.trim())
+      .filter(v=>/^(mailto:|tel:|https:\/\/wa\.me\/)/i.test(v));
+    const rotulo=v=>/^mailto:/i.test(v)?'Fale com a equipe por e-mail':/^tel:/i.test(v)?'Ligue para a equipe':'Fale com a equipe pelo WhatsApp';
+    if(canais.length){
+      note.append('Fale com a equipe: ');
+      canais.forEach((v,i)=>{
+        if(i)note.append(i===canais.length-1?' ou ':', ');
+        const a=make('a',rotulo(v),'welcome-link');a.href=v;
+        if(/^https:/i.test(v)){a.target='_blank';a.rel='noopener';}
+        note.append(a);
+      });
+      note.append('.');
+    }
     note.hidden=false;
    }else note.hidden=true;
   }

@@ -157,7 +157,7 @@ function recordVisitOnce(key){
 }
 
 async function fetchDiscovery(resetDeck=false,{preserveFilters=false}={}){
- const reqSeq=++state.fetchSeq;
+ let reqSeq=++state.fetchSeq;
  state.loading=true;
  const app=$('#conexao-app');
  if(app&&!state.data)app.setAttribute('aria-busy','true');
@@ -179,7 +179,9 @@ async function fetchDiscovery(resetDeck=false,{preserveFilters=false}={}){
    sort:state.filters.sort
   };
   const res=await apiGet(params);
-  if(reqSeq!==state.fetchSeq)return;
+  // UTAC 042.7.5 — com o ecrã ainda sem dados não há filtros mudados: serve a primeira resposta a chegar, mesmo a de um
+  // pedido já repetido. Senão, em rede lenta (resposta > 8 s), cada «Tentar novamente» deitava fora a resposta quase pronta.
+  if(reqSeq!==state.fetchSeq){if(state.data)return;reqSeq=++state.fetchSeq;}
   state.data=res;
   if(!state.filtersInitialized&&res?.myPrefs?.defaultRadiusKm){
    state.filtersInitialized=true;

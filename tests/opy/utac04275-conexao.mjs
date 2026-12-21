@@ -155,6 +155,17 @@ test('detetor de paragem: repetir e voltar a parar mostra o aviso outra vez; uma
   assert.equal(p.cartoes(), 3); assert.equal(p.botaoRepetir(), undefined);
 });
 
+test('detetor de paragem: em rede lenta, repetir não deita fora a resposta do 1.º pedido; serve a primeira a chegar', async () => {
+  const p = pagina();
+  p.chegaSnapshot(); p.carregarModulo();
+  await p.passar(8000); await p.botaoRepetir().clicar();
+  assert.equal(p.pedidos.length, 2);
+  await p.responder(0, DADOS(3));           // a resposta do 1.º pedido chega logo a seguir ao clique
+  assert.equal(p.cartoes(), 3, 'senão, numa rede com respostas > 8 s, quem clica a cada aviso nunca vê o conteúdo');
+  await p.responder(1, DADOS(5)); p.render();
+  assert.equal(p.cartoes(), 3, 'a 2.ª resposta já não troca o que se está a ver'); assert.equal(p.pedidos.length, 2);
+});
+
 test('detetor de paragem: não dispara em uso normal nem por cima do erro que já se mostra', async () => {
   const bom = pagina();
   bom.chegaSnapshot(); bom.carregarModulo(); await bom.passar(3000); await bom.responder(0); await bom.passar(20000);
@@ -167,7 +178,8 @@ test('detetor de paragem: não dispara em uso normal nem por cima do erro que j�
 });
 
 test('detetor de paragem: o snapshot principal nunca chegou → aviso; repetir pede o snapshot e monta, com 1 só pedido', async () => {
-  const p = pagina({ refresh: x => x.chegaSnapshot() });
+  // o snapshot chega pela rede (noutra tarefa): até lá o Conexão não pede nada, senão a faixa do telemóvel saía sem stories
+  const p = pagina({ refresh: async x => { await x.vez(); assert.equal(x.pedidos.length, 0, 'pediu antes do snapshot'); x.chegaSnapshot(); } });
   p.carregarModulo();
   await p.passar(8000);
   assert.ok(p.botaoRepetir());

@@ -2789,15 +2789,16 @@ function pushCard(){
  card.append(body);
  if(iosNoApp||denied)return card;
  if(pushSub===undefined){pushSub=null;navigator.serviceWorker.ready.then(r=>r.pushManager.getSubscription()).then(s=>{if(s){pushSub=s;render();}}).catch(()=>{});}
+ const lembrar=v=>{try{localStorage.setItem('opy-push-'+state.me.id,v);}catch{}};// escolha desta conta neste aparelho; o calls.js só age com 'on'
  const b=button(pushSub?'Desativar avisos':'Ativar avisos',async()=>{
   const reg=await navigator.serviceWorker.ready;
-  if(pushSub){await api({action:'push_unsubscribe',endpoint:pushSub.endpoint});await pushSub.unsubscribe();pushSub=null;toast('Avisos desativados');}
+  if(pushSub){lembrar('off');await api({action:'push_unsubscribe',endpoint:pushSub.endpoint});await pushSub.unsubscribe();pushSub=null;toast('Avisos desativados');}
   else{
    if(await Notification.requestPermission()!=='granted')throw Error('Permita as notificações para ativar os avisos.');
    const key=Uint8Array.from(atob(state.pushPublicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
    try{pushSub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});}
    catch{toast('Este navegador não oferece suporte ao serviço de push no momento. Use Chrome, Edge ou Safari na tela inicial.');return;}
-   await api({action:'push_subscribe',subscription:pushSub.toJSON()});toast('Avisos ativados neste aparelho');
+   lembrar('on');await api({action:'push_subscribe',subscription:pushSub.toJSON()});toast('Avisos ativados neste aparelho');
   }
   render();
  },card);

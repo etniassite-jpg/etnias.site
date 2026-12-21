@@ -413,13 +413,17 @@ window.OpyCalls = { start, startGroup: opts => enterGroup(opts) };
 if (new URLSearchParams(location.search).get('call')) poll();
 // Garante que dispositivos com permissão concedida estejam inscritos no Web Push (para chamadas em segundo plano)
 // e oferece ativação rápida no Chat quando ainda não foi permitido.
+// Manda a escolha da pessoa neste aparelho: 'opy-push' = 'on' | 'off', gravada aqui e no cartão «Avisos no aparelho» (preview.js).
+// Só com 'on' se refaz uma inscrição que falta. Sem escolha guardada confirma-se a que já existe e não se cria nenhuma.
 (function syncCallPush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
   const b64Key = (pub) => Uint8Array.from(atob(pub.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-  const ensureSubscribed = async (pub) => {
+  const choice = () => { try { return localStorage.getItem('opy-push'); } catch { return null; } };
+  const setChoice = v => { try { localStorage.setItem('opy-push', v); } catch {} };
+  const ensureSubscribed = async (pub, create) => {
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
-    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64Key(pub) });
+    if (!sub && create) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64Key(pub) });
     if (sub) await fetch('/api/community', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'push_subscribe', subscription: sub.toJSON() }) });
     return sub;
   };
@@ -428,8 +432,8 @@ if (new URLSearchParams(location.search).get('call')) poll();
     const pub = window.OpyShared?.state?.pushPublicKey;
     if (!pub) { if (++tries < 15) setTimeout(run, 1000); return; }
     if (Notification.permission === 'granted') {
-      if (sessionStorage.getItem('opy:push-synced') === '1') return;
-      try { await ensureSubscribed(pub); sessionStorage.setItem('opy:push-synced', '1'); } catch {}
+      if (choice() === 'off' || sessionStorage.getItem('opy:push-synced') === '1') return;
+      try { if (await ensureSubscribed(pub, choice() === 'on') && !choice()) setChoice('on'); sessionStorage.setItem('opy:push-synced', '1'); } catch {}
       return;
     }
     if (Notification.permission === 'default' && document.body.dataset.previewRoute === 'messages' && !localStorage.getItem('opy:call-push-dismissed')) {
@@ -447,7 +451,8 @@ if (new URLSearchParams(location.search).get('call')) poll();
         allow.disabled = true;
         try {
           if (await Notification.requestPermission() !== 'granted') { allow.disabled = false; return; }
-          await ensureSubscribed(pub);
+          await ensureSubscribed(pub, true);
+          setChoice('on');
           sessionStorage.setItem('opy:push-synced', '1');
           bar.remove();
           window.OpyShared?.toast?.('Notificações de chamadas ativadas neste aparelho!');

@@ -411,11 +411,15 @@ if (window.OpyRealtime) {
 
 window.OpyCalls = { start, startGroup: opts => enterGroup(opts) };
 if (new URLSearchParams(location.search).get('call')) poll();
-// Garante que dispositivos com permissão concedida estejam inscritos no Web Push (para chamadas em segundo plano)
+// Mantém inscrito no Web Push (para chamadas em segundo plano) quem ativou os avisos neste aparelho
 // e oferece ativação rápida no Chat quando ainda não foi permitido.
+// Manda a escolha da pessoa, por conta e por aparelho: 'opy-push-<id>' = 'on' | 'off', gravada aqui e no cartão «Avisos no
+// aparelho» (preview.js). Sem 'on' não se envia nem se cria nada: a permissão do browser é do aparelho, não da conta.
 (function syncCallPush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
   const b64Key = (pub) => Uint8Array.from(atob(pub.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const key = () => 'opy-push-' + window.OpyShared.state.me.id;
+  const wantsPush = () => { try { return localStorage.getItem(key()) === 'on'; } catch { return false; } };
   const ensureSubscribed = async (pub) => {
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
@@ -428,7 +432,7 @@ if (new URLSearchParams(location.search).get('call')) poll();
     const pub = window.OpyShared?.state?.pushPublicKey;
     if (!pub) { if (++tries < 15) setTimeout(run, 1000); return; }
     if (Notification.permission === 'granted') {
-      if (sessionStorage.getItem('opy:push-synced') === '1') return;
+      if (!wantsPush() || sessionStorage.getItem('opy:push-synced') === '1') return;
       try { await ensureSubscribed(pub); sessionStorage.setItem('opy:push-synced', '1'); } catch {}
       return;
     }
@@ -448,6 +452,7 @@ if (new URLSearchParams(location.search).get('call')) poll();
         try {
           if (await Notification.requestPermission() !== 'granted') { allow.disabled = false; return; }
           await ensureSubscribed(pub);
+          try { localStorage.setItem(key(), 'on'); } catch {}
           sessionStorage.setItem('opy:push-synced', '1');
           bar.remove();
           window.OpyShared?.toast?.('Notificações de chamadas ativadas neste aparelho!');

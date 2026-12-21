@@ -3467,11 +3467,18 @@ body.opy-preview .preview-post-actions .post-react-main .react-img{width:32px;he
 }
 
 /* Central Maracá e navegação inteligente */
+.opy-notifs-list{overflow-x:hidden}
 .opy-notifs-section{margin:10px 4px 4px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--color-text-muted,#8a7b6f)}
-.notification-card{position:relative;align-items:center}
+.notification-card,.opy-notif{position:relative;padding-right:30px;touch-action:pan-y;transition:transform .2s ease,opacity .2s ease}
+.notification-card{align-items:center}
+.notification-card.is-swiping,.opy-notif.is-swiping{transition:none!important;user-select:none}
+.notification-card.is-dismissing,.opy-notif.is-dismissing{opacity:0!important;pointer-events:none}
 .notification-card.is-unread{background:rgba(200,90,50,.08);border-radius:12px}
 .notif-preview{display:block;color:var(--color-text-muted,#9a8b7e);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
-.notif-unread-dot{width:8px;height:8px;border-radius:50%;background:#C85A32;flex:0 0 8px;margin-left:auto}
+.notif-unread-dot{width:8px;height:8px;border-radius:50%;background:#C85A32;flex:0 0 8px;margin-left:auto;margin-top:14px}
+.notif-dismiss-btn{position:absolute;top:5px;right:5px;width:18px;height:18px;min-width:18px!important;min-height:18px!important;padding:0!important;margin:0;border:0;border-radius:50%;background:transparent;color:var(--color-text-muted,#8a7b6f);font-size:12px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:.55;z-index:2;transition:opacity .15s ease,background .15s ease,color .15s ease}
+.notif-dismiss-btn:hover,.notif-dismiss-btn:focus-visible{opacity:1;background:rgba(0,0,0,.08);color:var(--color-text-primary,#1f1914)}
+:root[data-theme=dark] .notif-dismiss-btn:hover,:root[data-theme=dark] .notif-dismiss-btn:focus-visible{background:rgba(255,255,255,.14);color:var(--color-text-primary,#f5efe6)}
 .is-notif-target{box-shadow:0 0 0 2px #C85A32,0 8px 24px rgba(200,90,50,.22)!important;transition:box-shadow .3s ease}
 .ig-cmt.is-highlighted{background:rgba(200,90,50,.14);border-radius:12px;padding:8px 10px;margin:-4px -6px;transition:background .3s ease}
 .opy-chat-icon{width:30px;height:30px;object-fit:contain;display:block}

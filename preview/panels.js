@@ -265,7 +265,16 @@ function notifPanel(body,ctx){
      if(i.kind==='friend'){acts.append(act('Aceitar',true,async()=>{await S().change({action:'friend',authorKey:i.key});S().toast('Pedido aceito: agora vocês são amigos.');}),act('Recusar',false,()=>S().change({action:'friend_decline',authorKey:i.key})));}
      else if(i.kind==='invite'){acts.append(act('Aceitar',true,()=>S().change({action:'community_accept_invite',communityId:i.communityId})),act('Recusar',false,()=>S().change({action:'community_decline_invite',communityId:i.communityId})));}
      else if(followBack){acts.append(act('Seguir de volta',true,async()=>{await S().change({action:'follow',authorKey:i.key,following:true});}));}
-     if(acts.children.length)txt.append(acts);row.append(txt);return row;});
+     if(acts.children.length)txt.append(acts);row.append(txt);
+     let dismissed=false,swiped=false,sx=0,sy=0,dx=0,lock='';
+     const drop=(dir)=>{if(dismissed)return;dismissed=true;row.classList.remove('is-swiping');row.classList.add('is-dismissing');row.style.transform=dir?`translateX(${dir>0?110:-110}%)`:'translateX(28px)';row.style.opacity='0';S().change({action:'notifications_dismiss',notificationId:i.id}).catch(()=>{});setTimeout(()=>{const idx=items.indexOf(i);if(idx>=0)items.splice(idx,1);paint();},170);};
+     const xBtn=mk('button','×','notif-dismiss-btn');xBtn.type='button';xBtn.title='Remover notificação';xBtn.setAttribute('aria-label','Remover notificação');xBtn.onclick=e=>{e.preventDefault();e.stopPropagation();drop(0);};row.append(xBtn);
+     row.addEventListener('touchstart',e=>{if(dismissed||e.touches.length!==1||e.target.closest('button'))return;sx=e.touches[0].clientX;sy=e.touches[0].clientY;dx=0;lock='';swiped=false;},{passive:true});
+     row.addEventListener('touchmove',e=>{if(dismissed||e.touches.length!==1||lock==='y')return;const cx=e.touches[0].clientX-sx,cy=e.touches[0].clientY-sy;if(!lock){if(Math.abs(cx)<8&&Math.abs(cy)<8)return;lock=Math.abs(cx)>Math.abs(cy)*1.2?'x':'y';if(lock==='y')return;row.classList.add('is-swiping');}e.preventDefault();dx=cx;swiped=true;row.style.transform=`translateX(${dx}px)`;row.style.opacity=String(Math.max(0.2,1-Math.abs(dx)/180));},{passive:false});
+     const end=()=>{if(lock!=='x'||dismissed){lock='';return;}lock='';row.classList.remove('is-swiping');if(Math.abs(dx)>=72)drop(dx>0?1:-1);else{row.style.transform='';row.style.opacity='';setTimeout(()=>{swiped=false;},60);}};
+     row.addEventListener('touchend',end,{passive:true});row.addEventListener('touchcancel',end,{passive:true});
+     row.addEventListener('click',e=>{if(swiped){e.preventDefault();e.stopPropagation();swiped=false;}},true);
+     return row;});
     if(!nodes.length){const e=mk('div',undefined,'opy-inbox-empty');e.append(mk('strong','Tudo em silêncio por aqui'),mk('p','Quando alguém pedir sua amizade, convidar você para uma comunidade ou interagir com o que você publicou, o Maracá avisa aqui.'));nodes.push(e);}
     body.replaceChildren(...nodes);
    };

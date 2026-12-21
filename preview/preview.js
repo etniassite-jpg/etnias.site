@@ -472,6 +472,51 @@ function dismissNotif(id){
  if(state){const cnt=notifData.items.filter(x=>x.unread).length;state.unreadNotifications=cnt;notifData.lastCount=cnt;}
  render();
 }
+function attachNotifDismiss(card,item){
+ let dismissed=false,swiped=false,sx=0,sy=0,dx=0,lock='';
+ const runDismiss=(dir)=>{
+  if(dismissed)return;
+  dismissed=true;
+  card.classList.remove('is-swiping');
+  card.classList.add('is-dismissing');
+  card.style.transform=dir?`translateX(${dir>0?110:-110}%)`:'translateX(28px)';
+  card.style.opacity='0';
+  change({action:'notifications_dismiss',notificationId:item.id}).catch(()=>{});
+  setTimeout(()=>dismissNotif(item.id),170);
+ };
+ const close=make('button','×','notif-dismiss-btn');
+ close.type='button';close.title='Remover notificação';close.setAttribute('aria-label','Remover notificação');close.dataset.keepOpen='1';
+ close.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();runDismiss(0);});
+ card.append(close);
+ card.addEventListener('touchstart',e=>{
+  if(dismissed||e.touches.length!==1||e.target.closest('button'))return;
+  sx=e.touches[0].clientX;sy=e.touches[0].clientY;dx=0;lock='';swiped=false;
+ },{passive:true});
+ card.addEventListener('touchmove',e=>{
+  if(dismissed||e.touches.length!==1||lock==='y')return;
+  const cx=e.touches[0].clientX-sx,cy=e.touches[0].clientY-sy;
+  if(!lock){
+   if(Math.abs(cx)<8&&Math.abs(cy)<8)return;
+   lock=Math.abs(cx)>Math.abs(cy)*1.2?'x':'y';
+   if(lock==='y')return;
+   card.classList.add('is-swiping');
+  }
+  e.preventDefault();
+  dx=cx;swiped=true;
+  card.style.transform=`translateX(${dx}px)`;
+  card.style.opacity=String(Math.max(0.2,1-Math.abs(dx)/180));
+ },{passive:false});
+ const endSwipe=()=>{
+  if(lock!=='x'||dismissed){lock='';return;}
+  lock='';
+  card.classList.remove('is-swiping');
+  if(Math.abs(dx)>=72){runDismiss(dx>0?1:-1);}
+  else{card.style.transform='';card.style.opacity='';setTimeout(()=>{swiped=false;},60);}
+ };
+ card.addEventListener('touchend',endSwipe,{passive:true});
+ card.addEventListener('touchcancel',endSwipe,{passive:true});
+ card.addEventListener('click',e=>{if(swiped){e.preventDefault();e.stopPropagation();swiped=false;}},true);
+}
 function notificationCard(i){
    const followBack=i.kind==='follow'&&i.canFollow&&!i.following;
    const card=make(i.href&&!i.actionable&&!followBack?'a':'div',undefined,'notification-card'+(i.unread?' is-unread':''));
@@ -500,6 +545,7 @@ function notificationCard(i){
    else if(followBack){const acts=make('div',undefined,'community-member-actions');const f=button('Seguir de volta',async()=>{await change({action:'follow',authorKey:i.key});i.following=true;render();},acts);f.className='opy-primary';f.dataset.keepOpen='1';const vp=button('Ver perfil',()=>{const pop=$('.opy-notifs');if(pop)pop.open=false;openProfile(i.key);},acts);vp.dataset.keepOpen='1';body.append(acts);}
    card.append(body);
    if(i.unread){const dot=make('span',undefined,'notif-unread-dot');dot.setAttribute('aria-hidden','true');card.append(dot);}
+   attachNotifDismiss(card,i);
    return card;
 }
 function loadNotifications(force){

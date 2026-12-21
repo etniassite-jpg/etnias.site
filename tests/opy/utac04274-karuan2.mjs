@@ -94,6 +94,15 @@ ok(await api({ action: 'story_seen', storyId: story.id }, caio.cookie), 'caio vi
 const deAna = (await api(null, ana.cookie)).data.stories.find(s => s.id === story.id);
 assert.deepEqual(deAna.viewerProfiles.map(v => [v.key, v.name]), [['id:' + caioId, 'caio'], ['id:' + biaId, 'bia_guarani']], '#36: autor vê quem viu, mais recente primeiro');
 assert.ok(deAna.viewerProfiles.every(v => Object.hasOwn(v, 'avatar')), '#36: cada linha leva a foto de perfil');
+// R1-A5: a foto é a do perfil de quem viu (não um campo vazio).
+state.accounts.find(a => a.id === biaId).avatarUrl = '/assets/teste-04274-bia.png';
+assert.equal((await api(null, ana.cookie)).data.stories.find(s => s.id === story.id).viewerProfiles.find(v => v.name === 'bia_guarani').avatar, '/assets/teste-04274-bia.png');
+delete state.accounts.find(a => a.id === biaId).avatarUrl;
+// R1-A1: conta desativada (ou em exclusão) sai da lista — nome e foto não voltam ao autor.
+state.accounts.find(a => a.id === caioId).deactivatedAt = Date.now();
+const semCaio = (await api(null, ana.cookie)).data.stories.find(s => s.id === story.id);
+assert.deepEqual(semCaio.viewerProfiles.map(v => v.name), ['bia_guarani'], '#36: conta desativada não aparece em quem viu');
+delete state.accounts.find(a => a.id === caioId).deactivatedAt;
 const deBia = (await api(null, bia.cookie)).data.stories.find(s => s.id === story.id);
 assert.deepEqual(deBia.viewerProfiles, [], '#36: quem não publicou não vê quem viu');
 assert.deepEqual(deBia.viewers, []); assert.equal(deBia.views, 0);
@@ -144,6 +153,11 @@ ok(criada, 'community_create');
 const comm = state.communities.find(c => c.name === 'Roda 04274');
 assert.equal(comm.avatarId, uuid(3), '#37: avatarId UUID guardado');
 assert.equal(comm.coverId, '', '#37: coverId que não é UUID é descartado');
+const criada2 = await api({ action: 'community_create', submitForApproval: true, name: 'Roda 04274b', bio: 'x', description: 'Comunidade de teste do 042.7.4 (b).', avatarId: 'nao-e-uuid', coverId: uuid(3), category: '', theme: '', visibility: 'public' }, bia.cookie);
+ok(criada2, 'community_create 2');
+const comm2 = state.communities.find(c => c.name === 'Roda 04274b');
+assert.equal(comm2.avatarId, '', 'R1-A5: avatarId que não é UUID é descartado');
+assert.equal(comm2.coverId, uuid(3));
 const alheia = await api({ action: 'community_media', kind: 'cover', communityId: comm.id, media: { name: 'c.png', data: PNG } }, caio.cookie);
 assert.equal(alheia.status, 403, '#37: trocar a capa de comunidade alheia é recusado');
 const doDono = await api({ action: 'community_media', kind: 'cover', communityId: comm.id, media: { name: 'c.png', data: PNG } }, bia.cookie);

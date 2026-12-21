@@ -95,6 +95,12 @@ test('#34 call_end: recusar, ou encerrar uma chamada já atendida, não gera avi
   assert.equal(ended.rt.status, 'ended');
   assert.equal(ended.notify, undefined, 'chamada atendida e encerrada não é perdida');
   assert.equal(ended.push, undefined);
+  // R1-A3: o toque expirou (45 s, settleCalls → missed) e só depois quem liga desliga — não é «Chamada perdida» por aviso.
+  const s3 = fresh();
+  const r3 = start(s3, 'video', 1000);
+  const tarde = calls.callAction(s3, alice, { action: 'call_end', callId: r3.callId }, 1000 + 45001);
+  assert.equal(tarde.notify, undefined, 'toque já expirado: desligar depois não gera aviso');
+  assert.equal(tarde.push, undefined);
 });
 
 // ---------------------------------------------------------------- #34 sw.js
@@ -130,6 +136,7 @@ test('#34 sw.js: aviso de chamada fica na tela, vibra e tem «Atender»; os outr
     for (const k of ['requireInteraction', 'vibrate', 'actions']) assert.equal(Object.hasOwn(opts, k), false, `${kind || 'comum'} sem ${k}`);
     assert.equal(opts.data.kind, kind);
   }
+  assert.equal(sw.shown[1].opts.renotify, true, 'R1-A5: «Chamada perdida» com a mesma tag volta a alertar (não substitui o toque em silêncio)');
 });
 
 test('#34 sw.js: «Atender» hoje só abre /chat/?call=<id> — o mesmo que tocar no aviso (a chamada é atendida na página)', async () => {
@@ -232,6 +239,16 @@ test('#32 stories: sem 202 não há nova tentativa — erro na hora com HTTP e o
   assert.equal(sv.pendentes().length, 0);
   assert.match(sv.slot.text(), /Não foi possível carregar este story\./);
   assert.match(sv.slot.text(), /HTTP 404 · mídia 4/);
+  assert.equal(sv.viewer.classList.contains('is-loading'), false, 'R1-A4: o «carregando» sai quando o erro aparece');
+  const sv3 = storyViewer(() => ({ status: 200, json: async () => ({}) }));
+  sv3.open('s1');
+  await sv3.media().fire('error');
+  assert.equal(sv3.pendentes().length, 0, 'R1-A4: só o 202 tem novas tentativas (200 não)');
+  assert.match(sv3.slot.text(), /HTTP 200/);
+  const botao = sv3.slot.children[0].children.find(c => c.textContent === 'Tentar novamente');
+  botao.handlers.click ? botao.fire('click') : botao.onclick({ stopPropagation() {} });
+  assert.ok(sv3.media(), 'R1-A4: «Tentar novamente» volta a carregar o vídeo');
+  assert.equal(sv3.viewer.classList.contains('is-loading'), true);
   const sv2 = storyViewer(() => { throw new Error('Failed to fetch'); });
   sv2.open('s1');
   await sv2.media().fire('error');
@@ -250,9 +267,13 @@ test('#31 stories: trocar de story ou fechar o visualizador para o ciclo de nova
   assert.equal(sv.fetches.length, 1, 'fechado: nenhuma sonda nova');
   const sv2 = storyViewer(() => r202(10));
   sv2.open('s1');
-  await sv2.media().fire('error');
+  const antigo = sv2.media();
+  await antigo.fire('error');
   const [p2] = sv2.pendentes();
   sv2.next(); // vai para o story s2 (só texto)
+  await antigo.fire('error');
+  assert.equal(sv2.fetches.length, 1, 'R1-A4: erro tardio do vídeo antigo não sonda nem escreve no story novo');
+  assert.doesNotMatch(sv2.slot.text(), /Otimizando|Não foi possível/);
   sv2.correr(p2);
   assert.equal(sv2.media(), null, 'outro story: o vídeo antigo não volta');
   assert.equal(sv2.fetches.length, 1);
@@ -270,11 +291,13 @@ test('#32 stories: «canplay» já tira o «carregando» (antes só «playing»)
 test('/privacidade/: o item «Avisos no aparelho» diz que o aviso de chamada mostra o nome e quando chega «Chamada perdida»', () => {
   const legal = readFileSync(new URL('../../preview/legal.php', import.meta.url), 'utf8');
   const li = legal.match(/<li><strong>Avisos no aparelho:<\/strong>[\s\S]*?<\/li>/)?.[0] || '';
-  assert.match(li, /O aviso de chamada mostra o nome de quem liga e se a chamada é de voz ou de vídeo;/);
+  assert.match(li, /O aviso de chamada mostra o nome de quem liga e se a chamada é de voz ou de vídeo \(numa chamada em grupo, o nome de quem começou e o nome do grupo\);/);
   assert.match(li, /se a pessoa desligar antes de você atender, chega um aviso de «Chamada perdida» com o nome dela\./);
   // A frase só é verdadeira enquanto o servidor fizer isto (ver os testes de call_end acima): título com o nome no toque,
   // «Chamada perdida» com o nome no corpo.
   const s = fresh(); const r = start(s, 'video');
   assert.match(r.push.title, /Ana/);
   assert.match(calls.callAction(s, alice, { action: 'call_end', callId: r.callId }, 2000).push.body, /^Ana /);
+  // R1-A2: na chamada em grupo o aviso leva «<quem começou> · <grupo>» (preview/server/groupcalls.mjs:54).
+  assert.match(readFileSync(new URL('../../preview/server/groupcalls.mjs', import.meta.url), 'utf8'), /title: `\$\{me\.name\} · \$\{g\.name\}`/);
 });

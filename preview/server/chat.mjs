@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { canMessage } from './account.mjs';
+import { canMessage, isInactive } from './account.mjs';
 import { transcoding } from './transcode.mjs';
-import { roleOf } from './admin.mjs';
+import { roleOf, isSuspended } from './admin.mjs';
 import { stickerById } from './extras.mjs';
 
 const MENTION_RE = /(^|[^\w@.])@([a-z0-9][a-z0-9._]{2,23})/gi;
@@ -184,6 +184,33 @@ function ocultoPara(state, me) {
   const staff = ['admin', 'moderator'].includes(roleOf(me));
   const mine = keyOf(me);
   return key => { if (staff || key === mine) return false; const a = (state.accounts || []).find(x => keyOf(x) === key); return !!a && (!!a.deletionRequestedAt || !!a.deactivatedAt); };
+}
+// UTAC 038.2: uma mensagem de grupo para tempo real, com a regra de leitura da API aplicada a cada membro. Devolve as vistas
+// diferentes (a de quem escreveu; com a citação legível; sem ela) e quem recebe cada uma. Os índices são lidos uma vez só.
+export function groupMessageViews(state, key, messageId) {
+  const g = groupOf(state, key), dms = state.dms || [], indexById = new Map();
+  dms.forEach((m, i) => indexById.set(m.id, i));
+  const index = indexById.get(messageId) ?? -1, m = index < 0 ? null : dms[index];
+  if (!g || m?.toKey !== key) return [];
+  const replyIndex = indexById.get(m.replyTo) ?? -1, reply = replyIndex < 0 ? null : dms[replyIndex];
+  const { accById, accByKey } = getAccountIndex(state.accounts);
+  const leaving = k => { const a = accByKey.get(k); return !!(a?.deletionRequestedAt || a?.deactivatedAt); };
+  const authorLeaving = leaving(m.fromKey), replyLeaving = !!reply && leaving(reply.fromKey);
+  const views = new Map();
+  for (const mine of new Set(g.members)) {
+    const account = accByKey.get(mine);
+    if (!account || isSuspended(account) || isInactive(state, account.id)) continue;
+    const staff = ['admin', 'moderator'].includes(roleOf(account)), boundaryIndex = indexById.get(g.joinedAfter?.[mine]) ?? -1;
+    const reads = (item, i, hidden) => !item.hiddenFor?.includes(mine) && afterJoin(g, mine, item, i, boundaryIndex) && (!hidden || staff || item.fromKey === mine);
+    if (!reads(m, index, authorLeaving)) continue;
+    const own = m.fromKey === mine, view = own ? 'own' : reply && reads(reply, replyIndex, replyLeaving) ? 'reply' : 'plain';
+    if (!views.has(view)) {
+      const message = project(state, account, m, { accById, accByKey, dmById: { get: id => dms[indexById.get(id)] } });
+      views.set(view, { members: [], message: own ? message : { ...message, reaction: '' } });
+    }
+    views.get(view).members.push(mine);
+  }
+  return [...views.values()];
 }
 export function chatMedia(state, me, id) {
   const mine = keyOf(me);

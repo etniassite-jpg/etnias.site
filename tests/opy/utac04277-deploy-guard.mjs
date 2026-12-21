@@ -39,6 +39,35 @@ test('deploy: depende do ci, e o publicar.sh e os segredos só aparecem depois d
   assert.doesNotMatch(p.slice(g + 1).join(''), /actions\/checkout|git (checkout|reset|switch|pull)/, 'o commit conferido é o publicado');
 });
 
+// Um job novo, um env/defaults (BASH_ENV, shell com `|| true`, GIT_CONFIG_*), outro if ou outra concurrency contornariam a
+// guarda sem lhe tocar. Por isso a estrutura à volta dela é fixa: quem a mudar de propósito muda também este teste.
+test('nada à volta da guarda a contorna: chaves, jobs, cabeçalho do deploy, concurrency e passos fixos', () => {
+  const semNotas = t => t.replace(/^ *#.*\n/gm, '').trimEnd();
+  assert.deepEqual([...yml.matchAll(/^([\w-]+):/gm)].map(m => m[1]), ['name', 'on', 'permissions', 'concurrency', 'jobs']);
+  assert.ok(yml.includes('\nconcurrency:\n  group: production-deploy\n  cancel-in-progress: false\n'));
+  assert.deepEqual([...yml.split(/^jobs:\n/m)[1].matchAll(/^  ([^\s#][^:]*):/gm)].map(m => m[1]), ['ci', 'deploy']);
+  assert.deepEqual([...job('ci').matchAll(/^    ([\w-]+):/gm)].map(m => m[1]), ['name', 'runs-on', 'timeout-minutes', 'if', 'permissions', 'steps']);
+  assert.equal(semNotas(job('deploy').split(/^    steps:\n/m)[0]), `  deploy:
+    name: deploy-production
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    if: github.event_name != 'workflow_dispatch' || inputs.confirm == 'DEPLOY'
+    permissions:
+      contents: read`);
+  assert.deepEqual(passos('deploy').map(p => p.match(/^      - name: (.*)$/m)?.[1]), ['Checkout', NOME, 'Setup Node', 'Conectar à tailnet',
+    'Preparar chave SSH e known_hosts estrito', 'Publicar na VPS (publicar.sh)', 'Limpar credenciais temporárias']);
+  assert.equal(semNotas(passos('deploy')[5]), `      - name: Publicar na VPS (publicar.sh)
+        env:
+          OPY_VPS: root@\${{ secrets.DEPLOY_SSH_HOST }}
+          OPY_SITE: https://etnias.site
+          OPY_SKIP_TESTS: "1"
+        run: |
+          bash deploy/opy/publicar.sh`);
+  assert.doesNotMatch(passos('deploy').slice(2).join(''), /\bgit\b(?!hub)|GITHUB_ENV|GITHUB_PATH/, 'nada mexe no commit nem no ambiente depois da guarda');
+});
+
 test('os dois jobs usam o mesmo script', () => {
   assert.ok(corpo('deploy').includes('git ls-remote'));
   assert.equal(corpo('ci'), corpo('deploy'));

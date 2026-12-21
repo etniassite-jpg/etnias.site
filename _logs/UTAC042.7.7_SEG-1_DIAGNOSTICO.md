@@ -10,7 +10,7 @@
 3. O run é aprovado no environment `production` (revisores: `etniassite-jpg` e `RamonBaretec`; um basta, e pode aprovar o próprio run).
 4. A regra de branch do environment não o impede: o run antigo também é da `main`. A `concurrency` só põe os runs em fila, não compara commits.
 
-## 2. Os 4 relançamentos (UTC, 21/12)
+## 2. Os 4 relançamentos da conta `etniassite-jpg` (UTC, 21/12)
 
 | run | PR / commit | tentativa | início → fim | lançou | resultado |
 |---|---|---|---|---|---|
@@ -20,6 +20,8 @@
 | [50705912986](https://github.com/etniassite-jpg/etnias.site/actions/runs/50705912986) | #43 `2cfb7ba8` | 3 | 03:13:30 → 03:26:57 | `etniassite-jpg` | aprovado por `etniassite-jpg`; **recuou** de `e779a52a` |
 
 A API não diz se o relançamento foi feito pelo site ou pela API: **não medido**.
+
+Houve um quinto, do `RamonBaretec`, para repor a produção (run 50714256691, `e779a52a`, 04:06). Com a guarda seria recusado, porque a ponta já era `221f0460` (documentação): a reposição passa a fazer-se com *Run workflow*.
 
 **Correção ao enunciado:** o #34 (`f842df8c`, run 50642105314) não foi um recuo. Teve uma só tentativa, publicada às 19:07:07 de 20/12, e o `1f0de48c`, que vem depois dele, saiu às 19:11:43. São 4 relançamentos e **2** recuos.
 
@@ -38,6 +40,8 @@ A API não diz se o relançamento foi feito pelo site ou pela API: **não medido
 - A guarda fica **depois** do checkout (precisa do repositório), mas antes de qualquer segredo.
 - Está em dois sítios: no início do `ci`, para um run ultrapassado falhar logo e não ficar à espera de aprovação a segurar a fila; e no `deploy`, depois da aprovação, que é a que decide. Relançar só o job `deploy` salta o `ci`, mas não esta.
 - Se não conseguir ler a `main`, recusa.
+
+**Alcance:** um run usa a versão do workflow do seu próprio commit. A guarda vale, portanto, para os runs criados a partir deste merge.
 
 ## 4. Consequência para quem publica
 

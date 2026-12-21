@@ -20,7 +20,7 @@ concurrency:
 # UTAC 042.7.7: só se publica a ponta da main. Um run usa sempre o commit com que nasceu, por isso o passo «Só a ponta da
 # main» compara-o com a main do momento: no início do ci (falha logo, sem pedir aprovação) e no deploy, depois da aprovação
 # e antes de usar qualquer segredo (é este que decide). Os dois têm de ser iguais. Se a main avançou, mesmo que só com
-# documentação, publica-se com o run do commit novo ou com workflow_dispatch. Teste: tests/opy/utac04277-deploy-guard.mjs.
+# documentação, publica-se com o run do commit novo ou com workflow_dispatch. Vale para runs criados com este arquivo. Teste: tests/opy/utac04277-deploy-guard.mjs.
 jobs:
   # UTAC 042.2.2 (C.4): o deploy só corre depois do CI verde sobre o MESMO commit, para que um workflow_dispatch de main
   # com CI vermelho não publique. Os passos lint/build/unit são cópia dos jobs com o mesmo nome no testes.yml, que não

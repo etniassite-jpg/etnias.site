@@ -93,9 +93,9 @@ self.addEventListener('push', (event) => {
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data && event.data.text() }; }
   const isCall = data.kind === 'call';
   const tasks = [self.registration.showNotification(data.title || 'Etnias', {
-    body: data.body || '', tag: data.tag || undefined, renotify: !!data.tag, data: { href: data.href || '/', kind: data.kind || '', callId: data.callId || '' },
+    body: data.body || '', tag: data.tag || undefined, renotify: !!data.tag, data: { href: data.href || '/', kind: data.kind || '' },
     icon: '/assets/opy/icon-192.png', badge: '/assets/opy/icon-192.png',
-    ...(isCall ? { requireInteraction: true, vibrate: [350, 180, 350, 180, 350, 180, 350], actions: [{ action: 'answer', title: 'Atender' }, { action: 'decline', title: 'Recusar' }] } : {})
+    ...(isCall ? { requireInteraction: true, vibrate: [350, 180, 350, 180, 350, 180, 350], actions: [{ action: 'answer', title: 'Atender' }] } : {})
   })];
   if (Number.isFinite(data.unread) && self.navigator && typeof self.navigator.setAppBadge === 'function') {
     tasks.push((data.unread > 0 ? self.navigator.setAppBadge(data.unread) : self.navigator.clearAppBadge()).catch(() => {}));
@@ -105,12 +105,7 @@ self.addEventListener('push', (event) => {
 // Tocar no aviso abre (ou traz para a frente) a página certa.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const nd = event.notification.data || {};
-  if (event.action === 'decline' && nd.callId) {
-    event.waitUntil(fetch('/api/community', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'call_decline', callId: nd.callId }) }).catch(() => {}));
-    return;
-  }
-  const href = new URL(nd.href || '/', self.location.origin).href;
+  const href = new URL((event.notification.data && event.notification.data.href) || '/', self.location.origin).href;
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     const open = list.find((c) => 'focus' in c);
     if (open) return open.navigate(href).then((c) => c && c.focus());

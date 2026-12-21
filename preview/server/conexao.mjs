@@ -981,8 +981,7 @@ export function conexaoDiscoveryView(state, me, params = new URLSearchParams(), 
       liked: likedIds.has(acc.id),
       likedMe: likedMeIds.has(acc.id),
       favorited: myFavs.has(acc.id),
-      canMessage: canMessage(state, me.id, otherKey),
-      chatRelation: relationOf(state, myKey, otherKey)
+      canMessage: canMessage(state, me.id, otherKey, acc)
     });
   }
 
@@ -1011,7 +1010,8 @@ export function conexaoDiscoveryView(state, me, params = new URLSearchParams(), 
   for (const uf of Object.keys(citiesByUf)) citiesByUf[uf].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
   return {
-    profiles: cards.slice(0, 80),
+    // relationOf() percorre as mensagens diretas todas: só para os perfis que seguem na resposta (UTAC 042.7.6b).
+    profiles: cards.slice(0, 80).map(c => ({ ...c, chatRelation: relationOf(state, myKey, c.key) })),
     totalAvailable: cards.length,
     events: activeEvents.map(e => ({ id: e.id, title: e.title, startsAt: e.startsAt, place: e.place, pageName: e.pageName, participantsCount: e.going.size })),
     myPrefs,

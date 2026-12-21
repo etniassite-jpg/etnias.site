@@ -33,3 +33,14 @@ Mensagem: «O commit 9ca0627e não é a ponta da main (0e31dcb6); recusado para 
 - Aprovar só o run do commit que é a ponta da `main`. Se a `main` avançou, mesmo que só com documentação, usar *Run workflow*.
 - Para voltar atrás de propósito: `revert` na `main`.
 - A guarda vale para runs criados a partir do #49.
+
+## 4. Adenda (21/12, depois do fecho)
+
+- **Balanço:** 4 relançamentos, 2 recuos reais (#41 e #43). O #34 **não** foi recuo (correção ao enunciado).
+- **Risco residual:** os runs 1 a 39 do `deploy.yml` nasceram antes da guarda e não a têm. Podem ser relançados até 30 dias depois de criados (o último até cerca de 20/01/2027). Não relançar nenhum «para testar».
+- **Mitigação escolhida pelo operador (opção A):** rotação dos segredos `DEPLOY_SSH_*` e `TS_OAUTH_*`, no UTAC 042.7.7b. Os workflows passam a usar nomes novos e os antigos são apagados: um run antigo falha antes de chegar à VPS. Os `OPY_VAPID_*` não mudam. Os runs antigos **não** se apagam: os logs são a prova dos relançamentos.
+- **Testes intermitentes:** o `unit` do #51 (só documentação) falhou 2 vezes e passou à 3.ª. Não é regressão. Corrigir no 042.6.2:
+  - `tests/opy/lgpd.mjs:86` procura a linha de log antes de ela chegar; a conta é apagada na mesma.
+  - `tests/opy/privacidade.mjs:129` falha se o relógio cruzar uma fronteira de 30 s entre dois códigos gerados. O servidor está certo.
+- **Processo novo:** se a `main` avançar com um deploy pendente, esse run é recusado. Solução: *Run workflow* (`workflow_dispatch`) na `main`, com `confirm=DEPLOY`.
+- **A seguir:** 042.7.7b (rotação), 042.7.4b, 042.7.5b, 042.6.2.

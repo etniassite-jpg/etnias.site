@@ -1701,6 +1701,29 @@ function mount(){
  }
 }
 window.matchMedia('(max-width: 900px)').addEventListener?.('change',()=>{if($('#conexao-app')&&state.data)renderConexao();});
+// UTAC 042.7.5 — rede de segurança do arranque: se ao fim de STALL_MS o ecrã ainda só tiver o esqueleto (pedido pendurado,
+// snapshot que falhou, erro a desenhar), a pessoa vê o que se passa e tem uma saída. Se a resposta chegar depois, o
+// renderConexao() substitui este aviso.
+const STALL_MS=8000;
+let stallTimer=0;
+function watchStall(){
+ clearTimeout(stallTimer);
+ stallTimer=setTimeout(()=>{
+  const app=$('#conexao-app');
+  if(!app?.querySelector('.pf-loading'))return;
+  console.error(`[Opy] Conexão: só o esqueleto ao fim de ${STALL_MS/1000} s`);
+  app.removeAttribute('aria-busy');
+  app.replaceChildren(emptyState('O Conexão está demorando a abrir','Confira a sua internet e tente de novo.',[['Tentar novamente',retryStalled]]));
+ },STALL_MS);
+}
+async function retryStalled(){
+ $('#conexao-app')?.replaceChildren(make('p','Carregando Conexão…','pf-loading'));
+ watchStall();
+ if(S.state){fetchDiscovery(true);return;}
+ await S.refresh(); // trata os próprios erros; se trouxer o snapshot, o render() já chamou mount()
+ mount();
+}
+
 
 window.OpyConexao={
  mount,
@@ -1715,4 +1738,9 @@ window.OpyConexao={
  renderSettingsBlocks,
  recordVisitOnce
 };
+// UTAC 042.7.5 — arranque. O preview.js chama mount() em cada render(), mas com `?.`: se desenhar antes de este ficheiro
+// existir (módulo frio, API rápida), a chamada perde-se em silêncio e, como o refresh() sai no 304, ninguém volta a tentar.
+// Monta quem chega em segundo: com S.state o render() já passou, monta-se aqui; sem S.state o render() ainda vem e monta ele
+// (não montar antes: a faixa de stories do telemóvel desenha-se com o snapshot e mais nada a repinta).
+if($('#conexao-app')){watchStall();if(S.state)mount();}
 })();

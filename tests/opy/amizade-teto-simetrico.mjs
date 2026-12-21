@@ -30,6 +30,7 @@ test('capFriends: a amizade mais antiga sai dos dois lados e o corte fica no log
   assert.equal(state.friends['id:a'].at(-1), 'id:nova', 'a amizade nova ficou');
   assert.deepEqual(state.friends[velha], ['id:outra'], 'a velha deixou de ter id:a como amigo');
   assert.match(log.lines.join('\n'), /teto de 200 atingido: 1/, 'o descarte é logado');
+  assert.match(log.lines.join('\n'), /teto de 200 atingido: 1[^\n]*\(UTAC 039\.2\)\./, 'a linha do descarte nomeia o 039.2');
   assert.match(log.lines.join('\n'), /corte simétrico/, 'o corte bilateral é logado');
 });
 
@@ -42,6 +43,7 @@ test('capFriends: a 80% avisa uma vez por processo', () => {
   assert.equal(state.friends['id:b'].length, 160, 'abaixo do teto nada é descartado');
   assert.equal(log.lines.length, 1, 'um aviso só');
   assert.match(log.lines[0], /160 de 200 \(80%\)/);
+  assert.match(log.lines[0], /\(UTAC 039\.2\)\.$/, 'o aviso de 80% nomeia o 039.2');
 });
 
 test('capList: o rótulo do UTAC vem do chamador (039.2 nos pedidos, 038.1b no resto)', () => {
@@ -129,6 +131,7 @@ test('aceitar amizade com 200 amigos corta a mais antiga dos dois lados (produç
   const listaAna = state.friends[anaKey];
   assert.equal(listaAna.length, FRIENDS_MAX, 'ana fica em 200');
   assert.ok(listaAna.includes(biaKey), 'bia entrou na lista da ana');
+  assert.equal(listaAna.at(-1), biaKey, 'a amizade nova fica no fim da lista de quem aceitou');
   assert.ok(!listaAna.includes(antigaKey), 'a amizade mais antiga saiu da ana');
   assert.ok(listaAna.includes(penultimaKey), 'a segunda mais antiga ficou (não se apaga a mais nova)');
   assert.ok(state.friends[biaKey].includes(anaKey), 'a ana entrou na lista da bia');

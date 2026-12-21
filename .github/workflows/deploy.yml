@@ -125,14 +125,14 @@ jobs:
       - name: Conectar à tailnet
         uses: tailscale/github-action@v3
         with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID_V2 }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET_V2 }}
           tags: tag:ci
 
       - name: Preparar chave SSH e known_hosts estrito
         env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY_V2 }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS_V2 }}
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.ssh"
@@ -144,7 +144,7 @@ jobs:
 
       - name: Publicar na VPS (publicar.sh)
         env:
-          OPY_VPS: root@${{ secrets.DEPLOY_SSH_HOST }}
+          OPY_VPS: root@${{ secrets.DEPLOY_SSH_HOST_V2 }}
           OPY_SITE: https://etnias.site
           OPY_SKIP_TESTS: "1"
         run: |

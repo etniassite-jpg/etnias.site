@@ -41,7 +41,13 @@ test('cada cartão mantém canMessage e chatRelation com o valor das funções d
 });
 
 test('canMessage() com e sem a conta passada dá o mesmo, incluindo conta desativada, inexistente e grupo', () => {
-  const s = estado(20); s.accounts[13].deactivatedAt = 1;
+  const s = estado(20); s.accounts[12].deactivatedAt = 1; // a 12 aceita mensagens de todos: só a desativação a fecha
   for (const a of s.accounts) assert.equal(canMessage(s, id(0), 'id:' + a.id, a), canMessage(s, id(0), 'id:' + a.id), a.name);
-  assert.equal(canMessage(s, id(0), k(13), s.accounts[13]), false); assert.equal(canMessage(s, id(0), k(999)), true); assert.equal(canMessage(s, id(0), 'group:x'), true);
+  assert.equal(s.accounts[12].privacy, undefined); assert.equal(canMessage(s, id(0), k(12), s.accounts[12]), false); assert.equal(canMessage(s, id(0), k(12)), false); assert.equal(canMessage(s, id(0), k(999)), true); assert.equal(canMessage(s, id(0), 'group:x'), true);
+});
+
+test('a resposta continua a levar 80 perfis, com o mesmo formato em todos', () => {
+  const s = estado(200), r = ver(s, { sort: 'recent' });
+  assert.equal(r.totalAvailable, 199); assert.equal(r.profiles.length, 80);
+  for (const p of r.profiles) { assert.equal(p.chatRelation, relationOf(s, k(0), p.key), p.name); assert.deepEqual(Object.keys(p).slice(-2), ['canMessage', 'chatRelation'], p.name); }
 });

@@ -1,0 +1,7 @@
+utac: 042.7.6
+titulo: "/conexao/ — barra lateral e conteúdo mais estreitos do que nas outras rotas (P2 visual)"
+base: 221f0460
+branch: utac042.7.6/conexao-sidebar-fit
+ficheiros: [preview/preview.css, preview/entrar.css, preview/entrar.js, tests/opy/utac04276-conexao-largura.mjs, _logs/]
+fora: [042.7.4b, 042.7.5b, 042.7.7, 042.6.2, conexao.js, page.php]
+gates: [lint, build, unit, gate-baseline, validador 2 rondas, health = SHA do merge]

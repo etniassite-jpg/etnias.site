@@ -552,6 +552,7 @@ function notificationItems(state, me, ctx) {
   const mineAcc = ctx.accountsById.get(me.id);
   const seenAt = mineAcc?.notificationsSeenAt || 0;
   const readMap = mineAcc?.notificationsReadMap && typeof mineAcc.notificationsReadMap === 'object' ? mineAcc.notificationsReadMap : {};
+  const dismissedMap = mineAcc?.notificationsDismissedMap && typeof mineAcc.notificationsDismissedMap === 'object' ? mineAcc.notificationsDismissedMap : {};
   const nameOf = key => ctx.accountsById.get(String(key).slice(3))?.name || 'Alguém';
   const uidOf = key => String(key || '').startsWith('id:') ? String(key).slice(3) : '';
   const others = names => names.length <= 1 ? names[0] || 'Alguém' : names.length === 2 ? `${names[0]} e ${names[1]}` : `${names[0]} e mais ${names.length - 1}`;
@@ -654,6 +655,8 @@ function notificationItems(state, me, ctx) {
   const seenIds = new Set();
   for (const it of items) {
     if (!it || seenIds.has(it.id)) continue;
+    const dismissedAt = dismissedMap[it.id];
+    if (dismissedAt && (it.actionable || !it.createdAt || it.createdAt <= dismissedAt)) continue;
     seenIds.add(it.id);
     deduped.push(it);
   }
@@ -1549,7 +1552,7 @@ export default async function handler(req, res) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.end(JSON.stringify({ ok: true, ...result }));
     }
-    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !filmeActions.includes(body.action) && !paymentActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set', 'tupan_announce', 'turiawara_announce', 'turiawara_score_save'].includes(body.action)) fail(400, 'Ação desconhecida.');
+    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !filmeActions.includes(body.action) && !paymentActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'notifications_dismiss', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set', 'tupan_announce', 'turiawara_announce', 'turiawara_score_save'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
       if (!['public', 'friends', 'private'].includes(body.audience)) fail(400, 'Escolha quem pode ver a publicação.');
@@ -2149,6 +2152,19 @@ export default async function handler(req, res) {
             if (keys.length > 300) {
               keys.sort((a, b) => currentAccount.notificationsReadMap[a] - currentAccount.notificationsReadMap[b]);
               for (const k of keys.slice(0, keys.length - 300)) delete currentAccount.notificationsReadMap[k];
+            }
+          }
+          break;
+        }
+        case 'notifications_dismiss': {
+          const nid = String(body.notificationId || '').trim().slice(0, 160);
+          if (nid) {
+            currentAccount.notificationsDismissedMap ||= {};
+            currentAccount.notificationsDismissedMap[nid] = Date.now();
+            const keys = Object.keys(currentAccount.notificationsDismissedMap);
+            if (keys.length > 400) {
+              keys.sort((a, b) => currentAccount.notificationsDismissedMap[a] - currentAccount.notificationsDismissedMap[b]);
+              for (const k of keys.slice(0, keys.length - 400)) delete currentAccount.notificationsDismissedMap[k];
             }
           }
           break;

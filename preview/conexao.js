@@ -157,7 +157,7 @@ function recordVisitOnce(key){
 }
 
 async function fetchDiscovery(resetDeck=false,{preserveFilters=false}={}){
- const reqSeq=++state.fetchSeq;
+ let reqSeq=++state.fetchSeq;
  state.loading=true;
  const app=$('#conexao-app');
  if(app&&!state.data)app.setAttribute('aria-busy','true');
@@ -179,7 +179,12 @@ async function fetchDiscovery(resetDeck=false,{preserveFilters=false}={}){
    sort:state.filters.sort
   };
   const res=await apiGet(params);
-  if(reqSeq!==state.fetchSeq)return;
+  // UTAC 042.7.5 — com o ecrã ainda por desenhar não há filtros mudados: serve a primeira resposta a chegar, mesmo a de um
+  // pedido já repetido. Senão, em rede lenta (resposta > 8 s), cada «Tentar novamente» deitava fora a resposta quase pronta.
+  // Conta o que está desenhado (.cx-main) e não o state.data: com raio preferido ≠ 50 os dados chegam e o pedido refaz-se sem
+  // desenhar nada. A resposta tem de ser do raio atual, senão via-se a lista de 50 km com o filtro nos 100, e trazer perfis:
+  // cortada a meio, o apiGet() dá {} e lia-se «Nenhum perfil neste recorte» por cima da boa que vinha a caminho.
+  if(reqSeq!==state.fetchSeq){if($('#conexao-app .cx-main')||!res?.profiles||params.radiusKm!==state.filters.radiusKm)return;reqSeq=++state.fetchSeq;}
   state.data=res;
   if(!state.filtersInitialized&&res?.myPrefs?.defaultRadiusKm){
    state.filtersInitialized=true;
@@ -1701,6 +1706,29 @@ function mount(){
  }
 }
 window.matchMedia('(max-width: 900px)').addEventListener?.('change',()=>{if($('#conexao-app')&&state.data)renderConexao();});
+// UTAC 042.7.5 — rede de segurança do arranque: se ao fim de STALL_MS o ecrã ainda só tiver o esqueleto (pedido pendurado,
+// snapshot que falhou, erro a desenhar), a pessoa vê o que se passa e tem uma saída. Se a resposta chegar depois, o
+// renderConexao() substitui este aviso.
+const STALL_MS=8000;
+let stallTimer=0;
+function watchStall(){
+ clearTimeout(stallTimer);
+ stallTimer=setTimeout(()=>{
+  const app=$('#conexao-app');
+  if(!app?.querySelector('.pf-loading'))return;
+  console.error(`[Opy] Conexão: só o esqueleto ao fim de ${STALL_MS/1000} s`);
+  app.removeAttribute('aria-busy');
+  app.replaceChildren(emptyState('O Conexão está demorando a abrir','Confira a sua internet e tente de novo.',[['Tentar novamente',retryStalled]]));
+ },STALL_MS);
+}
+async function retryStalled(){
+ $('#conexao-app')?.replaceChildren(make('p','Carregando Conexão…','pf-loading'));
+ watchStall();
+ if(S.state){fetchDiscovery(true);return;}
+ await S.refresh(); // trata os próprios erros; se trouxer o snapshot, o render() já chamou mount()
+ mount();
+}
+
 
 window.OpyConexao={
  mount,
@@ -1715,4 +1743,9 @@ window.OpyConexao={
  renderSettingsBlocks,
  recordVisitOnce
 };
+// UTAC 042.7.5 — arranque. O preview.js chama mount() em cada render(), mas com `?.`: se desenhar antes de este ficheiro
+// existir (módulo frio, API rápida), a chamada perde-se em silêncio e, como o refresh() sai no 304, ninguém volta a tentar.
+// Monta quem chega em segundo: com S.state o render() já passou, monta-se aqui; sem S.state o render() ainda vem e monta ele
+// (não montar antes: a faixa de stories do telemóvel desenha-se com o snapshot e mais nada a repinta).
+if($('#conexao-app')){watchStall();if(S.state)mount();}
 })();

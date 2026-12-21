@@ -1,0 +1,7 @@
+utac: 042.7.5
+titulo: "/conexao/ — corrida de arranque (P1) e alinhamento com o padrão das outras rotas"
+base: 73575b73
+branch: utac042.7.5/conexao-boot-race
+ficheiros: [preview/conexao.js, tests/opy/utac04275-conexao.mjs, _logs/]
+fora: [paginação 80→199, preview.js, page.php, export-opy-preview.php, 042.7.4, 042.6.2]
+gates: [lint, build, unit, gate-baseline, validador 2 rondas, health = SHA do merge]

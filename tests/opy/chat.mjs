@@ -92,17 +92,69 @@ test('grupos formalizam o membro na criação, restringem administração e revo
  rejects(()=>chat.chatSnapshot(s,bob,new URLSearchParams({key:k})),404);
 });
 // UTAC 037: o aceite deixou de existir (91d2e84d); a mesma garantia vale para quem é adicionado depois (chat_group_invite).
-// PENDÊNCIA (medida no SEG2): o chat_group_invite novo grava só joinedAt, não o joinedAfter que o aceite gravava (chat.mjs:620),
-// então quem entra no mesmo milissegundo vê a mensagem anterior. Bug real em chat.mjs, fora do escopo do UTAC 037 (R18-C).
-test('entrar no grupo no mesmo milissegundo não revela mensagem anterior',{ todo: 'UTAC 037: bug em chat.mjs (chat_group_invite sem joinedAfter, 91d2e84d)' },()=>{
+// UTAC 038.1c: o chat_group_invite volta a gravar a fronteira joinedAfter; estes testes eram a pendência 1 do UTAC 037.
+test('entrar no grupo no mesmo milissegundo não revela mensagem anterior',()=>{
  const s=fresh(),now=Date.now;Date.now=()=>1700000000000;
  try{
   act(s,alice,{action:'chat_group_create',name:'Restrito',members:[key(bob)]});const k='group:'+s.chatGroups[0].id;
   act(s,alice,{action:'dm',toKey:k,text:'Antes de entrar',clientId:randomUUID()});
   act(s,alice,{action:'chat_group_invite',key:k,memberKey:key(outsider)});
   assert.equal(chat.chatSnapshot(s,outsider,new URLSearchParams({key:k})).messages.length,0);
+  rejects(()=>act(s,outsider,{action:'chat_react',messageId:s.dms[0].id,emoji:'❤️'}),404);
   act(s,alice,{action:'dm',toKey:k,text:'Depois de entrar',clientId:randomUUID()});
   assert.equal(chat.chatSnapshot(s,outsider,new URLSearchParams({key:k})).messages[0].text,'Depois de entrar');
+ }finally{Date.now=now;}
+});
+// Lê pelos três caminhos do servidor: conversa aberta, lista de conversas (última mensagem) e contador de não lidas.
+const groupReads=(s,who,k)=>{
+ const snap=chat.chatSnapshot(s,who,new URLSearchParams({key:k})), row=snap.conversations.find(c=>c.key===k);
+ return { texts:snap.messages.map(m=>m.text), unread:row?.unread||0, total:chat.chatUnreadCount(s,who) };
+};
+test('quem sai e volta ao grupo não lê o que foi escrito enquanto esteve fora, mesmo com fronteira antiga',()=>{
+ const s=fresh(),now=Date.now;let t=1700000000000;Date.now=()=>t;
+ try{
+  act(s,alice,{action:'chat_group_create',name:'Restrito',members:[key(bob)]});const g=s.chatGroups[0],k='group:'+g.id;
+  act(s,alice,{action:'dm',toKey:k,text:'Fronteira antiga',clientId:randomUUID()});
+  // Estado real de quem entrou pelo aceite antigo: tem joinedAfter da primeira entrada.
+  g.members.push(key(outsider));g.joinedAt[key(outsider)]=t;g.joinedAfter={[key(outsider)]:s.dms.at(-1).id};
+  t+=1000;act(s,alice,{action:'chat_group_remove',key:k,memberKey:key(outsider)});
+  t+=1000;act(s,alice,{action:'dm',toKey:k,text:'Escrito na ausência',clientId:randomUUID()});
+  t+=1000;act(s,alice,{action:'chat_group_invite',key:k,memberKey:key(outsider)});
+  assert.deepEqual(groupReads(s,outsider,k).texts,[]);
+  assert.equal(groupReads(s,outsider,k).unread,0); assert.equal(groupReads(s,outsider,k).total,0);
+  t+=1000;act(s,alice,{action:'dm',toKey:k,text:'Depois de voltar',clientId:randomUUID()});
+  assert.deepEqual(groupReads(s,outsider,k).texts,['Depois de voltar']);
+  assert.equal(groupReads(s,outsider,k).unread,1); assert.equal(groupReads(s,outsider,k).total,1);
+ }finally{Date.now=now;}
+});
+test('fronteira apagada pela LGPD não abre o histórico anterior à entrada',()=>{
+ const s=fresh(),now=Date.now;let t=1700000000000;Date.now=()=>t;
+ try{
+  act(s,alice,{action:'chat_group_create',name:'Restrito',members:[key(bob)]});const k='group:'+s.chatGroups[0].id;
+  act(s,alice,{action:'dm',toKey:k,text:'Histórico privado',clientId:randomUUID()});
+  t+=1000;act(s,bob,{action:'dm',toKey:k,text:'Fronteira',clientId:randomUUID()});
+  t+=1000;act(s,alice,{action:'chat_group_invite',key:k,memberKey:key(outsider)});
+  assert.equal(s.chatGroups[0].joinedAfter[key(outsider)],s.dms.at(-1).id);
+  s.dms=s.dms.filter(m=>m.fromKey!==key(bob)); // efeito do purgeAccount (lgpd.mjs) sobre as mensagens de quem exclui a conta
+  assert.deepEqual(groupReads(s,outsider,k).texts,[]);
+  assert.equal(groupReads(s,outsider,k).unread,0); assert.equal(groupReads(s,outsider,k).total,0);
+  t+=1000;act(s,alice,{action:'dm',toKey:k,text:'Depois de entrar',clientId:randomUUID()});
+  assert.deepEqual(groupReads(s,outsider,k).texts,['Depois de entrar']);
+ }finally{Date.now=now;}
+});
+test('mensagem e anexo anteriores à entrada não abrem pelo id (reagir, media), com fronteira ou só com joinedAt',()=>{
+ const s=fresh(),now=Date.now;let t=1700000000000;Date.now=()=>t;
+ try{
+  act(s,alice,{action:'chat_group_create',name:'Restrito',members:[key(bob)]});const g=s.chatGroups[0],k='group:'+g.id;
+  const media={id:randomUUID(),kind:'file',name:'ata.pdf'};
+  act(s,alice,{action:'dm',toKey:k,text:'',clientId:randomUUID()},media);const antiga=s.dms.at(-1).id;
+  t+=1000;act(s,bob,{action:'dm',toKey:k,text:'Fronteira',clientId:randomUUID()});
+  t+=1000;act(s,alice,{action:'chat_group_invite',key:k,memberKey:key(outsider)});
+  const fechado=msg=>{assert.equal(chat.chatMedia(s,outsider,media.id),null,msg);rejects(()=>act(s,outsider,{action:'chat_react',messageId:antiga,emoji:'❤️'}),404);};
+  fechado('com fronteira');
+  s.dms=s.dms.filter(m=>m.fromKey!==key(bob));fechado('fronteira apagada pela LGPD');
+  delete g.joinedAfter;fechado('membro adicionado antes desta correção: só joinedAt');
+  assert.equal(chat.chatMedia(s,bob,media.id).name,'ata.pdf','quem já estava continua a abrir');
  }finally{Date.now=now;}
 });
 test('apagar marcador para mim não torna mensagens antigas não lidas',()=>{

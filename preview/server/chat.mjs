@@ -107,13 +107,17 @@ function thread(state, me, key) {
   if (key === mine) fail(400, 'Escolha outra pessoa para conversar.');
   return { members: [mine, key], name: other.name };
 }
+// UTAC 038.1c: quem entra num grupo só lê o que veio depois. Exige as DUAS marcas: a fronteira joinedAfter separa mensagens do
+// mesmo milissegundo; o joinedAt segura quando a fronteira é antiga (saiu e voltou) ou foi apagada com a conta de quem a escreveu (índice -1).
+const afterJoin = (g, mine, m, index, boundaryIndex) => index > boundaryIndex && !(m.createdAt < (g.joinedAt?.[mine] || 0));
 function canRead(state, me, m) {
   const mine = keyOf(me);
   if (m.hiddenFor?.includes(mine)) return false;
   if (m.toKey.startsWith('group:')) {
     const g = groupOf(state, m.toKey);
-    const boundary = g?.joinedAfter?.[mine];
-    return !!g?.members.includes(mine) && (boundary ? state.dms.indexOf(m) > state.dms.findIndex(item => item.id === boundary) : m.createdAt >= (g.joinedAt?.[mine] || 0));
+    if (!g?.members.includes(mine)) return false;
+    const boundary = g.joinedAfter?.[mine];
+    return afterJoin(g, mine, m, boundary ? state.dms.indexOf(m) : 0, boundary ? state.dms.findIndex(item => item.id === boundary) : -1);
   }
   return m.fromKey === mine || m.toKey === mine;
 }
@@ -230,12 +234,7 @@ function buildChatIndex(state, me) {
     if (m.toKey.startsWith('group:')) {
       const g = groupByKey.get(m.toKey);
       if (!g || !g.members?.includes(mine)) continue;
-      const bIdx = groupBoundaryIdx.get(m.toKey);
-      if (bIdx !== undefined) {
-        if (i <= bIdx) continue;
-      } else if (m.createdAt < (g.joinedAt?.[mine] || 0)) {
-        continue;
-      }
+      if (!afterJoin(g, mine, m, i, groupBoundaryIdx.get(m.toKey) ?? -1)) continue;
       threadKey = m.toKey;
     } else if (m.fromKey === mine) {
       threadKey = m.toKey;
@@ -348,15 +347,12 @@ export function chatUnreadCount(state, me) {
       if (rel === 'request_in') { total += 1; continue; }
     }
     const g = isGroup ? groupByKey.get(k) : null;
-    const bIdx = g?.joinedAfter?.[mine] ? (dmIndexById.get(g.joinedAfter[mine]) ?? -1) : null;
-    const joinedAt = g?.joinedAt?.[mine] || 0;
+    const bIdx = g?.joinedAfter?.[mine] ? (dmIndexById.get(g.joinedAfter[mine]) ?? -1) : -1;
     const p = prefs[k] || {};
     const readIdx = p.readId ? (dmIndexById.get(p.readId) ?? -1) : -1;
     let unread = 0;
     for (const { m, i } of (byKey.get(k) || [])) {
-      if (isGroup) {
-        if (bIdx !== null ? i <= bIdx : m.createdAt < joinedAt) continue;
-      }
+      if (g && !afterJoin(g, mine, m, i, bIdx)) continue;
       if (m.fromKey !== mine && i > readIdx) unread += 1;
     }
     total += p.unread ? Math.max(1, unread) : unread;
@@ -669,6 +665,7 @@ export function chatAction(state, me, body, upload) {
     g.invited=(g.invited||[]).filter(k=>k!==target);
     if(!g.members.includes(target)){
       g.members.push(target);
+      g.joinedAfter ||= {};g.joinedAfter[target]=state.dms?.at(-1)?.id || null;
       g.joinedAt ||= {};
       g.joinedAt[target]=Date.now();
     }

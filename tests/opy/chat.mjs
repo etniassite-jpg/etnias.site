@@ -157,6 +157,17 @@ test('mensagem e anexo anteriores à entrada não abrem pelo id (reagir, media),
   assert.equal(chat.chatMedia(s,bob,media.id).name,'ata.pdf','quem já estava continua a abrir');
  }finally{Date.now=now;}
 });
+test('marcar como lida num grupo com fronteira não varre o histórico uma vez por mensagem',()=>{
+ const s=fresh();act(s,alice,{action:'chat_group_create',name:'Cheio',members:[key(bob)]});const k='group:'+s.chatGroups[0].id;
+ act(s,alice,{action:'dm',toKey:k,text:'Antes de entrar',clientId:randomUUID()});const antes=s.dms[0].id;
+ act(s,alice,{action:'chat_group_invite',key:k,memberKey:key(outsider)});
+ const base=Date.now();for(let i=0;i<300;i++)s.dms.push({...s.dms[0],id:'m'+i,clientId:'c'+i,createdAt:base+i});
+ let varridas=0;for(const f of ['findIndex','indexOf']){const nativo=s.dms[f];s.dms[f]=function(...a){varridas++;return nativo.apply(this,a);};}
+ act(s,outsider,{action:'chat_read',key:k,messageId:'m299'});
+ assert.equal(s.chatPreferences[key(outsider)][k].readId,'m299');
+ assert.ok(varridas<=5,`${varridas} varreduras para 300 mensagens`);
+ rejects(()=>act(s,outsider,{action:'chat_read',key:k,messageId:antes}),404);
+});
 test('apagar marcador para mim não torna mensagens antigas não lidas',()=>{
  const s=fresh();send(s);send(s);const last=s.dms.at(-1).id;
  act(s,bob,{action:'chat_read',key:key(alice),messageId:last});

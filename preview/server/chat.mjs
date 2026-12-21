@@ -122,7 +122,15 @@ function canRead(state, me, m) {
   return m.fromKey === mine || m.toKey === mine;
 }
 function messageKey(me, m) { return m.toKey.startsWith('group:') || m.fromKey === keyOf(me) ? m.toKey : m.fromKey; }
-function messagesOf(state, me, key) { return (state.dms || []).filter(m => canRead(state, me, m) && messageKey(me, m) === key); }
+// Num grupo, a posição da fronteira é procurada uma vez só: canRead por mensagem custaria O(n²) a cada chat_read.
+function messagesOf(state, me, key) {
+  const mine = keyOf(me), dms = state.dms || [];
+  if (!key.startsWith('group:')) return dms.filter(m => messageKey(me, m) === key && canRead(state, me, m));
+  const g = groupOf(state, key);
+  if (!g?.members.includes(mine)) return [];
+  const boundary = g.joinedAfter?.[mine], boundaryIndex = boundary ? dms.findIndex(item => item.id === boundary) : -1;
+  return dms.filter((m, i) => m.toKey === key && !m.hiddenFor?.includes(mine) && afterJoin(g, mine, m, i, boundaryIndex));
+}
 function messageOf(state, me, id) {
   const m = state.dms?.find(item => item.id === id && canRead(state, me, item));
   if (!m) fail(404, 'Mensagem não encontrada.');

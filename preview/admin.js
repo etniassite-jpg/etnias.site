@@ -1287,7 +1287,7 @@ function render() {
       const m = tabMeta[id] || { icon: '•', label: id };
       const b = btn('', () => go(id), 'adm-side-btn');
       b.setAttribute('aria-current', tab === id ? 'page' : 'false');
-      b.append(el('span', m.icon, 'adm-side-ico'), el('span', m.label, 'adm-side-lbl'));
+      b.append(el('span', m.label, 'adm-side-lbl'));
       const cnt = badgeFor(id);
       if (cnt > 0) b.append(el('span', String(cnt), 'adm-count'));
       gWrap.append(b);

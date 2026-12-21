@@ -45,3 +45,28 @@ Mutantes do validador: 12/12 mortos. `/perfil/`, `/configuracoes/`, `/chat/`, `/
 | B1 | **MAIOR** | com raio preferido diferente de 50 km, o patch da ronda 1 não chegava: quem clicasse a cada aviso nunca via o conteúdo | **corrigido** pelo validador (`c9fd4ebc`), com 2 testes |
 | B2 | INFO | com raio diferente de 50 km, se a repetição falhar fica a lista de 50 km com um aviso de erro. Na `main` acaba igual | candidato ao 042.7.5b |
 | B3 | INFO | lacunas de teste (dados chegam mas o desenho falha; um pedido falha com o outro à espera) | **fechadas** (`c9fd4ebc`, `aa1560d0`) |
+
+## Ronda 3 — sobre `4c2027ba`: APROVADO COM RESSALVAS
+
+A primeira tentativa desta ronda parou sem veredito e não conta. «Final» = com a correção desta ronda.
+
+| teste | antigo | `4c2027ba` | final |
+|---|---|---|---|
+| módulo +600 ms, desktop e 390 px | 6/6 presos | 6/6 desenham, 1 pedido | 6/6 desenham, 1 pedido |
+| respostas de 8,5 s, a clicar a cada aviso, raio 100 | — | 20,8 s (desktop) / 21,5 s (390 px) | 19,0 s (390 px) |
+| página desenhada → pedido A pendente → ordenação (B) falha → A chega | A ignorada | A ignorada | A ignorada |
+| trocas rápidas de filtro, ordenação e separador, com atrasos e falhas ao acaso | ganha a última | ganha a última (15/15) | ganha a última (11/11) |
+| sequências ao acaso contra um oráculo: resposta boa deitada fora | 98 em 1200 | 0 em 4000 | 0 em 4000 |
+| idem: resposta antiga cortada tapa a boa | 0 em 1200 | 87 em 4000 | 0 em 4000 |
+
+O oráculo apanha também os defeitos das rondas 1 e 2 nas versões antigas, por isso sabe-se que os vê. Mutantes do validador: 8/8 mortos em `4c2027ba` e 10/10 no final. Seis rotas sem erros na consola.
+
+| # | sev. | achado | destino |
+|---|---|---|---|
+| C1 | MENOR | uma resposta antiga cortada a meio desenhava «0 perfis» e a boa, ao chegar, era ignorada | **corrigido** pelo validador (`3a722b77`), com teste |
+| C2 | INFO | com localização ao vivo, sair e voltar ao separador durante um arranque lento pode deixar a lista da posição anterior | aceite: raro e quase sem efeito |
+| C3 | INFO, pré-existente | no `preview.js`, uma resposta cortada fica guardada com o ETag e o falso vazio repete-se até recarregar | candidato ao 042.7.5b |
+
+## O que nenhuma ronda testou
+
+Produção, Safari, Firefox e telemóvel físico. O service worker ativo só foi medido na ronda 2.

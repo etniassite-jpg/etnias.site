@@ -65,7 +65,7 @@ Sonda: CPU normal, cache vazia, atraso de 600 ms **só** no módulo da rota (150
 | 2 — opção B | não; A + D |
 | 3 — validador | 2 rondas |
 | 4 — deploy | aprovação via API depois do CI verde e do validador |
-| 5 — tetos | `preview.js` intocado (394 852 B); o gate não tem teto para o `conexao.js` (77 521 → 79 123 B; os 54 984 B da spec estavam desatualizados) |
+| 5 — tetos | `preview.js` intocado (394 852 B); o gate não tem teto para o `conexao.js` (77 521 → 79 869 B na versão final; os 54 984 B da spec estavam desatualizados) |
 | 6 — suíte | parar se houver falhas além das de ambiente conhecidas |
 | 8 — conflito de deploy | esperar pelo deploy do 042.7.4, se estiver a decorrer |
 

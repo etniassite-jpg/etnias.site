@@ -2,8 +2,8 @@
 
 ## 1. O que mudou
 
-- `preview/conexao.js` (+28 linhas minhas; +34/−2 com os patches do validador, §7): `watchStall()`, `retryStalled()` e a linha de arranque `if($('#conexao-app')){watchStall();if(S.state)mount();}`.
-- `tests/opy/utac04275-conexao.mjs` (novo, 9 testes meus e 4 do validador): corre o `conexao.js` real em `vm` e a chamada de `mount()` extraída do `render()` real.
+- `preview/conexao.js` (+28 linhas minhas; +35/−2 com os patches do validador, §7): `watchStall()`, `retryStalled()` e a linha de arranque `if($('#conexao-app')){watchStall();if(S.state)mount();}`.
+- `tests/opy/utac04275-conexao.mjs` (novo, 9 testes meus e 5 do validador): corre o `conexao.js` real em `vm` e a chamada de `mount()` extraída do `render()` real.
 - `preview.js`, `page.php`, export e bundle `/entrar/`: intocados. O `conexao.js` não é fonte do bundle; o `gate-baseline` confirma os sha.
 
 ## 2. Prova no Chrome: módulo atrasado na rede
@@ -46,9 +46,10 @@ Desktop e telemóvel: o aviso aparece aos ~8,7 s da navegação (8 s depois de o
 
 ## 7. Patches do validador
 
-O detetor de paragem trouxe um defeito que eu não vi: cada «Tentar novamente» abria um pedido novo e deitava fora a resposta do anterior. Foram precisas duas correções, ambas numa linha do `fetchDiscovery` (medições no SEG-4):
+O detetor de paragem trouxe um defeito que eu não vi: cada «Tentar novamente» abria um pedido novo e deitava fora a resposta do anterior. Foram precisas três correções, todas numa linha do `fetchDiscovery` (medições no SEG-4):
 
 1. **Ronda 1 (`db444c3f`):** sem dados, serve a primeira resposta a chegar. Aceitei a premissa de que `state.data` vazio equivale a ecrã por desenhar. **Estava incompleta:** com raio preferido diferente de 50 km, a 1.ª resposta preenche o `state.data` e o pedido refaz-se sem desenhar nada.
 2. **Ronda 2 (`c9fd4ebc`):** a guarda passa a olhar para o que está desenhado (`.cx-main`) e a exigir que a resposta seja do raio atual. O `renderConexao` desenha sempre essa secção, e o ecrã de erro só substitui o conteúdo quando não há dados.
+3. **Ronda 3 (`3a722b77`):** uma resposta antiga só serve se trouxer perfis. Se a ligação cair a meio do corpo, o `apiGet()` devolve `{}` em vez de falhar, e lia-se «Nenhum perfil neste recorte» por cima da resposta boa que vinha a caminho.
 
 Os 17 mutantes do construtor continuam mortos com o código final.

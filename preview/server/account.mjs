@@ -57,9 +57,10 @@ export function profileAccess(state, viewerId, ownerId) {
   if (rules.friendsOnly.has(ownerId) && !areFriends(state, keyOf(ownerId), keyOf(viewerId))) return 'limited';
   return 'full';
 }
-export function canMessage(state, fromId, toKey) {
+// `to` é opcional: quem já tem a conta de destino na mão passa-a e evita procurá-la em todas as contas.
+export function canMessage(state, fromId, toKey, to) {
   if (!String(toKey).startsWith('id:')) return true;
-  const to = (state.accounts || []).find(a => keyOf(a.id) === toKey);
+  to ??= (state.accounts || []).find(a => keyOf(a.id) === toKey);
   if (!to) return true;
   if (to.deactivatedAt) return false;
   return to.privacy?.messages !== 'friends' || areFriends(state, toKey, keyOf(fromId));

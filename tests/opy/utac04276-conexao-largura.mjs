@@ -35,10 +35,10 @@ const aplica = (media, w) => media.every(m => m.slice(6).split(',').some(q => !/
 // que é mesmo da rota: o miolo (#conexao-app, .cx-*), a coluna da direita (escondida) e o que flutua ou fica fora da moldura
 // (diálogos, avisos, título, rodapé, menu do telemóvel). A coluna do meio pode crescer, mas não apertar.
 const DA_ROTA = /data-preview-route=["']?conexao|:has\([^)]*(#conexao-app|\.cx-)/, MIOLO = /#conexao-app|\.cx-\w/;
-const FORA = /(^|[\s>])(\.rightcol|dialog\S*|\S*\.opy-(dialog|toast|page-title|mobile-nav)\S*|footer|\.site-footer)$/, MEIO = /\.middlecol$/;
+const FORA = /(^|[\s>])(\.rightcol|dialog[^\s>+~]*|[^\s>+~]*\.opy-(dialog|toast|page-title|mobile-nav)[^\s>+~]*|footer|\.site-footer)$/, MEIO = /\.middlecol$/;
 const MEIO_LIVRE = ['width:auto', 'width:100%', 'flex:1 1 0%', 'max-width:none', 'min-width:0'];
 const apertaMeio = decl => decl.split(';').map(d => d.trim().replace(/\s*:\s*/, ':').replace(/\s*!important$/, '')).some(d => MEDIDAS.test(d) && !MEIO_LIVRE.includes(d));
-const alvo = sel => { const s = sel.trim(), semHas = s.replace(/:has\([^)]*\)/g, ''); return DA_ROTA.test(s) && !MIOLO.test(semHas) && !FORA.test(semHas); };
+const alvo = sel => { const s = sel.trim(), semHas = s.replace(/:(has|not|is|where)\([^)]*\)/g, ''); return DA_ROTA.test(s) && !MIOLO.test(semHas) && !FORA.test(semHas); };
 const partes = sel => { const p = []; let n = 0, t = ''; for (const c of sel) { if (c === '(' || c === '[') n++; if (c === ')' || c === ']') n--; if (c === ',' && !n) { p.push(t); t = ''; } else t += c; } return [...p, t]; };
 const MEDIDAS = /(^|;)\s*(zoom|transform|translate|scale|border[a-z-]*|box-sizing|position|display|float|font|font-size|(min-|max-)?(width|inline-size)|flex[a-z-]*|padding[a-z-]*|margin[a-z-]*|grid-template[a-z-]*|gap)\s*:/;
 // O cartão da página (.preview-page) tira a própria margem e ocupa 100% no /conexao/, de propósito: aí só conta o que o estreita.
@@ -66,6 +66,9 @@ test('controlo: o detetor vê a regra antiga e outras formas de encolher', () =>
     'body[data-preview-route=conexao] .opy-home-layout{translate:20px}',
     'body[data-preview-route=conexao] .leftcol{border-right:30px solid;box-sizing:content-box}',
     'body[data-preview-route=conexao] .middlecol{flex:0 0 70%!important}',
+    'body[data-preview-route=conexao] main:not(.cx-x){max-width:1240px}',
+    'body[data-preview-route=conexao]:not(.cx-modal-open) main{max-width:1240px}',
+    'body[data-preview-route=conexao] .opy-page-title~main{max-width:1240px}',
     'body[data-preview-route=conexao] .opy-home-layout>.middlecol{width:auto;padding-inline:60px}',
   ]) assert.equal(naMoldura(regras(css), 1366).length, 1, css);
   assert.equal(naMoldura(regras('@media(max-width:991px){body[data-preview-route=conexao] main{max-width:100%}}'), 1366).length, 0);

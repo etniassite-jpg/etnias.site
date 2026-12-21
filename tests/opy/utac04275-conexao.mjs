@@ -194,3 +194,34 @@ test('detetor de paragem: o snapshot principal nunca chegou → aviso; repetir p
   q.carregarModulo(); await q.passar(8000); await q.botaoRepetir().clicar(); await q.vez();
   assert.equal(q.pedidos.length, 1);
 });
+
+test('detetor de paragem: com raio preferido diferente (pedido refeito), repetir também não deita fora a resposta quase pronta', async () => {
+  const p = pagina(); p.carregarModulo(); p.chegaSnapshot();
+  const pref100 = n => { const d = DADOS(n); d.myPrefs = { ...d.myPrefs, defaultRadiusKm: 100 }; return d; };
+  await p.passar(8000); await p.botaoRepetir().clicar();
+  await p.responder(0, pref100(3));
+  assert.deepEqual(p.pedidos.map(x => Number(x.q.radiusKm)), [50, 50, 100], 'a preferência chegou: refaz o pedido com o raio da pessoa');
+  await p.responder(1, pref100(9));
+  assert.equal(p.cartoes(), 0, 'a resposta com o raio antigo não se desenha por baixo do filtro de 100 km');
+  await p.passar(8000); await p.botaoRepetir().clicar();
+  assert.equal(p.pedidos.length, 4);
+  await p.responder(2, pref100(5));
+  assert.equal(p.cartoes(), 5, 'serve a primeira resposta com o raio certo, mesmo a de um pedido já repetido');
+  await p.responder(3, pref100(7));
+  assert.equal(p.cartoes(), 5, 'a outra, mais tarde, não mexe no ecrã');
+});
+
+test('detetor de paragem: os dados chegam mas o desenho falha → aviso aos 8 s, com saída', async () => {
+  const p = pagina(); p.carregarModulo();
+  // Pela função pública que espera pelo pedido e apanha a exceção do desenho (no mount() ela ficaria solta e o node:test acusava).
+  const pedido = p.g.OpyConexao.disableGeolocation(); await p.vez();
+  p.ponte.state = SNAPSHOT;
+  const partido = DADOS(1); partido.profiles = [null];
+  await p.responder(0, partido); await pedido;
+  assert.match(p.avisos.join('|'), /null/, 'o desenho rebentou mesmo');
+  assert.ok(p.esqueleto(), 'o desenho falhou: o ecrã ainda só tem o esqueleto');
+  await p.passar(8000);
+  assert.ok(p.botaoRepetir(), 'a pessoa vê o aviso e o botão');
+  await p.botaoRepetir().clicar(); await p.responder(1, DADOS(4));
+  assert.equal(p.cartoes(), 4, 'repetir com dados bons desenha');
+});

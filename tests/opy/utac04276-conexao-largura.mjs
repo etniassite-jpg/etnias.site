@@ -31,16 +31,20 @@ function regras(css) {
 }
 const aplica = (media, w) => media.every(m => m.slice(6).split(',').some(q => !/print/.test(q)
   && [...q.matchAll(/\(\s*(min|max)-width\s*:\s*([\d.]+)px\s*\)/g)].every(([, t, v]) => (t === 'min' ? w >= +v : w <= +v))));
-// Alvos da moldura: html/body, o contentor, a linha e a barra lateral. O miolo (#conexao-app, .cx-*) e a .middlecol são da rota.
-const MOLDURA = /(^|[\s>])(main|\.content-container|\.container|\.opy-home-layout|\.leftcol|\.opy-sidebar|\.opy-nav-item|\.opy-icon|\.opy-picture)[^\s>]*$/;
-const alvo = sel => { const s = sel.trim(); return /data-preview-route=["']?conexao/.test(s) && (MOLDURA.test(s) || /^(html\S*\s+)?body\S*$/.test(s)); };
+// Regra só do /conexao/ = nomeia a rota ou depende do #conexao-app por :has(). Tudo o que ela mexa conta como moldura, exceto o
+// que é mesmo da rota: o miolo (dentro do #conexao-app, .cx-*), a coluna do meio e a da direita (escondida).
+const DA_ROTA = /data-preview-route=["']?conexao|:has\([^)]*(#conexao-app|\.cx-)/, MIOLO = /(^|[\s>])(#conexao-app|\.cx-[\w-]+)/, COLUNAS = /(^|[\s>])\.(middlecol|rightcol)$/;
+const alvo = sel => { const s = sel.trim(), semHas = s.replace(/:has\([^)]*\)/g, ''); return DA_ROTA.test(s) && !MIOLO.test(semHas) && !COLUNAS.test(semHas); };
 const partes = sel => { const p = []; let n = 0, t = ''; for (const c of sel) { if (c === '(' || c === '[') n++; if (c === ')' || c === ']') n--; if (c === ',' && !n) { p.push(t); t = ''; } else t += c; } return [...p, t]; };
-const MEDIDAS = /(^|;)\s*(zoom|transform|scale|font|font-size|(min-|max-)?(width|inline-size)|flex[a-z-]*|padding[a-z-]*|margin[a-z-]*|grid-template[a-z-]*|gap)\s*:/;
-const naMoldura = (lista, w) => lista.filter(r => aplica(r.media, w) && MEDIDAS.test(r.decl) && partes(r.sel).some(alvo)).map(r => `${r.sel}{${r.decl}}`);
+const MEDIDAS = /(^|;)\s*(zoom|transform|translate|scale|border[a-z-]*|box-sizing|position|display|float|font|font-size|(min-|max-)?(width|inline-size)|flex[a-z-]*|padding[a-z-]*|margin[a-z-]*|grid-template[a-z-]*|gap)\s*:/;
+// O cartão da página (.preview-page) tira a própria margem e ocupa 100% no /conexao/, de propósito: aí só conta o que o estreita.
+const ESTREITA = /(^|;)\s*(zoom|transform|translate|scale|font-size|max-width|width\s*:(?!\s*100%)|margin-inline)/;
+const mexe = (sel, decl) => (/\.preview-page/.test(sel) ? ESTREITA : MEDIDAS).test(decl);
+const naMoldura = (lista, w) => lista.filter(r => aplica(r.media, w) && partes(r.sel).some(s => alvo(s) && mexe(s, r.decl))).map(r => `${r.sel}{${r.decl}}`);
 const TODAS = FOLHAS.flatMap(f => regras(ler(f)));
 
 test('desktop: nenhuma regra só do /conexao/ mexe na moldura (contentor, linha, barra lateral)', () => {
-  for (const w of [992, 1200, 1280, 1366, 1440, 1708, 1920]) assert.deepEqual(naMoldura(TODAS, w), [], `a ${w}px`);
+  for (const w of [992, 1200, 1280, 1366, 1440, 1708, 1920, 2560, 3840]) assert.deepEqual(naMoldura(TODAS, w), [], `a ${w}px`);
 });
 
 test('controlo: o detetor vê a regra antiga e outras formas de encolher', () => {
@@ -51,8 +55,16 @@ test('controlo: o detetor vê a regra antiga e outras formas de encolher', () =>
     'body[data-preview-route=conexao]{zoom:.9}',
     'body[data-preview-route=conexao] .leftcol .opy-nav-item{font-size:12px}',
     'body[data-preview-route=grupos] main,body[data-preview-route=conexao] main{max-width:1240px}',
+    'body[data-preview-route=conexao] :is(main){max-width:1240px!important}',
+    'main:has(#conexao-app){max-width:1240px!important}',
+    'html:has(body[data-preview-route=conexao]){zoom:.9}',
+    'body[data-preview-route=conexao] .preview-page{max-width:800px}',
+    'body[data-preview-route=conexao] .opy-home-layout{translate:20px}',
+    'body[data-preview-route=conexao] .leftcol{border-right:30px solid;box-sizing:content-box}',
   ]) assert.equal(naMoldura(regras(css), 1366).length, 1, css);
   assert.equal(naMoldura(regras('@media(max-width:991px){body[data-preview-route=conexao] main{max-width:100%}}'), 1366).length, 0);
+  assert.equal(naMoldura(regras('@media(min-width:2000px){body[data-preview-route=conexao] main{max-width:1240px}}'), 2560).length, 1);
+  for (const css of ['body[data-preview-route=conexao] .rightcol{display:none}', 'body[data-preview-route=conexao] #conexao-app .cx-layout{gap:9px}', 'body[data-preview-route=grupos] main{max-width:900px}']) assert.equal(naMoldura(regras(css), 1366).length, 0, css);
 });
 
 test('o contentor comum continua a ser o de 1440 px e a barra lateral 19% dele', () => {
@@ -71,7 +83,9 @@ test('telemóvel: a moldura própria do /conexao/ (77b08da7) mantém-se', () => 
 // cabiam 3 cartões de 234 a 254 px, mais estreitos do que antes (309), e o «Conversar» caía para uma segunda linha.
 test('cartões: 2 colunas largas no desktop, e 2 colunas (nunca 1) entre 992 e 1199 px', () => {
   const colunas = (w, livre) => {
-    const g = TODAS.filter(r => aplica(r.media, w) && partes(r.sel).some(s => s.trim() === '.cx-grid') && /grid-template-columns/.test(r.decl)).at(-1).decl.match(/grid-template-columns:([^;]+)/)[1];
+    // Também conta seletores mais específicos (#conexao-app .cx-grid): se houver um, é ele que manda.
+    const minhas = TODAS.filter(r => aplica(r.media, w) && partes(r.sel).some(s => /(^|[\s>])\.cx-grid$/.test(s.trim())) && /grid-template-columns/.test(r.decl));
+    const g = (minhas.filter(r => r.sel.trim() !== '.cx-grid').at(-1) || minhas.at(-1)).decl.match(/grid-template-columns:([^;]+)/)[1];
     const fixas = g.match(/^repeat\((\d+),/); if (fixas) return +fixas[1]; if (g.trim() === '1fr') return 1;
     const min = +g.match(/auto-fill,minmax\((\d+)px/)[1]; return Math.max(1, Math.floor((livre + 16) / (min + 16)));
   };

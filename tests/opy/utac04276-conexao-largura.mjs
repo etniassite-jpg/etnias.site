@@ -32,14 +32,18 @@ function regras(css) {
 const aplica = (media, w) => media.every(m => m.slice(6).split(',').some(q => !/print/.test(q)
   && [...q.matchAll(/\(\s*(min|max)-width\s*:\s*([\d.]+)px\s*\)/g)].every(([, t, v]) => (t === 'min' ? w >= +v : w <= +v))));
 // Regra só do /conexao/ = nomeia a rota ou depende do #conexao-app por :has(). Tudo o que ela mexa conta como moldura, exceto o
-// que é mesmo da rota: o miolo (dentro do #conexao-app, .cx-*), a coluna do meio e a da direita (escondida).
-const DA_ROTA = /data-preview-route=["']?conexao|:has\([^)]*(#conexao-app|\.cx-)/, MIOLO = /(^|[\s>])(#conexao-app|\.cx-[\w-]+)/, COLUNAS = /(^|[\s>])\.(middlecol|rightcol)$/;
-const alvo = sel => { const s = sel.trim(), semHas = s.replace(/:has\([^)]*\)/g, ''); return DA_ROTA.test(s) && !MIOLO.test(semHas) && !COLUNAS.test(semHas); };
+// que é mesmo da rota: o miolo (#conexao-app, .cx-*), a coluna da direita (escondida) e o que flutua ou fica fora da moldura
+// (diálogos, avisos, título, rodapé, menu do telemóvel). A coluna do meio pode crescer, mas não apertar.
+const DA_ROTA = /data-preview-route=["']?conexao|:has\([^)]*(#conexao-app|\.cx-)/, MIOLO = /#conexao-app|\.cx-\w/;
+const FORA = /(^|[\s>])(\.rightcol|dialog\S*|\S*\.opy-(dialog|toast|page-title|mobile-nav)\S*|footer|\.site-footer)$/, MEIO = /\.middlecol$/;
+const MEIO_LIVRE = ['width:auto', 'width:100%', 'flex:1 1 0%', 'max-width:none', 'min-width:0'];
+const apertaMeio = decl => decl.split(';').map(d => d.trim().replace(/\s*:\s*/, ':').replace(/\s*!important$/, '')).some(d => MEDIDAS.test(d) && !MEIO_LIVRE.includes(d));
+const alvo = sel => { const s = sel.trim(), semHas = s.replace(/:has\([^)]*\)/g, ''); return DA_ROTA.test(s) && !MIOLO.test(semHas) && !FORA.test(semHas); };
 const partes = sel => { const p = []; let n = 0, t = ''; for (const c of sel) { if (c === '(' || c === '[') n++; if (c === ')' || c === ']') n--; if (c === ',' && !n) { p.push(t); t = ''; } else t += c; } return [...p, t]; };
 const MEDIDAS = /(^|;)\s*(zoom|transform|translate|scale|border[a-z-]*|box-sizing|position|display|float|font|font-size|(min-|max-)?(width|inline-size)|flex[a-z-]*|padding[a-z-]*|margin[a-z-]*|grid-template[a-z-]*|gap)\s*:/;
 // O cartão da página (.preview-page) tira a própria margem e ocupa 100% no /conexao/, de propósito: aí só conta o que o estreita.
 const ESTREITA = /(^|;)\s*(zoom|transform|translate|scale|font-size|max-width|width\s*:(?!\s*100%)|margin-inline)/;
-const mexe = (sel, decl) => (/\.preview-page/.test(sel) ? ESTREITA : MEDIDAS).test(decl);
+const mexe = (sel, decl) => MEIO.test(sel.trim()) ? apertaMeio(decl) : (/\.preview-page/.test(sel) ? ESTREITA : MEDIDAS).test(decl);
 const naMoldura = (lista, w) => lista.filter(r => aplica(r.media, w) && partes(r.sel).some(s => alvo(s) && mexe(s, r.decl))).map(r => `${r.sel}{${r.decl}}`);
 const TODAS = FOLHAS.flatMap(f => regras(ler(f)));
 
@@ -61,10 +65,15 @@ test('controlo: o detetor vê a regra antiga e outras formas de encolher', () =>
     'body[data-preview-route=conexao] .preview-page{max-width:800px}',
     'body[data-preview-route=conexao] .opy-home-layout{translate:20px}',
     'body[data-preview-route=conexao] .leftcol{border-right:30px solid;box-sizing:content-box}',
+    'body[data-preview-route=conexao] .middlecol{flex:0 0 70%!important}',
+    'body[data-preview-route=conexao] .opy-home-layout>.middlecol{width:auto;padding-inline:60px}',
   ]) assert.equal(naMoldura(regras(css), 1366).length, 1, css);
   assert.equal(naMoldura(regras('@media(max-width:991px){body[data-preview-route=conexao] main{max-width:100%}}'), 1366).length, 0);
   assert.equal(naMoldura(regras('@media(min-width:2000px){body[data-preview-route=conexao] main{max-width:1240px}}'), 2560).length, 1);
-  for (const css of ['body[data-preview-route=conexao] .rightcol{display:none}', 'body[data-preview-route=conexao] #conexao-app .cx-layout{gap:9px}', 'body[data-preview-route=grupos] main{max-width:900px}']) assert.equal(naMoldura(regras(css), 1366).length, 0, css);
+  for (const css of ['body[data-preview-route=conexao] .rightcol{display:none}', 'body[data-preview-route=conexao] #conexao-app .cx-layout{gap:9px}', 'body[data-preview-route=grupos] main{max-width:900px}',
+    'body[data-preview-route=conexao] .middlecol{width:auto!important;flex:1 1 0%!important;max-width:none!important}', 'body[data-preview-route=conexao] dialog.cx-modal{width:520px}',
+    'body[data-preview-route=conexao] .opy-dialog.cx-modal{max-width:560px}', 'body[data-preview-route=conexao] button.cx-mini-btn{font-size:12px}', 'body[data-preview-route=conexao] .opy-toast{margin:8px}',
+    'body[data-preview-route=conexao] .opy-dialog{padding:12px}', 'body[data-preview-route=conexao] .opy-page-title{font-size:20px}', 'body[data-preview-route=conexao] .site-footer,body[data-preview-route=conexao] .opy-mobile-nav{display:none}']) assert.equal(naMoldura(regras(css), 1366).length, 0, css);
 });
 
 test('o contentor comum continua a ser o de 1440 px e a barra lateral 19% dele', () => {

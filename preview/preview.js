@@ -2789,7 +2789,7 @@ function pushCard(){
  card.append(body);
  if(iosNoApp||denied)return card;
  if(pushSub===undefined){pushSub=null;navigator.serviceWorker.ready.then(r=>r.pushManager.getSubscription()).then(s=>{if(s){pushSub=s;render();}}).catch(()=>{});}
- const lembrar=v=>{try{localStorage.setItem('opy-push',v);}catch{}};// a escolha deste aparelho; o calls.js só refaz a inscrição com 'on'
+ const lembrar=v=>{try{localStorage.setItem('opy-push-'+state.me.id,v);}catch{}};// escolha desta conta neste aparelho; o calls.js só age com 'on'
  const b=button(pushSub?'Desativar avisos':'Ativar avisos',async()=>{
   const reg=await navigator.serviceWorker.ready;
   if(pushSub){lembrar('off');await api({action:'push_unsubscribe',endpoint:pushSub.endpoint});await pushSub.unsubscribe();pushSub=null;toast('Avisos desativados');}

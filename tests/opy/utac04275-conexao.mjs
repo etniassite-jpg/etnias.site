@@ -166,6 +166,16 @@ test('detetor de paragem: em rede lenta, repetir não deita fora a resposta do 1
   assert.equal(p.cartoes(), 3, 'a 2.ª resposta já não troca o que se está a ver'); assert.equal(p.pedidos.length, 2);
 });
 
+test('detetor de paragem: a resposta do 1.º pedido chega cortada a meio → não tapa a boa do 2.º', async () => {
+  const p = pagina();
+  p.chegaSnapshot(); p.carregarModulo();
+  await p.passar(8000); await p.botaoRepetir().clicar();
+  await p.responder(0, {});                 // a ligação caiu a meio do corpo: o apiGet() do preview.js devolve {} em vez de falhar
+  assert.ok(p.esqueleto(), 'senão lia-se «Nenhum perfil neste recorte» com a resposta boa a caminho, que depois era ignorada');
+  await p.responder(1, DADOS(5));
+  assert.equal(p.cartoes(), 5);
+});
+
 test('detetor de paragem: não dispara em uso normal nem por cima do erro que já se mostra', async () => {
   const bom = pagina();
   bom.chegaSnapshot(); bom.carregarModulo(); await bom.passar(3000); await bom.responder(0); await bom.passar(20000);

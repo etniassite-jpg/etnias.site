@@ -182,8 +182,9 @@ async function fetchDiscovery(resetDeck=false,{preserveFilters=false}={}){
   // UTAC 042.7.5 — com o ecrã ainda por desenhar não há filtros mudados: serve a primeira resposta a chegar, mesmo a de um
   // pedido já repetido. Senão, em rede lenta (resposta > 8 s), cada «Tentar novamente» deitava fora a resposta quase pronta.
   // Conta o que está desenhado (.cx-main) e não o state.data: com raio preferido ≠ 50 os dados chegam e o pedido refaz-se sem
-  // desenhar nada. A resposta tem de ser do raio atual, senão via-se a lista de 50 km com o filtro nos 100.
-  if(reqSeq!==state.fetchSeq){if($('#conexao-app .cx-main')||params.radiusKm!==state.filters.radiusKm)return;reqSeq=++state.fetchSeq;}
+  // desenhar nada. A resposta tem de ser do raio atual, senão via-se a lista de 50 km com o filtro nos 100, e trazer perfis:
+  // cortada a meio, o apiGet() dá {} e lia-se «Nenhum perfil neste recorte» por cima da boa que vinha a caminho.
+  if(reqSeq!==state.fetchSeq){if($('#conexao-app .cx-main')||!res?.profiles||params.radiusKm!==state.filters.radiusKm)return;reqSeq=++state.fetchSeq;}
   state.data=res;
   if(!state.filtersInitialized&&res?.myPrefs?.defaultRadiusKm){
    state.filtersInitialized=true;

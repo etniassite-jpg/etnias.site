@@ -38,3 +38,12 @@ Desktop e telemóvel: o aviso aparece aos ~8,7 s da navegação (8 s depois de o
 - Contra `/mercado/`: **+23% na 1.ª visita (fora da meta de 20%)** e +5% na 2.ª. O mercado local não tem produtos e o Conexão desenha 80 cartões; com n=5, a diferença (156 ms) está dentro do ruído.
 - Esqueleto do `/conexao/`: p50 501 ms na 1.ª visita e 316 ms na 2.ª (meta: < 1 s).
 - O fix não acelera o caso normal, nem devia: elimina o caso em que o ecrã nunca abria.
+
+## 6. Suíte e CI
+
+- **Suíte local (Windows, antes do patch da ronda 1):** 415 testes, 400 pass, 5 fail. Quatro são as de sempre por EPERM (`fotogravos`, `multistore-full-e2e`, `payments-v2`, `shipping-multistore`). A quinta, `video-pipeline`, não estava na lista do 042.7.4: falhou com `ready vs undefined` sob carga, passou isolada 2 em 2, e o UTAC042.2 (SEG-3) já a dá como intermitente.
+- **CI (Linux):** `lint`, `build`, `unit` (415 testes, 0 falhas) e `gate-baseline` verdes. O `audit` está vermelho desde o 036.3.
+
+## 7. Patch da ronda 1
+
+O validador encontrou um defeito no detetor novo e corrigiu-o (`db444c3f`, ver SEG-4): em `fetchDiscovery`, com o ecrã ainda sem dados, serve a primeira resposta a chegar. A premissa foi verificada: `state.data` é escrito num só sítio, nunca volta a ficar vazio, e os filtros só existem em ecrãs desenhados com dados. Os 17 mutantes do construtor continuam todos mortos.

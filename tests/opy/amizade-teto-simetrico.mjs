@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 import { initialState } from '../../preview/server/store.mjs';
-import { capFriends, FRIENDS_MAX, FRIEND_REQUESTS_MAX, _resetCapWarns } from '../../preview/server/caps.mjs';
+import { capList, capFriends, FRIENDS_MAX, FRIEND_REQUESTS_MAX, _resetCapWarns } from '../../preview/server/caps.mjs';
 
 const quiet = () => { const lines = []; const log = l => lines.push(l); log.lines = lines; return log; };
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
@@ -42,6 +42,22 @@ test('capFriends: a 80% avisa uma vez por processo', () => {
   assert.equal(state.friends['id:b'].length, 160, 'abaixo do teto nada é descartado');
   assert.equal(log.lines.length, 1, 'um aviso só');
   assert.match(log.lines[0], /160 de 200 \(80%\)/);
+});
+
+test('capList: o rótulo do UTAC vem do chamador (039.2 nos pedidos, 038.1b no resto)', () => {
+  _resetCapWarns();
+  const log = quiet();
+  capList([1, 2, 3], 2, { name: 'pedidos', log, utac: '039.2' });
+  assert.match(log.lines[0], /\(UTAC 039\.2\)\.$/, 'quem passa utac: 039.2 recebe 039.2 no descarte');
+  const log2 = quiet();
+  capList([1, 2], 2, { name: 'antigo', log: log2 });
+  assert.match(log2.lines[0], /\(UTAC 038\.1b\)\.$/, 'por omissão continua 038.1b');
+  const log3 = quiet();
+  capList(many(160, i => i), 200, { name: 'pedidos80', log: log3, utac: '039.2' });
+  assert.match(log3.lines[0], /\(UTAC 039\.2\)\.$/, 'o aviso de 80% também usa o rótulo do chamador');
+  const log4 = quiet();
+  capList(many(160, i => i), 200, { name: 'antigo80', log: log4 });
+  assert.match(log4.lines[0], /\(UTAC 038\.1b\)\.$/, 'o aviso de 80% por omissão é 038.1b');
 });
 
 // --- o handler verdadeiro, com o estado em memória (mesmo arranjo de privacidade.mjs) ---
@@ -86,13 +102,18 @@ test('aceitar amizade com 200 amigos corta a mais antiga dos dois lados (produç
 
   await api({ action: 'friend', authorKey: anaKey }, bia.cookie);
 
-  // ana já tem 200 amigos antigos; a mais antiga (antigaKey) tem ana na lista dela.
+  // ana e bia já têm 200 amigos antigos; a mais antiga de cada uma tem o par na lista dela.
   const antigaKey = 'id:11111111-1111-1111-1111-111111111111';
   const penultimaKey = 'id:11111111-1111-1111-1111-111111111112';
+  const antigaBia = 'id:44444444-4444-4444-4444-444444444441';
+  const penultimaBia = 'id:44444444-4444-4444-4444-444444444442';
   state.friends ||= {};
   state.friends[anaKey] = many(200, i => (i === 0 ? antigaKey : i === 1 ? penultimaKey : `id:2222222${String(i).padStart(3, '0')}-2222-2222-2222-222222222222`));
   state.friends[antigaKey] = [anaKey, 'id:outra-pessoa'];
   state.friends[penultimaKey] = [anaKey];
+  state.friends[biaKey] = many(200, i => (i === 0 ? antigaBia : i === 1 ? penultimaBia : `id:5555555${String(i).padStart(3, '0')}-5555-5555-5555-555555555555`));
+  state.friends[antigaBia] = [biaKey, 'id:outra-pessoa'];
+  state.friends[penultimaBia] = [biaKey];
 
   const linhas = [];
   const warnOriginal = console.warn;
@@ -111,6 +132,13 @@ test('aceitar amizade com 200 amigos corta a mais antiga dos dois lados (produç
   assert.ok(!listaAna.includes(antigaKey), 'a amizade mais antiga saiu da ana');
   assert.ok(listaAna.includes(penultimaKey), 'a segunda mais antiga ficou (não se apaga a mais nova)');
   assert.ok(state.friends[biaKey].includes(anaKey), 'a ana entrou na lista da bia');
+
+  const listaBia = state.friends[biaKey];
+  assert.equal(listaBia.length, FRIENDS_MAX, 'bia também fica em 200 (os dois lados do handler)');
+  assert.equal(listaBia.at(-1), anaKey, 'a amizade nova fica no fim da lista de quem pediu (não no início)');
+  assert.ok(!listaBia.includes(antigaBia), 'a mais antiga da bia saiu');
+  assert.ok(listaBia.includes(penultimaBia), 'a segunda mais antiga da bia ficou');
+  assert.ok(!(state.friends[antigaBia] || []).includes(biaKey), 'a antiga da bia também perdeu a bia');
 
   assert.ok(!(state.friends[antigaKey] || []).includes(anaKey), 'a amizade antiga também saiu da lista da outra pessoa');
   assert.deepEqual(state.friends[antigaKey], ['id:outra-pessoa'], 'só a ana saiu; o resto da lista da antiga ficou');

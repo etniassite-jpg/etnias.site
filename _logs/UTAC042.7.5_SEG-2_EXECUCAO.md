@@ -2,8 +2,8 @@
 
 ## 1. O que mudou
 
-- `preview/conexao.js` (+28 linhas): `watchStall()`, `retryStalled()` e a linha de arranque `if($('#conexao-app')){watchStall();if(S.state)mount();}`.
-- `tests/opy/utac04275-conexao.mjs` (novo, 9 testes): corre o `conexao.js` real em `vm` e a chamada de `mount()` extraída do `render()` real.
+- `preview/conexao.js` (+28 linhas minhas; +34/−2 com os patches do validador, §7): `watchStall()`, `retryStalled()` e a linha de arranque `if($('#conexao-app')){watchStall();if(S.state)mount();}`.
+- `tests/opy/utac04275-conexao.mjs` (novo, 9 testes meus e 4 do validador): corre o `conexao.js` real em `vm` e a chamada de `mount()` extraída do `render()` real.
 - `preview.js`, `page.php`, export e bundle `/entrar/`: intocados. O `conexao.js` não é fonte do bundle; o `gate-baseline` confirma os sha.
 
 ## 2. Prova no Chrome: módulo atrasado na rede
@@ -44,6 +44,11 @@ Desktop e telemóvel: o aviso aparece aos ~8,7 s da navegação (8 s depois de o
 - **Suíte local (Windows, antes do patch da ronda 1):** 415 testes, 400 pass, 5 fail. Quatro são as de sempre por EPERM (`fotogravos`, `multistore-full-e2e`, `payments-v2`, `shipping-multistore`). A quinta, `video-pipeline`, não estava na lista do 042.7.4: falhou com `ready vs undefined` sob carga, passou isolada 2 em 2, e o UTAC042.2 (SEG-3) já a dá como intermitente.
 - **CI (Linux):** `lint`, `build`, `unit` (415 testes, 0 falhas) e `gate-baseline` verdes. O `audit` está vermelho desde o 036.3.
 
-## 7. Patch da ronda 1
+## 7. Patches do validador
 
-O validador encontrou um defeito no detetor novo e corrigiu-o (`db444c3f`, ver SEG-4): em `fetchDiscovery`, com o ecrã ainda sem dados, serve a primeira resposta a chegar. A premissa foi verificada: `state.data` é escrito num só sítio, nunca volta a ficar vazio, e os filtros só existem em ecrãs desenhados com dados. Os 17 mutantes do construtor continuam todos mortos.
+O detetor de paragem trouxe um defeito que eu não vi: cada «Tentar novamente» abria um pedido novo e deitava fora a resposta do anterior. Foram precisas duas correções, ambas numa linha do `fetchDiscovery` (medições no SEG-4):
+
+1. **Ronda 1 (`db444c3f`):** sem dados, serve a primeira resposta a chegar. Aceitei a premissa de que `state.data` vazio equivale a ecrã por desenhar. **Estava incompleta:** com raio preferido diferente de 50 km, a 1.ª resposta preenche o `state.data` e o pedido refaz-se sem desenhar nada.
+2. **Ronda 2 (`c9fd4ebc`):** a guarda passa a olhar para o que está desenhado (`.cx-main`) e a exigir que a resposta seja do raio atual. O `renderConexao` desenha sempre essa secção, e o ecrã de erro só substitui o conteúdo quando não há dados.
+
+Os 17 mutantes do construtor continuam mortos com o código final.

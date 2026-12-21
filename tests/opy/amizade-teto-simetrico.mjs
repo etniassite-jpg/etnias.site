@@ -120,6 +120,43 @@ test('aceitar amizade com 200 amigos corta a mais antiga dos dois lados (produç
   assert.match(log, /\[friends\] corte simétrico/, 'o corte bilateral foi logado');
 });
 
+test('capFriends: os dois lados no teto são cortados, e cada cortada sai da lista do outro', () => {
+  _resetCapWarns();
+  const log = quiet();
+  const a = many(200, i => `id:a${i}`), b = many(200, i => `id:b${i}`);
+  const state = { friends: { 'id:ana': [...a, 'id:bia'], 'id:bia': [...b, 'id:ana'] } };
+  // as duas listas antigas ficaram com o par de cada uma
+  for (let i = 0; i < 200; i++) { (state.friends[`id:a${i}`] ||= []).push('id:ana'); (state.friends[`id:b${i}`] ||= []).push('id:bia'); }
+  capFriends(state, ['id:ana', 'id:bia'], { log });
+  const ana = state.friends['id:ana'], bia = state.friends['id:bia'];
+  assert.equal(ana.length, 200, 'a lista de quem aceitou fica em 200');
+  assert.equal(bia.length, 200, 'a lista de quem pediu também fica em 200 (não basta tratar o 1.º lado)');
+  assert.equal(ana[0], 'id:a1', 'saiu a mais antiga de quem aceitou');
+  assert.equal(bia[0], 'id:b1', 'saiu a mais antiga de quem pediu');
+  assert.equal(ana.at(-1), 'id:bia'); assert.equal(bia.at(-1), 'id:ana', 'a amizade nova ficou dos dois lados');
+  assert.ok(!state.friends['id:a0'].includes('id:ana'), 'a cortada de um lado perdeu a amizade');
+  assert.ok(!state.friends['id:b0'].includes('id:bia'), 'a cortada do outro lado também perdeu a amizade');
+  assert.match(log.lines.join('\n'), /teto de 200 atingido: 1/);
+  assert.equal(log.lines.filter(l => /corte simétrico/.test(l)).length, 2, 'um corte simétrico por lado');
+});
+
+test('capFriends: acima do teto corta todos os excedentes e cada um sai do outro lado', () => {
+  _resetCapWarns();
+  const log = quiet();
+  const state = { friends: { 'id:ca': many(230, i => `id:x${i}`) } };
+  state.friends['id:ca'].push('id:nova');
+  for (let i = 0; i < 230; i++) state.friends[`id:x${i}`] = ['id:ca', 'id:resto'];
+  capFriends(state, ['id:ca', 'id:nova'], { log });
+  assert.equal(state.friends['id:ca'].length, 200, 'fechou em 200');
+  assert.equal(state.friends['id:ca'][0], 'id:x31', 'saíram as 31 mais antigas (230 + 1 - 200)');
+  assert.equal(state.friends['id:ca'].at(-1), 'id:nova');
+  const meias = state.friends['id:ca'].filter(k => k !== 'id:nova').filter(k => !state.friends[k].includes('id:ca'));
+  assert.deepEqual(meias, [], 'nenhuma amizade pela metade');
+  assert.equal(log.lines.filter(l => /corte simétrico/.test(l)).length, 31, 'uma linha por cortada');
+  for (let i = 0; i < 31; i++) assert.deepEqual(state.friends[`id:x${i}`], ['id:resto'], `id:x${i} perdeu só a ca`);
+  assert.deepEqual(state.friends['id:x31'], ['id:ca', 'id:resto'], 'da 32.ª em diante nada mudou');
+});
+
 test('community.mjs não corta friends nem pedidos em silêncio', async () => {
   const src = await readFile(new URL('../../preview/server/community.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /\.\.\.myFriends, key\]\.slice\(-200\)/, 'friends: sem slice(-200) de um lado');
@@ -128,4 +165,5 @@ test('community.mjs não corta friends nem pedidos em silêncio', async () => {
   assert.equal(FRIEND_REQUESTS_MAX, 200, 'pedidos pendentes continuam limitados a 200');
   assert.doesNotMatch(src, /\.\.\.outgoing, myKey\]\.slice\(-200\)/, 'pedidos: sem corte cego');
   assert.match(src, /capList\(\[\.\.\.outgoing, myKey\], FRIEND_REQUESTS_MAX/, 'pedidos: descarte logado');
+  assert.match(src, /capList\(\[\.\.\.outgoing, myKey\], FRIEND_REQUESTS_MAX, \{ name: 'friendRequests', utac: '039\.2' \}\)/, 'pedidos: o log atribui o UTAC certo');
 });

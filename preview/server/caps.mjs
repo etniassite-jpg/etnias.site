@@ -13,15 +13,16 @@ export const _resetCapWarns = () => { avisados.clear(); };
 
 // Corta a lista NO LUGAR (splice) — o sqlite-store grava a diferença em vez de comparar a lista inteira.
 // Devolve a própria lista, para quem precisa de atribuir (state.follows[id] = capList([...])).
-export function capList(list, max, { name, log = console.warn } = {}) {
+// utac = origem do teto, só para o log dizer a verdade (achado do validador do 039.2).
+export function capList(list, max, { name, log = console.warn, utac = '038.1b' } = {}) {
   if (!Array.isArray(list)) return list;
   const over = list.length - max;
   if (over > 0) {
     list.splice(0, over);
-    log(`[${name}] teto de ${max} atingido: ${over} registro(s) mais antigo(s) descartado(s) (UTAC 038.1b).`);
+    log(`[${name}] teto de ${max} atingido: ${over} registro(s) mais antigo(s) descartado(s) (UTAC ${utac}).`);
   } else if (!avisados.has(name) && list.length >= max * 0.8) {
     avisados.add(name);
-    log(`[${name}] ${list.length} de ${max} (80%): o teto está próximo (UTAC 038.1b).`);
+    log(`[${name}] ${list.length} de ${max} (80%): o teto está próximo (UTAC ${utac}).`);
   }
   return list;
 }

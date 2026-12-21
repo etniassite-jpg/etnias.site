@@ -2350,7 +2350,7 @@ export default async function handler(req, res) {
           } else if (outgoing.includes(myKey)) {
             state.friendRequests[key] = outgoing.filter(k => k !== myKey);
           } else {
-            state.friendRequests[key] = capList([...outgoing, myKey], FRIEND_REQUESTS_MAX, { name: 'friendRequests' });
+            state.friendRequests[key] = capList([...outgoing, myKey], FRIEND_REQUESTS_MAX, { name: 'friendRequests', utac: '039.2' });
             pushNotice = { to: [key.slice(3)], payload: { title: 'Pedido de amizade', body: `${me.name} pediu sua amizade`, href: '/#avisos', tag: `friend-${me.id}` } };
           }
           break;

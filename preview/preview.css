@@ -2624,7 +2624,6 @@ html:not([data-theme="dark"]) .communities-workspace .pg-chip[aria-pressed="true
 body[data-preview-route=conexao] .rightcol{display:none!important}
 body[data-preview-route=conexao].opy-enabled .opy-home-layout>.middlecol,
 body[data-preview-route=conexao] .middlecol{width:auto!important;flex:1 1 0%!important;max-width:none!important}
-body[data-preview-route=conexao] main{max-width:1240px!important}
 #conexao-app,.cx-shell{min-width:0;max-width:100%;overflow-x:clip}
 .cx-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;align-items:start}
 .cx-layout.is-mobile{grid-template-columns:1fr;gap:12px}
@@ -2659,7 +2658,7 @@ body[data-preview-route=conexao] main{max-width:1240px!important}
 .cx-stories-bar .story-pill{flex:0 0 auto}
 
 /* Grid Web Desktop (§14.1 B) */
-.cx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.cx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
 .cx-grid-card{display:flex;flex-direction:column;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:20px;overflow:hidden;box-shadow:var(--shadow-card);min-width:0;transition:transform .16s ease,box-shadow .16s ease}
 .cx-grid-card:hover{transform:translateY(-2px);box-shadow:0 12px 26px rgba(49,38,29,.14)}
 .cx-grid-photo{position:relative;aspect-ratio:4/3;background:var(--color-surface-muted);overflow:hidden}
@@ -2778,7 +2777,7 @@ body[data-preview-route=conexao] main{max-width:1240px!important}
 .cx-set-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;border:1px solid var(--color-border-subtle);background:var(--color-surface-subtle);font-size:12px;cursor:pointer}
 .cx-set-chip input{accent-color:var(--color-terracotta)}
 .cx-fav-who{display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:transparent;color:var(--color-text-primary);font:inherit;font-weight:700;cursor:pointer}
-@media(max-width:1100px){.cx-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1199px){.cx-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:991px){body[data-preview-route=conexao].opy-enabled .opy-home-layout>.middlecol,body[data-preview-route=conexao] .middlecol{width:100%!important;flex:none!important}}
 @media(max-width:520px){.cx-set-2col{grid-template-columns:1fr}.cx-grid{grid-template-columns:1fr}}
 

@@ -1,0 +1,7 @@
+utac: 042.7.7
+titulo: "deploy.yml: publicar só a ponta da main"
+base: 360f174b
+branch: utac042.7.7/deploy-guard
+ficheiros: [.github/workflows/deploy.yml, tests/opy/utac04277-deploy-guard.mjs, _logs/]
+fora: [042.7.4b, 042.7.5b, 042.6.2, publicar.sh, preview/]
+gates: [lint, build, unit, gate-baseline, validador 1-2 rondas, health = SHA do merge, run ultrapassado recusado]

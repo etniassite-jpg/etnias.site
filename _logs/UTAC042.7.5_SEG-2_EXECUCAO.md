@@ -1,0 +1,40 @@
+# UTAC 042.7.5 — SEG-2: execução
+
+## 1. O que mudou
+
+- `preview/conexao.js` (+28 linhas): `watchStall()`, `retryStalled()` e a linha de arranque `if($('#conexao-app')){watchStall();if(S.state)mount();}`.
+- `tests/opy/utac04275-conexao.mjs` (novo, 9 testes): corre o `conexao.js` real em `vm` e a chamada de `mount()` extraída do `render()` real.
+- `preview.js`, `page.php`, export e bundle `/entrar/`: intocados. O `conexao.js` não é fonte do bundle; o `gate-baseline` confirma os sha.
+
+## 2. Prova no Chrome: módulo atrasado na rede
+
+A = código antigo (`:8203`; `conexao.js` servido com o mesmo sha256 do da `main`). B = fix (`:8205`).
+
+| atraso no `conexao.js` | A | B |
+|---|---|---|
+| 400 ms | esqueleto, 0 pedidos | 80 cartões, 1 pedido `view=conexao` |
+| 600 ms | esqueleto, 0 pedidos | 80 cartões, 1 pedido |
+| 1500 ms | esqueleto, 0 pedidos | 80 cartões, 1 pedido |
+
+## 3. Detetor de paragem no Chrome (1.º pedido pendurado de propósito)
+
+Desktop e telemóvel: o aviso aparece aos ~8,7 s da navegação (8 s depois de o módulo correr), sem `aria-busy` e sem overflow horizontal. «Tentar novamente» desenha o ecrã (80 cartões na grelha; 1 cartão no modo de deslizar), com 2 pedidos no total. A consola tem só a mensagem `[Opy] Conexão: só o esqueleto ao fim de 8 s`.
+
+## 4. Mutantes
+
+17 mutantes, 17 mortos (`u04275/mutar.py`, md5 confirmado a cada passo). O M01 (reverter o self-init) faz falhar 6 testes. O M03 (a Opção A à letra, sem a guarda) faz falhar 3. O M13 estava vivo na 1.ª passagem; o teste foi reforçado.
+
+## 5. Fase 2: tempos (ms, clique → conteúdo, CPU 4x, n=5, A e B em simultâneo)
+
+| rota | A 1.ª p50/p95 | B 1.ª p50/p95 | A 2.ª p50/p95 | B 2.ª p50/p95 |
+|---|---|---|---|---|
+| `/conexao/` | 878 / 1266 | **821 / 1111** | 692 / 951 | **674 / 887** |
+| `/chat/` | 690 / 1321 | 780 / 2102 | 835 / 999 | 723 / 776 |
+| `/mercado/` | 753 / 1119 | 665 / 1210 | 596 / 724 | 640 / 807 |
+| `/eventos/` | 740 / 1134 | 562 / 946 | 667 / 717 | 633 / 711 |
+| `/` | 1538 / 1673 | 1585 / 1891 | 1237 / 1615 | 1226 / 1689 |
+
+- Com o fix, `/conexao/` contra `/chat/`: +5% na 1.ª visita e −7% na 2.ª. Contra `/`: −48% e −45%.
+- Contra `/mercado/`: **+23% na 1.ª visita (fora da meta de 20%)** e +5% na 2.ª. O mercado local não tem produtos e o Conexão desenha 80 cartões; com n=5, a diferença (156 ms) está dentro do ruído.
+- Esqueleto do `/conexao/`: p50 501 ms na 1.ª visita e 316 ms na 2.ª (meta: < 1 s).
+- O fix não acelera o caso normal, nem devia: elimina o caso em que o ecrã nunca abria.

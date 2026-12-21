@@ -17,6 +17,10 @@ concurrency:
   group: production-deploy
   cancel-in-progress: false
 
+# UTAC 042.7.7: só se publica a ponta da main. Um run usa sempre o commit com que nasceu, por isso o passo «Só a ponta da
+# main» compara-o com a main do momento: no início do ci (falha logo, sem pedir aprovação) e no deploy, depois da aprovação
+# e antes de usar qualquer segredo (é este que decide). Os dois têm de ser iguais. Se a main avançou, mesmo que só com
+# documentação, publica-se com o run do commit novo ou com workflow_dispatch. Teste: tests/opy/utac04277-deploy-guard.mjs.
 jobs:
   # UTAC 042.2.2 (C.4): o deploy só corre depois do CI verde sobre o MESMO commit, para que um workflow_dispatch de main
   # com CI vermelho não publique. Os passos lint/build/unit são cópia dos jobs com o mesmo nome no testes.yml, que não
@@ -33,6 +37,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Só a ponta da main
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          ponta=
+          for i in 1 2 3; do
+            ponta="$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote origin refs/heads/main | cut -f1)" || ponta=
+            if [ -n "$ponta" ]; then break; fi
+            sleep 2
+          done
+          if ! [[ "$ponta" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Não consegui ler a ponta da main; nada foi publicado."
+            exit 1
+          fi
+          if [ "$commit" != "$ponta" ]; then
+            echo "::error::O commit ${commit:0:8} não é a ponta da main (${ponta:0:8}); recusado para evitar um rollback. Para publicar a main: Run workflow (workflow_dispatch)."
+            exit 1
+          fi
+          echo "O commit ${commit:0:8} é a ponta da main."
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -73,6 +96,26 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Só a ponta da main
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          ponta=
+          for i in 1 2 3; do
+            ponta="$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote origin refs/heads/main | cut -f1)" || ponta=
+            if [ -n "$ponta" ]; then break; fi
+            sleep 2
+          done
+          if ! [[ "$ponta" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Não consegui ler a ponta da main; nada foi publicado."
+            exit 1
+          fi
+          if [ "$commit" != "$ponta" ]; then
+            echo "::error::O commit ${commit:0:8} não é a ponta da main (${ponta:0:8}); recusado para evitar um rollback. Para publicar a main: Run workflow (workflow_dispatch)."
+            exit 1
+          fi
+          echo "O commit ${commit:0:8} é a ponta da main."
 
       - name: Setup Node
         uses: actions/setup-node@v4

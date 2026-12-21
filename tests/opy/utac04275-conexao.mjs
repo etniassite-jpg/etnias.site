@@ -225,3 +225,14 @@ test('detetor de paragem: os dados chegam mas o desenho falha → aviso aos 8 s,
   await p.botaoRepetir().clicar(); await p.responder(1, DADOS(4));
   assert.equal(p.cartoes(), 4, 'repetir com dados bons desenha');
 });
+
+test('detetor de paragem: um pedido falha com o outro ainda à espera → o velho não tapa a espera; o que chegar desenha', async () => {
+  const abrir = async () => { const p = pagina(); p.chegaSnapshot(); p.carregarModulo(); await p.passar(8000); await p.botaoRepetir().clicar(); return p; };
+  const falhar = async (p, i) => { p.pedidos[i].falhar(new Error('Falha simulada')); await p.vez(); await p.vez(); };
+  const a = await abrir(); await falhar(a, 0);
+  assert.ok(a.esqueleto(), 'falhou o 1.º, já repetido: continua à espera do 2.º, sem mensagem de erro'); assert.doesNotMatch(a.app.textContent, /Falha simulada/);
+  await a.responder(1, DADOS(4)); assert.equal(a.cartoes(), 4);
+  const b = await abrir(); await falhar(b, 1);
+  assert.match(b.app.textContent, /Falha simulada/, 'falhou o 2.º, o atual: diz o que se passa');
+  await b.responder(0, DADOS(4)); assert.equal(b.cartoes(), 4, 'e o 1.º, ao chegar, substitui o erro');
+});

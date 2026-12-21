@@ -27,7 +27,7 @@ $pages = array(
 <li><strong>Hospedagem do servidor:</strong> [PREENCHER: provedor da VPS e país].</li>
 <li><strong>Cópia de segurança:</strong> uma cópia criptografada do banco fica guardada por até 14 dias em um serviço de armazenamento (Vercel Blob) [CONFIRMAR país e contrato].</li>
 <li><strong>Serviço de mapas:</strong> OpenStreetMap/Nominatim, só se você usar "mostrar minha cidade".</li>
-<li><strong>Avisos no aparelho:</strong> se você ativar, o aviso passa pelo serviço de notificações do seu navegador (Google, Mozilla, Apple ou Microsoft).</li>
+<li><strong>Avisos no aparelho:</strong> se você ativar, o aviso passa pelo serviço de notificações do seu navegador (Google, Mozilla, Apple ou Microsoft). O aviso de chamada mostra o nome de quem liga e se a chamada é de voz ou de vídeo (numa chamada em grupo, o nome de quem começou e o nome do grupo); se a pessoa desligar antes de você atender, chega um aviso de «Chamada perdida» com o nome dela.</li>
 <li><strong>Vídeos do YouTube:</strong> ao abrir um vídeo incorporado, o YouTube pode registrar o seu acesso.</li>
 <li><strong>Envio de códigos:</strong> [CONFIRMAR: serviço de e-mail/SMS/WhatsApp que for ligado para códigos de recuperação].</li>
 </ul>

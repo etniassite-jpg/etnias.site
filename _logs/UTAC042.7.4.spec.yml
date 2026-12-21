@@ -1,0 +1,35 @@
+schema: utac/1
+name: UTAC042.7.4
+title: "Lacunas do Karuan: auditoria #35–#38 + testes de mutação #31–#34 + frase legal.php (chamadas)"
+type: diagnostico+produto
+baseline: 7107c47a   # origin/main em 20/12 23:29Z (o enunciado dizia 861bd2bd; #38 entrou às 23:24Z). Produção = 861bd2bd.
+motivo: >-
+  O 042.7.2 auditou #31–#34 (limpo) mas expôs 3 lacunas: (1) #31–#34 sem teste/validador/mutação — mesmo padrão
+  do P1 do 042.7; (2) main andou sem auditoria (#35–#37, e entretanto #38); (3) a /privacidade/ não diz que o aviso
+  de chamada (Web Push, #34) mostra o nome de quem liga nem que existe «Chamada perdida» (transparência, LGPD art. 9/18).
+frentes:
+  - { id: A, nome: Auditoria #35–#38 (Fase 0, read-only), entrega: [_logs/UTAC042.7.4_SEG-1_AUDITORIA_35-37.md] }
+  - { id: B, nome: Testes de regressão/mutação #31–#34 (+ #35–#38) (Fase 1), entrega: [tests/opy/utac04274-karuan.mjs] }
+  - { id: C, nome: 1 frase na /privacidade/ (Fase 2), entrega: [preview/legal.php] }
+  - { id: D, nome: CI + PR + validador 1 ronda + deploy via API + pós-deploy (Fase 3), entrega: [_logs/UTAC042.7.4_SEG-2..5, Desktop/RELATORIO-UTAC042.7.4.txt] }
+autoriza:
+  - Fase 0 — git history 1f0de48c..origin/main, gh, GET/OPTIONS em produção (nunca POST)
+  - Fase 1 — tests/opy/, preview/*.js e preview/server/*.mjs SÓ para mutação temporária (restauro por md5), _logs/
+  - Fase 2 — preview/legal.php; scripts/gerar-entrar-bundle.mjs só se o bundle /entrar/ incluir o legal.php (não inclui)
+  - Fase 3 — PR + merge + deploy.yml + aprovação pending_deployment via API (só o run deste PR)
+  - worktree novo wt-utac042.7.4 (branch utac042.7.4/karuan-tests, de origin/main)
+proibe:
+  - tocar em wt-utac042.7.3 / 042.7.3b (conexão), 042.6.2, wt-utac042.7.2, wt-utac042.6; git add -A; continue-on-error
+  - POST em /api/rum de produção; instalar serviços externos; coletar PII; alterar community.sqlite
+  - re-auditar #31–#34; rollback de 861bd2bd; deploy sem CI verde e sem autorização; declarar medido o não medido
+  - aprovar o deploy de outro PR (run 50694430496 do #38 está «waiting»)
+dependencias:
+  - produção = 861bd2bd (/api/health 23:29Z) — OK, igual ao esperado
+  - origin/main = 7107c47a (git fetch 23:29Z) — DESVIO: #38 (Karuan) entrou depois do enunciado; incluído na Fase 0
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]
+regras_extra: []
+stop_conditions_extra: [ST-regressao-0, ST-teto-preview, ST-suite-extra]
+ressalvas:
+  - preview.js <= 400 000 B (gate-baseline); este UTAC não toca preview.js
+  - Validador adversarial: 1 ronda; mutante vivo ou teste fraco => 2.ª ronda
+  - HI5 120 min; checkpoint aos 60; modo xHigh (texto legal)

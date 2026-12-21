@@ -26,7 +26,7 @@ Tempos em ms, do clique no ícone do menu até ao conteúdo desenhado (não o es
 | `/chat/` | chat.js | self-init: refresh() próprio + opyEvery | recompõe-se | 887 / 1259 | 893 / 1071 | 538 | 0/10 |
 | `/guardiao/` | guardiao.js | self-init: reload() no fim do ficheiro | recompõe-se | 1212 / 2072 | 817 / 1185 | 849 | 0/10 |
 
-- Com n=5, o p95 é o máximo da amostra. As diferenças de ±200 ms entre rotas são ruído (o p50 da mesma rota varia isso entre processos).
+- Com n=5, o p95 é o máximo da amostra. Na 1.ª visita ao `/` há só 4 amostras: numa delas o conteúdo apareceu (3825 ms após o início da navegação), mas ficou sem a marca do clique. As diferenças de ±200 ms entre rotas são ruído (o p50 da mesma rota varia isso entre processos).
 - O Chat abre-se por navegação direta: no desktop, o ícone abre o painel de conversas em vez de mudar de página.
 - `/chat/` e `/mercado/` estão vazios nos dados sintéticos; o `/conexao/` desenha 80 cartões.
 - Consola: 0 erros em todas, exceto 404 de ficheiros ausentes do build local em `/jogos/` e `/guardiao/`.

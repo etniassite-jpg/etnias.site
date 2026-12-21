@@ -72,7 +72,8 @@ O Pusher aceita apenas `[A-Za-z0-9_\-=@,.;]` nos nomes de canais. Utilize exatam
 | Notificações (Maracá) | `private-user.{userId}.notifications` | `userId` = UUID v4 da conta |
 | Lista de conversas e presença | `private-user.{userId}.chat` | `userId` = UUID v4 da conta |
 | Conversa 1:1 (DM) | `private-chat.dm_{uuidMenor}_{uuidMaior}` | Ordenar os dois UUIDs lexicograficamente |
-| Conversa em grupo | `private-chat.group_{groupUuid}` | UUID v4 do grupo |
+| Conversa em grupo: digitação, leitura e exclusão | `private-chat.group_{groupUuid}` | UUID v4 do grupo |
+| Conversa em grupo: `message.created` e `message.updated` | `private-user.{userId}.chat` | `userId` = UUID v4 da conta |
 | Chat com EtnIA | `private-ai-chat.etnia_{userId}` | Estritamente isolado ao dono da conta |
 | Recebimento de chamadas | `private-user.{userId}.calls` | `userId` = UUID v4 da conta |
 | Sinalização de chamada ativa | `private-call.{callId}` | UUID v4 da chamada ativa |

@@ -8,6 +8,7 @@ import {
   conversationIdFromKey,
   aiConversationId
 } from './channels.mjs';
+import { groupMessageViews } from '../chat.mjs';
 
 const uidOf = key => (typeof key === 'string' && key.startsWith('id:') ? key.slice(3) : '');
 
@@ -140,19 +141,32 @@ export async function emitRealtimeAfterAction({
     const convId = conversationIdFromKey(me.id, chatRt.key);
     const convCh = convId ? chatChannel(convId) : '';
     const memberIds = [...new Set((chatRt.members || []).map(uidOf).filter(Boolean))];
+    // UTAC 038.2: num grupo, o conteúdo vai ao canal pessoal de quem o pode ler; o canal da conversa leva só metadados
+    // (digitação, leitura, exclusão), porque a subscrição só é autorizada quando se abre.
+    const isGroup = String(chatRt.key || '').startsWith('group:');
+    const views = isGroup && ['dm', 'chat_edit', 'chat_react'].includes(chatRt.kind)
+      ? groupMessageViews(data, chatRt.key, chatRt.message?.id).map(v => ({ message: v.message, ids: v.members.map(uidOf) }))
+      : [];
 
     if (chatRt.kind === 'dm' && convCh) {
-      tasks.push(rt.publishDomainEvent('chat', convCh, 'message.created', {
-        entityId: chatRt.message?.id || '',
-        seq: chatRt.seq,
-        payload: {
-          conversation_id: convId,
-          key: chatRt.key,
-          group: !!chatRt.group,
-          message: chatRt.message
-        }
-      }));
-      for (const uid of memberIds) {
+      const created = isGroup
+        // Grupo silenciado: basta o conversation.updated, que atualiza a conversa sem tocar som.
+        ? views.map(v => ({ message: v.message, channels: v.ids.filter(uid => !data.chatPreferences?.[`id:${uid}`]?.[chatRt.key]?.muted).map(userChatChannel) }))
+        : [{ message: chatRt.message, channels: convCh }];
+      for (const { message, channels } of created) {
+        if (!channels.length) continue;
+        tasks.push(rt.publishDomainEvent('chat', channels, 'message.created', {
+          entityId: chatRt.message?.id || '',
+          seq: chatRt.seq,
+          payload: {
+            conversation_id: convId,
+            key: chatRt.key,
+            group: !!chatRt.group,
+            message
+          }
+        }));
+      }
+      for (const uid of isGroup ? views.flatMap(v => v.ids) : memberIds) {
         const acc = (data.accounts || []).find(a => a.id === uid);
         const summary = unreadChatSummary(data, acc, helpers);
         const userCh = userChatChannel(uid);
@@ -174,6 +188,13 @@ export async function emitRealtimeAfterAction({
             payload: { user_id: uid, unread_chat_count: summary.total }
           })
         );
+      }
+    } else if ((chatRt.kind === 'chat_edit' || chatRt.kind === 'chat_react') && isGroup) {
+      for (const v of views) {
+        tasks.push(rt.publishDomainEvent('chat', v.ids.map(userChatChannel), 'message.updated', {
+          entityId: chatRt.message?.id || '',
+          payload: { conversation_id: convId, key: chatRt.key, message: v.message }
+        }));
       }
     } else if ((chatRt.kind === 'chat_edit' || chatRt.kind === 'chat_react') && convCh) {
       tasks.push(rt.publishDomainEvent('chat', convCh, 'message.updated', {

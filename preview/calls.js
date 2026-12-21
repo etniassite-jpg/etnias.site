@@ -411,5 +411,58 @@ if (window.OpyRealtime) {
 
 window.OpyCalls = { start, startGroup: opts => enterGroup(opts) };
 if (new URLSearchParams(location.search).get('call')) poll();
+// Garante que dispositivos com permissão concedida estejam inscritos no Web Push (para chamadas em segundo plano)
+// e oferece ativação rápida no Chat quando ainda não foi permitido.
+(function syncCallPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+  const b64Key = (pub) => Uint8Array.from(atob(pub.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const ensureSubscribed = async (pub) => {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64Key(pub) });
+    if (sub) await fetch('/api/community', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'push_subscribe', subscription: sub.toJSON() }) });
+    return sub;
+  };
+  let tries = 0;
+  const run = async () => {
+    const pub = window.OpyShared?.state?.pushPublicKey;
+    if (!pub) { if (++tries < 15) setTimeout(run, 1000); return; }
+    if (Notification.permission === 'granted') {
+      if (sessionStorage.getItem('opy:push-synced') === '1') return;
+      try { await ensureSubscribed(pub); sessionStorage.setItem('opy:push-synced', '1'); } catch {}
+      return;
+    }
+    if (Notification.permission === 'default' && document.body.dataset.previewRoute === 'messages' && !localStorage.getItem('opy:call-push-dismissed')) {
+      const ws = document.getElementById('chat-workspace');
+      if (!ws || document.getElementById('opy-call-push-banner')) return;
+      const bar = node('div', undefined, 'gcall-banner');
+      bar.id = 'opy-call-push-banner';
+      const row = node('div', undefined, 'gcall-banner-row');
+      row.append(node('span', '📞 Receba chamadas de voz e vídeo do Etnias mesmo fora do aplicativo.'));
+      const acts = node('div');
+      acts.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+      const allow = node('button', 'Ativar notificações', 'opy-primary');
+      allow.type = 'button';
+      allow.onclick = async () => {
+        allow.disabled = true;
+        try {
+          if (await Notification.requestPermission() !== 'granted') { allow.disabled = false; return; }
+          await ensureSubscribed(pub);
+          sessionStorage.setItem('opy:push-synced', '1');
+          bar.remove();
+          window.OpyShared?.toast?.('Notificações de chamadas ativadas neste aparelho!');
+        } catch { allow.disabled = false; }
+      };
+      const later = node('button', 'Agora não', 'preview-secondary');
+      later.type = 'button';
+      later.onclick = () => { try { localStorage.setItem('opy:call-push-dismissed', '1'); } catch {} bar.remove(); };
+      acts.append(allow, later);
+      row.append(acts);
+      bar.append(row);
+      ws.prepend(bar);
+    }
+  };
+  setTimeout(run, 1500);
+})();
 schedule(500);
 })();

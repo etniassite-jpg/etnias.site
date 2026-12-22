@@ -168,6 +168,8 @@ export function ensureMarketConfig(state) {
     allowPersonalListings: true,
     requireProductModeration: false,
     testPaymentsEnabled: true,
+    metaPixelId: '',
+    metaPixelEnabled: false,
     guidelines: 'Confira identidade do responsável, coerência da atividade comercial e documentação enviada. A Carteira Nacional do Artesão (SICAB) é opcional e nunca bloqueia a participação comercial.',
     ...(state.marketConfig.settings || {})
   };
@@ -1407,6 +1409,9 @@ export function marketAdminAction(state, actor, body, env = process.env, now = D
       const minPct = Math.max(1, Math.min(50, Number(body.minCommissionPct ?? cfg.settings.minCommissionPct)));
       const maxPct = Math.max(minPct, Math.min(80, Number(body.maxCommissionPct ?? cfg.settings.maxCommissionPct)));
       const attrDays = Math.max(1, Math.min(90, Number(body.attributionDays ?? cfg.settings.attributionDays)));
+      const rawPixel = body.metaPixelId !== undefined ? String(body.metaPixelId || '').trim() : String(cfg.settings.metaPixelId || '').trim();
+      if (rawPixel && !/^\d{10,20}$/.test(rawPixel)) fail(400, 'Meta Pixel ID do Mercado inválido. Informe apenas os 10 a 20 dígitos do pixel.');
+      const pixelEnabled = body.metaPixelEnabled !== undefined ? (!!body.metaPixelEnabled && !!rawPixel) : (!!cfg.settings.metaPixelEnabled && !!rawPixel);
       cfg.settings = {
         ...cfg.settings,
         minCommissionPct: minPct,
@@ -1414,9 +1419,11 @@ export function marketAdminAction(state, actor, body, env = process.env, now = D
         attributionDays: attrDays,
         allowPersonalListings: body.allowPersonalListings !== undefined ? !!body.allowPersonalListings : cfg.settings.allowPersonalListings,
         requireProductModeration: body.requireProductModeration !== undefined ? !!body.requireProductModeration : cfg.settings.requireProductModeration,
+        metaPixelId: rawPixel,
+        metaPixelEnabled: pixelEnabled,
         guidelines: body.guidelines !== undefined ? clean(body.guidelines, 600, false) : cfg.settings.guidelines
       };
-      appendMarketAudit(state, actor, 'market_settings_saved', 'Configurações do Mercado', `Comissão ${minPct}%–${maxPct}% · Janela ${attrDays}d`, now);
+      appendMarketAudit(state, actor, 'market_settings_saved', 'Configurações do Mercado', `Comissão ${minPct}%–${maxPct}% · Janela ${attrDays}d${pixelEnabled ? ' · Meta Pixel ativo' : ''}`, now);
       return {};
     }
 
@@ -1801,8 +1808,15 @@ export function marketHubView(state, me, params = new URLSearchParams()) {
     email: bp.email || viewer?.googleKey || ''
   };
 
+  const mCfg = ensureMarketConfig(state).settings || {};
+  const envPixel = String(process.env.OPY_MARKET_META_PIXEL_ID || '').trim();
+  const marketPixelId = (mCfg.metaPixelEnabled && /^\d{10,20}$/.test(String(mCfg.metaPixelId || '').trim()))
+    ? String(mCfg.metaPixelId).trim()
+    : (/^\d{10,20}$/.test(envPixel) ? envPixel : '');
+
   return {
     categories: activeMarketCategories(state),
+    marketplaceTracking: { enabled: !!marketPixelId, metaPixelId: marketPixelId },
     docTypes: DOC_TYPES,
     responsibleTypes: RESPONSIBLE_TYPES,
     catalog,

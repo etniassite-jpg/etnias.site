@@ -561,13 +561,16 @@ window.OpyAdminMarketView = function renderOpyAdminMarket(ctx) {
     const [lMax, iMax] = mkInp('Comissão máxima para divulgadores (%)', 'number', s.maxCommissionPct);
     const [lDays, iDays] = mkInp('Janela de atribuição de indicação (dias)', 'number', s.attributionDays);
     const lPers = el('label', undefined, 'opy-perm-item'); const cPers = el('input'); cPers.type = 'checkbox'; cPers.checked = !!s.allowPersonalListings; lPers.append(cPers, el('span', 'Permitir anúncios comunitários simples de membros fora de Lojas'));
+    const lPxOn = el('label', undefined, 'opy-perm-item'); const cPxOn = el('input'); cPxOn.type = 'checkbox'; cPxOn.checked = !!s.metaPixelEnabled; lPxOn.append(cPxOn, el('span', 'Ativar Meta Pixel oficial do Mercado Etnias (restrito apenas às rotas do Mercado; respeita também o pixel de cada loja)'));
+    const [lPxId, iPxId] = mkInp('Meta Pixel ID do Mercado (10 a 20 dígitos — opcional, também aceita OPY_MARKET_META_PIXEL_ID)', 'text', s.metaPixelId || '');
+    iPxId.maxLength = 20; iPxId.placeholder = 'Ex.: 123456789012345';
     const lGuide = el('label', 'Diretrizes de análise comercial e documental'); const tGuide = el('textarea'); tGuide.rows = 3; tGuide.value = s.guidelines || ''; lGuide.append(tGuide);
     const save = el('button', 'Salvar configurações do Mercado', 'adm-btn is-primary'); save.type = 'submit';
     form.onsubmit = async e => {
       e.preventDefault();
-      await act({ action: 'market_admin_settings_save', minCommissionPct: Number(iMin.value), maxCommissionPct: Number(iMax.value), attributionDays: Number(iDays.value), allowPersonalListings: cPers.checked, guidelines: tGuide.value }, 'Configurações do Mercado salvas.');
+      await act({ action: 'market_admin_settings_save', minCommissionPct: Number(iMin.value), maxCommissionPct: Number(iMax.value), attributionDays: Number(iDays.value), allowPersonalListings: cPers.checked, metaPixelEnabled: cPxOn.checked, metaPixelId: iPxId.value.trim(), guidelines: tGuide.value }, 'Configurações do Mercado salvas.');
     };
-    form.append(lMin, lMax, lDays, lPers, lGuide, save);
+    form.append(lMin, lMax, lDays, lPers, lPxOn, lPxId, lGuide, save);
     root.append(form);
     return root;
   }

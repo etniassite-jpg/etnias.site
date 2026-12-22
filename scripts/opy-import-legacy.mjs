@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { capFriends } from '../preview/server/caps.mjs';
 
 const CATEGORY = 'Projeto & Rede'; // 'Legado Etnias' não existe em communityCategories (preview/server/communities.mjs)
 const TONES = ['terracotta', 'forest', 'slate', 'ochre'];
@@ -126,13 +127,19 @@ export function mergeLegacy(state, input, { link = [] } = {}) {
     if (!list.includes('id:' + following.id)) { state.follows[follower.id] = [...list, 'id:' + following.id]; report.follows++; }
     if (pairs.has(followingLegacy + '>' + followerLegacy)) mutual.add([follower.id, following.id].sort().join('|'));
   }
+  // UTAC 041 (dívida D-040-2): o import escrevia `friends` dos dois lados sem teto — podia gravar
+  // listas acima de 200. Aplica-se o mesmo teto simétrico do 039.2 (caps.mjs) a cada conta tocada:
+  // quem sai de uma lista sai também da outra e cada corte fica no log.
+  const tocadas = new Set();
   for (const pair of mutual) {
     const [a, b] = pair.split('|').map(id => 'id:' + id);
     const la = state.friends[a] = Array.isArray(state.friends[a]) ? state.friends[a] : [];
     const lb = state.friends[b] = Array.isArray(state.friends[b]) ? state.friends[b] : [];
     if (!la.includes(b)) { la.push(b); report.friends++; }
     if (!lb.includes(a)) lb.push(a);
+    tocadas.add(a); tocadas.add(b);
   }
+  if (tocadas.size) capFriends(state, [...tocadas]);
   return report;
 }
 

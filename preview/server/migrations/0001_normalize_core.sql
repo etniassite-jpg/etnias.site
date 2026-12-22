@@ -55,12 +55,12 @@ INSERT INTO chat_groups SELECT item_id, pos, json_extract(json, '$.name'), json_
   json_extract(json, '$.communityId'), json_extract(json, '$.eventId'), json_extract(json, '$.pageId') FROM list_items WHERE collection = 'chatGroups';
 
 -- accounts
-CREATE TRIGGER core_accounts_ins AFTER INSERT ON list_items WHEN NEW.collection = 'accounts' BEGIN
+CREATE TRIGGER core_accounts_ins AFTER INSERT ON list_items WHEN NEW.collection = 'accounts' AND json_valid(NEW.json) BEGIN
   DELETE FROM accounts WHERE id = NEW.item_id;
   INSERT INTO accounts VALUES (NEW.item_id, NEW.pos, json_extract(NEW.json, '$.username'), json_extract(NEW.json, '$.name'),
     json_extract(NEW.json, '$.status'), json_extract(NEW.json, '$.createdAt'));
 END;
-CREATE TRIGGER core_accounts_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'accounts' BEGIN
+CREATE TRIGGER core_accounts_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'accounts' AND json_valid(NEW.json) BEGIN
   UPDATE accounts SET username = json_extract(NEW.json, '$.username'), name = json_extract(NEW.json, '$.name'),
     status = json_extract(NEW.json, '$.status'), created_at = json_extract(NEW.json, '$.createdAt') WHERE id = NEW.item_id;
 END;
@@ -72,7 +72,7 @@ CREATE TRIGGER core_accounts_del AFTER DELETE ON list_items WHEN OLD.collection 
 END;
 
 -- posts e os seus comentários
-CREATE TRIGGER core_posts_ins AFTER INSERT ON list_items WHEN NEW.collection = 'posts' BEGIN
+CREATE TRIGGER core_posts_ins AFTER INSERT ON list_items WHEN NEW.collection = 'posts' AND json_valid(NEW.json) BEGIN
   DELETE FROM posts WHERE id = NEW.item_id;
   DELETE FROM comments WHERE post_id = NEW.item_id;
   INSERT INTO posts VALUES (NEW.item_id, NEW.pos, json_extract(NEW.json, '$.authorId'), json_extract(NEW.json, '$.author'),
@@ -82,7 +82,7 @@ CREATE TRIGGER core_posts_ins AFTER INSERT ON list_items WHEN NEW.collection = '
     json_extract(c.value, '$.authorKey'), json_extract(c.value, '$.author'), json_extract(c.value, '$.text'), json_extract(c.value, '$.createdAt')
     FROM json_each(NEW.json, '$.comments') c WHERE json_type(NEW.json, '$.comments') = 'array' AND c.type = 'object';
 END;
-CREATE TRIGGER core_posts_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'posts' BEGIN
+CREATE TRIGGER core_posts_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'posts' AND json_valid(NEW.json) BEGIN
   UPDATE posts SET author_id = json_extract(NEW.json, '$.authorId'), author = json_extract(NEW.json, '$.author'),
     text = json_extract(NEW.json, '$.text'), audience = json_extract(NEW.json, '$.audience'),
     community_id = json_extract(NEW.json, '$.communityId'), page_id = json_extract(NEW.json, '$.pageId'),
@@ -101,12 +101,12 @@ CREATE TRIGGER core_posts_del AFTER DELETE ON list_items WHEN OLD.collection = '
 END;
 
 -- dms
-CREATE TRIGGER core_dms_ins AFTER INSERT ON list_items WHEN NEW.collection = 'dms' BEGIN
+CREATE TRIGGER core_dms_ins AFTER INSERT ON list_items WHEN NEW.collection = 'dms' AND json_valid(NEW.json) BEGIN
   DELETE FROM dms WHERE id = NEW.item_id;
   INSERT INTO dms VALUES (NEW.item_id, NEW.pos, json_extract(NEW.json, '$.fromKey'), json_extract(NEW.json, '$.toKey'),
     json_extract(NEW.json, '$.text'), json_extract(NEW.json, '$.replyTo'), json_extract(NEW.json, '$.deleted'), json_extract(NEW.json, '$.createdAt'));
 END;
-CREATE TRIGGER core_dms_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'dms' BEGIN
+CREATE TRIGGER core_dms_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'dms' AND json_valid(NEW.json) BEGIN
   UPDATE dms SET from_key = json_extract(NEW.json, '$.fromKey'), to_key = json_extract(NEW.json, '$.toKey'),
     text = json_extract(NEW.json, '$.text'), reply_to = json_extract(NEW.json, '$.replyTo'),
     deleted = json_extract(NEW.json, '$.deleted'), created_at = json_extract(NEW.json, '$.createdAt') WHERE id = NEW.item_id;
@@ -119,12 +119,12 @@ CREATE TRIGGER core_dms_del AFTER DELETE ON list_items WHEN OLD.collection = 'dm
 END;
 
 -- chat_groups (os membros ficam no JSON; tabela própria só na Fase 2)
-CREATE TRIGGER core_chat_groups_ins AFTER INSERT ON list_items WHEN NEW.collection = 'chatGroups' BEGIN
+CREATE TRIGGER core_chat_groups_ins AFTER INSERT ON list_items WHEN NEW.collection = 'chatGroups' AND json_valid(NEW.json) BEGIN
   DELETE FROM chat_groups WHERE id = NEW.item_id;
   INSERT INTO chat_groups VALUES (NEW.item_id, NEW.pos, json_extract(NEW.json, '$.name'), json_extract(NEW.json, '$.description'),
     json_extract(NEW.json, '$.createdBy'), json_extract(NEW.json, '$.communityId'), json_extract(NEW.json, '$.eventId'), json_extract(NEW.json, '$.pageId'));
 END;
-CREATE TRIGGER core_chat_groups_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'chatGroups' BEGIN
+CREATE TRIGGER core_chat_groups_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'chatGroups' AND json_valid(NEW.json) BEGIN
   UPDATE chat_groups SET name = json_extract(NEW.json, '$.name'), description = json_extract(NEW.json, '$.description'),
     created_by = json_extract(NEW.json, '$.createdBy'), community_id = json_extract(NEW.json, '$.communityId'),
     event_id = json_extract(NEW.json, '$.eventId'), page_id = json_extract(NEW.json, '$.pageId') WHERE id = NEW.item_id;
@@ -134,4 +134,21 @@ CREATE TRIGGER core_chat_groups_pos AFTER UPDATE OF pos ON list_items WHEN NEW.c
 END;
 CREATE TRIGGER core_chat_groups_del AFTER DELETE ON list_items WHEN OLD.collection = 'chatGroups' BEGIN
   DELETE FROM chat_groups WHERE id = OLD.item_id;
+END;
+
+-- O SQLite só lê JSON até 1000 níveis; o JSON.stringify não tem esse limite. Uma linha dessas grava-se na mesma e sai das
+-- tabelas: no arranque seguinte a conferência falha e a leitura fica no JSON.
+CREATE TRIGGER core_ilegivel_ins AFTER INSERT ON list_items WHEN NOT json_valid(NEW.json) BEGIN
+  DELETE FROM accounts WHERE NEW.collection = 'accounts' AND id = NEW.item_id;
+  DELETE FROM posts WHERE NEW.collection = 'posts' AND id = NEW.item_id;
+  DELETE FROM comments WHERE NEW.collection = 'posts' AND post_id = NEW.item_id;
+  DELETE FROM dms WHERE NEW.collection = 'dms' AND id = NEW.item_id;
+  DELETE FROM chat_groups WHERE NEW.collection = 'chatGroups' AND id = NEW.item_id;
+END;
+CREATE TRIGGER core_ilegivel_upd AFTER UPDATE OF json ON list_items WHEN NOT json_valid(NEW.json) BEGIN
+  DELETE FROM accounts WHERE NEW.collection = 'accounts' AND id = NEW.item_id;
+  DELETE FROM posts WHERE NEW.collection = 'posts' AND id = NEW.item_id;
+  DELETE FROM comments WHERE NEW.collection = 'posts' AND post_id = NEW.item_id;
+  DELETE FROM dms WHERE NEW.collection = 'dms' AND id = NEW.item_id;
+  DELETE FROM chat_groups WHERE NEW.collection = 'chatGroups' AND id = NEW.item_id;
 END;

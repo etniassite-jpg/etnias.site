@@ -115,7 +115,10 @@ export function createSqliteStore(directory, initialState) {
   async function readCore(table, where = {}) {
     await pending;
     const { data } = await readState();
-    return coreReady && db ? coreRowsFromDb(db, table, where) : coreRowsFromState(data, table, where);
+    const fromState = () => coreRowsFromState(data, table, where); // recusa também tabela, coluna ou filtro inválidos
+    if (!coreReady || !db) return fromState();
+    try { return coreRowsFromDb(db, table, where); }
+    catch (err) { const rows = fromState(); console.error(`ERRO leitura de ${table} nas tabelas, respondido pelo JSON: ${err.message}`); return rows; }
   }
 
   function writeFullStateToDb(data) {

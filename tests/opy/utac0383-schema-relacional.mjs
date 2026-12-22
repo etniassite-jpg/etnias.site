@@ -20,12 +20,12 @@ const seed = () => ({
     { id: 'a2', username: 'beto', name: 'Beto', status: 'approved', createdAt: 20 }
   ],
   posts: [
-    { id: 'p1', authorId: 'a1', author: 'Ana', text: 'Olá "aspas" \' e 🪶', audience: 'public', communityId: 'c9', createdAt: 100, comments: [
+    { id: 'p1', authorId: 'a1', author: 'Ana', text: 'Olá "aspas" \' e 🪶', audience: 'public', communityId: 'c9', pageId: 'pg1', createdAt: 100, comments: [
       { id: 'k1', authorKey: 'id:a2', author: 'Beto', text: 'um', createdAt: 101 }, { id: 'k2', parentId: 'k1', authorKey: 'id:a1', author: 'Ana', text: 'dois', createdAt: 102 }] },
     { id: 'p2', author: 'Acervo', text: 'sem authorId nem comments', createdAt: 90 }
   ],
-  dms: [{ id: 'm1', fromKey: 'id:a1', toKey: 'id:a2', text: 'oi', replyTo: null, createdAt: 200 }, { id: 'm2', fromKey: 'id:a2', toKey: 'group:g1', text: '', deleted: true, createdAt: 201 }],
-  chatGroups: [{ id: 'g1', name: 'Roda', description: 'd', createdBy: 'id:a1', members: ['id:a1', 'id:a2'], communityId: 'c9' }],
+  dms: [{ id: 'm1', fromKey: 'id:a1', toKey: 'id:a2', text: 'oi', replyTo: 'm0', createdAt: 200 }, { id: 'm2', fromKey: 'id:a2', toKey: 'group:g1', text: '', deleted: true, createdAt: 201 }],
+  chatGroups: [{ id: 'g1', name: 'Roda', description: 'd', createdBy: 'id:a1', members: ['id:a1', 'id:a2'], communityId: 'c9', eventId: 'ev1', pageId: 'pg2' }],
   follows: { a1: ['id:a2'] }, calls: [{ id: 'x' }]
 });
 async function withDir(fn) {
@@ -127,6 +127,14 @@ test('cada escrita chega às tabelas; erro na transação não deixa rasto', () 
   const step = async (name, fn) => { await s.transact(fn); same(db, (await s.readState()).data, name); };
   try {
     await step('editar post', d => { d.posts[0].text = 'editado'; d.posts[0].audience = 'friends'; });
+    await step('mudar todas as colunas', d => {
+      Object.assign(d.accounts[1], { username: 'x1', name: 'x2', status: 'x3', createdAt: 1 });
+      Object.assign(d.posts[0], { authorId: 'y1', author: 'y2', text: 'y3', audience: 'y4', communityId: 'y5', pageId: 'y6', createdAt: 2 });
+      Object.assign(d.posts[0].comments[1], { parentId: 'z1', authorKey: 'z2', author: 'z3', text: 'z4', createdAt: 3 });
+      Object.assign(d.dms[0], { fromKey: 'id:a1', toKey: 'w1', text: 'w2', replyTo: 'w3', deleted: true, createdAt: 4 });
+      Object.assign(d.chatGroups[0], { name: 'v1', description: 'v2', createdBy: 'v3', communityId: 'v4', eventId: 'v5', pageId: 'v6' });
+    });
+    await step('comentários estranhos por edição', d => { d.posts[1].comments = [null, 'texto', { id: 'k0', text: 'bom' }]; });
     await step('comentar', d => { d.posts[1].comments = [{ id: 'k3', authorKey: 'id:a1', text: 'x', createdAt: 5 }]; });
     await step('apagar o comentário do meio', d => { d.posts[0].comments = d.posts[0].comments.filter(c => c.id !== 'k1'); });
     await step('publicar no topo', d => { d.posts.unshift({ id: 'p0', authorId: 'a2', text: 'topo', comments: [{ id: 'k9', text: 'y' }] }); });
@@ -198,4 +206,48 @@ test('300 escritas ao acaso: tabelas e JSON iguais em todas, e depois de reabrir
   s.close();
   const s2 = store(); const { data } = await s2.readState(); const db2 = open(dir);
   try { same(db2, data, 'reaberto'); } finally { db2.close(); }
+}));
+
+test('a versão sobe dentro da transação, e quem perde a corrida não migra outra vez', () => withDir(async (dir, store) => {
+  const s = store(); await s.readState(); s.close();
+  const db = open(dir), other = open(dir), calls = [];
+  // Entre a primeira leitura da versão e o bloqueio, outro processo migra.
+  const race = other => ({ prepare: q => db.prepare(q), exec(q) { if (q.startsWith('BEGIN') && other) migrate(other); calls.push(q.slice(0, 24)); return db.exec(q); } });
+  try {
+    downgrade(db, 1);
+    const lost = migrate(race(other));
+    assert.deepEqual([lost.from, lost.to], [2, 2]); same(db, seed());
+    downgrade(db, 1); calls.length = 0;
+    migrate(race(null));
+    assert.equal(calls[0], 'BEGIN IMMEDIATE'); assert.deepEqual(calls.slice(-2), ['PRAGMA user_version = 2', 'COMMIT']);
+  } finally { db.close(); other.close(); }
+}));
+
+test('readCore lê mesmo do SQL, vê a escrita pendente, recua para o JSON se o SQL falhar e serve depois de close()', t => withDir(async (dir, store) => {
+  const s1 = store(); await s1.readState(); s1.close();
+  const db = open(dir); db.exec("UPDATE posts SET text = 'SÓ NO SQL' WHERE id = 'p2'"); db.close();
+  const errors = []; t.mock.method(console, 'error', m => errors.push(String(m)));
+  const s = store();
+  assert.equal((await s.readCore('posts', { id: 'p2' }))[0].text, 'SÓ NO SQL');
+  for (let i = 0; i < 5; i++) s.transact(d => { d.dms.push({ id: `q${i}`, fromKey: 'fila' }); });
+  assert.equal((await s.readCore('dms', { from_key: 'fila' })).length, 5);
+  await assert.rejects(s.readCore('posts', { id: undefined }), /Filtro inválido/);
+  assert.equal(errors.length, 0);
+  await s.transact(d => { d.accounts.push({ id: 'big', createdAt: 2 ** 53 + 2 }); }); // o node:sqlite recusa ler este inteiro
+  assert.equal((await s.readCore('accounts')).length, 3); assert.match(errors[0], /respondido pelo JSON/);
+  s.close();
+  assert.equal((await s.readCore('posts')).length, 2);
+}));
+
+test('JSON com mais de 1000 níveis continua a gravar e sai das tabelas', async t => withDir(async (dir, store) => {
+  const deep = () => { let v = 1; for (let i = 0; i < 1100; i++) v = [v]; return v; };
+  const s = store(); await s.readState();
+  await s.transact(d => { d.posts[0].x = deep(); d.dms.push({ id: 'f', x: deep() }); d.accounts[0].x = deep(); d.chatGroups[0].x = deep(); });
+  s.close();
+  const db = open(dir); try { assert.deepEqual(['accounts', 'posts', 'comments', 'dms', 'chat_groups'].map(x => db.prepare(`SELECT COUNT(*) AS n FROM ${x}`).get().n), [1, 1, 0, 2, 0]);
+    db.prepare('INSERT OR REPLACE INTO list_items (collection, item_id, pos, json) VALUES (?, ?, ?, ?)').run('accounts', 'a2', 0, JSON.stringify({ id: 'a2', x: deep() }));
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM accounts').get().n, 0, 'substituída por uma ilegível: não fica a linha velha');
+  } finally { db.close(); }
+  const errors = []; t.mock.method(console, 'error', m => errors.push(String(m)));
+  const s2 = store(); assert.equal((await s2.readCore('posts')).length, 2); assert.equal(errors.length, 1);
 }));

@@ -1,5 +1,7 @@
 // UTAC 038.3: leitura dupla das tabelas do núcleo. Uma consulta sai das tabelas relacionais quando elas estão boas e do
 // estado JSON quando não estão (migração falhada, motor json ou Vercel), com o MESMO formato de linha nos dois casos.
+// Diferenças conhecidas, a resolver antes de uma rota depender delas (UTAC 038.3, SEG-4): pelo SQL o texto é cortado num \u0000,
+// meio par Unicode vira U+FFFD, um createdAt em texto numérico vira número e um item sem id traz a chave do list_items.
 const text = v => v === undefined || v === null ? null : typeof v === 'object' ? JSON.stringify(v) : typeof v === 'boolean' ? String(+v) : String(v);
 const int = v => v === undefined || v === null ? null : typeof v === 'object' ? JSON.stringify(v) : typeof v === 'boolean' ? +v : v;
 
@@ -17,7 +19,10 @@ const project = (table, item) => Object.fromEntries(Object.entries(COLUMNS[table
 
 function check(table, where) {
   if (!Object.hasOwn(COLUMNS, table)) throw new Error(`Tabela desconhecida: ${table}`);
-  for (const col of Object.keys(where)) if (!columnsOf(table).includes(col)) throw new Error(`Coluna desconhecida em ${table}: ${col}`);
+  for (const [col, v] of Object.entries(where)) {
+    if (!columnsOf(table).includes(col)) throw new Error(`Coluna desconhecida em ${table}: ${col}`);
+    if (v !== null && typeof v !== 'string' && !Number.isFinite(v)) throw new Error(`Filtro inválido em ${table}.${col}`);
+  }
 }
 
 export function coreRowsFromState(state, table, where = {}) {

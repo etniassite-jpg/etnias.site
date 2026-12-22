@@ -431,3 +431,9 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 :root[data-theme=dark] .gf-veg-empty p,:root[data-theme=dark] .gf-veg-photo-btn small{color:rgba(184,240,220,.82)}
 :root[data-theme=dark] .gf-veg-type-card,:root[data-theme=dark] .gf-veg-item{background:#231f1b;border-color:#314d43;color:#f4ede3}
 :root[data-theme=dark] .gf-veg-type-card.is-on{background:rgba(31,102,83,.28);border-color:#44a686}
+
+/* Cofre de curadoria e proteção de evidências no Painel Admin do Guardião */
+.gf-vault-card{max-width:520px;margin:18px auto;text-align:center}
+.gf-vault-form{display:grid;gap:10px;max-width:360px;margin:16px auto 0}
+.gf-vault-form input{height:42px;padding:0 12px;border-radius:10px;border:1.5px solid var(--color-border-subtle,#d7cab8);background:var(--color-surface,#fff);color:var(--color-text-primary,#1f1a16);font-size:14px}
+.gf-evidence-shield{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:10px 0;padding:12px 14px;border-radius:11px;background:var(--color-surface-subtle,#f6efe4);border:1.2px dashed var(--color-border-subtle,#d4c4ae);font-size:13px;color:var(--color-text-secondary,#5d5248)}

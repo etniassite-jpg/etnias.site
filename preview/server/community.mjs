@@ -788,6 +788,21 @@ export const MAX_VIDEO_BYTES = 40 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
 export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 export const MAX_BODY_CHARS = Math.ceil(MAX_VIDEO_BYTES * 4 / 3) + 1024 * 1024;
+function applyGuardiaoVault(ga, session, account) {
+  if (!ga || typeof ga !== 'object') return ga;
+  const sess = (account?.sessions || []).find(s => s.id === session?.id);
+  const until = Number(sess?.guardiaoUnlockedUntil || 0);
+  const unlocked = until > Date.now();
+  ga.vaultUnlocked = unlocked;
+  ga.vaultUnlockedUntil = unlocked ? until : 0;
+  ga.hasTotp = !!account?.totp?.secret;
+  if (!unlocked) {
+    ga.denuncias = [];
+    ga.audit = [];
+  }
+  return ga;
+}
+
 function mediaInput(value) {
   if (!value) return null;
   if (typeof value.data !== 'string' || value.data.length > Math.ceil(MAX_VIDEO_BYTES * 4 / 3) + 200) fail(413, `Escolha um vídeo de até ${MAX_VIDEO_BYTES / 1048576} MB.`);
@@ -973,6 +988,7 @@ export default async function handler(req, res) {
       if (path.searchParams.get('view') === 'admin' && path.pathname.replace(/\/$/, '') === '/api/community') {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         const adm = adminView(state, account, path.searchParams);
+        if (adm?.guardiaoAdmin) applyGuardiaoVault(adm.guardiaoAdmin, session, account);
         const needVideoMetrics = path.searchParams.get('lite') !== '1' || path.searchParams.get('tab') === 'momentos';
         if (needVideoMetrics && adm?.momentosAdmin && !adm.momentosAdmin._lite && localDataDir()) {
           const vm = await readVideoMetrics(localDataDir()).catch(() => null);
@@ -1082,6 +1098,7 @@ export default async function handler(req, res) {
         if (view === 'guardiao_admin') {
           const ga = guardiaoAdminView(state, account, process.env, path.searchParams);
           if (!ga) { res.statusCode = 403; return res.end(JSON.stringify({ error: 'Acesso restrito à equipe do Guardião da Floresta.' })); }
+          applyGuardiaoVault(ga, session, account);
           return res.end(JSON.stringify({ guardiaoAdmin: ga, role: ga.roleInfo?.role || 'guardiao', viewer: account ? { name: account.name } : null }));
         }
         if (view === 'fotografos') return res.end(JSON.stringify(fotogravosView(state, account, { baseDir: localDataDir() })));
@@ -1552,7 +1569,7 @@ export default async function handler(req, res) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.end(JSON.stringify({ ok: true, ...result }));
     }
-    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !filmeActions.includes(body.action) && !paymentActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'notifications_dismiss', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set', 'tupan_announce', 'turiawara_announce', 'turiawara_score_save'].includes(body.action)) fail(400, 'Ação desconhecida.');
+    if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !filmeActions.includes(body.action) && !paymentActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'notifications_dismiss', 'guardiao_vault_unlock', 'guardiao_vault_lock', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set', 'tupan_announce', 'turiawara_announce', 'turiawara_score_save'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {
       body.text = text(plainText(body.text || ''), 5000, false);
       if (!['public', 'friends', 'private'].includes(body.audience)) fail(400, 'Escolha quem pode ver a publicação.');
@@ -2169,6 +2186,29 @@ export default async function handler(req, res) {
           }
           break;
         }
+        case 'guardiao_vault_unlock': {
+          const gaCheck = guardiaoAdminView(state, currentAccount);
+          if (!gaCheck) fail(403, 'Acesso restrito à equipe do Guardião da Floresta.');
+          const rawPass = typeof body.password === 'string' ? body.password : '';
+          const rawCode = typeof body.code === 'string' ? body.code.trim() : '';
+          const passOk = rawPass ? checkPassword(passwordOf(rawPass), currentAccount.password || dummyPassword) : false;
+          const totpOk = (rawCode && currentAccount.totp?.secret) ? (verifyCode(currentAccount.totp.secret, rawCode) !== null) : false;
+          if (!passOk && !totpOk) fail(403, 'Senha ou código 2FA incorreto.');
+          const curSess = (currentAccount.sessions || []).find(s => s.id === session.id);
+          if (curSess) curSess.guardiaoUnlockedUntil = Date.now() + 15 * 60e3;
+          state.guardiao ||= {};
+          state.guardiao.audit ||= [];
+          state.guardiao.audit.push({ id: randomUUID(), at: Date.now(), actorId: currentAccount.id, actorName: currentAccount.name || 'Admin', action: 'Cofre de curadoria desbloqueado', target: 'Gestão do Guardião', detail: totpOk ? 'Validado por 2FA (15 min)' : 'Validado por senha (15 min)' });
+          break;
+        }
+        case 'guardiao_vault_lock': {
+          const curSess = (currentAccount.sessions || []).find(s => s.id === session.id);
+          if (curSess) curSess.guardiaoUnlockedUntil = 0;
+          state.guardiao ||= {};
+          state.guardiao.audit ||= [];
+          state.guardiao.audit.push({ id: randomUUID(), at: Date.now(), actorId: currentAccount.id, actorName: currentAccount.name || 'Admin', action: 'Cofre de curadoria trancado', target: 'Gestão do Guardião', detail: 'Trancado manualmente' });
+          break;
+        }
         case 'password_change': {
           const next = passwordOf(body.next);
           if (!checkPassword(passwordOf(body.current), currentAccount.password || dummyPassword)) fail(403, 'A senha atual não confere.');
@@ -2504,14 +2544,29 @@ export default async function handler(req, res) {
     if (accountActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ...(accountResult?.totp ? { totp: accountResult.totp } : {}), account: accountView(data, data.accounts.find(a => a.id === activeMe.id), activeSessionId) }));
     if (i18nActions.includes(body.action) && body.action !== 'set_locale') return res.end(JSON.stringify(i18nView(data, data.accounts.find(a => a.id === activeMe.id))));
     if (paymentResult && paymentUserActions.includes(body.action)) return res.end(JSON.stringify({ ok: true, ...paymentResult, myPayments: userFinancialHistory({ baseDir: localDataDir(), userId: activeMe.id }) }));
+    if (body.action === 'guardiao_vault_unlock' || body.action === 'guardiao_vault_lock') {
+      const reqParams = new URL(req.url, 'http://local').searchParams;
+      const acc = data.accounts.find(a => a.id === activeMe.id);
+      if (reqParams.get('view') === 'admin') {
+        const adm = adminView(data, acc, reqParams);
+        if (adm?.guardiaoAdmin) applyGuardiaoVault(adm.guardiaoAdmin, session, acc);
+        return res.end(JSON.stringify({ ok: true, ...adm }));
+      }
+      const ga = guardiaoAdminView(data, acc, process.env, reqParams);
+      if (ga) applyGuardiaoVault(ga, session, acc);
+      return res.end(JSON.stringify({ ok: true, guardiaoAdmin: ga, role: ga?.roleInfo?.role || 'guardiao', viewer: acc ? { name: acc.name } : null }));
+    }
     if (guardiaoAdminActions.includes(body.action)) {
       const reqParams = new URL(req.url, 'http://local').searchParams;
       const acc = data.accounts.find(a => a.id === activeMe.id);
       if (reqParams.get('view') === 'admin') {
-        return res.end(JSON.stringify(adminView(data, acc, reqParams)));
+        const adm = adminView(data, acc, reqParams);
+        if (adm?.guardiaoAdmin) applyGuardiaoVault(adm.guardiaoAdmin, session, acc);
+        return res.end(JSON.stringify(adm));
       }
       if (reqParams.get('view') === 'guardiao_admin') {
         const ga = guardiaoAdminView(data, acc);
+        if (ga) applyGuardiaoVault(ga, session, acc);
         return res.end(JSON.stringify({ ok: true, guardiaoAdmin: ga, role: ga?.roleInfo?.role || 'guardiao', viewer: acc ? { name: acc.name } : null }));
       }
       return res.end(JSON.stringify({ ok: true, ...guardiaoAdminResult }));

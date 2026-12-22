@@ -2186,17 +2186,6 @@ function render() {
     mkAction('vegetacao', 'teal', 'leafWhite', `VEGETAÇÃO & ÁRVORES${s.vegetacaoTotal ? ` (${s.vegetacaoTotal})` : ''}`, 'Espécies, medicinais, frutíferas e saberes', 'artTree')
   );
 
-  // Atalho de gestão apenas para lideranças, moderadores e admins
-  const gr = data.guardiaoRole;
-  let subnav = null;
-  if (gr && (gr.isGeneralAdmin || (gr.isActive && (gr.role === 'lideranca' || gr.role === 'moderador')))) {
-    subnav = el('div', undefined, 'gf-v2-subnav');
-    const admA = el('a', '🛡️ Painel & Auditoria', 'gf-v2-pill');
-    admA.href = '/admin/#guardiao';
-    admA.title = 'Abrir curadoria, lideranças e auditoria do Guardião';
-    subnav.append(admA);
-  }
-
   // UTAC 038 (G-08/R7): aviso de emergência visível na tela do Guardião (com atalho tel:193).
   const emergencia = el('div', undefined, 'gf-emergencia gf-v2-emergencia');
   emergencia.setAttribute('role', 'note');
@@ -2213,9 +2202,7 @@ function render() {
   emergencia.append(gfSvg(GF_ICONS.truck, 'gf-v2-truck-ic'), emBody, call193);
 
   // Banner offline se houver itens pendentes ou sem rede
-  const topBlocks = [hero, metrics, actions];
-  if (subnav) topBlocks.push(subnav);
-  topBlocks.push(emergencia);
+  const topBlocks = [hero, metrics, actions, emergencia];
   if (!navigator.onLine || queue.length > 0) {
     const off = el('div', undefined, 'gf-offline-bar');
     off.append(

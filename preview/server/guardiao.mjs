@@ -70,6 +70,7 @@ export const guardiaoAdminActions = [
   'guardiao_admin_denuncia_status',
   'guardiao_admin_denuncia_rotear',
   'guardiao_admin_denuncia_delete',
+  'guardiao_admin_reveal',
   'guardiao_admin_terra_save',
   'guardiao_admin_terra_delete',
   'guardiao_admin_povo_save',
@@ -1377,6 +1378,24 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         pushGuardiaoNotice(state, d.authorId, 'Atualização no Guardião da Floresta', msg, '/guardiao/', now);
       }
       return { denuncia: projectDenuncia(d, true), guardiao: guardiaoView(state, actor, env) };
+    }
+
+    case 'guardiao_admin_reveal': {
+      const id = String(body.denunciaId || body.id || '');
+      const d = g.denuncias.find(x => x.id === id);
+      if (!d) fail(404, 'Denúncia não encontrada.');
+      if (!canAccessDenuncia(roleInfo, d)) fail(403, 'Sem permissão para visualizar esta denúncia.');
+      d.historico ||= [];
+      d.historico.push({ at: now, byId: actor.id, byName: actor.name || 'Curadoria', acao: 'visualizacao', resumo: 'Evidência revelada na curadoria' });
+      if (d.historico.length > 60) d.historico.splice(0, d.historico.length - 60);
+      appendAudit(state, actor, 'Evidência visualizada', `${DENUNCIA_TIPOS[d.tipo]?.label || d.tipo}${d.terraNome ? ` · ${d.terraNome}` : ''}`, `Denúncia ${d.id.slice(0, 8)} aberta na curadoria`, now, {
+        povoId: d.povoId || '',
+        povoNome: d.povoNome || '',
+        terraId: d.terraId || '',
+        terraNome: d.terraNome || '',
+        denunciaId: d.id
+      });
+      return { revealed: true, denunciaId: d.id };
     }
 
     case 'guardiao_admin_denuncia_rotear': {

@@ -49,3 +49,13 @@ Nada em `preview/`, `public_html/`, `deploy/`, `scripts/`, `tests/opy/`, `games/
 - O passo `audit` do `deploy.yml` só será exercitado no primeiro deploy posterior a este merge (o `deploy.yml` não corre em PR; o merge leva `[skip actions]`).
 - `%TEMP%\etnias-axe-*` (2) e `%TEMP%\opy-shipping-v2-*` (63) ficaram por limpar: prefixos fora dos 4 autorizados.
 - Os scripts temporários usados (`utac040_limpar_temp.py`, `utac040_scan_reparse.py`, `hermes-verify-utac040.py`, `utac040-pr-body.md`) foram apagados de `%TEMP%`.
+
+
+## 6. Adenda pós-fecho (22/12/2026, ~21:00 UTC)
+
+O que mudou depois de este fecho, por decisão do operador (detalhe em `_logs/UTAC040_ADENDA.md`):
+
+- **D-040-14 fechada**: `audit` entrou nos required status checks do ruleset 29784472 (22/12, 19:33 UTC) pelo `UTAC036.3_aplicar-ruleset.sh`; checks = lint, build, unit, gate-baseline, **audit**. O passo `audit` que este UTAC acrescentou ao `deploy.yml` correu num run real: run `51156331726`, job `ci (lint + gate-baseline + build + unit + audit)` **success** em `2f6cc5e5`. Fica assim provado o que o §5 dava como não provado.
+- **D-040-4**: `@vercel/blob` 3.0.0 mergeado (PR #74, `2f6cc5e5`) e **publicado** — produção `2f6cc5e5` desde 22/12. `bcryptjs` 3.0.3 (#75) antes, em `827743fe`. PRs #73 (web-push 4.0), #72 (node 26), #53 (secrets `_V2`) e #2 não mergeados — D-040-16..19.
+- **Pendência declarada — D-040-20 (blob 3.x sem token real)**: o `put`/`get`/`del` de `store.mjs` só foi provado contra `MockAgent` do undici (10/10 em 3.0.0 e 10/10 em 2.8.2, mesmas chamadas e cabeçalhos), porque não há `BLOB_READ_WRITE_TOKEN` nesta máquina; a suíte do CI corre o modo local. O caminho `put`/`get`/`del` com `access: 'private'` e `ifMatch` contra `https://vercel.com/api/blob` **nunca correu em 3.0.0 com token a sério**. *A fazer:* com um store de homolog (ou produção em leitura+escrita controlada) correr `saveMedia` → `readMedia` → `deleteMedia` e um `transact` (put condicional), confirmar `etag`/`ifMatch`; se falhar, reverter para 2.8.2 (pin + deploy). Até lá, o 3.0.0 fica em produção com o A/B de cabeçalhos como única prova.
+- Notas do §1/§5 que ficaram datadas: «Sem deploy» e «Produção: sem alterações. `6d0b9aec` antes e depois» valem para o fecho (PR #76, `7542c947`); depois dele a produção passou a `2f6cc5e5`.

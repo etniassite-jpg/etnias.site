@@ -93,8 +93,11 @@ function trackMarketEvent(eventName, { pageId = '', productId = '', detail = '',
     window.dispatchEvent(new CustomEvent('opy:market:track', { detail: { event: eventName, pageId, productId, detail, value, currency: 'BRL', tracking } }));
     const metaMap = { PageView: 'PageView', ProductView: 'ViewContent', Checkout: 'InitiateCheckout', Purchase: 'Purchase' };
     const gaMap = { PageView: 'page_view', ProductView: 'view_item', Checkout: 'begin_checkout', Purchase: 'purchase' };
-    if (tracking?.enabled !== false && tracking?.metaPixelId) {
-      const pid = ensureMetaPixel(tracking.metaPixelId);
+    const pixelTargets = new Set();
+    if (tracking?.enabled !== false && tracking?.metaPixelId) pixelTargets.add(String(tracking.metaPixelId).trim());
+    if (hubData?.marketplaceTracking?.enabled && hubData?.marketplaceTracking?.metaPixelId) pixelTargets.add(String(hubData.marketplaceTracking.metaPixelId).trim());
+    for (const rawPid of pixelTargets) {
+      const pid = ensureMetaPixel(rawPid);
       if (pid && typeof window.fbq === 'function') {
         const metaEvent = metaMap[eventName] || eventName;
         const params = metaEvent === 'PageView'

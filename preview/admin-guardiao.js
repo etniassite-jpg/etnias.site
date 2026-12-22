@@ -6,6 +6,7 @@
   let editingTerra = null;
   let editingPovo = null;
   let editingGestor = null;
+  const revealedIds = new Set();
 
   const STATUS_META = {
     pendente: { label: 'Pendente', cls: 'is-warn' },
@@ -62,6 +63,50 @@
     const box = el('div', undefined, 'adm-guardiao');
     const st = ga.stats || {};
 
+    // Cofre de Curadoria: exige reautenticação (senha ou 2FA) antes de exibir denúncias e auditoria
+    if (ga.vaultUnlocked === false) {
+      const lockCard = el('section', undefined, 'adm-card gf-vault-card');
+      lockCard.append(
+        el('h3', '🔒 COFRE DE CURADORIA · GUARDIÃO DA FLORESTA'),
+        el('p', 'Para proteger denúncias sigilosas, áudios, fotos e dados territoriais, confirme sua senha' + (ga.hasTotp ? ' ou código 2FA' : '') + '. O acesso será trancado automaticamente após 15 minutos.', 'adm-muted')
+      );
+      const vForm = el('form', undefined, 'gf-vault-form');
+      const passInp = el('input');
+      passInp.type = 'password';
+      passInp.autocomplete = 'current-password';
+      passInp.placeholder = 'Digite sua senha atual do Etnias';
+      vForm.append(passInp);
+      let codeInp = null;
+      if (ga.hasTotp) {
+        codeInp = el('input');
+        codeInp.type = 'text';
+        codeInp.inputMode = 'numeric';
+        codeInp.maxLength = 10;
+        codeInp.placeholder = 'Ou código 2FA (6 dígitos)';
+        vForm.append(codeInp);
+      }
+      const unlockBtn = el('button', '🔓 Desbloquear curadoria por 15 min', 'adm-btn is-primary');
+      unlockBtn.type = 'submit';
+      vForm.append(unlockBtn);
+      vForm.onsubmit = async e => {
+        e.preventDefault();
+        const password = passInp.value;
+        const code = codeInp ? codeInp.value.trim() : '';
+        if (!password && !code) { toast('Informe sua senha' + (ga.hasTotp ? ' ou código 2FA.' : '.'), true); return; }
+        unlockBtn.disabled = true;
+        unlockBtn.textContent = 'Verificando…';
+        try {
+          await act({ action: 'guardiao_vault_unlock', password, code }, 'Cofre de curadoria desbloqueado por 15 minutos.');
+        } finally {
+          unlockBtn.disabled = false;
+          unlockBtn.textContent = '🔓 Desbloquear curadoria por 15 min';
+        }
+      };
+      lockCard.append(vForm);
+      box.append(lockCard);
+      return box;
+    }
+
     // Cabeçalho executivo
     const head = el('section', undefined, 'adm-card');
     const hRow = el('div', undefined, 'adm-card-head');
@@ -75,11 +120,21 @@
       el('h3', 'GESTÃO DO GUARDIÃO DA FLORESTA'),
       el('p', `${roleLabel} — Curadoria territorial descentralizada, lideranças, moderadores e auditoria.`, 'adm-muted')
     );
+    const hBtns = el('div', undefined, 'adm-actions');
+    if (ga.vaultUnlocked) {
+      const remMin = Math.max(1, Math.ceil((Number(ga.vaultUnlockedUntil || 0) - Date.now()) / 60000));
+      hBtns.append(pill(`🔓 Cofre ativo (${remMin} min)`, 'is-ok'));
+      hBtns.append(btn('🔒 Trancar painel agora', async () => {
+        revealedIds.clear();
+        await act({ action: 'guardiao_vault_lock' }, 'Cofre de curadoria trancado.');
+      }, 'adm-btn is-danger-ghost'));
+    }
     const openLink = el('a', 'Abrir Guardião público ↗', 'adm-btn is-primary');
     openLink.href = '/guardiao/';
     openLink.target = '_blank';
     openLink.rel = 'noopener noreferrer';
-    hRow.append(hTxt, openLink);
+    hBtns.append(openLink);
+    hRow.append(hTxt, hBtns);
     head.append(hRow);
 
     const kpis = el('div', undefined, 'adm-kpi-row');
@@ -174,38 +229,58 @@
           if (d.roteamentoMotivo) {
             card.append(el('p', `Distribuição: ${d.roteamentoMotivo}`, 'adm-muted'));
           }
-          card.append(el('p', d.descricao));
-          if (d.descricaoTruncada || d.cosmovisaoTruncada) {
-            card.append(btn('Ler texto completo', async () => {
-              try {
-                const r = await fetch(`/api/community?view=guardiao_denuncia&id=${encodeURIComponent(d.id)}`, { credentials: 'same-origin', cache: 'no-store' });
-                const j = await r.json().catch(() => ({}));
-                if (!r.ok) throw Error(j.error || 'Não foi possível abrir a denúncia.');
-                const full = j.denuncia || {};
-                if (full.descricao) d.descricao = full.descricao;
-                d.descricaoTruncada = false;
-                if (full.cosmovisao) { d.cosmovisao = full.cosmovisao; d.cosmovisaoTruncada = false; }
-                if (Array.isArray(full.historico)) { d.historico = full.historico; d.historicoTotal = full.historicoTotal; }
+          const isRevealed = revealedIds.has(d.id);
+          if (!isRevealed) {
+            const shield = el('div', undefined, 'gf-evidence-shield');
+            shield.append(
+              el('span', '🔒 Evidências protegidas (relato, fotos, áudio e coordenadas ocultos até abertura)'),
+              btn('👁️ Revelar evidência (registra na auditoria)', async () => {
+                revealedIds.add(d.id);
                 render();
-              } catch (e) { toast(e.message || 'Não foi possível abrir a denúncia.', true); }
-            }, 'adm-btn'));
-          }
-          if (d.cosmovisao) card.append(el('blockquote', `Cosmovisão: ${d.cosmovisao}`));
-          card.append(el('p', `${d.comunidade || 'Comunidade não informada'} · ${d.anonimo ? 'Relato anônimo' : (d.autor_nome || 'Identificado')} · ${Number(d.latitude).toFixed(2)}, ${Number(d.longitude).toFixed(2)}`, 'adm-muted'));
-          if (d.audio) {
-            const aud = document.createElement('audio');
-            aud.controls = true; aud.preload = 'none'; aud.src = d.audio;
-            aud.style.width = '100%'; aud.style.marginTop = '8px';
-            card.append(aud);
-          }
-          if (d.imagens?.length) {
-            const gal = el('div', undefined, 'gf-photo-grid');
-            d.imagens.forEach(src => {
-              const a = el('a'); a.href = src; a.target = '_blank'; a.rel = 'noopener noreferrer';
-              const im = el('img'); im.src = src; im.alt = 'Registro fotográfico da denúncia'; im.loading = 'lazy';
-              a.append(im); gal.append(a);
-            });
-            card.append(gal);
+                try {
+                  await fetch('/api/community?view=guardiao_admin', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'guardiao_admin_reveal', denunciaId: d.id })
+                  });
+                } catch {}
+              }, 'adm-btn is-primary')
+            );
+            card.append(shield);
+          } else {
+            card.append(el('p', d.descricao));
+            if (d.descricaoTruncada || d.cosmovisaoTruncada) {
+              card.append(btn('Ler texto completo', async () => {
+                try {
+                  const r = await fetch(`/api/community?view=guardiao_denuncia&id=${encodeURIComponent(d.id)}`, { credentials: 'same-origin', cache: 'no-store' });
+                  const j = await r.json().catch(() => ({}));
+                  if (!r.ok) throw Error(j.error || 'Não foi possível abrir a denúncia.');
+                  const full = j.denuncia || {};
+                  if (full.descricao) d.descricao = full.descricao;
+                  d.descricaoTruncada = false;
+                  if (full.cosmovisao) { d.cosmovisao = full.cosmovisao; d.cosmovisaoTruncada = false; }
+                  if (Array.isArray(full.historico)) { d.historico = full.historico; d.historicoTotal = full.historicoTotal; }
+                  render();
+                } catch (e) { toast(e.message || 'Não foi possível abrir a denúncia.', true); }
+              }, 'adm-btn'));
+            }
+            if (d.cosmovisao) card.append(el('blockquote', `Cosmovisão: ${d.cosmovisao}`));
+            card.append(el('p', `${d.comunidade || 'Comunidade não informada'} · ${d.anonimo ? 'Relato anônimo' : (d.autor_nome || 'Identificado')} · ${Number(d.latitude).toFixed(2)}, ${Number(d.longitude).toFixed(2)}`, 'adm-muted'));
+            if (d.audio) {
+              const aud = document.createElement('audio');
+              aud.controls = true; aud.preload = 'none'; aud.src = d.audio;
+              aud.style.width = '100%'; aud.style.marginTop = '8px';
+              card.append(aud);
+            }
+            if (d.imagens?.length) {
+              const gal = el('div', undefined, 'gf-photo-grid');
+              d.imagens.forEach(src => {
+                const a = el('a'); a.href = src; a.target = '_blank'; a.rel = 'noopener noreferrer';
+                const im = el('img'); im.src = src; im.alt = 'Registro fotográfico da denúncia'; im.loading = 'lazy';
+                a.append(im); gal.append(a);
+              });
+              card.append(gal);
+            }
           }
           if (d.moderacaoNota) card.append(el('p', `Nota da curadoria: ${d.moderacaoNota}`, 'adm-muted'));
           if (d.historico?.length) {

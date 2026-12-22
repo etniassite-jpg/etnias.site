@@ -1230,12 +1230,16 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       g.pontos.push(item);
       if (body.shareFeed !== false && Array.isArray(state.posts)) {
         const catMeta = PONTO_CATEGORIAS[categoria] || { emoji: '📍', label: categoria };
+        const terraNome = g.terras.find(t => t.id === terra_id)?.nome || '';
         const postId = randomUUID();
         state.posts.unshift({
           id: postId,
           authorId: account.id,
           author: account.name || 'Membro',
           text: `${catMeta.emoji} Marcou um ponto no Guardião da Floresta: "${nome}" (${catMeta.label})${descricao ? `\n${descricao.slice(0, 220)}` : ''}\n🗺️ Veja no mapa: /guardiao/#coleta`,
+          location: terraNome ? `Guardião da Floresta · ${terraNome}` : 'Guardião da Floresta',
+          locationOnly: true,
+          guardiaoOrigin: true,
           audience: 'public',
           media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
           reactions: {},
@@ -1331,11 +1335,15 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         const mod = TRILHA_MODALIDADES[modalidade];
         const dif = TRILHA_DIFICULDADES[dificuldade];
         const distTxt = distancia_m >= 1000 ? `${(distancia_m / 1000).toFixed(2)} km` : `${distancia_m} m`;
+        const terraNome = g.terras.find(t => t.id === terra_id)?.nome || '';
         state.posts.unshift({
           id: randomUUID(),
           authorId: account.id,
           author: account.name || 'Membro',
           text: `${mod.emoji} Registrou uma trilha GPS no Guardião da Floresta: "${nome}" · ${mod.label} · Dificuldade: ${dif.label} · ${distTxt}${descricao ? `\n${descricao.slice(0, 220)}` : ''}\n🗺️ Veja a trilha: /guardiao/#coleta`,
+          location: terraNome ? `Guardião da Floresta · ${terraNome}` : 'Guardião da Floresta',
+          locationOnly: true,
+          guardiaoOrigin: true,
           audience: 'public',
           media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
           reactions: {},

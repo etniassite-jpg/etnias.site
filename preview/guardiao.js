@@ -1307,7 +1307,7 @@ function renderColetaPonto(host) {
   const sharePontoChk = el('input');
   sharePontoChk.type = 'checkbox';
   sharePontoChk.checked = true;
-  sharePontoLbl.append(sharePontoChk, el('span', '📢 Compartilhar este ponto no Feed da comunidade'));
+  sharePontoLbl.append(sharePontoChk, el('span', '📢 Compartilhar este ponto na aba Localização do Feed'));
 
   // Botão verde largo SALVAR PONTO DE INTERESSE
   const sub = el('button', undefined, 'gf-col-submit');
@@ -1663,7 +1663,7 @@ function renderColetaTrilha(host) {
   const tDesc = Object.assign(el('textarea'), { rows: 2, maxLength: 2000, className: 'gf-den-msg', placeholder: 'Condições do caminho, obstáculos, pontes ou igarapés…' });
   const shareLbl = el('label', undefined, 'gf-share-chk');
   const shareChk = Object.assign(el('input'), { type: 'checkbox', checked: true });
-  shareLbl.append(shareChk, el('span', '📢 Compartilhar esta trilha no Feed da comunidade'));
+  shareLbl.append(shareChk, el('span', '📢 Compartilhar esta trilha na aba Localização do Feed'));
   secInfo.append(modGrid, difLbl, difGrid, fotosLbl, fotosRow, trFileInp, iNome, tDesc, shareLbl);
 
   const saveB = el('button', undefined, 'gf-col-submit');

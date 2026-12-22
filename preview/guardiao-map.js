@@ -844,7 +844,7 @@ function create(container, opts = {}) {
   styleSel.setAttribute('aria-label', 'Estilo do mapa');
   [
     ['planeta', '🌍 Planeta Brasil'],
-    ['osm', '🗺️ Brasil (OSM)'],
+    ['osm', '🗺️ Brasil'],
     ['relevo', '🛰️ Satélite'],
     ['territorial', '🌿 Biomas'],
     ['politico', '🗺️ Político'],
@@ -899,7 +899,7 @@ function create(container, opts = {}) {
     jumpSel.value = '';
   };
 
-  const osmBtn = el('button', '🗺️ OSM', 'opy-gm-chip');
+  const osmBtn = el('button', '🗺️ Mapa', 'opy-gm-chip');
   osmBtn.type = 'button';
   osmBtn.setAttribute('aria-pressed', String(showOsm));
   osmBtn.title = 'Alternar mapa detalhado OpenStreetMap dentro do Planeta Brasil';
@@ -961,7 +961,19 @@ function create(container, opts = {}) {
     topBar.append(searchWrap);
     container._resBox = resBox;
 
-    if (typeof opts.onQuickFire === 'function') {
+    if (Array.isArray(opts.filterOptions) && typeof opts.onFilterChange === 'function') {
+      const occSel = el('select', undefined, 'opy-gm-select opy-gm-occ-sel');
+      occSel.setAttribute('aria-label', 'Filtrar ocorrências no mapa');
+      for (const opt of opts.filterOptions) {
+        const o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        occSel.append(o);
+      }
+      occSel.value = opts.activeFilter || '';
+      occSel.onchange = () => opts.onFilterChange(occSel.value);
+      topBar.append(occSel);
+    } else if (typeof opts.onQuickFire === 'function') {
       const fireCta = el('button', '🔥 Incêndio', 'opy-gm-fire-cta');
       fireCta.type = 'button';
       fireCta.title = 'Denunciar foco de incêndio no Planeta Brasil';

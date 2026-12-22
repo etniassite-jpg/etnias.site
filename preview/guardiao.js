@@ -233,35 +233,15 @@ function renderMapaTab(host) {
   const trilhas = showTrilhas ? (data.trilhas || []) : [];
   const vegs = showVeg ? (data.vegetacao || []) : [];
 
-  // Barra de filtro por tipo (caixa de seleção compacta)
-  const filterBar = el('div', undefined, 'gf-filter-bar');
-  const tipoSel = el('select', undefined, 'pg-cat-select gf-select');
-  tipoSel.setAttribute('aria-label', 'Filtrar ocorrências por categoria');
-  tipoSel.append(new Option(`Todas as ocorrências (${(data.denuncias || []).length})`, ''));
+  // Opções de filtro de ocorrências (exibidas na barra do mapa, no lugar do botão Incêndio)
+  const filterOptions = [{ value: '', label: `Todas as ocorrências (${(data.denuncias || []).length})` }];
   for (const [k, meta] of Object.entries(data.tipos || {})) {
     const cnt = (data.denuncias || []).filter(d => d.tipo === k).length;
-    tipoSel.append(new Option(`${meta.emoji} ${meta.label} (${cnt})`, k));
+    filterOptions.push({ value: k, label: `${meta.emoji} ${meta.label} (${cnt})` });
   }
-  tipoSel.value = activeTipos.size === 1 ? [...activeTipos][0] : '';
-  tipoSel.onchange = () => {
-    activeTipos.clear();
-    if (tipoSel.value) activeTipos.add(tipoSel.value);
-    render();
-  };
-  filterBar.append(tipoSel);
+  const activeFilter = activeTipos.size === 1 ? [...activeTipos][0] : '';
 
   const layersRow = el('div', undefined, 'gf-layer-row');
-  const layersBar = el('div', undefined, 'gf-layer-bar');
-  const mkLayer = (label, on, toggle) => {
-    const b = btn((on ? '✓ ' : '') + label, () => { toggle(); render(); }, 'gf-layer-btn' + (on ? ' is-on' : ''));
-    return b;
-  };
-  layersBar.append(
-    mkLayer(`Terras indígenas (${(data.terras || []).length})`, showTerras, () => { showTerras = !showTerras; }),
-    mkLayer(`Pontos (${data.stats?.pontosTotal ?? (data.pontos || []).length})`, showPontos, () => { showPontos = !showPontos; }),
-    mkLayer(`Trilhas (${data.stats?.trilhasTotal ?? (data.trilhas || []).length})`, showTrilhas, () => { showTrilhas = !showTrilhas; }),
-    mkLayer(`Vegetação (${data.stats?.vegetacaoTotal ?? (data.vegetacao || []).length})`, showVeg, () => { showVeg = !showVeg; })
-  );
   const actionsBar = el('div', undefined, 'gf-layer-actions');
   const fullBtn = btn('⛶ Tela inteira', () => mapApi?.toggleFullscreen?.(), 'preview-secondary gf-full-btn');
   actionsBar.append(
@@ -269,7 +249,7 @@ function renderMapaTab(host) {
     btn('+ Outra denúncia', () => go('denunciar'), 'preview-secondary'),
     fullBtn
   );
-  layersRow.append(layersBar, actionsBar);
+  layersRow.append(actionsBar);
   if (hasMorePages()) {
     const restantes = Object.entries(data.paginacao || {})
       .filter(([, p]) => p && p.hasMore)
@@ -328,7 +308,13 @@ function renderMapaTab(host) {
       fullscreenTarget: grid,
       onFullscreenChange: on => { fullBtn.textContent = on ? '✕ Sair da tela inteira' : '⛶ Tela inteira'; },
       onSelectDenuncia: d => { selectedDenunciaId = d.id; if (!quickFireOpen) paintAside(); },
-      onQuickFire: () => openQuickFire()
+      filterOptions,
+      activeFilter,
+      onFilterChange: val => {
+        activeTipos.clear();
+        if (val) activeTipos.add(val);
+        render();
+      }
     });
     mapApi.setData({ denuncias, terras, pontos, trilhas, vegetacao: vegs });
   }
@@ -516,6 +502,11 @@ function renderMapaTab(host) {
           const cos = el('blockquote', `Cosmovisão: ${d.cosmovisao}`, 'gf-cosmo');
           card.append(cos);
         }
+        if (d.audio) {
+          const aud = el('audio', undefined, 'gf-den-audio-player');
+          aud.controls = true; aud.preload = 'none'; aud.src = d.audio;
+          card.append(aud);
+        }
         if (d.imagens?.length) {
           const imgs = el('div', undefined, 'gf-thumbs');
           d.imagens.slice(0, 4).forEach(u => {
@@ -558,55 +549,145 @@ function renderMapaTab(host) {
   };
   paintAside();
 
-  host.append(filterBar, layersRow, grid);
+  host.append(layersRow, grid);
 }
 
 /* ==================== ABA 2: REGISTRAR DENÚNCIA ==================== */
+const GF_DEN_ICONS = {
+  queimada: '<svg viewBox="0 0 48 48" fill="none"><path d="M24 42c-9 0-15-6.2-15-14.6 0-6.8 4.4-12.2 8.6-17.2 1.8-2.2 3.5-5.6 4.2-8.7 4.8 3.2 8.2 8.6 8.6 13.8 1.9-1.9 3.3-4.8 3.6-7.6 4.4 4 7 9.6 7 15.5C41 35 33.8 42 24 42z" fill="#e85838" stroke="#7d2215" stroke-width="2" stroke-linejoin="round"/><path d="M24 39c-4.5 0-7.5-3-7.5-7.2 0-3.6 2.5-6.7 5.5-9.2 1.5 2.4 2.5 3.7 3.8 5 1.4-1.3 2.4-2.7 2.8-4.3 2 2.3 3 5 3 7.9 0 4.5-3.2 7.8-7.6 7.8z" fill="#ffcf5c"/></svg>',
+  invasao: '<svg viewBox="0 0 48 48" fill="none"><rect x="11" y="29" width="26" height="9" rx="4.5" fill="#c98e53" stroke="#5c3a1d" stroke-width="2"/><ellipse cx="14.5" cy="33.5" rx="3.5" ry="4.5" fill="#e5b884" stroke="#5c3a1d" stroke-width="1.8"/><path d="M16 14l14-6c2-.8 4.2.5 4.6 2.6l.6 3-15 6.4-4.2-6z" fill="#e56a38" stroke="#5c2512" stroke-width="2" stroke-linejoin="round"/><path d="M26 20l13-5.5c1.8-.8 3.8.2 4.3 2 .5 1.7-.4 3.5-2.1 4.2L28 26.2" fill="#d9dfe5" stroke="#3c464f" stroke-width="2" stroke-linecap="round"/><path d="M12 18l5-2 2.5 5.5-5 2c-1.5.6-3.2-.1-3.8-1.6l-.3-.8c-.6-1.4.1-2.5 1.6-3.1z" fill="#46525c"/></svg>',
+  garimpo: '<svg viewBox="0 0 48 48" fill="none"><path d="M31 37l5-7 7 7H31z" fill="#8b7355" stroke="#473828" stroke-width="1.8" stroke-linejoin="round"/><rect x="8" y="32" width="22" height="6" rx="3" fill="#4b5563" stroke="#1f2937" stroke-width="1.8"/><rect x="10" y="21" width="16" height="11" rx="2.5" fill="#f0b429" stroke="#5c3d0b" stroke-width="1.8"/><rect x="13" y="23.5" width="7" height="5" rx="1" fill="#d8ecfa" stroke="#5c3d0b" stroke-width="1.4"/><path d="M26 24l7-9 7 4-3 6" stroke="#5c3d0b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M36 25l6 2-2 5-5-2 1-5z" fill="#7c8794" stroke="#1f2937" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+  violencia: '<svg viewBox="0 0 48 48" fill="none"><path d="M24 8L42 39H6L24 8z" fill="#f3a63b" stroke="#78420c" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 19v10M24 33.5h.01" stroke="#4a2705" stroke-width="3.2" stroke-linecap="round"/></svg>',
+  desmatamento: '<svg viewBox="0 0 48 48" fill="none"><path d="M13 28V16l-6 10h12l-6-10z" fill="#4f9456" stroke="#1f4d34" stroke-width="1.8" stroke-linejoin="round"/><path d="M13 28v9" stroke="#6e4626" stroke-width="2.6" stroke-linecap="round"/><rect x="20" y="31" width="20" height="6" rx="3" fill="#b97a3d" stroke="#5c3a1d" stroke-width="1.8"/><rect x="23" y="26" width="16" height="5" rx="2.5" fill="#d29659" stroke="#5c3a1d" stroke-width="1.8"/><rect x="24" y="16" width="11" height="8" rx="2" fill="#e2a83b" stroke="#5c3d0b" stroke-width="1.6"/><circle cx="27" cy="24" r="2.2" fill="#374151"/><circle cx="33" cy="24" r="2.2" fill="#374151"/></svg>',
+  outro: '<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="16" fill="#9ca3af" stroke="#4b5563" stroke-width="2"/><path d="M19.5 19.2c0-2.6 2-4.4 4.7-4.4 2.5 0 4.4 1.6 4.4 4 0 1.8-1 2.9-2.5 3.8-1.4.8-2.1 1.5-2.1 3v.7" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/><circle cx="24" cy="31.8" r="1.7" fill="#fff"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" fill="none"><rect x="9" y="3" width="6" height="11" rx="3" fill="#fff"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3.2M8.5 21.2h7" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>',
+  cam: '<svg viewBox="0 0 28 24" fill="none"><path d="M4 7.5h4.2l1.8-3h8l1.8 3H24a2 2 0 012 2v10a2 2 0 01-2 2H4a2 2 0 01-2-2v-10a2 2 0 012-2z" fill="#fff"/><circle cx="14" cy="14" r="4.2" fill="#2c8a72"/></svg>',
+  wave: '<svg viewBox="0 0 140 24" fill="none"><path d="M4 12v0M10 9v6M16 11v2M22 6v12M28 10v4M34 4v16M40 8v8M46 11v2M52 5v14M58 9v6M64 3v18M70 7v10M76 4v16M82 9v6M88 6v12M94 11v2M100 7v10M106 4v16M112 9v6M118 7v10M124 10v4M130 8v8M136 11v2" stroke="rgba(255,255,255,.72)" stroke-width="2.2" stroke-linecap="round"/></svg>'
+};
+
 function renderDenunciarTab(host) {
   let tipo = 'invasao';
+  let otherMode = false;
   let coord = null;
   let images = [];
+  let audioPayload = null;
+  let audioPreviewUrl = '';
   let submitting = false;
+  let recActive = false;
+  let mediaRec = null;
+  let recStream = null;
+  let recChunks = [];
+  let recSec = 0;
+  let recTimer = 0;
+  let speechRec = null;
 
-  const form = el('form', undefined, 'gf-split-form');
-  const left = el('div', undefined, 'pf-card gf-form-col');
-  const right = el('div', undefined, 'pf-card gf-map-col');
+  const form = el('form', undefined, 'gf-den-wrap');
 
-  left.append(
-    el('h2', 'Registrar denúncia territorial'),
-    el('p', 'Sua denúncia passa por curadoria antes de aparecer no mapa público. Coordenadas são arredondadas (~1 km) para proteger a comunidade.', 'set-desc')
+  // Cabeçalho estilo urgente
+  const head = el('div', undefined, 'gf-den-head');
+  const backBtn = btn('← Voltar', () => go('mapa'), 'gf-den-back');
+  const headTitle = el('div', undefined, 'gf-den-head-title');
+  headTitle.append(
+    el('strong', '🚨 DENUNCIAR PERIGO URGENTE'),
+    el('span', 'GUARDIÃO DA FLORESTA · ETNIAS')
   );
+  head.append(backBtn, headTitle);
 
-  const lTipo = el('label', 'Tipo da ocorrência *', 'gf-field');
-  const sTipo = el('select');
-  for (const [k, meta] of Object.entries(data.tipos || {})) sTipo.append(new Option(`${meta.emoji} ${meta.label}`, k));
-  sTipo.value = tipo;
-  lTipo.append(sTipo);
+  // Faixa amarela de segurança
+  const note = el('div', undefined, 'gf-den-note');
+  note.innerHTML = 'Sua <strong>denúncia é protegida e anônima</strong>. Sua localização exata fica oculta (~1 km) para segurança.';
 
-  const lDesc = el('label', 'Descrição detalhada *', 'gf-field');
-  const tDesc = Object.assign(el('textarea'), { rows: 5, maxLength: 5000, required: true, placeholder: 'Conte o que aconteceu, quando, quem está envolvido e o impacto no território…' });
-  lDesc.append(tDesc);
+  // 1. O QUE ESTÁ ACONTECENDO?
+  const sec1 = el('section', undefined, 'gf-den-sec');
+  const sec1Title = el('div', undefined, 'gf-den-sec-title');
+  sec1Title.innerHTML = '<strong>1. O QUE ESTÁ ACONTECENDO?</strong> <span>(Escolha uma opção)</span>';
+  const gridTipos = el('div', undefined, 'gf-den-grid');
 
-  const lCosmo = el('label', 'Cosmovisão (opcional)', 'gf-field');
-  const tCosmo = Object.assign(el('textarea'), { rows: 3, maxLength: 2000, placeholder: 'O que mudou no território espiritualmente ou naturalmente?' });
-  lCosmo.append(tCosmo);
+  const OTHER_TYPES = ['poluicao_rio', 'contaminacao', 'demarcacao', 'fauna_flora', 'conflito_armado'];
+  const otherWrap = el('div', undefined, 'gf-den-other-wrap');
+  otherWrap.hidden = true;
+  const otherSel = el('select', undefined, 'gf-den-select');
+  otherSel.setAttribute('aria-label', 'Especificar outro problema');
+  for (const k of OTHER_TYPES) {
+    const meta = data.tipos?.[k];
+    if (meta) otherSel.append(new Option(`${meta.emoji} ${meta.label}`, k));
+  }
+  otherSel.onchange = () => { tipo = otherSel.value; pickerApi?.setPickTipo(tipo); };
+  otherWrap.append(otherSel);
 
-  const row2 = el('div', undefined, 'gf-row-2');
-  const lCom = el('label', 'Comunidade / Povo', 'gf-field');
-  const iCom = Object.assign(el('input'), { maxLength: 120, placeholder: 'Ex.: Aldeia / Terra / Povo' });
-  lCom.append(iCom);
-  const lData = el('label', 'Data da ocorrência *', 'gf-field');
-  const iData = Object.assign(el('input'), { type: 'date', required: true, value: new Date().toISOString().slice(0, 10), max: new Date().toISOString().slice(0, 10) });
-  lData.append(iData);
-  row2.append(lCom, lData);
+  const CARDS = [
+    ['queimada', 'Fogo / Incêndio', 'rose', 'queimada'],
+    ['invasao', 'Invasão / Corte de árvores', 'mint', 'invasao'],
+    ['garimpo', 'Garimpo ilegal', 'gold', 'garimpo'],
+    ['violencia', 'Ameaça / Invasor armado', 'peach', 'violencia'],
+    ['desmatamento', 'Desmatamento', 'earth', 'desmatamento'],
+    ['outro', 'Outro problema', 'gray', 'outro']
+  ];
+  const cardButtons = [];
+  const paintTipoCards = () => {
+    cardButtons.forEach(({ key, node }) => {
+      const on = key === 'outro' ? otherMode : (!otherMode && tipo === key);
+      node.classList.toggle('is-on', on);
+      node.setAttribute('aria-pressed', String(on));
+    });
+    otherWrap.hidden = !otherMode;
+  };
+  CARDS.forEach(([key, label, tone, iconKey]) => {
+    const b = el('button', undefined, `gf-den-card is-${tone}`);
+    b.type = 'button';
+    const check = el('span', '✓', 'gf-den-check');
+    check.setAttribute('aria-hidden', 'true');
+    b.append(check, gfSvg(GF_DEN_ICONS[iconKey], 'gf-den-card-ic'), el('span', label, 'gf-den-card-lbl'));
+    b.onclick = () => {
+      if (key === 'outro') {
+        otherMode = true;
+        tipo = otherSel.value || 'poluicao_rio';
+      } else {
+        otherMode = false;
+        tipo = key;
+      }
+      pickerApi?.setPickTipo(tipo);
+      paintTipoCards();
+    };
+    cardButtons.push({ key, node: b });
+    gridTipos.append(b);
+  });
+  paintTipoCards();
+  sec1.append(sec1Title, gridTipos, otherWrap);
 
-  // Upload fotos (até 5)
-  const lFotos = el('div', undefined, 'gf-field');
-  lFotos.append(el('span', 'Fotos de evidência (até 5 imagens)', 'gf-field-lbl'));
-  const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true });
-  const fPrev = el('div', undefined, 'gf-thumbs');
+  // 2. ENVIAR ÁUDIO OU FOTOS
+  const sec2 = el('section', undefined, 'gf-den-sec');
+  const sec2Title = el('div', undefined, 'gf-den-sec-title');
+  sec2Title.innerHTML = '<strong>2. ENVIAR ÁUDIO OU FOTOS</strong> <span>(Fale ou mostre o que aconteceu)</span>';
+  const mediaRow = el('div', undefined, 'gf-den-media-row');
+
+  // Botão Gravar Áudio (transcrição por voz direto na mensagem)
+  const audioBtn = el('button', undefined, 'gf-den-audio-btn');
+  audioBtn.type = 'button';
+  const audioHead = el('span', undefined, 'gf-den-audio-head');
+  audioHead.append(gfSvg(GF_DEN_ICONS.mic, 'gf-den-mic-ic'));
+  const audioTxt = el('span', undefined, 'gf-den-audio-txt');
+  audioTxt.append(el('strong', 'GRAVAR ÁUDIO'), el('small', '(Fale o que houve)'));
+  audioHead.append(audioTxt);
+  const audioSub = el('span', 'Toque para falar', 'gf-den-audio-foot');
+  audioBtn.append(audioHead, gfSvg(GF_DEN_ICONS.wave, 'gf-den-wave'), audioSub);
+
+  // Botão Tirar Foto / Vídeo
+  const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const photoBtn = el('button', undefined, 'gf-den-photo-btn');
+  photoBtn.type = 'button';
+  const photoSub = el('span', '+ Adicionar imagem', 'gf-den-photo-foot');
+  photoBtn.append(
+    gfSvg(GF_DEN_ICONS.cam, 'gf-den-cam-ic'),
+    el('strong', 'TIRAR FOTO / VÍDEO'),
+    photoSub
+  );
+  photoBtn.onclick = () => fInp.click();
+
+  const fPrev = el('div', undefined, 'gf-thumbs gf-den-thumbs');
   const paintPreviews = () => {
     fPrev.replaceChildren();
+    photoSub.textContent = images.length ? `${images.length}/5 foto(s) adicionada(s)` : '+ Adicionar imagem';
     images.forEach((imObj, idx) => {
       const box = el('div', undefined, 'gf-thumb-edit');
       const im = el('img'); im.src = imObj.data; im.alt = imObj.name;
@@ -622,29 +703,145 @@ function renderDenunciarTab(host) {
     fInp.value = '';
     paintPreviews();
   };
-  lFotos.append(fInp, fPrev);
 
-  // Anonimato
-  const anonWrap = el('label', undefined, 'mk-check-row');
-  const anonChk = Object.assign(el('input'), { type: 'checkbox', checked: true });
-  anonWrap.append(anonChk, el('span', 'Quero denunciar de forma anônima (recomendado para sua segurança)'));
+  // Mensagem + Aldeia/Povo + opções extras (data / cosmovisão)
+  const msgWrap = el('div', undefined, 'gf-den-msg-wrap');
+  const tDesc = Object.assign(el('textarea'), { rows: 2, maxLength: 5000, className: 'gf-den-msg', placeholder: '✏️ Escrever mensagem (Opcional)' });
+  tDesc.setAttribute('aria-label', 'Escrever mensagem sobre a ocorrência');
+  const iCom = Object.assign(el('input'), { maxLength: 120, className: 'gf-den-com', placeholder: 'Se quiser, escreva o nome do povo ou aldeia' });
+  iCom.setAttribute('aria-label', 'Nome do povo ou aldeia');
 
-  const lAutor = el('label', 'Seu nome (visível se não for anônimo)', 'gf-field');
-  const iAutor = Object.assign(el('input'), { maxLength: 120, value: data.me?.name || '' });
-  lAutor.append(iAutor);
-  lAutor.hidden = true;
-  anonChk.onchange = () => { lAutor.hidden = anonChk.checked; };
+  const extraDet = el('details', undefined, 'gf-den-extra');
+  extraDet.append(el('summary', 'Mais detalhes (data da ocorrência e cosmovisão)'));
+  const extraBody = el('div', undefined, 'gf-den-extra-body');
+  const lData = el('label', 'Data da ocorrência', 'gf-field');
+  const iData = Object.assign(el('input'), { type: 'date', required: true, value: new Date().toISOString().slice(0, 10), max: new Date().toISOString().slice(0, 10) });
+  lData.append(iData);
+  const lCosmo = el('label', 'Cosmovisão (opcional)', 'gf-field');
+  const tCosmo = Object.assign(el('textarea'), { rows: 2, maxLength: 2000, placeholder: 'O que mudou no território espiritualmente ou naturalmente?' });
+  lCosmo.append(tCosmo);
+  extraBody.append(lData, lCosmo);
+  extraDet.append(extraBody);
+  msgWrap.append(tDesc, iCom, extraDet);
 
-  left.append(lTipo, lDesc, lCosmo, row2, lFotos, anonWrap, lAutor);
+  // Preview do áudio gravado
+  const audioPrev = el('div', undefined, 'gf-den-audio-prev');
+  audioPrev.hidden = true;
+  const paintAudioPrev = () => {
+    audioPrev.replaceChildren();
+    if (!audioPayload || !audioPreviewUrl) {
+      audioPrev.hidden = true;
+      if (!recActive) audioSub.textContent = 'Toque para falar';
+      return;
+    }
+    audioPrev.hidden = false;
+    audioSub.textContent = '✓ Áudio gravado (toque p/ regravar)';
+    const player = el('audio', undefined, 'gf-den-audio-player');
+    player.controls = true;
+    player.src = audioPreviewUrl;
+    const rm = btn('✕', () => {
+      if (audioPreviewUrl) { try { URL.revokeObjectURL(audioPreviewUrl); } catch {} }
+      audioPayload = null;
+      audioPreviewUrl = '';
+      paintAudioPrev();
+    }, 'gf-thumb-rm');
+    rm.setAttribute('aria-label', 'Remover áudio gravado');
+    rm.title = 'Remover áudio gravado';
+    audioPrev.append(player, rm);
+  };
 
-  // Coluna direita: Mapa próprio em modo pick + GPS + submit
-  right.append(
-    el('h3', 'Marque o local no mapa *'),
-    el('p', 'Toque/clique no mapa territorial próprio do Etnias ou use o GPS. A coordenada será arredondada (~1 km) ao salvar.', 'set-desc')
-  );
-  const pickTools = el('div', undefined, 'gf-inline-tools');
-  const coordTxt = el('span', 'Nenhum ponto marcado ainda.', 'gf-coord-pill');
-  const mapBox = el('div', undefined, 'gf-picker-stage');
+  // Gravação real de áudio (funciona offline via MediaRecorder + transcrição opcional quando online)
+  const stopAudioRec = () => {
+    clearInterval(recTimer); recTimer = 0;
+    recActive = false;
+    audioBtn.classList.remove('is-recording');
+    if (speechRec) { try { speechRec.stop(); } catch {} speechRec = null; }
+    if (mediaRec && mediaRec.state !== 'inactive') { try { mediaRec.stop(); } catch {} }
+    if (recStream) { recStream.getTracks().forEach(t => t.stop()); recStream = null; }
+  };
+
+  audioBtn.onclick = async () => {
+    if (recActive) { stopAudioRec(); return; }
+    if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+      try {
+        recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported?.(m)) || '';
+        mediaRec = mime ? new MediaRecorder(recStream, { mimeType: mime }) : new MediaRecorder(recStream);
+        recChunks = [];
+        recSec = 0;
+        recActive = true;
+        audioBtn.classList.add('is-recording');
+        audioSub.textContent = 'Gravando 0:00 · Toque para parar';
+        recTimer = setInterval(() => {
+          recSec++;
+          const mm = Math.floor(recSec / 60), ss = String(recSec % 60).padStart(2, '0');
+          audioSub.textContent = `Gravando ${mm}:${ss} · Toque para parar`;
+          if (recSec >= 60) stopAudioRec();
+        }, 1000);
+        mediaRec.ondataavailable = ev => { if (ev.data && ev.data.size > 0) recChunks.push(ev.data); };
+        mediaRec.onstop = () => {
+          const finalType = (mediaRec?.mimeType || mime || 'audio/webm').split(';')[0];
+          const blob = new Blob(recChunks, { type: finalType });
+          if (blob.size < 200) { paintAudioPrev(); return; }
+          if (audioPreviewUrl) { try { URL.revokeObjectURL(audioPreviewUrl); } catch {} }
+          audioPreviewUrl = URL.createObjectURL(blob);
+          const ext = finalType.includes('mp4') ? 'm4a' : finalType.includes('ogg') ? 'ogg' : 'webm';
+          const reader = new FileReader();
+          reader.onload = () => {
+            audioPayload = { name: `denuncia-audio.${ext}`, type: finalType, data: String(reader.result || '') };
+            paintAudioPrev();
+            toast('Áudio gravado e anexado à denúncia!');
+          };
+          reader.readAsDataURL(blob);
+        };
+        mediaRec.start(250);
+        // Transcrição opcional em paralelo quando online
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SR && navigator.onLine) {
+          try {
+            speechRec = new SR();
+            speechRec.lang = 'pt-BR';
+            speechRec.continuous = true;
+            speechRec.interimResults = false;
+            speechRec.onresult = ev => {
+              const spoken = Array.from(ev.results || []).slice(ev.resultIndex).map(r => r[0]?.transcript || '').join(' ').trim();
+              if (spoken) tDesc.value = tDesc.value.trim() ? `${tDesc.value.trim()} ${spoken}` : spoken;
+            };
+            speechRec.onerror = () => {};
+            speechRec.start();
+          } catch {}
+        }
+        return;
+      } catch (err) {
+        stopAudioRec();
+        toast('Microfone indisponível ou bloqueado. Permita o acesso ou digite sua mensagem.', true);
+        tDesc.focus();
+        return;
+      }
+    }
+    toast('Gravação de áudio não suportada neste navegador — digite sua mensagem abaixo.');
+    tDesc.focus();
+  };
+
+  mediaRow.append(audioBtn, photoBtn, fInp);
+  sec2.append(sec2Title, mediaRow, audioPrev, fPrev, msgWrap);
+
+  // 3. ONDE VOCÊ ESTÁ? (Localização + Mapa)
+  const sec3 = el('section', undefined, 'gf-den-sec');
+  const sec3Title = el('div', undefined, 'gf-den-sec-title');
+  sec3Title.innerHTML = '<strong>3. ONDE VOCÊ ESTÁ?</strong> <span>(Localização)</span>';
+
+  const gpsCard = el('button', undefined, 'gf-den-gps-btn');
+  gpsCard.type = 'button';
+  const gpsCopy = el('span', undefined, 'gf-den-gps-copy');
+  const gpsStatus = el('small', 'Toque para capturar pelo GPS ou marque no mapa abaixo');
+  gpsCopy.append(el('strong', '📍 PEGAR MINHA LOCALIZAÇÃO (GPS)'), gpsStatus);
+  const gpsDot = el('span', undefined, 'gf-den-gps-dot');
+  gpsCard.append(gpsCopy, gpsDot);
+
+  const mapCard = el('div', undefined, 'gf-den-map-card');
+  const mapBox = el('div', undefined, 'gf-picker-stage gf-den-picker');
+  const mapFoot = el('div', 'Território Protegido - Coordenadas salvas em segurança (~1 km)', 'gf-den-map-foot');
   let pickerApi = null;
   if (window.OpyGeoMap) {
     pickerApi = window.OpyGeoMap.create(mapBox, {
@@ -652,44 +849,72 @@ function renderDenunciarTab(host) {
       pickTipo: tipo,
       onPick: ll => {
         coord = ll;
-        coordTxt.textContent = `Local protegido: ${roundSafe(ll.lat).toFixed(2)}°, ${roundSafe(ll.lng).toFixed(2)}°`;
+        gpsCard.classList.add('is-ready');
+        gpsStatus.textContent = `✓ Localização marcada (${roundSafe(ll.lat).toFixed(2)}°, ${roundSafe(ll.lng).toFixed(2)}°)`;
       }
     });
     pickerApi.setData({ terras: data.terras || [] });
   }
-  sTipo.onchange = () => { tipo = sTipo.value; pickerApi?.setPickTipo(tipo); };
+  mapCard.append(mapBox, mapFoot);
 
-  const gpsBtn = btn('📍 Usar meu GPS', () => {
-    if (!navigator.geolocation) { toast('GPS indisponível neste aparelho.', true); return; }
+  gpsCard.onclick = () => {
+    if (!navigator.geolocation) { toast('GPS indisponível neste aparelho. Marque no mapa abaixo.', true); return; }
+    gpsStatus.textContent = 'Capturando localização GPS…';
     navigator.geolocation.getCurrentPosition(
       pos => {
         coord = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         pickerApi?.setPicked(coord.lat, coord.lng, tipo);
         pickerApi?.flyTo(coord.lat, coord.lng, 0.16);
-        coordTxt.textContent = `GPS capturado (salvo ~1 km): ${roundSafe(coord.lat).toFixed(2)}°, ${roundSafe(coord.lng).toFixed(2)}°`;
+        gpsCard.classList.add('is-ready');
+        gpsStatus.textContent = `✓ Localização GPS capturada (${roundSafe(coord.lat).toFixed(2)}°, ${roundSafe(coord.lng).toFixed(2)}°)`;
       },
-      err => toast('GPS: ' + err.message, true),
+      err => {
+        gpsStatus.textContent = 'Não foi possível capturar — toque no mapa abaixo';
+        toast('GPS: ' + err.message, true);
+      },
       { enableHighAccuracy: true, timeout: 12000 }
     );
-  }, 'preview-secondary');
-  pickTools.append(gpsBtn, coordTxt);
+  };
 
-  const subBtn = el('button', 'Enviar denúncia para curadoria', 'opy-primary gf-submit-btn');
+  sec3.append(sec3Title, gpsCard, mapCard);
+
+  // Anonimato + Enviar + Emergência 193
+  const anonWrap = el('label', undefined, 'gf-den-anon');
+  const anonText = el('span', undefined, 'gf-den-anon-txt');
+  anonText.innerHTML = '🔒 <strong>Denúncia anônima</strong> <span>(Sua identidade protegida)</span>';
+  const anonChk = Object.assign(el('input'), { type: 'checkbox', checked: true, className: 'gf-den-chk' });
+  anonWrap.append(anonText, anonChk);
+
+  const lAutor = el('label', 'Seu nome (visível se não for anônimo)', 'gf-field');
+  const iAutor = Object.assign(el('input'), { maxLength: 120, value: data.me?.name || '' });
+  lAutor.append(iAutor);
+  lAutor.hidden = true;
+  anonChk.onchange = () => { lAutor.hidden = anonChk.checked; };
+
+  const subBtn = el('button', '⚠ ENVIAR DENÚNCIA AGORA', 'gf-den-submit');
   subBtn.type = 'submit';
-  right.append(pickTools, mapBox, subBtn);
 
-  form.append(left, right);
+  const dial193 = el('a', 'Discar Emergência: 193 Bombeiros', 'gf-den-dial');
+  dial193.href = 'tel:193';
+
+  form.append(head, note, sec1, sec2, sec3, anonWrap, lAutor, subBtn, dial193);
+
   form.onsubmit = async e => {
     e.preventDefault();
     if (submitting) return;
-    if (!coord) { toast('Marque o local no mapa ou capture pelo GPS.', true); return; }
-    if (tDesc.value.trim().length < 10) { toast('Descreva a ocorrência com pelo menos 10 caracteres.', true); return; }
+    if (!coord) { toast('Pegue sua localização pelo GPS ou marque o ponto no mapa.', true); return; }
     if (!anonChk.checked && iAutor.value.trim().length < 2) { toast('Informe seu nome ou marque como anônimo.', true); return; }
+
+    const tipoLabel = data.tipos?.[tipo]?.label || tipo;
+    const rawDesc = tDesc.value.trim();
+    const finalDesc = rawDesc.length >= 10
+      ? rawDesc
+      : `Alerta urgente: ${tipoLabel}${iCom.value.trim() ? ` em ${iCom.value.trim()}` : ''}${rawDesc ? ` — ${rawDesc}` : ' (registrado via Guardião da Floresta)'}.`;
 
     const payload = {
       action: 'guardiao_denuncia_create',
       tipo,
-      descricao: tDesc.value.trim(),
+      descricao: finalDesc,
       cosmovisao: tCosmo.value.trim(),
       comunidade: iCom.value.trim(),
       data_ocorrencia: iData.value,
@@ -697,7 +922,8 @@ function renderDenunciarTab(host) {
       longitude: coord.lng,
       anonimo: anonChk.checked,
       autor_nome: anonChk.checked ? '' : iAutor.value.trim(),
-      images
+      images,
+      ...(audioPayload ? { audio: audioPayload } : {})
     };
 
     if (!navigator.onLine) {
@@ -711,7 +937,7 @@ function renderDenunciarTab(host) {
 
     submitting = true;
     subBtn.disabled = true;
-    subBtn.textContent = 'Enviando…';
+    subBtn.textContent = 'Enviando denúncia…';
     try {
       const res = await apiPost(payload);
       if (res?.guardiao) data = res.guardiao;
@@ -726,7 +952,7 @@ function renderDenunciarTab(host) {
       }
       submitting = false;
       subBtn.disabled = false;
-      subBtn.textContent = 'Enviar denúncia para curadoria';
+      subBtn.textContent = '⚠ ENVIAR DENÚNCIA AGORA';
     }
   };
 
@@ -740,118 +966,327 @@ let trackStartAt = 0;
 let trackWatchId = null;
 let trackTimerId = null;
 
+const GF_COL_ICONS = {
+  nascente: '<svg viewBox="0 0 48 48" fill="none"><path d="M24 8C24 8 12 22.5 12 30a12 12 0 0024 0C36 22.5 24 8 24 8z" fill="#70b7eb" stroke="#1e5c8a" stroke-width="2.2" stroke-linejoin="round"/><path d="M18 30.5a6 6 0 005.5 6" stroke="#dff2ff" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  aldeia: '<svg viewBox="0 0 48 48" fill="none"><path d="M9 28C11 16 17 11 24 11s13 5 15 17H9z" fill="#c99559" stroke="#5c3a1d" stroke-width="2" stroke-linejoin="round"/><path d="M24 11V7M19 13l-2-3M29 13l2-3" stroke="#5c3a1d" stroke-width="1.8" stroke-linecap="round"/><rect x="11" y="28" width="26" height="11" rx="1.5" fill="#dfb37d" stroke="#5c3a1d" stroke-width="2"/><path d="M20 39v-7.5a4 4 0 018 0V39h-8z" fill="#4f331c"/></svg>',
+  roca: '<svg viewBox="0 0 48 48" fill="none"><ellipse cx="24" cy="36" rx="14" ry="4" fill="#9c6c42" opacity=".45"/><path d="M24 35V18" stroke="#2f6f41" stroke-width="2.4" stroke-linecap="round"/><path d="M24 25c-7 0-12-4.5-12-11 6.5 0 12 4.5 12 11z" fill="#6fb96c" stroke="#235432" stroke-width="1.8" stroke-linejoin="round"/><path d="M24 22c6.5 0 11.5-4 11.5-10-6 0-11.5 4-11.5 10z" fill="#8bd07e" stroke="#235432" stroke-width="1.8" stroke-linejoin="round"/><ellipse cx="19" cy="34" rx="5" ry="3.5" fill="#9e6238" stroke="#4f2d14" stroke-width="1.6"/><ellipse cx="29" cy="34" rx="5.5" ry="3.8" fill="#c8925a" stroke="#4f2d14" stroke-width="1.6"/></svg>',
+  sitio_sagrado: '<svg viewBox="0 0 48 48" fill="none"><path d="M12 38l3-20 9-8 9 8 3 20H12z" fill="#b7aa9a" stroke="#4a4035" stroke-width="2" stroke-linejoin="round"/><path d="M24 17l7 7-7 7-7-7 7-7z" fill="none" stroke="#6a3a22" stroke-width="2"/><path d="M24 21l3 3-3 3-3-3 3-3z" fill="#8b4d2b"/></svg>',
+  recurso_natural: '<svg viewBox="0 0 48 48" fill="none"><ellipse cx="24" cy="40" rx="13" ry="3" fill="#235432" opacity=".25"/><rect x="21" y="27" width="6" height="13" rx="1.5" fill="#7c4e2a" stroke="#3f2511" stroke-width="1.8"/><circle cx="17" cy="22" r="8" fill="#68b662" stroke="#235432" stroke-width="1.8"/><circle cx="31" cy="22" r="8" fill="#54a152" stroke="#235432" stroke-width="1.8"/><circle cx="24" cy="15" r="9.5" fill="#7dcc70" stroke="#235432" stroke-width="1.8"/></svg>',
+  marco_territorial: '<svg viewBox="0 0 48 48" fill="none"><path d="M14 35c5-1.5 11-5 15-10" stroke="#8b5a2b" stroke-width="2" stroke-dasharray="3 3" stroke-linecap="round"/><ellipse cx="15" cy="34" rx="3.2" ry="4.5" transform="rotate(-18 15 34)" fill="#7a4c24"/><circle cx="12" cy="27.5" r="1.2" fill="#7a4c24"/><circle cx="15" cy="26.5" r="1.2" fill="#7a4c24"/><circle cx="18" cy="27.5" r="1.2" fill="#7a4c24"/><ellipse cx="30" cy="23" rx="3.2" ry="4.5" transform="rotate(14 30 23)" fill="#7a4c24"/><circle cx="27.5" cy="16.5" r="1.2" fill="#7a4c24"/><circle cx="30.5" cy="15.5" r="1.2" fill="#7a4c24"/><circle cx="33.5" cy="16.5" r="1.2" fill="#7a4c24"/></svg>',
+  camBrown: '<svg viewBox="0 0 28 24" fill="none"><path d="M4 7.5h4.2l1.8-3h8l1.8 3H24a2 2 0 012 2v10a2 2 0 01-2 2H4a2 2 0 01-2-2v-10a2 2 0 012-2z" fill="#7c5634"/><circle cx="14" cy="14" r="4" fill="#fff9f0"/></svg>',
+  micBrown: '<svg viewBox="0 0 24 24" fill="none"><rect x="9" y="3" width="6" height="11" rx="3" fill="#7c5634"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3.2M8.5 21.2h7" stroke="#7c5634" stroke-width="2" stroke-linecap="round"/></svg>'
+};
+
 function renderColetaTab(host) {
   const queue = loadOfflineQueue();
-  const subBar = el('div', undefined, 'gf-subtabs');
+  const shell = el('div', undefined, 'gf-col-wrap');
+
+  // Cabeçalho COLETA DE CAMPO · ETNIAS
+  const head = el('div', undefined, 'gf-col-head');
+  head.append(
+    btn('← Voltar', () => go('mapa'), 'gf-col-back'),
+    el('strong', 'COLETA DE CAMPO · ETNIAS', 'gf-col-title')
+  );
+
+  // Pílula MODO OFFLINE ATIVO
+  const offPill = el('div', undefined, 'gf-col-offpill');
+  offPill.innerHTML = '📡 <strong>MODO OFFLINE ATIVO</strong> · Salva mesmo sem internet';
+
+  // Sub-abas em pílulas (Marcar Ponto · Gravar Trilha · Fila Offline)
+  const subBar = el('nav', undefined, 'gf-col-tabs');
+  subBar.setAttribute('aria-label', 'Modos de coleta de campo');
   [
-    ['ponto', `📍 Ponto de interesse (${(data.pontos || []).length})`],
-    ['trilha', `🥾 Gravar trilha GPS (${(data.trilhas || []).length})`],
-    ['fila', `📤 Fila offline (${queue.length})`]
-  ].forEach(([id, lbl]) => {
-    const b = btn(lbl, () => { coletaSub = id; render(); }, 'gf-subtab' + (coletaSub === id ? ' is-on' : ''));
+    ['ponto', '📍 Marcar Ponto', 0],
+    ['trilha', '👣 Gravar Trilha (GPS)', 0],
+    ['fila', `📦 Fila Offline (${queue.length})`, queue.length]
+  ].forEach(([id, lbl, badge]) => {
+    const b = el('button', undefined, 'gf-col-tab' + (coletaSub === id ? ' is-on' : ''));
+    b.type = 'button';
+    b.textContent = lbl;
+    if (id === 'fila') {
+      const bd = el('span', String(badge), 'gf-col-badge');
+      b.append(bd);
+    }
+    b.onclick = () => { coletaSub = id; render(); };
     subBar.append(b);
   });
-  host.append(subBar);
 
-  if (coletaSub === 'ponto') renderColetaPonto(host);
-  else if (coletaSub === 'trilha') renderColetaTrilha(host);
-  else renderColetaFila(host);
+  const body = el('div', undefined, 'gf-col-body');
+  shell.append(head, offPill, subBar, body);
+  host.append(shell);
+
+  if (coletaSub === 'ponto') renderColetaPonto(body);
+  else if (coletaSub === 'trilha') renderColetaTrilha(body);
+  else renderColetaFila(body);
 }
 
 function renderColetaPonto(host) {
   let fix = null;
+  let categoria = 'nascente';
   let imgs = [];
-  const wrap = el('div', undefined, 'gf-split-form');
-  const form = el('form', undefined, 'pf-card gf-form-col');
-  const side = el('div', undefined, 'pf-card gf-map-col');
+  let audioPayload = null;
+  let audioPreviewUrl = '';
+  let recActive = false;
+  let mediaRec = null;
+  let recStream = null;
+  let recChunks = [];
+  let recSec = 0;
+  let recTimer = 0;
 
-  form.append(
-    el('h2', 'Registrar ponto de interesse'),
-    el('p', 'Marque nascentes, roças, aldeias, sítios sagrados ou marcos territoriais via GPS ou toque no mapa. Funciona offline.', 'set-desc')
-  );
+  const form = el('form', undefined, 'gf-col-form');
 
-  const coordInfo = el('span', 'Capture o GPS ou clique no mapa ao lado.', 'gf-coord-pill');
-  const mapBox = el('div', undefined, 'gf-picker-stage');
-  let pMap = null;
-  if (window.OpyGeoMap) {
-    pMap = window.OpyGeoMap.create(mapBox, {
-      mode: 'pick',
-      pickTipo: 'fauna_flora',
-      onPick: ll => {
-        fix = { lat: ll.lat, lng: ll.lng, acc: null, alt: null };
-        coordInfo.textContent = `${ll.lat.toFixed(5)}°, ${ll.lng.toFixed(5)}° (marcado no mapa)`;
-      }
+  // 1. REGISTRAR PONTO DE INTERESSE + CAPTURAR GPS DO LOCAL
+  const secGps = el('section', undefined, 'gf-col-sec');
+  secGps.append(el('div', 'REGISTRAR PONTO DE INTERESSE', 'gf-col-sec-lbl'));
+  const gpsCard = el('div', undefined, 'gf-col-gps-card');
+  const gpsBtn = el('button', '📍 CAPTURAR GPS DO LOCAL', 'gf-col-gps-btn');
+  gpsBtn.type = 'button';
+  const gpsStatusRow = el('div', undefined, 'gf-col-gps-status');
+  const gpsStatusTxt = el('span', 'Toque acima para capturar GPS ou marque no mapa nos detalhes');
+  const gpsRadar = el('span', undefined, 'gf-col-radar');
+  gpsStatusRow.append(gpsStatusTxt, gpsRadar);
+  gpsCard.append(gpsBtn, gpsStatusRow);
+  secGps.append(gpsCard);
+
+  // 2. O QUE VOCÊ ESTÁ MARCANDO? (Grade 3x2 com ilustrações)
+  const secCat = el('section', undefined, 'gf-col-sec');
+  secCat.append(el('div', 'O QUE VOCÊ ESTÁ MARCANDO?', 'gf-col-sec-lbl'));
+  const catGrid = el('div', undefined, 'gf-col-grid');
+  const CAT_CARDS = [
+    ['nascente', 'Nascente / Água', 'nascente'],
+    ['aldeia', 'Aldeia / Comunidade', 'aldeia'],
+    ['roca', 'Roça / Alimento', 'roca'],
+    ['sitio_sagrado', 'Lugar Sagrado', 'sitio_sagrado'],
+    ['recurso_natural', 'Árvore / Castanheira', 'recurso_natural'],
+    ['marco_territorial', 'Marco / Caminho', 'marco_territorial']
+  ];
+  const catNodes = [];
+  const paintCats = () => {
+    catNodes.forEach(({ key, node }) => {
+      const on = categoria === key;
+      node.classList.toggle('is-on', on);
+      node.setAttribute('aria-pressed', String(on));
     });
-    pMap.setData({ terras: data.terras || [], pontos: data.pontos || [] });
-  }
+  };
+  CAT_CARDS.forEach(([key, label, iconKey]) => {
+    const b = el('button', undefined, 'gf-col-cat');
+    b.type = 'button';
+    const chk = el('span', '✓', 'gf-den-check');
+    chk.setAttribute('aria-hidden', 'true');
+    b.append(chk, gfSvg(GF_COL_ICONS[iconKey], 'gf-col-cat-ic'), el('span', label, 'gf-col-cat-lbl'));
+    b.onclick = () => { categoria = key; paintCats(); };
+    catNodes.push({ key, node: b });
+    catGrid.append(b);
+  });
+  paintCats();
+  secCat.append(catGrid);
 
-  const gpsB = btn('🎯 Capturar GPS de alta precisão', () => {
-    if (!navigator.geolocation) { toast('GPS indisponível.', true); return; }
-    gpsB.disabled = true; gpsB.textContent = 'Capturando GPS…';
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        fix = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 0), alt: pos.coords.altitude != null ? Math.round(pos.coords.altitude) : null };
-        pMap?.setPicked(fix.lat, fix.lng, 'fauna_flora');
-        pMap?.flyTo(fix.lat, fix.lng, 0.14);
-        coordInfo.textContent = `${fix.lat.toFixed(5)}°, ${fix.lng.toFixed(5)}° · ±${fix.acc}m${fix.alt != null ? ` · ${fix.alt}m alt` : ''}`;
-        gpsB.disabled = false; gpsB.textContent = '🎯 Atualizar GPS';
-        toast('Posição GPS capturada!');
-      },
-      err => { gpsB.disabled = false; gpsB.textContent = '🎯 Capturar GPS de alta precisão'; toast('GPS: ' + err.message, true); },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    );
-  }, 'opy-primary');
+  // 3. NOME E REGISTRO
+  const secNome = el('section', undefined, 'gf-col-sec');
+  secNome.append(el('div', 'NOME E REGISTRO', 'gf-col-sec-lbl'));
+  const nomeHint = el('label', 'Dê um nome para o ponto', 'gf-col-sublbl');
+  const nomeRow = el('div', undefined, 'gf-col-input-wrap');
+  const iNome = Object.assign(el('input'), { required: true, maxLength: 200, className: 'gf-col-input', placeholder: 'Ex: Nascente do Igarapé do Cacau' });
+  const micNomeBtn = el('button', '🎙️', 'gf-col-input-mic');
+  micNomeBtn.type = 'button';
+  micNomeBtn.title = 'Ditar nome do ponto';
+  micNomeBtn.setAttribute('aria-label', 'Ditar nome do ponto');
+  micNomeBtn.onclick = () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { iNome.focus(); toast('Ditado não suportado neste navegador.'); return; }
+    try {
+      const sr = new SR();
+      sr.lang = 'pt-BR';
+      sr.onresult = ev => { const t = ev.results?.[0]?.[0]?.transcript?.trim(); if (t) iNome.value = t; };
+      sr.start();
+    } catch { iNome.focus(); }
+  };
+  nomeRow.append(iNome, micNomeBtn);
 
-  const lNome = el('label', 'Nome do ponto *', 'gf-field');
-  const iNome = Object.assign(el('input'), { required: true, maxLength: 200, placeholder: 'Ex.: Nascente do igarapé' });
-  lNome.append(iNome);
+  // Botões TIRAR FOTO + GRAVAR ÁUDIO
+  const mediaGrid = el('div', undefined, 'gf-col-media-grid');
+  const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const photoBtn = el('button', undefined, 'gf-col-media-btn');
+  photoBtn.type = 'button';
+  const photoSub = el('small', '(Opcional)');
+  photoBtn.append(gfSvg(GF_COL_ICONS.camBrown, 'gf-col-media-ic'), el('strong', 'TIRAR FOTO'), photoSub);
+  photoBtn.onclick = () => fInp.click();
 
-  const r2 = el('div', undefined, 'gf-row-2');
-  const lCat = el('label', 'Categoria', 'gf-field');
-  const sCat = el('select');
-  for (const [k, m] of Object.entries(data.categorias || {})) sCat.append(new Option(`${m.emoji} ${m.label}`, k));
-  lCat.append(sCat);
+  const audioBtn = el('button', undefined, 'gf-col-media-btn');
+  audioBtn.type = 'button';
+  const audioSub = el('small', '(Opcional)');
+  audioBtn.append(gfSvg(GF_COL_ICONS.micBrown, 'gf-col-media-ic'), el('strong', 'GRAVAR ÁUDIO'), audioSub);
+
+  const fPrev = el('div', undefined, 'gf-thumbs gf-den-thumbs');
+  const paintImgs = () => {
+    fPrev.replaceChildren();
+    photoSub.textContent = imgs.length ? `${imgs.length}/5 foto(s)` : '(Opcional)';
+    imgs.forEach((x, idx) => {
+      const box = el('div', undefined, 'gf-thumb-edit');
+      const im = el('img'); im.src = x.data; im.alt = x.name;
+      const rm = btn('✕', () => { imgs.splice(idx, 1); paintImgs(); }, 'gf-thumb-rm');
+      rm.setAttribute('aria-label', 'Remover foto');
+      box.append(im, rm);
+      fPrev.append(box);
+    });
+  };
+  fInp.onchange = async () => {
+    const added = await readImageFiles(fInp.files, 5 - imgs.length);
+    imgs = [...imgs, ...added].slice(0, 5);
+    fInp.value = '';
+    paintImgs();
+  };
+
+  const audioPrev = el('div', undefined, 'gf-den-audio-prev');
+  audioPrev.hidden = true;
+  const paintAudio = () => {
+    audioPrev.replaceChildren();
+    if (!audioPayload || !audioPreviewUrl) {
+      audioPrev.hidden = true;
+      if (!recActive) audioSub.textContent = '(Opcional)';
+      return;
+    }
+    audioPrev.hidden = false;
+    audioSub.textContent = '✓ Áudio gravado';
+    const pl = el('audio', undefined, 'gf-den-audio-player');
+    pl.controls = true; pl.src = audioPreviewUrl;
+    const rm = btn('✕', () => {
+      if (audioPreviewUrl) { try { URL.revokeObjectURL(audioPreviewUrl); } catch {} }
+      audioPayload = null; audioPreviewUrl = ''; paintAudio();
+    }, 'gf-thumb-rm');
+    rm.setAttribute('aria-label', 'Remover áudio');
+    audioPrev.append(pl, rm);
+  };
+  const stopRec = () => {
+    clearInterval(recTimer); recTimer = 0; recActive = false;
+    audioBtn.classList.remove('is-recording');
+    if (mediaRec && mediaRec.state !== 'inactive') { try { mediaRec.stop(); } catch {} }
+    if (recStream) { recStream.getTracks().forEach(t => t.stop()); recStream = null; }
+  };
+  audioBtn.onclick = async () => {
+    if (recActive) { stopRec(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      toast('Gravação de áudio não suportada neste navegador.'); return;
+    }
+    try {
+      recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported?.(m)) || '';
+      mediaRec = mime ? new MediaRecorder(recStream, { mimeType: mime }) : new MediaRecorder(recStream);
+      recChunks = []; recSec = 0; recActive = true;
+      audioBtn.classList.add('is-recording');
+      audioSub.textContent = 'Gravando 0:00 · Parar';
+      recTimer = setInterval(() => {
+        recSec++;
+        audioSub.textContent = `Gravando ${Math.floor(recSec / 60)}:${String(recSec % 60).padStart(2, '0')} · Parar`;
+        if (recSec >= 60) stopRec();
+      }, 1000);
+      mediaRec.ondataavailable = ev => { if (ev.data && ev.data.size > 0) recChunks.push(ev.data); };
+      mediaRec.onstop = () => {
+        const finalType = (mediaRec?.mimeType || mime || 'audio/webm').split(';')[0];
+        const blob = new Blob(recChunks, { type: finalType });
+        if (blob.size < 200) { paintAudio(); return; }
+        if (audioPreviewUrl) { try { URL.revokeObjectURL(audioPreviewUrl); } catch {} }
+        audioPreviewUrl = URL.createObjectURL(blob);
+        const ext = finalType.includes('mp4') ? 'm4a' : finalType.includes('ogg') ? 'ogg' : 'webm';
+        const reader = new FileReader();
+        reader.onload = () => {
+          audioPayload = { name: `ponto-audio.${ext}`, type: finalType, data: String(reader.result || '') };
+          paintAudio();
+          toast('Áudio gravado e anexado ao ponto!');
+        };
+        reader.readAsDataURL(blob);
+      };
+      mediaRec.start(250);
+    } catch {
+      stopRec();
+      toast('Microfone indisponível ou bloqueado.', true);
+    }
+  };
+
+  mediaGrid.append(photoBtn, audioBtn, fInp);
+  secNome.append(nomeHint, nomeRow, mediaGrid, audioPrev, fPrev);
+
+  // 4. DETALHES OPCIONAIS (Povo, Terra Indígena, Descrição e Mapa para marcação manual)
+  const secOpt = el('section', undefined, 'gf-col-sec');
+  secOpt.append(el('div', 'DETALHES OPCIONAIS', 'gf-col-sec-lbl'));
+  const det = el('details', undefined, 'gf-col-details');
+  det.append(el('summary', '⊕ Adicionar Povo / Terra Indígena / Mapa (Opcional)'));
+  const detBody = el('div', undefined, 'gf-col-details-body');
 
   const lPovo = el('label', 'Povo (opcional)', 'gf-field');
   const sPovo = el('select'); sPovo.append(new Option('— Nenhum —', ''));
   (data.povos || []).forEach(p => sPovo.append(new Option(p.nome, p.id)));
   lPovo.append(sPovo);
-  r2.append(lCat, lPovo);
 
   const lTerra = el('label', 'Terra indígena (opcional)', 'gf-field');
   const sTerra = el('select'); sTerra.append(new Option('— Nenhuma —', ''));
   (data.terras || []).forEach(t => sTerra.append(new Option(t.nome, t.id)));
   lTerra.append(sTerra);
 
-  const lDesc = el('label', 'Descrição', 'gf-field');
-  const tDesc = Object.assign(el('textarea'), { rows: 3, maxLength: 2000, placeholder: 'Detalhes, uso tradicional, estado de conservação…' });
+  const lDesc = el('label', 'Descrição (opcional)', 'gf-field');
+  const tDesc = Object.assign(el('textarea'), { rows: 2, maxLength: 2000, placeholder: 'Detalhes, uso tradicional, estado de conservação…' });
   lDesc.append(tDesc);
 
-  const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true });
-  const fPrev = el('div', undefined, 'gf-thumbs');
-  fInp.onchange = async () => {
-    const added = await readImageFiles(fInp.files, 5 - imgs.length);
-    imgs = [...imgs, ...added].slice(0, 5);
-    fInp.value = '';
-    fPrev.replaceChildren(...imgs.map((x, idx) => {
-      const box = el('div', undefined, 'gf-thumb-edit');
-      const im = el('img'); im.src = x.data; im.alt = x.name;
-      box.append(im, btn('✕', () => { imgs.splice(idx, 1); fInp.onchange(); }, 'gf-thumb-rm'));
-      return box;
-    }));
+  const mapBox = el('div', undefined, 'gf-picker-stage gf-den-picker');
+  let pMap = null;
+  const initPickerMap = () => {
+    if (pMap || !window.OpyGeoMap) return;
+    pMap = window.OpyGeoMap.create(mapBox, {
+      mode: 'pick',
+      pickTipo: 'fauna_flora',
+      onPick: ll => {
+        fix = { lat: ll.lat, lng: ll.lng, acc: null, alt: null };
+        gpsCard.classList.add('is-ready');
+        gpsStatusTxt.textContent = `✓ Marcado no mapa (${ll.lat.toFixed(4)}°, ${ll.lng.toFixed(4)}°)`;
+      }
+    });
+    pMap.setData({ terras: data.terras || [], pontos: data.pontos || [] });
+    if (fix) { pMap.setPicked(fix.lat, fix.lng, 'fauna_flora'); pMap.flyTo(fix.lat, fix.lng, 0.14); }
+  };
+  det.addEventListener('toggle', () => { if (det.open) requestAnimationFrame(initPickerMap); });
+  detBody.append(lPovo, lTerra, lDesc, el('span', 'Ou marque o ponto manualmente no mapa:', 'gf-field-lbl'), mapBox);
+  det.append(detBody);
+  secOpt.append(det);
+
+  gpsBtn.onclick = () => {
+    if (!navigator.geolocation) { det.open = true; toast('GPS indisponível. Marque no mapa abaixo.', true); return; }
+    gpsBtn.disabled = true; gpsBtn.textContent = '📍 CAPTURANDO GPS…';
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        fix = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 0), alt: pos.coords.altitude != null ? Math.round(pos.coords.altitude) : null };
+        pMap?.setPicked(fix.lat, fix.lng, 'fauna_flora');
+        pMap?.flyTo(fix.lat, fix.lng, 0.14);
+        gpsCard.classList.add('is-ready');
+        gpsStatusTxt.textContent = `✓ Sinal GPS Ótimo (Precisão de ${fix.acc}m) · Coordenadas salvas`;
+        gpsBtn.disabled = false; gpsBtn.textContent = '📍 ATUALIZAR GPS DO LOCAL';
+        toast('Posição GPS capturada!');
+      },
+      err => {
+        gpsBtn.disabled = false; gpsBtn.textContent = '📍 CAPTURAR GPS DO LOCAL';
+        gpsStatusTxt.textContent = 'Não foi possível capturar — abra os detalhes e marque no mapa';
+        det.open = true;
+        toast('GPS: ' + err.message, true);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
   };
 
-  const sub = el('button', 'Salvar ponto de interesse', 'opy-primary gf-submit-btn');
+  // Botão verde largo SALVAR PONTO DE INTERESSE
+  const sub = el('button', undefined, 'gf-col-submit');
   sub.type = 'submit';
+  sub.append(
+    el('strong', '💾 SALVAR PONTO DE INTERESSE'),
+    el('small', '✓ Será salvo no celular e enviado quando houver internet.')
+  );
 
-  form.append(gpsB, coordInfo, lNome, r2, lTerra, lDesc, fInp, fPrev, sub);
+  form.append(secGps, secCat, secNome, secOpt, sub);
   form.onsubmit = async e => {
     e.preventDefault();
-    if (!fix) { toast('Capture o GPS ou marque o ponto no mapa.', true); return; }
+    if (!fix) { det.open = true; toast('Capture o GPS ou marque o ponto no mapa.', true); return; }
     const payload = {
       action: 'guardiao_ponto_create',
       nome: iNome.value.trim(),
-      categoria: sCat.value,
+      categoria,
       descricao: tDesc.value.trim(),
       latitude: fix.lat,
       longitude: fix.lng,
@@ -859,7 +1294,8 @@ function renderColetaPonto(host) {
       altitude_m: fix.alt,
       povo_id: sPovo.value,
       terra_id: sTerra.value,
-      images: imgs
+      images: imgs,
+      ...(audioPayload ? { audio: audioPayload } : {})
     };
     if (!navigator.onLine) {
       enqueueOffline('ponto', payload);
@@ -875,19 +1311,33 @@ function renderColetaPonto(host) {
       toast('Ponto salvo no mapa territorial!');
       render();
     } catch (err) {
+      if (!navigator.onLine || /fetch|network|offline|load failed|conex/i.test(String(err?.message || ''))) {
+        enqueueOffline('ponto', payload);
+        toast('Sem sinal — ponto salvo na fila offline para sincronizar depois.');
+        coletaSub = 'fila';
+        render();
+        return;
+      }
       toast(err.message, true);
       sub.disabled = false;
     }
   };
 
-  side.append(el('h3', 'Mapa para marcação'), mapBox);
+  host.append(form);
+
   if ((data.pontos || []).length) {
-    side.append(el('h4', `Pontos registrados (${data.pontos.length})`));
+    const saved = el('section', undefined, 'gf-col-saved');
+    saved.append(el('div', `PONTOS REGISTRADOS (${data.pontos.length})`, 'gf-col-sec-lbl'));
     const ul = el('div', undefined, 'gf-mini-list');
     data.pontos.slice(0, 15).forEach(p => {
       const row = el('div', undefined, 'gf-mini-item');
       const info = el('div');
       info.append(el('strong', `${p.categoriaEmoji} ${p.nome}`), el('small', `${p.categoriaLabel} · ${p.latitude.toFixed(3)}°, ${p.longitude.toFixed(3)}°`, 'gf-meta'));
+      if (p.audio) {
+        const aud = el('audio', undefined, 'gf-den-audio-player');
+        aud.controls = true; aud.preload = 'none'; aud.src = p.audio;
+        info.append(aud);
+      }
       row.append(info);
       if (p.canDelete) {
         row.append(btn('Excluir', async () => {
@@ -897,23 +1347,22 @@ function renderColetaPonto(host) {
       }
       ul.append(row);
     });
-    side.append(ul);
+    saved.append(ul);
+    host.append(saved);
   }
-
-  wrap.append(form, side);
-  host.append(wrap);
 }
 
 function renderColetaTrilha(host) {
-  const wrap = el('div', undefined, 'gf-split-form');
-  const left = el('div', undefined, 'pf-card gf-form-col');
-  const right = el('div', undefined, 'pf-card gf-map-col');
+  const form = el('div', undefined, 'gf-col-form');
 
-  const kpis = el('div', undefined, 'gf-stat-strip');
+  const secTitle = el('div', 'GRAVADOR DE TRILHAS GPS', 'gf-col-sec-lbl');
+  const descNote = el('p', 'Caminhe pelo território com o GPS ligado ou toque em sequência no mapa abaixo para traçar uma rota. Funciona offline.', 'gf-col-sublbl');
+
+  const kpis = el('div', undefined, 'gf-col-trilha-kpis');
   const stPts = el('strong', String(trackPts.length));
   const stDist = el('strong', '0 m');
   const stDur = el('strong', '0s');
-  const mkS = (node, lbl) => { const b = el('div', undefined, 'gf-stat-box'); b.append(node, el('small', lbl)); return b; };
+  const mkS = (node, lbl) => { const b = el('div', undefined, 'gf-col-kpi'); b.append(node, el('small', lbl)); return b; };
   kpis.append(mkS(stPts, 'Pontos'), mkS(stDist, 'Distância'), mkS(stDur, 'Duração'));
 
   const calcDist = () => {
@@ -922,12 +1371,14 @@ function renderColetaTrilha(host) {
     return d;
   };
 
-  const mapBox = el('div', undefined, 'gf-picker-stage');
+  const mapCard = el('div', undefined, 'gf-den-map-card');
+  const mapBox = el('div', undefined, 'gf-picker-stage gf-den-picker');
+  const mapFoot = el('div', 'Toque no mapa para adicionar pontos manualmente ou use o GPS acima', 'gf-den-map-foot');
   let tMap = null;
   if (window.OpyGeoMap) {
     tMap = window.OpyGeoMap.create(mapBox, {
       mode: 'polygon',
-      polygonColor: '#0c8a5a',
+      polygonColor: '#b97a26',
       onPolygonChange: poly => {
         if (!trackRecording) {
           trackPts = poly.map(([lat, lng]) => ({ lat, lng, t: Date.now() }));
@@ -937,18 +1388,21 @@ function renderColetaTrilha(host) {
     });
     tMap.setData({ terras: data.terras || [], trilhas: data.trilhas || [] });
   }
+  mapCard.append(mapBox, mapFoot);
 
   const refreshMetrics = () => {
     stPts.textContent = String(trackPts.length);
     stDist.textContent = fmtDist(calcDist());
     const dur = trackStartAt ? Math.round((Date.now() - trackStartAt) / 1000) : 0;
     stDur.textContent = fmtDur(dur);
-    tMap?.setPolygon(trackPts.map(p => [p.lat, p.lng]), '#0c8a5a', false);
+    tMap?.setPolygon(trackPts.map(p => [p.lat, p.lng]), '#b97a26', false);
   };
   refreshMetrics();
 
-  const recBtns = el('div', undefined, 'gf-inline-tools');
-  const toggleBtn = btn(trackRecording ? '⏹ Pausar gravação GPS' : '▶ Iniciar trilha GPS', () => {
+  const recBtns = el('div', undefined, 'gf-col-trilha-btns');
+  const toggleBtn = el('button', trackRecording ? '⏹ PAUSAR GRAVAÇÃO GPS' : '▶ INICIAR TRILHA GPS', 'gf-col-gps-btn' + (trackRecording ? ' is-danger' : ''));
+  toggleBtn.type = 'button';
+  toggleBtn.onclick = () => {
     if (!trackRecording) {
       if (!navigator.geolocation) { toast('GPS indisponível. Você também pode traçar pontos clicando direto no mapa!', true); return; }
       if (!trackStartAt) trackStartAt = Date.now();
@@ -974,7 +1428,7 @@ function renderColetaTrilha(host) {
       trackWatchId = null; trackTimerId = null; trackRecording = false;
       render();
     }
-  }, trackRecording ? 'mk-btn-danger' : 'opy-primary');
+  };
 
   const clearBtn = btn('Limpar pontos', () => {
     if (trackWatchId != null) navigator.geolocation.clearWatch(trackWatchId);
@@ -983,17 +1437,22 @@ function renderColetaTrilha(host) {
     trackPts = []; trackStartAt = 0;
     refreshMetrics();
     render();
-  }, 'preview-secondary');
+  }, 'gf-col-clear-btn');
   recBtns.append(toggleBtn, clearBtn);
 
-  const lNome = el('label', 'Nome da trilha *', 'gf-field');
-  const iNome = Object.assign(el('input'), { maxLength: 200, placeholder: 'Ex.: Caminho do roçado / Patrula norte' });
-  lNome.append(iNome);
-  const lDesc = el('label', 'Descrição', 'gf-field');
-  const tDesc = Object.assign(el('textarea'), { rows: 2, maxLength: 2000 });
-  lDesc.append(tDesc);
+  const secInfo = el('section', undefined, 'gf-col-sec');
+  secInfo.append(el('div', 'NOME E DETALHES DA TRILHA', 'gf-col-sec-lbl'));
+  const iNome = Object.assign(el('input'), { maxLength: 200, className: 'gf-col-input gf-col-input-box', placeholder: 'Ex: Caminho do roçado / Patrulha norte' });
+  const tDesc = Object.assign(el('textarea'), { rows: 2, maxLength: 2000, className: 'gf-den-msg', placeholder: 'Descrição opcional da trilha…' });
+  secInfo.append(iNome, tDesc);
 
-  const saveB = btn('Salvar trilha no mapa', async () => {
+  const saveB = el('button', undefined, 'gf-col-submit');
+  saveB.type = 'button';
+  saveB.append(
+    el('strong', '💾 SALVAR TRILHA NO MAPA'),
+    el('small', '✓ Salva no celular mesmo sem internet e envia ao reconectar.')
+  );
+  saveB.onclick = async () => {
     if (trackPts.length < 2) { toast('Grave pelo menos 2 pontos (via GPS ou clicando no mapa).', true); return; }
     if (!iNome.value.trim()) { toast('Informe o nome da trilha.', true); return; }
     const payload = {
@@ -1020,20 +1479,25 @@ function renderColetaTrilha(host) {
       toast('Trilha salva no mapa territorial!');
       render();
     } catch (err) {
+      if (!navigator.onLine || /fetch|network|offline|load failed|conex/i.test(String(err?.message || ''))) {
+        enqueueOffline('trilha', payload);
+        trackPts = []; trackStartAt = 0;
+        toast('Sem sinal — trilha guardada na fila offline para sincronizar depois.');
+        coletaSub = 'fila';
+        render();
+        return;
+      }
       toast(err.message, true);
       saveB.disabled = false;
     }
-  }, 'opy-primary');
+  };
 
-  left.append(
-    el('h2', 'Gravador de trilhas territoriais'),
-    el('p', 'Use o GPS caminhando pelo território ou clique em sequência no mapa ao lado para desenhar uma rota.', 'set-desc'),
-    kpis, recBtns, lNome, lDesc, saveB
-  );
+  form.append(secTitle, descNote, kpis, recBtns, mapCard, secInfo, saveB);
+  host.append(form);
 
-  right.append(el('h3', 'Visualização da trilha no mapa'), mapBox);
   if ((data.trilhas || []).length) {
-    right.append(el('h4', `Trilhas registradas (${data.trilhas.length})`));
+    const saved = el('section', undefined, 'gf-col-saved');
+    saved.append(el('div', `TRILHAS REGISTRADAS (${data.trilhas.length})`, 'gf-col-sec-lbl'));
     const ul = el('div', undefined, 'gf-mini-list');
     data.trilhas.slice(0, 12).forEach(tr => {
       const row = el('div', undefined, 'gf-mini-item');
@@ -1048,32 +1512,42 @@ function renderColetaTrilha(host) {
       }
       ul.append(row);
     });
-    right.append(ul);
+    saved.append(ul);
+    host.append(saved);
   }
-
-  wrap.append(left, right);
-  host.append(wrap);
 }
 
 function renderColetaFila(host) {
-  const card = el('section', undefined, 'pf-card');
   const queue = loadOfflineQueue();
-  const head = el('div', undefined, 'pf-card-head');
-  head.append(el('h2', `Fila offline (${queue.length} pendente(s))`));
-  const syncB = btn('🔄 Sincronizar agora', async () => {
+  const box = el('section', undefined, 'gf-col-form');
+  const head = el('div', undefined, 'gf-col-fila-head');
+  const titleWrap = el('div');
+  titleWrap.append(
+    el('div', `FILA OFFLINE (${queue.length} PENDENTE${queue.length === 1 ? '' : 'S'})`, 'gf-col-sec-lbl'),
+    el('small', 'Registros salvos no aparelho aguardando envio ao Etnias.', 'gf-col-sublbl')
+  );
+  const syncB = el('button', '🔄 SINCRONIZAR AGORA', 'gf-col-sync-btn');
+  syncB.type = 'button';
+  syncB.onclick = async () => {
     syncB.disabled = true; syncB.textContent = 'Sincronizando…';
     const r = await syncOfflineQueue();
     if (r.sent) toast(`${r.sent} registro(s) sincronizado(s)!`);
     if (r.failed) toast(`${r.failed} registro(s) ainda aguardando conexão.`, true);
     if (!r.sent && !r.failed) toast('Tudo sincronizado.');
     render();
-  }, 'opy-primary');
-  head.append(syncB);
-  card.append(head);
+  };
+  head.append(titleWrap, syncB);
+  box.append(head);
 
   if (!queue.length) {
-    card.append(el('p', 'Tudo sincronizado com o servidor Etnias.', 'pf-empty'));
+    const empty = el('div', undefined, 'gf-col-empty');
+    empty.append(
+      el('strong', '✓ Tudo sincronizado com o Etnias'),
+      el('p', 'Quando você registrar pontos, trilhas ou denúncias sem internet, eles ficam guardados aqui com segurança até o sinal voltar.')
+    );
+    box.append(empty);
   } else {
+    const ul = el('div', undefined, 'gf-mini-list');
     queue.forEach(it => {
       const row = el('div', undefined, 'gf-mini-item');
       const info = el('div');
@@ -1083,10 +1557,11 @@ function renderColetaFila(host) {
         saveOfflineQueue(loadOfflineQueue().filter(x => x.id !== it.id));
         render();
       }, 'preview-secondary cx-mini-btn'));
-      card.append(row);
+      ul.append(row);
     });
+    box.append(ul);
   }
-  host.append(card);
+  host.append(box);
 }
 
 /* ==================== ABA 4: VEGETAÇÃO & ÁRVORES ==================== */
@@ -1095,14 +1570,32 @@ function renderVegetacaoTab(host) {
   let newTipo = 'arvore';
   let newImgs = [];
 
-  const grid = el('div', undefined, 'gf-map-grid');
-  const mapCard = el('div', undefined, 'gf-map-stage');
-  const aside = el('aside', undefined, 'gf-map-aside');
-  grid.append(mapCard, aside);
+  const shell = el('div', undefined, 'gf-veg-wrap');
 
+  // Cabeçalho verde-esmeralda
+  const head = el('div', undefined, 'gf-veg-head');
+  head.append(
+    btn('← Voltar', () => go('mapa'), 'gf-veg-back'),
+    (() => {
+      const t = el('div', undefined, 'gf-veg-head-title');
+      t.append(el('strong', '🌳 VEGETAÇÃO & ÁRVORES'), el('span', 'ESPÉCIES, MEDICINAIS, FRUTÍFERAS E SABERES'));
+      return t;
+    })()
+  );
+
+  const note = el('div', 'Toque no mapa para marcar uma árvore ou planta, use o GPS ou selecione um marcador para compartilhar saberes.', 'gf-veg-note');
+
+  const body = el('div', undefined, 'gf-veg-body');
+
+  const gpsBtn = el('button', '📍 MARCAR ONDE ESTOU (GPS)', 'gf-veg-gps-btn');
+  gpsBtn.type = 'button';
+
+  const mapCard = el('div', undefined, 'gf-den-map-card');
+  const mapBox = el('div', undefined, 'gf-picker-stage gf-den-picker');
+  const mapFoot = el('div', 'Toque no mapa para marcar nova árvore/planta ou clique em um ponto verde', 'gf-den-map-foot');
   let vMap = null;
   if (window.OpyGeoMap) {
-    vMap = window.OpyGeoMap.create(mapCard, {
+    vMap = window.OpyGeoMap.create(mapBox, {
       mode: 'pick',
       pickTipo: 'fauna_flora',
       onPick: ll => { selectedVegId = ''; newCoord = ll; paintAside(); },
@@ -1110,48 +1603,84 @@ function renderVegetacaoTab(host) {
     });
     vMap.setData({ terras: data.terras || [], vegetacao: data.vegetacao || [] });
   }
+  mapCard.append(mapBox, mapFoot);
 
-  const tools = el('div', undefined, 'gf-layer-bar');
-  tools.append(
-    el('span', 'Toque no mapa para marcar uma árvore ou vegetação, ou clique em um marcador para conversar:', 'set-desc'),
-    btn('📍 Marcar onde estou (GPS)', () => {
-      if (!navigator.geolocation) { toast('GPS indisponível.', true); return; }
-      navigator.geolocation.getCurrentPosition(
-        pos => {
-          selectedVegId = '';
-          newCoord = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          vMap?.setPicked(newCoord.lat, newCoord.lng, 'fauna_flora');
-          vMap?.flyTo(newCoord.lat, newCoord.lng, 0.16);
-          paintAside();
-        },
-        err => toast('GPS: ' + err.message, true),
-        { enableHighAccuracy: true, timeout: 12000 }
-      );
-    }, 'opy-primary')
-  );
+  gpsBtn.onclick = () => {
+    if (!navigator.geolocation) { toast('GPS indisponível. Toque no mapa abaixo.', true); return; }
+    gpsBtn.disabled = true; gpsBtn.textContent = '📍 CAPTURANDO GPS…';
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        selectedVegId = '';
+        newCoord = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        vMap?.setPicked(newCoord.lat, newCoord.lng, 'fauna_flora');
+        vMap?.flyTo(newCoord.lat, newCoord.lng, 0.16);
+        gpsBtn.disabled = false; gpsBtn.textContent = '📍 MARCAR ONDE ESTOU (GPS)';
+        paintAside();
+      },
+      err => { gpsBtn.disabled = false; gpsBtn.textContent = '📍 MARCAR ONDE ESTOU (GPS)'; toast('GPS: ' + err.message, true); },
+      { enableHighAccuracy: true, timeout: 12000 }
+    );
+  };
+
+  const aside = el('div', undefined, 'gf-veg-panel');
 
   const paintAside = () => {
     aside.replaceChildren();
     if (newCoord) {
-      const form = el('form', undefined, 'gf-form-col');
-      const hd = el('div', undefined, 'pf-card-head');
-      hd.append(el('h3', 'Nova marcação'), btn('✕', () => { newCoord = null; vMap?.setPicked(null, null); paintAside(); }, 'cx-mini-btn'));
-      form.append(hd, el('small', `${newCoord.lat.toFixed(5)}°, ${newCoord.lng.toFixed(5)}°`, 'gf-meta'));
+      const form = el('form', undefined, 'gf-col-form');
+      const hd = el('div', undefined, 'gf-veg-subhead');
+      hd.append(
+        el('div', `NOVA MARCAÇÃO (${newCoord.lat.toFixed(4)}°, ${newCoord.lng.toFixed(4)}°)`, 'gf-col-sec-lbl'),
+        btn('✕ Cancelar', () => { newCoord = null; vMap?.setPicked(null, null); paintAside(); }, 'gf-col-clear-btn')
+      );
 
-      const tRow = el('div', undefined, 'gf-row-2');
-      const bArv = btn('🌳 Árvore', () => { newTipo = 'arvore'; bArv.className = 'opy-primary'; bVeg.className = 'preview-secondary'; }, newTipo === 'arvore' ? 'opy-primary' : 'preview-secondary');
-      const bVeg = btn('🌿 Vegetação', () => { newTipo = 'vegetacao'; bVeg.className = 'opy-primary'; bArv.className = 'preview-secondary'; }, newTipo === 'vegetacao' ? 'opy-primary' : 'preview-secondary');
-      tRow.append(bArv, bVeg);
+      const tRow = el('div', undefined, 'gf-veg-type-grid');
+      const mkType = (key, emoji, lbl) => {
+        const b = el('button', undefined, 'gf-veg-type-card' + (newTipo === key ? ' is-on' : ''));
+        b.type = 'button';
+        const chk = el('span', '✓', 'gf-den-check'); chk.setAttribute('aria-hidden', 'true');
+        b.append(chk, el('span', emoji, 'gf-veg-type-em'), el('strong', lbl));
+        b.onclick = () => { newTipo = key; paintAside(); };
+        return b;
+      };
+      tRow.append(mkType('arvore', '🌳', 'Árvore'), mkType('vegetacao', '🌿', 'Vegetação / Planta'));
 
-      const iNome = Object.assign(el('input'), { required: true, maxLength: 200, placeholder: 'Ex.: Castanheira centenária' });
-      const iEsp = Object.assign(el('input'), { maxLength: 200, placeholder: 'Espécie / nome na língua (opcional)' });
-      const tDesc = Object.assign(el('textarea'), { rows: 3, maxLength: 2000, placeholder: 'História, uso medicinal/alimentar ou observação…' });
-      const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true });
-      fInp.onchange = async () => { newImgs = [...newImgs, ...(await readImageFiles(fInp.files, 6 - newImgs.length))].slice(0, 6); fInp.value = ''; };
+      const iNome = Object.assign(el('input'), { required: true, maxLength: 200, className: 'gf-col-input gf-col-input-box', placeholder: 'Ex: Castanheira centenária / Copaíba' });
+      const iEsp = Object.assign(el('input'), { maxLength: 200, className: 'gf-col-input gf-col-input-box', placeholder: 'Espécie / nome na língua (opcional)' });
+      const tDesc = Object.assign(el('textarea'), { rows: 3, maxLength: 2000, className: 'gf-den-msg', placeholder: 'História, uso medicinal, alimentar ou observação…' });
 
-      const sub = el('button', 'Salvar marcação', 'opy-primary gf-submit-btn');
+      const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+      const photoBtn = el('button', undefined, 'gf-veg-photo-btn');
+      photoBtn.type = 'button';
+      const photoSub = el('small', newImgs.length ? `${newImgs.length}/6 foto(s) adicionada(s)` : '+ Adicionar fotos (opcional)');
+      photoBtn.append(el('strong', '📷 TIRAR FOTO / ADICIONAR IMAGEM'), photoSub);
+      photoBtn.onclick = () => fInp.click();
+
+      const fPrev = el('div', undefined, 'gf-thumbs gf-den-thumbs');
+      const paintPrev = () => {
+        fPrev.replaceChildren();
+        photoSub.textContent = newImgs.length ? `${newImgs.length}/6 foto(s) adicionada(s)` : '+ Adicionar fotos (opcional)';
+        newImgs.forEach((imObj, idx) => {
+          const box = el('div', undefined, 'gf-thumb-edit');
+          const im = el('img'); im.src = imObj.data; im.alt = imObj.name;
+          const rm = btn('✕', () => { newImgs.splice(idx, 1); paintPrev(); }, 'gf-thumb-rm');
+          rm.setAttribute('aria-label', 'Remover foto');
+          box.append(im, rm);
+          fPrev.append(box);
+        });
+      };
+      fInp.onchange = async () => {
+        newImgs = [...newImgs, ...(await readImageFiles(fInp.files, 6 - newImgs.length))].slice(0, 6);
+        fInp.value = '';
+        paintPrev();
+      };
+      paintPrev();
+
+      const sub = el('button', undefined, 'gf-veg-submit');
       sub.type = 'submit';
-      form.append(tRow, iNome, iEsp, tDesc, fInp, sub);
+      sub.append(el('strong', '💾 SALVAR MARCAÇÃO NO MAPA'));
+
+      form.append(hd, tRow, iNome, iEsp, tDesc, photoBtn, fInp, fPrev, sub);
       form.onsubmit = async e => {
         e.preventDefault();
         sub.disabled = true;
@@ -1164,7 +1693,7 @@ function renderVegetacaoTab(host) {
           if (res?.guardiao) data = res.guardiao;
           newCoord = null; newImgs = [];
           selectedVegId = res?.vegetacaoId || '';
-          toast('Marcação salva!');
+          toast('Marcação salva no mapa!');
           render();
         } catch (err) { toast(err.message, true); sub.disabled = false; }
       };
@@ -1174,9 +1703,9 @@ function renderVegetacaoTab(host) {
 
     const sel = (data.vegetacao || []).find(v => v.id === selectedVegId);
     if (sel) {
-      const box = el('div', undefined, 'gf-form-col');
-      const hd = el('div', undefined, 'pf-card-head');
-      hd.append(el('h3', `${sel.tipo === 'arvore' ? '🌳' : '🌿'} ${sel.nome}`));
+      const box = el('div', undefined, 'gf-col-form');
+      const hd = el('div', undefined, 'gf-veg-subhead');
+      hd.append(el('strong', `${sel.tipo === 'arvore' ? '🌳' : '🌿'} ${sel.nome}`, 'gf-veg-sel-title'));
       const acts = el('div', undefined, 'gf-inline-tools');
       if (sel.canDelete) {
         acts.append(btn('Excluir', async () => {
@@ -1230,7 +1759,7 @@ function renderVegetacaoTab(host) {
       }
       const cForm = el('form', undefined, 'gf-cmt-form');
       const cInp = Object.assign(el('input'), { required: true, maxLength: 2000, placeholder: 'Escreva uma mensagem…' });
-      const cSub = el('button', 'Enviar', 'opy-primary'); cSub.type = 'submit';
+      const cSub = el('button', 'Enviar', 'gf-veg-send-btn'); cSub.type = 'submit';
       cForm.append(cInp, cSub);
       cForm.onsubmit = async e => {
         e.preventDefault();
@@ -1248,19 +1777,27 @@ function renderVegetacaoTab(host) {
       return;
     }
 
-    aside.append(el('h3', `Marcações recentes (${data.stats?.vegetacaoTotal ?? (data.vegetacao || []).length})`));
+    aside.append(el('div', `MARCAÇÕES RECENTES (${data.stats?.vegetacaoTotal ?? (data.vegetacao || []).length})`, 'gf-col-sec-lbl'));
     if (!(data.vegetacao || []).length) {
-      aside.append(el('p', 'Nenhuma árvore ou vegetação marcada ainda. Toque no mapa ou clique em "Marcar onde estou".', 'pf-empty'));
+      const emp = el('div', undefined, 'gf-veg-empty');
+      emp.append(
+        el('strong', '🌿 Nenhuma árvore ou vegetação marcada ainda'),
+        el('p', 'Toque no mapa acima ou clique em "MARCAR ONDE ESTOU (GPS)" para registrar a primeira espécie.')
+      );
+      aside.append(emp);
     } else {
+      const list = el('div', undefined, 'gf-veg-list');
       (data.vegetacao || []).forEach(v => {
-        const card = el('article', undefined, 'gf-den-card');
+        const card = el('button', undefined, 'gf-veg-item');
+        card.type = 'button';
         card.append(
           el('strong', `${v.tipo === 'arvore' ? '🌳' : '🌿'} ${v.nome}`),
           el('small', `${v.especie || (v.tipo === 'arvore' ? 'Árvore' : 'Vegetação')} · ${v.comentariosTotal ?? (v.comentarios || []).length} coment.`, 'gf-meta')
         );
         card.onclick = () => { selectedVegId = v.id; vMap?.flyTo(v.latitude, v.longitude, 0.22); paintAside(); };
-        aside.append(card);
+        list.append(card);
       });
+      aside.append(list);
       if (data.paginacao?.vegetacao?.hasMore) {
         const pv = data.paginacao.vegetacao;
         aside.append(btn(`Carregar mais marcações (${Math.max(0, (pv.total || 0) - ((pv.pagina || 1) * (pv.porPagina || 0)))} restantes)`, () => loadMore(), 'preview-secondary gf-load-more'));
@@ -1269,7 +1806,9 @@ function renderVegetacaoTab(host) {
   };
   paintAside();
 
-  host.append(tools, grid);
+  body.append(gpsBtn, mapCard, aside);
+  shell.append(head, note, body);
+  host.append(shell);
 }
 
 /* ==================== ABA 5 (ADMIN / LIDERANÇA / MODERADOR): CURADORIA, TERRAS INDÍGENAS & POVOS ==================== */
@@ -1550,64 +2089,133 @@ function renderCuradoriaTab(host) {
 }
 
 /* ==================== RENDER PRINCIPAL ==================== */
+function gfSvg(markup, cls = 'gf-v2-svg') {
+  const wrap = el('span', undefined, cls);
+  wrap.setAttribute('aria-hidden', 'true');
+  wrap.innerHTML = markup;
+  return wrap;
+}
+
+const GF_ICONS = {
+  alertBadge: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3.5L21 19.5H3L12 3.5Z" fill="#c93f32"/><path d="M12 9.5v4.5M12 16.8h.01" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/></svg>',
+  mapBadge: '<svg viewBox="0 0 24 24" fill="none"><path d="M3.5 6.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2v-13z" fill="#c88a3b"/><path d="M9 4.5v13M15 6.5v13" stroke="#fff8ee" stroke-width="1.5"/></svg>',
+  mapWhite: '<svg viewBox="0 0 24 24" fill="none"><path d="M3 6.2l6-2.2 6 2.2 6-2.2v13.8l-6 2.2-6-2.2-6 2.2V6.2z" fill="#fff"/><path d="M9 4v13.8M15 6.2V20" stroke="#3b844e" stroke-width="1.6"/></svg>',
+  sirenWhite: '<svg viewBox="0 0 24 24" fill="none"><path d="M7 16a5 5 0 0110 0v2H7v-2z" fill="#fff"/><rect x="5" y="18" width="14" height="2.4" rx="1.2" fill="#fff"/><path d="M12 3v3M5.6 6.2l2.1 2.1M18.4 6.2l-2.1 2.1M3 12h3M18 12h3" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>',
+  pinWhite: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5c-4.1 0-7.5 3.3-7.5 7.4 0 5.3 7.5 11.6 7.5 11.6s7.5-6.3 7.5-11.6c0-4.1-3.4-7.4-7.5-7.4zm0 10.2a2.8 2.8 0 110-5.6 2.8 2.8 0 010 5.6z" fill="#fff"/></svg>',
+  leafWhite: '<svg viewBox="0 0 24 24" fill="none"><path d="M19.5 4.5C13 4.5 6.5 7.8 5 15.5c-.4 2 .5 3.5 2.5 3.5 7.5 0 12-5.5 12-14.5z" fill="#fff"/><path d="M6.5 18.5c2.2-3 5.4-5.8 9.2-8.2" stroke="#256856" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  artMap: '<svg viewBox="0 0 64 52" fill="none"><path d="M4 13l18-6 20 6 18-6v32l-18 6-20-6-18 6V13z" fill="#e6f0d8" stroke="#224c2f" stroke-width="2.2" stroke-linejoin="round"/><path d="M22 7v32M42 13v32" stroke="#6aa06e" stroke-width="1.8"/><path d="M7 33c11-4 17-10 26-7s15 2 24-4" stroke="#7cb678" stroke-width="3" stroke-linecap="round"/><path d="M44 6c-5 0-9 4-9 9 0 6.5 9 14.5 9 14.5S53 21.5 53 15c0-5-4-9-9-9z" fill="#b49a52" stroke="#224c2f" stroke-width="2"/><circle cx="44" cy="15" r="3" fill="#fff"/></svg>',
+  artAlert: '<svg viewBox="0 0 68 54" fill="none"><path d="M22 46c-8.5 0-14-6-14-14 0-6.5 4.2-11.8 8.2-16.5 1.8-2.1 3.4-5.4 4-8.5 4.6 3 7.8 8.2 8.2 13.2 1.8-1.8 3.2-4.6 3.5-7.4 4.2 3.8 6.8 9.2 6.8 14.8C38.7 39.2 31.6 46 22 46z" fill="#f7a93b" stroke="#6a1f16" stroke-width="2" stroke-linejoin="round"/><path d="M22 43c-4.2 0-7-2.9-7-6.8 0-3.4 2.4-6.4 5.2-8.7 1.4 2.2 2.4 3.5 3.6 4.7 1.4-1.2 2.3-2.5 2.7-4.1 1.8 2.2 2.8 4.8 2.8 7.5 0 4.2-3 7.4-7.3 7.4z" fill="#ffe17d"/><rect x="44" y="9" width="18" height="13" rx="3" fill="#fff" stroke="#6a1f16" stroke-width="1.8"/><circle cx="53" cy="15.5" r="3.2" fill="#c93f32"/><path d="M49 9l1.5-2.5h5L57 9" fill="#fff" stroke="#6a1f16" stroke-width="1.6" stroke-linejoin="round"/><rect x="50" y="27" width="6.5" height="11" rx="3.25" fill="#fff" stroke="#6a1f16" stroke-width="1.8"/><path d="M47 35a6.25 6.25 0 0012.5 0M53.25 41.5V46M49.5 46h7.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>',
+  artField: '<svg viewBox="0 0 68 54" fill="none"><path d="M6 43c12-4 22-4 32 0s16 4 24-2v7H6v-5z" fill="#6ab56b"/><path d="M26 48c3-7 9-11 18-13 5-1.1 11-1.4 17-3.5v7.5c-7 2-12 2.2-17 3.8-5.5 1.7-9 4.5-10.5 7.2H26z" fill="#69a9d6" stroke="#2d4c2b" stroke-width="1.5"/><path d="M51 34V22" stroke="#5d3b1e" stroke-width="3" stroke-linecap="round"/><circle cx="51" cy="18" r="8.5" fill="#6db458" stroke="#2d4c2b" stroke-width="1.8"/><path d="M24 9c-6.2 0-11.2 5-11.2 11.2 0 8 11.2 18.8 11.2 18.8s11.2-10.8 11.2-18.8C35.2 14 30.2 9 24 9z" fill="#d94a38" stroke="#4f2213" stroke-width="2"/><circle cx="24" cy="20" r="4.2" fill="#f7c873" stroke="#4f2213" stroke-width="1.6"/></svg>',
+  artTree: '<svg viewBox="0 0 68 54" fill="none"><ellipse cx="34" cy="46" rx="22" ry="4.5" fill="#184739" opacity=".38"/><path d="M31 45V28h6v17h-6z" fill="#7c4e2a" stroke="#184739" stroke-width="1.8" stroke-linejoin="round"/><path d="M34 31l-7-5M34 34l7-4" stroke="#7c4e2a" stroke-width="2.6" stroke-linecap="round"/><circle cx="23" cy="23" r="10.5" fill="#78c47a" stroke="#184739" stroke-width="1.8"/><circle cx="45" cy="24" r="9.5" fill="#5fb06c" stroke="#184739" stroke-width="1.8"/><circle cx="34" cy="16" r="12" fill="#8fd684" stroke="#184739" stroke-width="1.8"/><circle cx="29" cy="15" r="2.2" fill="#f7c873"/><circle cx="40" cy="21" r="2.2" fill="#f7c873"/><circle cx="23" cy="24" r="2" fill="#f49d56"/></svg>',
+  truck: '<svg viewBox="0 0 36 28" fill="none"><rect x="3" y="6" width="21" height="14" rx="2.5" fill="#d64538" stroke="#6a1f16" stroke-width="1.5"/><path d="M24 10h6.2l2.8 4.2V20H24V10z" fill="#f2d5cf" stroke="#6a1f16" stroke-width="1.5" stroke-linejoin="round"/><rect x="8.5" y="10" width="9" height="3" rx="1" fill="#fff"/><rect x="11.5" y="7.5" width="3" height="8" rx="1" fill="#fff"/><circle cx="10" cy="21" r="3.2" fill="#3b2f2a" stroke="#fff" stroke-width="1.2"/><circle cx="27" cy="21" r="3.2" fill="#3b2f2a" stroke="#fff" stroke-width="1.2"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" fill="none"><path d="M6.6 3.5h3.1l1.4 4.1-2 1.8a12.4 12.4 0 005.5 5.5l1.8-2 4.1 1.4v3.1a2 2 0 01-2.2 2A15.6 15.6 0 014.6 5.7a2 2 0 012-2.2z" fill="#fff"/></svg>'
+};
+
 function render() {
   if (!data) return;
   const s = data.stats || {};
   const queue = loadOfflineQueue();
-  const shell = el('div', undefined, 'gf-shell');
+  const shell = el('div', undefined, 'gf-shell gf-v2');
 
-  // Hero territorial soberano
-  const hero = el('header', undefined, 'gf-hero');
+  const scrollToStage = () => {
+    requestAnimationFrame(() => {
+      const st = root.querySelector('.gf-stage');
+      if (st) st.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+  const goAndFocus = nextTab => {
+    const changed = tab !== nextTab;
+    go(nextTab);
+    if (!changed) scrollToStage();
+    else if (nextTab !== 'mapa') scrollToStage();
+  };
+
+  // Hero territorial soberano (estilo verde floresta + grafismo indígena)
+  const hero = el('header', undefined, 'gf-hero gf-v2-hero');
   const heroCopy = el('div', undefined, 'gf-hero-copy');
   heroCopy.append(
-    el('span', '🛡️ Guardião da Floresta · Tecnologia Territorial Própria do Etnias', 'gf-hero-badge'),
-    el('h1', 'Onde o mapa do Estado não vê, o nosso mapa denuncia.'),
-    el('p', 'Cartografia soberana construída dentro do Etnias — sem depender de plataformas externas. Monitore territórios, registre denúncias protegidas, colete pontos e trilhas GPS mesmo offline e proteja a floresta.')
+    el('span', 'GUARDIÃO DA FLORESTA', 'gf-v2-kicker'),
+    el('span', 'Tecnologia Territorial Indígena', 'gf-v2-subkicker'),
+    el('h1', 'Onde o mapa do Estado não vê, o nosso mapa denuncia.')
   );
-  const heroKpis = el('div', undefined, 'gf-hero-kpis');
-  [
-    [String(s.denunciasPublicas || 0), 'Denúncias no mapa'],
-    [String(s.terrasTotal || 0), 'Terras indígenas'],
-    [String((s.pontosTotal || 0) + (s.trilhasTotal || 0)), 'Pontos & Trilhas'],
-    [String(s.vegetacaoTotal || 0), 'Árvores & Vegetação']
-  ].forEach(([val, lbl]) => {
-    const k = el('div', undefined, 'gf-kpi');
-    k.append(el('strong', val), el('span', lbl));
-    heroKpis.append(k);
-  });
-  hero.append(heroCopy, heroKpis);
+  hero.append(heroCopy);
 
-  // UTAC 038 (G-08/R7): aviso de emergência visível na tela do Guardião.
-  const emergencia = el('div', undefined, 'gf-emergencia');
-  emergencia.setAttribute('role', 'note');
-  emergencia.append(
-    el('strong', 'Emergência: '),
-    el('span', 'Bombeiros 193 · Prevfogo/IBAMA (queimadas e crimes ambientais). Em risco imediato, ligue 193. O Guardião complementa o registro oficial — não substitui os órgãos de emergência.')
+  // 2 cards brancos de métricas (Denúncias no mapa + Terras indígenas)
+  const metrics = el('section', undefined, 'gf-v2-metrics');
+  metrics.setAttribute('aria-label', 'Indicadores territoriais');
+  const mkMetric = (val, lbl, iconKey, tone, targetTab) => {
+    const card = el('button', undefined, `gf-v2-metric is-${tone}`);
+    card.type = 'button';
+    card.onclick = () => goAndFocus(targetTab);
+    card.append(
+      gfSvg(GF_ICONS[iconKey], 'gf-v2-metric-ic'),
+      (() => {
+        const txt = el('span', undefined, 'gf-v2-metric-txt');
+        txt.append(el('strong', String(val)), el('span', lbl));
+        return txt;
+      })()
+    );
+    return card;
+  };
+  metrics.append(
+    mkMetric(s.denunciasPublicas || 0, 'Denúncias no mapa', 'alertBadge', 'danger', 'mapa'),
+    mkMetric(s.terrasTotal || 0, 'Terras indígenas', 'mapBadge', 'ochre', 'mapa')
   );
 
-  // Barra de abas principais
-  const nav = el('nav', undefined, 'gf-tabs');
-  nav.setAttribute('aria-label', 'Navegação do Guardião da Floresta');
-  const mainTabs = [
-    ['mapa', 'Mapa vivo'],
-    ['denunciar', 'Denunciar'],
-    ['coleta', `Coleta de campo${queue.length ? ` (${queue.length})` : ''}`],
-    ['vegetacao', 'Vegetação & Árvores']
-  ];
-  mainTabs.forEach(([id, lbl]) => {
-    const b = btn(lbl, () => go(id), 'gf-tab' + (tab === id ? ' is-on' : ''));
+  // 3 cartões grandes de ação rápida (Mapa, Denunciar, Coletar no Campo)
+  const actions = el('nav', undefined, 'gf-v2-actions');
+  actions.setAttribute('aria-label', 'Ações principais do Guardião da Floresta');
+  const mkAction = (id, tone, leftIcon, title, desc, rightArt) => {
+    const b = el('button', undefined, `gf-v2-action is-${tone}` + (tab === id ? ' is-on' : ''));
+    b.type = 'button';
     b.setAttribute('aria-current', tab === id ? 'page' : 'false');
-    nav.append(b);
-  });
+    b.onclick = () => goAndFocus(id);
+    const copy = el('span', undefined, 'gf-v2-action-copy');
+    copy.append(el('strong', title), el('small', desc));
+    b.append(
+      gfSvg(GF_ICONS[leftIcon], 'gf-v2-action-ic'),
+      copy,
+      gfSvg(GF_ICONS[rightArt], 'gf-v2-action-art')
+    );
+    return b;
+  };
+  actions.append(
+    mkAction('mapa', 'green', 'mapWhite', 'VER O MAPA DO TERRITÓRIO', 'Ver terras, denúncias e caminhos', 'artMap'),
+    mkAction('denunciar', 'red', 'sirenWhite', 'DENUNCIAR PERIGO (Urgente)', 'Fogo, invasão, desmatamento · Gravar áudio ou foto', 'artAlert'),
+    mkAction('coleta', 'ochre', 'pinWhite', `COLETAR NO CAMPO${queue.length ? ` (${queue.length})` : ' (Funciona Sem Internet)'}`, 'Marcar nascente, aldeia, trilha, árvore', 'artField'),
+    mkAction('vegetacao', 'teal', 'leafWhite', `VEGETAÇÃO & ÁRVORES${s.vegetacaoTotal ? ` (${s.vegetacaoTotal})` : ''}`, 'Espécies, medicinais, frutíferas e saberes', 'artTree')
+  );
+
+  // Atalho de gestão apenas para lideranças, moderadores e admins
   const gr = data.guardiaoRole;
+  let subnav = null;
   if (gr && (gr.isGeneralAdmin || (gr.isActive && (gr.role === 'lideranca' || gr.role === 'moderador')))) {
-    const admA = el('a', 'Painel & Auditoria', 'gf-tab');
+    subnav = el('div', undefined, 'gf-v2-subnav');
+    const admA = el('a', '🛡️ Painel & Auditoria', 'gf-v2-pill');
     admA.href = '/admin/#guardiao';
     admA.title = 'Abrir curadoria, lideranças e auditoria do Guardião';
-    nav.append(admA);
+    subnav.append(admA);
   }
 
+  // UTAC 038 (G-08/R7): aviso de emergência visível na tela do Guardião (com atalho tel:193).
+  const emergencia = el('div', undefined, 'gf-emergencia gf-v2-emergencia');
+  emergencia.setAttribute('role', 'note');
+  const emBody = el('div', undefined, 'gf-v2-emerg-copy');
+  emBody.append(
+    el('strong', 'EMERGÊNCIA: Ligue 193'),
+    el('span', '(Bombeiros / Prevfogo · IBAMA — não substitui os órgãos oficiais)')
+  );
+  const call193 = el('a', undefined, 'gf-v2-emerg-call');
+  call193.href = 'tel:193';
+  call193.setAttribute('aria-label', 'Ligar 193 Bombeiros e Prevfogo');
+  call193.title = 'Ligar para 193 (Bombeiros / Prevfogo)';
+  call193.append(gfSvg(GF_ICONS.phone, 'gf-v2-phone-ic'));
+  emergencia.append(gfSvg(GF_ICONS.truck, 'gf-v2-truck-ic'), emBody, call193);
+
   // Banner offline se houver itens pendentes ou sem rede
+  const topBlocks = [hero, metrics, actions];
+  if (subnav) topBlocks.push(subnav);
+  topBlocks.push(emergencia);
   if (!navigator.onLine || queue.length > 0) {
     const off = el('div', undefined, 'gf-offline-bar');
     off.append(
@@ -1618,10 +2226,9 @@ function render() {
         render();
       }, 'opy-primary cx-mini-btn')
     );
-    shell.append(hero, emergencia, off, nav);
-  } else {
-    shell.append(hero, emergencia, nav);
+    topBlocks.push(off);
   }
+  shell.append(...topBlocks);
 
   const stage = el('div', undefined, 'gf-stage');
   if (tab === 'denunciar') renderDenunciarTab(stage);

@@ -126,6 +126,10 @@ jobs:
             kv_root_top: q('SELECT key, length(json) AS bytes FROM kv_root ORDER BY bytes DESC LIMIT 25'),
             kv_root_keys: q('SELECT COUNT(*) AS n FROM kv_root'),
             ids_sinteticos: q("SELECT collection, COUNT(*) AS n FROM list_items WHERE substr(item_id, 1, 6) = '__idx_' GROUP BY collection"),
+            // UTAC 038.3: versão do esquema e linhas das tabelas do núcleo contra as do JSON. Só contagens.
+            user_version: q('PRAGMA user_version'),
+            nucleo_tabelas: ['accounts', 'posts', 'comments', 'dms', 'chat_groups'].map(t => ({ tabela: t, n: q(`SELECT COUNT(*) AS n FROM ${t}`) })),
+            nucleo_comentarios_json: q("SELECT COUNT(*) AS n FROM list_items l, json_each(l.json, '$.comments') c WHERE l.collection = 'posts' AND json_type(l.json, '$.comments') = 'array' AND c.type = 'object'"),
             journal_mode: q('PRAGMA journal_mode'),
             page_count: q('PRAGMA page_count'),
             page_size: q('PRAGMA page_size'),
@@ -136,6 +140,9 @@ jobs:
           const m = (k) => Array.isArray(out.meta) ? ((out.meta.find(r => r.key === k) || {}).value ?? '?') : '?';
           const qc = Array.isArray(out.quick_check) ? Object.values(out.quick_check[0] || {})[0] : out.quick_check;
           console.log(`RESUMO accounts=${n('accounts')} posts=${n('posts')} dms=${n('dms')} initialized=${m('initialized')} schema_version=${m('schema_version')} quick_check=${qc}`);
+          const um = (r) => Array.isArray(r) ? r[0]?.n : r;
+          const json = { accounts: n('accounts'), posts: n('posts'), comments: um(out.nucleo_comentarios_json), dms: n('dms'), chat_groups: n('chatGroups') };
+          console.log(`RESUMO 038.3 user_version=${Array.isArray(out.user_version) ? out.user_version[0].user_version : out.user_version} tabela/JSON ` + out.nucleo_tabelas.map(t => `${t.tabela}=${um(t.n)}/${json[t.tabela]}`).join(' '));
           console.log(JSON.stringify(out, null, 1));
           CONTAR
 

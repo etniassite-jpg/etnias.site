@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { get, put, del } from '@vercel/blob';
+import { coreRowsFromState } from './core-tables.mjs';
 import publicPosts from '../public-posts.json' with { type: 'json' };
 
 const avatarPattern = /^\/assets\/archive\/avatar-[a-f0-9]{20}\.(?:jpg|jpeg|png|webp|gif)$/;
@@ -33,6 +34,11 @@ export async function readState() {
   // Private HTTP downloads may prefix the same storage ETag with W/ for compression.
   // Conditional writes compare the strong storage tag, not that HTTP prefix.
   return { data: JSON.parse(await new Response(result.stream).text()), etag: result.blob.etag.replace(/^W\//, '') };
+}
+// UTAC 038.3: linhas de accounts, posts, comments, dms ou chatGroups, com filtro por coluna ({ author_id: '…' }).
+export async function readCore(table, where = {}) {
+  if (local?.readCore) return local.readCore(table, where);
+  return coreRowsFromState((await readState()).data, table, where);
 }
 export async function transact(update, opts) {
   if (local) return local.transact(update, opts);

@@ -115,3 +115,15 @@ test('F5 (Ronda 4): o staff global vê o conteúdo de uma comunidade privada; um
   assert.equal(canViewCommunityContent(s, { ...caio, role: 'moderator' }, createdId), true, 'moderação global tem de ver o conteúdo');
   assert.equal(canViewCommunityContent(s, caio, createdId), false, 'um par não ganhou acesso');
 });
+
+// UTAC 038.1c (R13): centralRoleOf(state, acc, env) tinha os argumentos trocados e devolvia sempre '' — a edição pela administração
+// central não funcionava e nenhum teste apanhava.
+test('administração central (OPY_ADMIN_IDS) edita comunidade de outra pessoa; conta comum não', () => {
+  const s = fresh(), env = { OPY_ADMIN_IDS: bob.id };
+  communityAction(s, alice, { action: 'community_create', name: 'Guardiões do Rio', description: 'x', visibility: 'public', category: 'Saberes e formação' });
+  const id = s.communities.at(-1).id, edit = { action: 'community_update', communityId: id, name: 'Guardiões do Lago', description: 'x' };
+  rejects(() => communityAction(s, caio, edit, null, env), 403);
+  rejects(() => communityAction(s, bob, edit, null, {}), 403);
+  communityAction(s, bob, edit, null, env);
+  assert.equal(s.communities.find(c => c.id === id).name, 'Guardiões do Lago');
+});

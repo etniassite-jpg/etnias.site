@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { capList, FOLLOWS_MAX } from './caps.mjs';
+import { capList, capFriends, FOLLOWS_MAX, FRIEND_REQUESTS_MAX } from './caps.mjs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
@@ -2342,13 +2342,15 @@ export default async function handler(req, res) {
             state.friends[key] = theirFriends.filter(k => k !== myKey);
           } else if (incoming.includes(key)) {
             state.friendRequests[myKey] = incoming.filter(k => k !== key);
-            if (!myFriends.includes(key)) state.friends[myKey] = [...myFriends, key].slice(-200);
-            if (!theirFriends.includes(myKey)) state.friends[key] = [...theirFriends, myKey].slice(-200);
+            // UTAC 039.2: teto 200 simétrico — quem sai da lista de um sai também da do outro (logado em caps.mjs).
+            if (!myFriends.includes(key)) state.friends[myKey] = [...myFriends, key];
+            if (!theirFriends.includes(myKey)) state.friends[key] = [...theirFriends, myKey];
+            capFriends(state, [myKey, key]);
             pushNotice = { to: [key.slice(3)], payload: { title: 'Amizade aceita', body: `${me.name} aceitou sua amizade`, href: `/perfil/?u=${myKey}`, tag: `friend-${me.id}` } };
           } else if (outgoing.includes(myKey)) {
             state.friendRequests[key] = outgoing.filter(k => k !== myKey);
           } else {
-            state.friendRequests[key] = [...outgoing, myKey].slice(-200);
+            state.friendRequests[key] = capList([...outgoing, myKey], FRIEND_REQUESTS_MAX, { name: 'friendRequests', utac: '039.2' });
             pushNotice = { to: [key.slice(3)], payload: { title: 'Pedido de amizade', body: `${me.name} pediu sua amizade`, href: '/#avisos', tag: `friend-${me.id}` } };
           }
           break;

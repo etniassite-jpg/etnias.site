@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { canMessage } from './account.mjs';
+import { canMessage, isInactive } from './account.mjs';
 import { transcoding } from './transcode.mjs';
-import { roleOf } from './admin.mjs';
+import { roleOf, isSuspended } from './admin.mjs';
 import { stickerById } from './extras.mjs';
 
 const MENTION_RE = /(^|[^\w@.])@([a-z0-9][a-z0-9._]{2,23})/gi;
@@ -107,18 +107,30 @@ function thread(state, me, key) {
   if (key === mine) fail(400, 'Escolha outra pessoa para conversar.');
   return { members: [mine, key], name: other.name };
 }
+// UTAC 038.1c: quem entra num grupo só lê o que veio depois. Exige as DUAS marcas: a fronteira joinedAfter separa mensagens do
+// mesmo milissegundo; o joinedAt segura quando a fronteira é antiga (saiu e voltou) ou foi apagada com a conta de quem a escreveu (índice -1).
+const afterJoin = (g, mine, m, index, boundaryIndex) => index > boundaryIndex && !(m.createdAt < (g.joinedAt?.[mine] || 0));
 function canRead(state, me, m) {
   const mine = keyOf(me);
   if (m.hiddenFor?.includes(mine)) return false;
   if (m.toKey.startsWith('group:')) {
     const g = groupOf(state, m.toKey);
-    const boundary = g?.joinedAfter?.[mine];
-    return !!g?.members.includes(mine) && (boundary ? state.dms.indexOf(m) > state.dms.findIndex(item => item.id === boundary) : m.createdAt >= (g.joinedAt?.[mine] || 0));
+    if (!g?.members.includes(mine)) return false;
+    const boundary = g.joinedAfter?.[mine];
+    return afterJoin(g, mine, m, boundary ? state.dms.indexOf(m) : 0, boundary ? state.dms.findIndex(item => item.id === boundary) : -1);
   }
   return m.fromKey === mine || m.toKey === mine;
 }
 function messageKey(me, m) { return m.toKey.startsWith('group:') || m.fromKey === keyOf(me) ? m.toKey : m.fromKey; }
-function messagesOf(state, me, key) { return (state.dms || []).filter(m => canRead(state, me, m) && messageKey(me, m) === key); }
+// Num grupo, a posição da fronteira é procurada uma vez só: canRead por mensagem custaria O(n²) a cada chat_read.
+function messagesOf(state, me, key) {
+  const mine = keyOf(me), dms = state.dms || [];
+  if (!key.startsWith('group:')) return dms.filter(m => messageKey(me, m) === key && canRead(state, me, m));
+  const g = groupOf(state, key);
+  if (!g?.members.includes(mine)) return [];
+  const boundary = g.joinedAfter?.[mine], boundaryIndex = boundary ? dms.findIndex(item => item.id === boundary) : -1;
+  return dms.filter((m, i) => m.toKey === key && !m.hiddenFor?.includes(mine) && afterJoin(g, mine, m, i, boundaryIndex));
+}
 function messageOf(state, me, id) {
   const m = state.dms?.find(item => item.id === id && canRead(state, me, item));
   if (!m) fail(404, 'Mensagem não encontrada.');
@@ -172,6 +184,33 @@ function ocultoPara(state, me) {
   const staff = ['admin', 'moderator'].includes(roleOf(me));
   const mine = keyOf(me);
   return key => { if (staff || key === mine) return false; const a = (state.accounts || []).find(x => keyOf(x) === key); return !!a && (!!a.deletionRequestedAt || !!a.deactivatedAt); };
+}
+// UTAC 038.2: uma mensagem de grupo para tempo real, com a regra de leitura da API aplicada a cada membro. Devolve as vistas
+// diferentes (a de quem escreveu; com a citação legível; sem ela) e quem recebe cada uma. Os índices são lidos uma vez só.
+export function groupMessageViews(state, key, messageId) {
+  const g = groupOf(state, key), dms = state.dms || [], indexById = new Map();
+  dms.forEach((m, i) => indexById.set(m.id, i));
+  const index = indexById.get(messageId) ?? -1, m = index < 0 ? null : dms[index];
+  if (!g || m?.toKey !== key) return [];
+  const replyIndex = indexById.get(m.replyTo) ?? -1, reply = replyIndex < 0 ? null : dms[replyIndex];
+  const { accById, accByKey } = getAccountIndex(state.accounts);
+  const leaving = k => { const a = accByKey.get(k); return !!(a?.deletionRequestedAt || a?.deactivatedAt); };
+  const authorLeaving = leaving(m.fromKey), replyLeaving = !!reply && leaving(reply.fromKey);
+  const views = new Map();
+  for (const mine of new Set(g.members)) {
+    const account = accByKey.get(mine);
+    if (!account || isSuspended(account) || isInactive(state, account.id)) continue;
+    const staff = ['admin', 'moderator'].includes(roleOf(account)), boundaryIndex = indexById.get(g.joinedAfter?.[mine]) ?? -1;
+    const reads = (item, i, hidden) => !item.hiddenFor?.includes(mine) && afterJoin(g, mine, item, i, boundaryIndex) && (!hidden || staff || item.fromKey === mine);
+    if (!reads(m, index, authorLeaving)) continue;
+    const own = m.fromKey === mine, view = own ? 'own' : reply && reads(reply, replyIndex, replyLeaving) ? 'reply' : 'plain';
+    if (!views.has(view)) {
+      const message = project(state, account, m, { accById, accByKey, dmById: { get: id => dms[indexById.get(id)] } });
+      views.set(view, { members: [], message: own ? message : { ...message, reaction: '' } });
+    }
+    views.get(view).members.push(mine);
+  }
+  return [...views.values()];
 }
 export function chatMedia(state, me, id) {
   const mine = keyOf(me);
@@ -230,12 +269,7 @@ function buildChatIndex(state, me) {
     if (m.toKey.startsWith('group:')) {
       const g = groupByKey.get(m.toKey);
       if (!g || !g.members?.includes(mine)) continue;
-      const bIdx = groupBoundaryIdx.get(m.toKey);
-      if (bIdx !== undefined) {
-        if (i <= bIdx) continue;
-      } else if (m.createdAt < (g.joinedAt?.[mine] || 0)) {
-        continue;
-      }
+      if (!afterJoin(g, mine, m, i, groupBoundaryIdx.get(m.toKey) ?? -1)) continue;
       threadKey = m.toKey;
     } else if (m.fromKey === mine) {
       threadKey = m.toKey;
@@ -348,15 +382,12 @@ export function chatUnreadCount(state, me) {
       if (rel === 'request_in') { total += 1; continue; }
     }
     const g = isGroup ? groupByKey.get(k) : null;
-    const bIdx = g?.joinedAfter?.[mine] ? (dmIndexById.get(g.joinedAfter[mine]) ?? -1) : null;
-    const joinedAt = g?.joinedAt?.[mine] || 0;
+    const bIdx = g?.joinedAfter?.[mine] ? (dmIndexById.get(g.joinedAfter[mine]) ?? -1) : -1;
     const p = prefs[k] || {};
     const readIdx = p.readId ? (dmIndexById.get(p.readId) ?? -1) : -1;
     let unread = 0;
     for (const { m, i } of (byKey.get(k) || [])) {
-      if (isGroup) {
-        if (bIdx !== null ? i <= bIdx : m.createdAt < joinedAt) continue;
-      }
+      if (g && !afterJoin(g, mine, m, i, bIdx)) continue;
       if (m.fromKey !== mine && i > readIdx) unread += 1;
     }
     total += p.unread ? Math.max(1, unread) : unread;
@@ -669,6 +700,7 @@ export function chatAction(state, me, body, upload) {
     g.invited=(g.invited||[]).filter(k=>k!==target);
     if(!g.members.includes(target)){
       g.members.push(target);
+      g.joinedAfter ||= {};g.joinedAfter[target]=state.dms?.at(-1)?.id || null;
       g.joinedAt ||= {};
       g.joinedAt[target]=Date.now();
     }

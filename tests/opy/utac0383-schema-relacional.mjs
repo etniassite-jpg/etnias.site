@@ -251,3 +251,25 @@ test('JSON com mais de 1000 níveis continua a gravar e sai das tabelas', async 
   const errors = []; t.mock.method(console, 'error', m => errors.push(String(m)));
   const s2 = store(); assert.equal((await s2.readCore('posts')).length, 2); assert.equal(errors.length, 1);
 }));
+
+test('linha ilegível, por escrita nova ou por edição, sai das tabelas e regressa quando volta a ser legível (4 coleções)', () => withDir(async (dir, store) => {
+  const deep = () => { let v = 1; for (let i = 0; i < 1100; i++) v = [v]; return v; };
+  const cols = ['accounts', 'posts', 'dms', 'chatGroups'];
+  const s = store(); await s.readState();
+  const db = open(dir), counts = () => coreCounts2(db);
+  const coreCounts2 = d => CORE_SQL.map(t => d.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n);
+  try {
+    const before = counts();
+    await s.transact(d => { for (const c of cols) d[c].push({ id: `novo-${c}`, x: deep() }); });
+    assert.deepEqual(counts(), before, 'inserida ilegível: não entra');
+    await s.transact(d => { for (const c of cols) for (const item of d[c]) item.x = deep(); });
+    assert.deepEqual(counts(), [0, 0, 0, 0, 0], 'editada para ilegível: sai');
+    await s.transact(d => { for (const c of cols) for (const item of d[c]) delete item.x; });
+    same(db, (await s.readState()).data, 'legível outra vez');
+    assert.deepEqual(counts(), [3, 3, 2, 3, 2]);
+    // Mesmo id em duas coleções: tirar a linha de uma não pode tocar na outra.
+    await s.transact(d => { d.dms.push({ id: 'a1', text: 'mesmo id da conta' }); });
+    await s.transact(d => { d.dms.at(-1).x = deep(); });
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE id = 'a1'").get().n, 1);
+  } finally { db.close(); }
+}));

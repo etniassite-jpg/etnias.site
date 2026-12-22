@@ -61,6 +61,7 @@ CREATE TRIGGER core_accounts_ins AFTER INSERT ON list_items WHEN NEW.collection 
     json_extract(NEW.json, '$.status'), json_extract(NEW.json, '$.createdAt'));
 END;
 CREATE TRIGGER core_accounts_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'accounts' AND json_valid(NEW.json) BEGIN
+  INSERT OR IGNORE INTO accounts (id, pos) VALUES (NEW.item_id, NEW.pos);
   UPDATE accounts SET username = json_extract(NEW.json, '$.username'), name = json_extract(NEW.json, '$.name'),
     status = json_extract(NEW.json, '$.status'), created_at = json_extract(NEW.json, '$.createdAt') WHERE id = NEW.item_id;
 END;
@@ -83,6 +84,7 @@ CREATE TRIGGER core_posts_ins AFTER INSERT ON list_items WHEN NEW.collection = '
     FROM json_each(NEW.json, '$.comments') c WHERE json_type(NEW.json, '$.comments') = 'array' AND c.type = 'object';
 END;
 CREATE TRIGGER core_posts_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'posts' AND json_valid(NEW.json) BEGIN
+  INSERT OR IGNORE INTO posts (id, pos) VALUES (NEW.item_id, NEW.pos);
   UPDATE posts SET author_id = json_extract(NEW.json, '$.authorId'), author = json_extract(NEW.json, '$.author'),
     text = json_extract(NEW.json, '$.text'), audience = json_extract(NEW.json, '$.audience'),
     community_id = json_extract(NEW.json, '$.communityId'), page_id = json_extract(NEW.json, '$.pageId'),
@@ -107,6 +109,7 @@ CREATE TRIGGER core_dms_ins AFTER INSERT ON list_items WHEN NEW.collection = 'dm
     json_extract(NEW.json, '$.text'), json_extract(NEW.json, '$.replyTo'), json_extract(NEW.json, '$.deleted'), json_extract(NEW.json, '$.createdAt'));
 END;
 CREATE TRIGGER core_dms_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'dms' AND json_valid(NEW.json) BEGIN
+  INSERT OR IGNORE INTO dms (id, pos) VALUES (NEW.item_id, NEW.pos);
   UPDATE dms SET from_key = json_extract(NEW.json, '$.fromKey'), to_key = json_extract(NEW.json, '$.toKey'),
     text = json_extract(NEW.json, '$.text'), reply_to = json_extract(NEW.json, '$.replyTo'),
     deleted = json_extract(NEW.json, '$.deleted'), created_at = json_extract(NEW.json, '$.createdAt') WHERE id = NEW.item_id;
@@ -125,6 +128,7 @@ CREATE TRIGGER core_chat_groups_ins AFTER INSERT ON list_items WHEN NEW.collecti
     json_extract(NEW.json, '$.createdBy'), json_extract(NEW.json, '$.communityId'), json_extract(NEW.json, '$.eventId'), json_extract(NEW.json, '$.pageId'));
 END;
 CREATE TRIGGER core_chat_groups_upd AFTER UPDATE OF json ON list_items WHEN NEW.collection = 'chatGroups' AND json_valid(NEW.json) BEGIN
+  INSERT OR IGNORE INTO chat_groups (id, pos) VALUES (NEW.item_id, NEW.pos);
   UPDATE chat_groups SET name = json_extract(NEW.json, '$.name'), description = json_extract(NEW.json, '$.description'),
     created_by = json_extract(NEW.json, '$.createdBy'), community_id = json_extract(NEW.json, '$.communityId'),
     event_id = json_extract(NEW.json, '$.eventId'), page_id = json_extract(NEW.json, '$.pageId') WHERE id = NEW.item_id;
@@ -137,7 +141,8 @@ CREATE TRIGGER core_chat_groups_del AFTER DELETE ON list_items WHEN OLD.collecti
 END;
 
 -- O SQLite só lê JSON até 1000 níveis; o JSON.stringify não tem esse limite. Uma linha dessas grava-se na mesma e sai das
--- tabelas: no arranque seguinte a conferência falha e a leitura fica no JSON.
+-- tabelas; volta a entrar quando for legível (o INSERT OR IGNORE dos _upd). Até lá, no arranque seguinte a conferência falha
+-- e a leitura fica no JSON.
 CREATE TRIGGER core_ilegivel_ins AFTER INSERT ON list_items WHEN NOT json_valid(NEW.json) BEGIN
   DELETE FROM accounts WHERE NEW.collection = 'accounts' AND id = NEW.item_id;
   DELETE FROM posts WHERE NEW.collection = 'posts' AND id = NEW.item_id;

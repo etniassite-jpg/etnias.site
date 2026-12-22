@@ -1,7 +1,8 @@
 // UTAC 038.3: leitura dupla das tabelas do núcleo. Uma consulta sai das tabelas relacionais quando elas estão boas e do
 // estado JSON quando não estão (migração falhada, motor json ou Vercel), com o MESMO formato de linha nos dois casos.
 // Diferenças conhecidas, a resolver antes de uma rota depender delas (UTAC 038.3, SEG-4): pelo SQL o texto é cortado num \u0000,
-// meio par Unicode vira U+FFFD, um createdAt em texto numérico vira número e um item sem id traz a chave do list_items.
+// meio par Unicode vira U+FFFD, um createdAt em texto numérico vira número um item sem id traz a
+// chave do list_items, um filtro {created_at:'10'} também casa com 10, e falta a linha com JSON de mais de 1000 níveis até reiniciar.
 const text = v => v === undefined || v === null ? null : typeof v === 'object' ? JSON.stringify(v) : typeof v === 'boolean' ? String(+v) : String(v);
 const int = v => v === undefined || v === null ? null : typeof v === 'object' ? JSON.stringify(v) : typeof v === 'boolean' ? +v : v;
 

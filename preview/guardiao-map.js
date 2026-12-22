@@ -1400,7 +1400,7 @@ function create(container, opts = {}) {
       body.append(row);
     };
 
-    // 2. Trilhas GPS ilustradas (setas de direção De → Para, foto de perfil na Saída, modalidade+distância no meio e bandeira na Chegada)
+    // 2. Trilhas GPS ilustradas compactas (nítidas mesmo com muitas pessoas marcando no mesmo território)
     gTrilhas.replaceChildren();
     for (const tr of data.trilhas || []) {
       const pts = (tr.pontos || []).map(p => [p.lat, p.lng]);
@@ -1410,28 +1410,28 @@ function create(container, opts = {}) {
       const modEm = tr.modalidadeEmoji || '🚶';
       const grp = svgEl('g', { class: 'gm-trilha-group gm-interactive' });
       const shadow = svgEl('path', {
-        d: dPath, fill: 'none', stroke: 'rgba(15,23,42,0.22)', 'stroke-width': 9,
+        d: dPath, fill: 'none', stroke: 'rgba(15,23,42,0.18)', 'stroke-width': 5.2,
         'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke'
       });
       const casing = svgEl('path', {
-        d: dPath, fill: 'none', stroke: 'rgba(255,255,255,0.96)', 'stroke-width': 6.8,
+        d: dPath, fill: 'none', stroke: 'rgba(255,255,255,0.95)', 'stroke-width': 4,
         'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke'
       });
       const baseLine = svgEl('path', {
-        d: dPath, fill: 'none', stroke: col, 'stroke-width': 4,
+        d: dPath, fill: 'none', stroke: col, 'stroke-width': 2.4,
         'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
         class: 'gm-trilha'
       });
       const flowLine = svgEl('path', {
-        d: dPath, fill: 'none', stroke: 'rgba(255,255,255,0.78)', 'stroke-width': 1.7,
-        'stroke-linecap': 'round', 'stroke-dasharray': '5 10', 'vector-effect': 'non-scaling-stroke',
+        d: dPath, fill: 'none', stroke: 'rgba(255,255,255,0.78)', 'stroke-width': 1.05,
+        'stroke-linecap': 'round', 'stroke-dasharray': '4 8', 'vector-effect': 'non-scaling-stroke',
         class: 'gm-trilha-anim'
       });
       grp.append(shadow, casing, baseLine, flowLine);
 
-      // Setas direcionais ao longo do trajeto indicando o sentido (Saída → Chegada)
+      // Setas direcionais compactas indicando o sentido (Saída → Chegada)
       const projPts = pts.map(([la, ln]) => proj(la, ln));
-      const arrowFracs = pts.length >= 4 ? [0.25, 0.75] : [0.5];
+      const arrowFracs = pts.length >= 4 ? [0.28, 0.72] : [0.5];
       arrowFracs.forEach(frac => {
         const idx = Math.min(projPts.length - 2, Math.max(0, Math.floor(frac * (projPts.length - 1))));
         const p1 = projPts[idx], p2 = projPts[idx + 1];
@@ -1441,40 +1441,40 @@ function create(container, opts = {}) {
         const ax = (p1[0] + p2[0]) / 2, ay = (p1[1] + p2[1]) / 2;
         const arrG = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${ax.toFixed(1)},${ay.toFixed(1)})` });
         const arrInner = svgEl('g', { class: 'gm-pin-inner', transform: `rotate(${ang.toFixed(1)})` });
-        arrInner.append(svgEl('polygon', { points: '-4,-3.8 5,0 -4,3.8 -1.8,0', fill: '#ffffff', stroke: col, 'stroke-width': 1.1 }));
+        arrInner.append(svgEl('polygon', { points: '-3,-2.6 3.8,0 -3,2.6 -1.3,0', fill: '#ffffff', stroke: col, 'stroke-width': 0.9 }));
         arrG.append(arrInner);
         grp.append(arrG);
       });
 
-      // Saída: círculo nítido com a foto de perfil de quem marcou a trilha + aro verde
+      // Saída: círculo compacto com a foto de perfil de quem marcou a trilha + aro verde
       const [sx, sy] = projPts[0];
       const startG = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${sx.toFixed(1)},${sy.toFixed(1)})` });
       const startInner = svgEl('g', { class: 'gm-pin-inner' });
-      startInner.append(svgEl('circle', { r: 16.5, fill: 'rgba(22,163,74,0.22)' }));
-      startInner.append(svgEl('circle', { r: 13.8, fill: '#16a34a' }));
-      startInner.append(makeSvgAvatar(0, 0, 11.6, tr.autor_avatar, tr.autor_nome, '#ffffff'));
+      startInner.append(svgEl('circle', { r: 10.2, fill: 'rgba(22,163,74,0.20)' }));
+      startInner.append(svgEl('circle', { r: 8.6, fill: '#16a34a' }));
+      startInner.append(makeSvgAvatar(0, 0, 7.1, tr.autor_avatar, tr.autor_nome, '#ffffff'));
       startG.append(startInner);
 
-      // Chegada: bandeira ilustrada 🏁
+      // Chegada: bandeira compacta 🏁
       const [ex, ey] = projPts[projPts.length - 1];
       const endG = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${ex.toFixed(1)},${ey.toFixed(1)})` });
       const endInner = svgEl('g', { class: 'gm-pin-inner' });
-      endInner.append(svgEl('circle', { r: 9.5, fill: '#dc2626', stroke: '#fff', 'stroke-width': 2 }));
-      const endTxt = svgEl('text', { x: 0, y: 3.5, 'text-anchor': 'middle', class: 'gm-pin-emoji' });
+      endInner.append(svgEl('circle', { r: 6.4, fill: '#dc2626', stroke: '#fff', 'stroke-width': 1.5 }));
+      const endTxt = svgEl('text', { x: 0, y: 2.6, 'text-anchor': 'middle', 'font-size': '7.4' });
       endTxt.textContent = '🏁';
       endInner.append(endTxt);
       endG.append(endInner);
 
-      // Meio: selo ilustrado com foto de perfil + modalidade + distância
+      // Meio: selo compacto com mini foto + modalidade + distância
       const midPt = pts[Math.floor(pts.length / 2)];
       const [mx, my] = proj(midPt[0], midPt[1]);
       const midG = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${mx.toFixed(1)},${my.toFixed(1)})` });
       const midInner = svgEl('g', { class: 'gm-pin-inner' });
       const distLbl = `${modEm} ${fmtDist(tr.distancia_m)}`;
-      const pillW = Math.max(58, distLbl.length * 5.6 + 26);
-      midInner.append(svgEl('rect', { x: -pillW / 2, y: -11.5, width: pillW, height: 22, rx: 11, fill: col, stroke: '#fff', 'stroke-width': 1.8 }));
-      midInner.append(makeSvgAvatar(-pillW / 2 + 11, -0.5, 8.2, tr.autor_avatar, tr.autor_nome, '#ffffff'));
-      const midTxt = svgEl('text', { x: 8, y: 2.8, 'text-anchor': 'middle', fill: '#fff', 'font-size': '9.5', 'font-weight': '800' });
+      const pillW = Math.max(44, distLbl.length * 4.4 + 20);
+      midInner.append(svgEl('rect', { x: -pillW / 2, y: -8, width: pillW, height: 15.5, rx: 7.75, fill: col, stroke: '#fff', 'stroke-width': 1.4 }));
+      midInner.append(makeSvgAvatar(-pillW / 2 + 7.8, -0.2, 5.4, tr.autor_avatar, tr.autor_nome, '#ffffff'));
+      const midTxt = svgEl('text', { x: 5.5, y: 2.2, 'text-anchor': 'middle', fill: '#fff', 'font-size': '7.4', 'font-weight': '800' });
       midTxt.textContent = distLbl;
       midInner.append(midTxt);
       midG.append(midInner);
@@ -1501,18 +1501,18 @@ function create(container, opts = {}) {
       gTrilhas.append(grp);
     }
 
-    // 3. Pontos de Interesse (com mini foto de perfil do responsável no canto)
+    // 3. Pontos de Interesse (compactos com mini foto de perfil do responsável no canto)
     gPontos.replaceChildren();
     for (const p of data.pontos || []) {
       const [x, y] = proj(p.latitude, p.longitude);
       const grp = svgEl('g', { class: 'gm-pin-scaled gm-ponto-pin gm-interactive', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
       const inner = svgEl('g', { class: 'gm-pin-inner' });
-      inner.append(svgEl('circle', { r: 10, fill: '#d4a63a', stroke: '#fff', 'stroke-width': 2 }));
-      const em = svgEl('text', { x: 0, y: 3.5, 'text-anchor': 'middle', class: 'gm-pin-emoji' });
+      inner.append(svgEl('circle', { r: 7.8, fill: '#d4a63a', stroke: '#fff', 'stroke-width': 1.6 }));
+      const em = svgEl('text', { x: 0, y: 2.8, 'text-anchor': 'middle', 'font-size': '8.8' });
       em.textContent = p.categoriaEmoji || '📍';
       inner.append(em);
       if (p.autor_nome || p.autor_avatar) {
-        inner.append(makeSvgAvatar(8.5, -8.5, 5.4, p.autor_avatar, p.autor_nome, '#ffffff'));
+        inner.append(makeSvgAvatar(6.6, -6.6, 4.3, p.autor_avatar, p.autor_nome, '#ffffff'));
       }
       grp.append(inner);
       grp.addEventListener('click', e => {
@@ -1531,18 +1531,18 @@ function create(container, opts = {}) {
       gPontos.append(grp);
     }
 
-    // 4. Vegetação e Árvores (com mini foto de perfil do responsável no canto)
+    // 4. Vegetação e Árvores (compactos com mini foto de perfil do responsável no canto)
     gVeg.replaceChildren();
     for (const v of data.vegetacao || []) {
       const [x, y] = proj(v.latitude, v.longitude);
       const grp = svgEl('g', { class: 'gm-pin-scaled gm-veg-pin gm-interactive', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
       const inner = svgEl('g', { class: 'gm-pin-inner' });
-      inner.append(svgEl('circle', { r: 9.5, fill: v.tipo === 'arvore' ? '#15803d' : '#4d8b31', stroke: '#fff', 'stroke-width': 1.8 }));
-      const em = svgEl('text', { x: 0, y: 3.5, 'text-anchor': 'middle', class: 'gm-pin-emoji' });
+      inner.append(svgEl('circle', { r: 7.4, fill: v.tipo === 'arvore' ? '#15803d' : '#4d8b31', stroke: '#fff', 'stroke-width': 1.5 }));
+      const em = svgEl('text', { x: 0, y: 2.8, 'text-anchor': 'middle', 'font-size': '8.5' });
       em.textContent = v.tipo === 'arvore' ? '🌳' : '🌿';
       inner.append(em);
       if (v.autor_nome || v.autor_avatar) {
-        inner.append(makeSvgAvatar(8.2, -8.2, 5.2, v.autor_avatar, v.autor_nome, '#ffffff'));
+        inner.append(makeSvgAvatar(6.2, -6.2, 4.1, v.autor_avatar, v.autor_nome, '#ffffff'));
       }
       grp.append(inner);
       grp.addEventListener('click', e => {

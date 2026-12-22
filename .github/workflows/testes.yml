@@ -34,8 +34,10 @@ jobs:
       - run: ln -s ../preview/node_modules tests/node_modules
       - run: node --test tests/opy/*.mjs
 
-  # Bloqueante (sem continue-on-error), mas FORA dos checks obrigatórios da main até um UTAC de dependências
-  # corrigir as 5 vulnerabilidades medidas em 2026-12-17 (UTAC 036, R18-d). Depois, incluir `audit` na proteção.
+  # Bloqueante (sem continue-on-error) e corre também no job `ci` do deploy.yml (UTAC 040). Continua FORA dos checks
+  # obrigatórios do ruleset 29784472 (required = lint, build, unit, gate-baseline; medido em 22/12/2026): o PUT que o
+  # UTAC 036.3 previa para incluir `audit` na proteção não foi aplicado. O `npm audit` de preview/ está em 0
+  # vulnerabilidades desde que o override de zod fixou 4.6.7 (as 5 medidas em 17/12/2026 já não se reproduzem).
   audit:
     name: audit
     runs-on: ubuntu-latest

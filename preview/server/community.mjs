@@ -2379,18 +2379,37 @@ export default async function handler(req, res) {
           const theirFriends = Array.isArray(state.friends[key]) ? state.friends[key] : [];
           const incoming = Array.isArray(state.friendRequests[myKey]) ? state.friendRequests[myKey] : [];
           const outgoing = Array.isArray(state.friendRequests[key]) ? state.friendRequests[key] : [];
-          if (myFriends.includes(key)) {
-            state.friends[myKey] = myFriends.filter(k => k !== key);
-            state.friends[key] = theirFriends.filter(k => k !== myKey);
+          // UTAC 041 (dívida D-040-1): o 'friend' é idempotente. O aparelho diz o que quer com
+          // `friends` (true/false), como o 'follow' faz com `following`; sem o campo o pedido quer
+          // dizer «quero que sejamos amigos» e nunca remove. Antes o ramo `myFriends.includes(key)`
+          // vinha antes do `incoming`: aceitar o pedido de quem já era amigo apagava a amizade dos
+          // dois lados (o «aceite» virava remoção) e um pedido repetido desfazia a amizade.
+          const quer = typeof body.friends === 'boolean' ? body.friends : true;
+          if (!quer) {
+            // Desfazer (pill «Amigos ✓») ou cancelar o pedido enviado (pill «Solicitação enviada»).
+            // Os dois lados saem sempre que lá estejam: uma amizade pela metade também se desfaz
+            // (achado 6 do validador do 041: quem só tinha o outro lado não conseguia remover).
+            if (myFriends.includes(key)) state.friends[myKey] = myFriends.filter(k => k !== key);
+            if (theirFriends.includes(myKey)) state.friends[key] = theirFriends.filter(k => k !== myKey);
+            if (incoming.includes(key)) state.friendRequests[myKey] = incoming.filter(k => k !== key);
+            if (outgoing.includes(myKey)) state.friendRequests[key] = outgoing.filter(k => k !== myKey);
           } else if (incoming.includes(key)) {
+            // Aceite: idempotente. Já amigo dos dois lados ⇒ não mexe nas listas (só limpa o pedido).
             state.friendRequests[myKey] = incoming.filter(k => k !== key);
-            // UTAC 039.2: teto 200 simétrico — quem sai da lista de um sai também da do outro (logado em caps.mjs).
-            if (!myFriends.includes(key)) state.friends[myKey] = [...myFriends, key];
-            if (!theirFriends.includes(myKey)) state.friends[key] = [...theirFriends, myKey];
-            capFriends(state, [myKey, key]);
-            pushNotice = { to: [key.slice(3)], payload: { title: 'Amizade aceita', body: `${me.name} aceitou sua amizade`, href: `/perfil/?u=${myKey}`, tag: `friend-${me.id}` } };
-          } else if (outgoing.includes(myKey)) {
-            state.friendRequests[key] = outgoing.filter(k => k !== myKey);
+            const nova = !myFriends.includes(key) || !theirFriends.includes(myKey);
+            if (nova) {
+              // UTAC 039.2: teto 200 simétrico — quem sai da lista de um sai também da do outro (logado em caps.mjs).
+              // O par aceite vai sempre para o fim das duas listas: o corte tira as mais antigas, e uma amizade
+              // pela metade podia estar no início de uma lista acima de 200 e sair no próprio aceite.
+              state.friends[myKey] = [...myFriends.filter(k => k !== key), key];
+              state.friends[key] = [...theirFriends.filter(k => k !== myKey), myKey];
+              // Só corta quando o aceite MEXEU nas listas: com uma lista já acima de 200, cortar aqui
+              // podia apagar a amizade que se estava a reafirmar (achado 3 do validador do 041).
+              capFriends(state, [myKey, key]);
+              pushNotice = { to: [key.slice(3)], payload: { title: 'Amizade aceita', body: `${me.name} aceitou sua amizade`, href: `/perfil/?u=${myKey}`, tag: `friend-${me.id}` } };
+            }
+          } else if (myFriends.includes(key) || outgoing.includes(myKey)) {
+            // Já é amigo, ou o pedido já está pendente: pedir outra vez não muda nada.
           } else {
             state.friendRequests[key] = capList([...outgoing, myKey], FRIEND_REQUESTS_MAX, { name: 'friendRequests', utac: '039.2' });
             pushNotice = { to: [key.slice(3)], payload: { title: 'Pedido de amizade', body: `${me.name} pediu sua amizade`, href: '/#avisos', tag: `friend-${me.id}` } };

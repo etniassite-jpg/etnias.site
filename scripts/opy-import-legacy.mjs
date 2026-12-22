@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Mescla preview/legacy/legacy-import.json (gerado por scripts/import-legacy.py) no community.json da Casa Opy.
-// Idempotente: ids determinísticos a partir do legacyId; nunca remove nada; não toca em contas que não vieram do legado.
+// Idempotente: ids determinísticos a partir do legacyId; não toca em contas que não vieram do legado; nunca remove nada,
+// exceto o excedente de listas de amigos já acima do teto de 200 (capFriends do 039.2, logado, simétrico).
 // Uso: node scripts/opy-import-legacy.mjs --state <OPY_LOCAL_DATA_DIR> --input preview/legacy/legacy-import.json [--dry-run] [--link user1,user2]
 // --link: usernames em conflito que o responsável confirmou serem a mesma pessoa (a conta nova herda o conteúdo antigo).
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { capFriends, FRIENDS_MAX } from '../preview/server/caps.mjs';
 
 const CATEGORY = 'Projeto & Rede'; // 'Legado Etnias' não existe em communityCategories (preview/server/communities.mjs)
 const TONES = ['terracotta', 'forest', 'slate', 'ochre'];
@@ -27,7 +29,7 @@ const union = (list, items) => [...new Set([...(Array.isArray(list) ? list : [])
 // options.link: usernames que o responsável confirmou serem a mesma pessoa da conta antiga;
 // a conta existente recebe o legacyId e passa a ser a autora do conteúdo do legado (senha nova mantida).
 export function mergeLegacy(state, input, { link = [] } = {}) {
-  const report = { accounts: { created: 0, updated: 0, skipped: 0, linked: 0 }, posts: { created: 0, updated: 0, skipped: 0 }, communities: { created: 0, updated: 0 }, follows: 0, friends: 0, conflicts: [] };
+  const report = { accounts: { created: 0, updated: 0, skipped: 0, linked: 0 }, posts: { created: 0, updated: 0, skipped: 0 }, communities: { created: 0, updated: 0 }, follows: 0, friends: 0, friendsSkipped: 0, conflicts: [] };
   state.accounts ||= []; state.posts ||= []; state.communities ||= []; state.follows ||= {}; state.friends ||= {};
   const byId = new Map(state.accounts.map(a => [a.id, a]));
   const byUsername = new Map(state.accounts.map(a => [a.username, a]));
@@ -126,12 +128,28 @@ export function mergeLegacy(state, input, { link = [] } = {}) {
     if (!list.includes('id:' + following.id)) { state.follows[follower.id] = [...list, 'id:' + following.id]; report.follows++; }
     if (pairs.has(followingLegacy + '>' + followerLegacy)) mutual.add([follower.id, following.id].sort().join('|'));
   }
+  // UTAC 041 (dívida D-040-2): o import escrevia `friends` dos dois lados sem teto — podia gravar
+  // listas acima de 200. Aplica-se o mesmo teto simétrico do 039.2 (caps.mjs) a cada conta tocada:
+  // quem sai de uma lista sai também da outra e cada corte fica no log.
+  // E (achado 2 do validador do 041) não se acrescenta amizade do legado a quem já está no teto: se
+  // se acrescentasse, cada reexecução repunha as cortadas e cortava outras — o import deixava de ser
+  // idempotente acima de 200. O corte corre ANTES de acrescentar: se corresse depois, abria vagas que só
+  // a execução seguinte preenchia.
+  const tocadas = new Set([...mutual].flatMap(pair => pair.split('|').map(id => 'id:' + id)));
+  if (tocadas.size) capFriends(state, [...tocadas]);
+  let naoImportadas = 0;
   for (const pair of mutual) {
     const [a, b] = pair.split('|').map(id => 'id:' + id);
     const la = state.friends[a] = Array.isArray(state.friends[a]) ? state.friends[a] : [];
     const lb = state.friends[b] = Array.isArray(state.friends[b]) ? state.friends[b] : [];
-    if (!la.includes(b)) { la.push(b); report.friends++; }
-    if (!lb.includes(a)) lb.push(a);
+    const jaA = la.includes(b), jaB = lb.includes(a);
+    if (!(jaA || la.length < FRIENDS_MAX) || !(jaB || lb.length < FRIENDS_MAX)) { naoImportadas++; continue; }
+    if (!jaA) { la.push(b); report.friends++; }
+    if (!jaB) lb.push(a);
+  }
+  if (naoImportadas) {
+    report.friendsSkipped = naoImportadas;
+    console.warn(`[friends] import: ${naoImportadas} amizade(s) do legado não entraram — um dos lados já está no teto de ${FRIENDS_MAX} (UTAC 041).`);
   }
   return report;
 }

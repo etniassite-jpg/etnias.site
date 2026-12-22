@@ -1663,7 +1663,7 @@ function renderProfile(){
   const f=button(person.following?'Seguindo':person.followRequested?'Pedido enviado':'Seguir',()=>toggleFollow(key),actions);f.className='pf-pill pf-pill-green';f.setAttribute('aria-pressed',String(!!person.following));
   if(key.startsWith('id:')){
    const m=button('Mensagem',()=>openPrivateChat(key),actions);m.className='pf-pill pf-pill-brown';
-   const fr=button(friendLabel(person.friendStatus),()=>change({action:'friend',authorKey:key}),actions);fr.className='pf-pill pf-pill-line';fr.setAttribute('aria-pressed',String(person.friendStatus==='friends'));
+   const fr=button(friendLabel(person.friendStatus),()=>change({action:'friend',authorKey:key,friends:!['friends','outgoing'].includes(person.friendStatus)}),actions);fr.className='pf-pill pf-pill-line';fr.setAttribute('aria-pressed',String(person.friendStatus==='friends'));
   }
  }
  window.OpyConexao?.renderProfileActions?.(person,own,actions);

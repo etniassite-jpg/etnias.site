@@ -58,3 +58,11 @@ Sequência de chamadas idêntica nas duas versões. API base igual: `https://ver
 ## 3. Estado de produção
 
 Produção à data desta adenda: `6d0b9aec` (inalterada). Deploy de `2f6cc5e5` pendente de aprovação no environment `production`.
+
+## 4. Pendência real que fica — D-040-20 (blob 3.0.0 sem token)
+
+O teste de `put`/`get`/`del` do §2.1 correu com `MockAgent` do undici (sem rede, token falso). Não há `BLOB_READ_WRITE_TOKEN` nesta máquina e a suíte do CI usa o modo local de `store.mjs` (`OPY_LOCAL_DATA_DIR`), por isso o caminho real (`access: 'private'`, `ifMatch`, `https://vercel.com/api/blob`) **nunca correu em 3.0.0 com token a sério**.
+
+- Registado como **D-040-20** em `_logs/DIVIDA.md` e na adenda do `_logs/UTAC040_SEG-5.md` (§6).
+- *A fazer, quando houver token (store de homolog, ou produção em leitura+escrita controlada):* `saveMedia` → `readMedia` → `deleteMedia` e um `transact` (put condicional), confirmar `etag`/`ifMatch`; se falhar, reverter para `@vercel/blob` 2.8.2 (pin em `preview/package.json` + `npm install --package-lock-only` + deploy).
+- Enquanto isso o 3.0.0 está em produção (`2f6cc5e5`) com o A/B de cabeçalhos e a suíte do CI como prova.

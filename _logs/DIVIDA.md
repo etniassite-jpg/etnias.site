@@ -36,6 +36,29 @@
   consertar (`git reset --hard`, depois de confirmar que não há trabalho local), em UTAC próprio, antes
   de reutilizar a pasta. Até lá, usar o worktree `wt-utac039.2`. Origem: SEG-5 §5.3.
 
+## UTAC 040 — dívida consolidada (higiene, 22/12/2026, todas abertas)
+
+Registo único de dívida do projeto: é este ficheiro (`_logs/DIVIDA.md`), não um `_logs/DEBT.md` paralelo.
+Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
+
+| ID | Descrição | Origem | Severidade | Estado |
+|---|---|---|---|---|
+| D-040-1 | Amizades já partidas pelo corte antigo não são reparadas e aceitar pedido de quem já é amigo remove dos dois lados (detalhe em «UTAC 039.2» acima) | 039.2 SEG-4/SEG-5 | média | aberta — precisa UTAC próprio |
+| D-040-2 | `scripts/opy-import-legacy.mjs` não chama `capFriends`: pode gravar `friends` acima de 200 (detalhe em «UTAC 039.2» acima) | 039.2 SEG-4 | média | aberta |
+| D-040-3 | `deploy/opy/publicar.sh` só faz cópia consistente e restauro do `community.sqlite`; `payments.sqlite` e `shipping.sqlite` (também em `/data`) não têm backup nem rollback pelo script | 037 (backup/rollback) · 038.3 (unificação adiada) | alta | aberta — grep em `publicar.sh`: só `community.sqlite` |
+| D-040-4 | `@vercel/blob` 2.8.2 em `preview/`; o 3.0.0 existe (PR dependabot #74, 5 checks verdes, exige Node ≥22). O `zod` já está fixado em 4.6.7 pelo `overrides`, por isso `npm audit` de `preview/` = **0 vulnerabilidades** | 036.3 · UTAC 040 (R18-1 não aprovado) | baixa | aberta — sem deploy no 040 |
+| D-040-5 | OPA / Docker authz na VPS não instalado (fase 2 do R18-2) | 042.2.3 · 042.2.4 | média | aberta — decisão do operador |
+| D-040-6 | `sshd` contraditório e não verificado: `sshd_config.d/50-cloud-init.conf` com `PasswordAuthentication yes` contra `00-casa-opy-hardening.conf` (`no`), `sshd_config:144` com `PermitRootLogin yes`; a ordem efetiva do `Include` nunca foi medida com `sshd -T` | 042.2.4 §pendências | alta | aberta — 043 |
+| D-040-7 | Dono 501 (uid desconhecido, não root) em `/srv/casa-opy/preview` na VPS | 042.2.4 §pendências | baixa | aberta |
+| D-040-8 | `mknod` ainda permitido dentro do chroot (`-a`/`-D` para `jail/in`); correção de 1 linha (`--no-devices --no-specials`), sem prova empírica (o teste pendurou no fifo) | 042.2.3 P-jail-mknod · 042.2.4 | baixa | aberta |
+| D-040-9 | Resíduos V-5/V-6/V-7 do validador do 042.7.1 (baixa/informativo), registados no SEG-4 e não corrigidos | 042.7.1 SEG-4 | baixa | aberta |
+| D-040-10 | Vigia das 19:15 UTC: no fecho do 038.1 a corrida agendada não conseguiu abrir o site a partir do GitHub (issue #58, fechada pela corrida seguinte). Causa não apurada | 038.2 SEG-5 §vigia | baixa | aberta |
+| D-040-11 | UX residual do 038.2: som de grupo toca com outra conversa aberta; grupo silenciado mostra a mensagem nova com atraso. Mais 2 pendências antigas: o aviso push não exclui contas suspensas/desativadas; mensagem apagada logo após o envio ainda pode aparecer no resumo da conversa | 038.2 SEG-5 | baixa | aberta |
+| D-040-12 | Dependências fora do CI: `public_html/nodejs` com **49 vulnerabilidades** (5 low · 7 moderate · 28 high · **9 critical**) e `games/tupan` com **1 high** (`zod`) — medido com `npm audit` em 22/12/2026. Não entram no CI enquanto estiverem vermelhas | UTAC 040 (Frente C, R18-2) | média | aberta — UTAC próprio |
+| D-040-13 | Logs do UTAC 042.3 (`_logs/UTAC042.3_SEG-1.md`, `_SEG-4.md`) nunca foram commitados e **não existem** no repo, em nenhum worktree nem em nenhum branch (medido em 22/12/2026: `find` no Desktop e `git log --all -- '*UTAC042.3*'` vazios) | 038.2 handoff | baixa | aberta — se o texto existir noutro sítio, recuperar |
+| D-040-14 | `code` do ruleset 29784472: `audit` corre no CI (testes.yml e, desde o 040, também no `ci` do deploy.yml) mas **não** é check obrigatório; o PUT previsto no 036.3 nunca foi aplicado | 036.3 · UTAC 040 (Frente A) | média | aberta — falta decisão do operador |
+| D-040-15 | Worktree principal `CODIGO/etnias.site` continua vazio com 16 776 remoções indexadas (HEAD `f80971aa`, 456 commits atrasado); confirmado em 22/12/2026 | 039.2 SEG-5 §5.3 | média | aberta — usar worktree próprio até resolver |
+
 ## Auditoria pré-existente
 
 - `tests/opy/lgpd.mjs` › «páginas legais são públicas…» falha em `origin/main` sem `preview/dist` exportado.

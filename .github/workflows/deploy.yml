@@ -25,9 +25,11 @@ jobs:
   # UTAC 042.2.2 (C.4): o deploy só corre depois do CI verde sobre o MESMO commit, para que um workflow_dispatch de main
   # com CI vermelho não publique. Os passos lint/build/unit são cópia dos jobs com o mesmo nome no testes.yml, que não
   # foi tocado: se um mudar, o outro tem de mudar igual. O gate-baseline vem de scripts/gate-baseline.sh (o mesmo do
-  # gate-baseline.yml). O audit fica de fora, como no ruleset, até ao UTAC 036.3.
+  # gate-baseline.yml). O audit também corre aqui (UTAC 040), com o mesmo comando do job `audit` do testes.yml
+  # (`npm audit --omit=dev --audit-level=high` em preview/): um deploy não pode publicar com vulnerabilidade alta conhecida
+  # nas dependências de produção. O ruleset 29784472 ainda não exige `audit` entre os checks da main (medido em 22/12/2026).
   ci:
-    name: ci (lint + gate-baseline + build + unit)
+    name: ci (lint + gate-baseline + build + unit + audit)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     if: github.event_name != 'workflow_dispatch' || inputs.confirm == 'DEPLOY'
@@ -83,6 +85,9 @@ jobs:
           (cd preview && npm ci --omit=dev --ignore-scripts)
           ln -s ../preview/node_modules tests/node_modules
           node --test tests/opy/*.mjs
+      - name: audit (= testes.yml › audit)
+        run: |
+          (cd preview && npm audit --omit=dev --audit-level=high)
 
   deploy:
     name: deploy-production

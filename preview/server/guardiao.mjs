@@ -814,7 +814,7 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
   const accountsById = new Map((state.accounts || []).map(a => [a.id, a]));
   const authorMeta = (authorId, fallbackName = '') => {
     const acc = authorId ? accountsById.get(authorId) : null;
-    const avatar = acc?.avatarId ? `/api/media?id=${acc.avatarId}` : (acc?.avatar || '');
+    const avatar = acc?.avatarUrl || (acc?.avatarId ? `/api/media?id=${acc.avatarId}` : (acc?.avatar || ''));
     return {
       autor_nome: acc?.name || fallbackName || 'Membro',
       autor_avatar: avatar,

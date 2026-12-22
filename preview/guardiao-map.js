@@ -1366,10 +1366,12 @@ function create(container, opts = {}) {
         const cp = svgEl('clipPath', { id: cid });
         cp.append(svgEl('circle', { r }));
         gAv.append(cp);
+        gAv.append(svgEl('circle', { r, fill: '#2c5b3e' }));
         const im = svgEl('image', {
           href: avatarUrl, x: -r, y: -r, width: r * 2, height: r * 2,
           preserveAspectRatio: 'xMidYMid slice', 'clip-path': `url(#${cid})`
         });
+        try { im.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', avatarUrl); } catch {}
         gAv.append(im);
       } else {
         gAv.append(svgEl('circle', { r, fill: '#2c5b3e' }));
@@ -1444,12 +1446,13 @@ function create(container, opts = {}) {
         grp.append(arrG);
       });
 
-      // Saída: foto pequena de perfil do usuário + aro verde
+      // Saída: círculo nítido com a foto de perfil de quem marcou a trilha + aro verde
       const [sx, sy] = projPts[0];
       const startG = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${sx.toFixed(1)},${sy.toFixed(1)})` });
       const startInner = svgEl('g', { class: 'gm-pin-inner' });
-      startInner.append(svgEl('circle', { r: 12.5, fill: 'rgba(22,163,74,0.22)' }));
-      startInner.append(makeSvgAvatar(0, 0, 8.8, tr.autor_avatar, tr.autor_nome, '#16a34a'));
+      startInner.append(svgEl('circle', { r: 16.5, fill: 'rgba(22,163,74,0.22)' }));
+      startInner.append(svgEl('circle', { r: 13.8, fill: '#16a34a' }));
+      startInner.append(makeSvgAvatar(0, 0, 11.6, tr.autor_avatar, tr.autor_nome, '#ffffff'));
       startG.append(startInner);
 
       // Chegada: bandeira ilustrada 🏁
@@ -1462,15 +1465,16 @@ function create(container, opts = {}) {
       endInner.append(endTxt);
       endG.append(endInner);
 
-      // Meio: selo ilustrado modalidade + distância
+      // Meio: selo ilustrado com foto de perfil + modalidade + distância
       const midPt = pts[Math.floor(pts.length / 2)];
       const [mx, my] = proj(midPt[0], midPt[1]);
       const midG = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${mx.toFixed(1)},${my.toFixed(1)})` });
       const midInner = svgEl('g', { class: 'gm-pin-inner' });
       const distLbl = `${modEm} ${fmtDist(tr.distancia_m)}`;
-      const pillW = Math.max(48, distLbl.length * 5.6 + 12);
-      midInner.append(svgEl('rect', { x: -pillW / 2, y: -11, width: pillW, height: 20, rx: 10, fill: col, stroke: '#fff', 'stroke-width': 1.8 }));
-      const midTxt = svgEl('text', { x: 0, y: 2.5, 'text-anchor': 'middle', fill: '#fff', 'font-size': '9.5', 'font-weight': '800' });
+      const pillW = Math.max(58, distLbl.length * 5.6 + 26);
+      midInner.append(svgEl('rect', { x: -pillW / 2, y: -11.5, width: pillW, height: 22, rx: 11, fill: col, stroke: '#fff', 'stroke-width': 1.8 }));
+      midInner.append(makeSvgAvatar(-pillW / 2 + 11, -0.5, 8.2, tr.autor_avatar, tr.autor_nome, '#ffffff'));
+      const midTxt = svgEl('text', { x: 8, y: 2.8, 'text-anchor': 'middle', fill: '#fff', 'font-size': '9.5', 'font-weight': '800' });
       midTxt.textContent = distLbl;
       midInner.append(midTxt);
       midG.append(midInner);

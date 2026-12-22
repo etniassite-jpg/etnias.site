@@ -38,7 +38,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: deploy/opy/compose.yaml
+          sparse-checkout: |
+            deploy/opy/compose.yaml
+            scripts/opy-contar-amizades-assimetricas.mjs
           sparse-checkout-cone-mode: false
 
       - name: Conectar à tailnet
@@ -168,6 +170,34 @@ jobs:
           # O GitHub não mascara secrets dentro do artifact: host e user (secrets) saem mascarados já no pipe,
           # para que nem um step morto por timeout deixe o valor em claro no artifact (UTAC 042.5, SEG4 ⚠️3).
           echo "linhas na medição: $(wc -l < "$OUT")"
+      # ---------------------------------------------------------------------------------------------
+      # UTAC 041 (dívida D-040-1) — contagem SÓ DE LEITURA das amizades assimétricas em produção.
+      # - O script (scripts/opy-contar-amizades-assimetricas.mjs) vai por stdin para o container:
+      #   nada é gravado na VPS.
+      # - Abre /data/community.sqlite com readOnly + PRAGMA query_only, só SELECT, e não abre um
+      #   banco WAL sem -wal/-shm (não cria ficheiros em /data).
+      # - Saída: SÓ contagens (`--amostra 0`): o artifact é público e qualquer amostra de quem-é-amigo-de-quem
+      #   seria PII reversível (achado 1 do validador do 041).
+      # - Só conta: não repara, não escreve, não faz restart nem deploy.
+      # ---------------------------------------------------------------------------------------------
+      - name: Contar amizades assimétricas (SSH, só leitura)
+        id: assimetria
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          SSH=(timeout 120 ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+               -o UserKnownHostsFile="$RUNNER_TEMP/medir_known_hosts" -o GlobalKnownHostsFile=/dev/null \
+               -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
+          {
+            printf '\n===== UTAC 041: amizades assimétricas (community.sqlite, readOnly) =====\n'
+            "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node --no-warnings --input-type=module - --db /data/community.sqlite --amostra 0' < scripts/opy-contar-amizades-assimetricas.mjs || echo "[ssh/assimetria falhou rc=$?]"
+          } 2>&1 | perl -pe 'BEGIN { $| = 1; $h = $ENV{DEPLOY_SSH_HOST} // ""; $u = $ENV{DEPLOY_SSH_USER} // "" } s/\Q$h\E/<host>/g if length $h; s/\Q$u\E\@/<user>@/g if length $u' >> "$OUT"
+          echo "linhas na medição (total): $(wc -l < "$OUT")"
+
 
       # ---------------------------------------------------------------------------------------------
       # UTAC 042.5 — instrumentação extra, também SÓ DE LEITURA, que fecha as lacunas de medição do 042.

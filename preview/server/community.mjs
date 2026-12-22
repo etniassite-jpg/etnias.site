@@ -458,6 +458,8 @@ function postMatches(p, params, me, ctx) {
   if (!community && (p.communityVisibility === 'private' || p.communityApproval === 'pending' || p.communityHidden)) return false;
   const origin = params.get('origin'); if (origin && origin !== 'all' && (p.origin || 'preview') !== origin) return false;
   const kind = params.get('kind'); if (kind && !matchesKind(p, kind)) return false;
+  // Publicações originadas do Guardião da Floresta aparecem exclusivamente na aba Localização do feed (ou por link direto/salvos).
+  if ((p.locationOnly || p.guardiaoOrigin) && !params.has('location') && !id && feed !== 'saved') return false;
   if (params.has('location')) { const q = plain(params.get('location')); if (!p.location || (q && !plain(p.location).includes(q))) return false; }
   const q = plain(params.get('q')); if (q && !plain(`${p.text} ${p.author} ${p.communityName || ''}`).includes(q)) return false;
   return true;

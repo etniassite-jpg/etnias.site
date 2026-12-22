@@ -48,12 +48,31 @@ export const DEMARCACAO_STATUSES = {
   nao_demarcada: { label: 'Não demarcada', color: '#dc2626', emoji: '⚠' }
 };
 
+export const TRILHA_DIFICULDADES = {
+  facil: { label: 'Fácil', color: '#16a34a' },
+  moderada: { label: 'Moderada', color: '#d97706' },
+  dificil: { label: 'Difícil', color: '#ea580c' },
+  extrema: { label: 'Extrema', color: '#dc2626' }
+};
+
+export const TRILHA_MODALIDADES = {
+  pe: { label: 'A pé', emoji: '🚶' },
+  canoa: { label: 'Canoa / Barco', emoji: '🛶' },
+  moto: { label: 'Moto', emoji: '🏍️' },
+  carro: { label: 'Carro / 4×4', emoji: '🚙' },
+  bike: { label: 'Bicicleta', emoji: '🚲' }
+};
+
 export const guardiaoActions = [
   'guardiao_denuncia_create',
   'guardiao_ponto_create',
   'guardiao_ponto_delete',
+  'guardiao_ponto_comment',
+  'guardiao_ponto_comment_delete',
   'guardiao_trilha_create',
   'guardiao_trilha_delete',
+  'guardiao_trilha_comment',
+  'guardiao_trilha_comment_delete',
   'guardiao_vegetacao_create',
   'guardiao_vegetacao_delete',
   'guardiao_vegetacao_comment',
@@ -63,6 +82,7 @@ export const guardiaoActions = [
 export const guardiaoUploadActions = [
   'guardiao_denuncia_create',
   'guardiao_ponto_create',
+  'guardiao_trilha_create',
   'guardiao_vegetacao_create'
 ];
 
@@ -71,6 +91,7 @@ export const guardiaoAdminActions = [
   'guardiao_admin_denuncia_rotear',
   'guardiao_admin_denuncia_delete',
   'guardiao_admin_reveal',
+  'guardiao_admin_campo_status',
   'guardiao_admin_terra_save',
   'guardiao_admin_terra_delete',
   'guardiao_admin_povo_save',
@@ -675,6 +696,9 @@ export function guardiaoMedia(state, account, id) {
     if ((p.imageIds || []).includes(id)) return { kind: 'image', name: 'guardiao-ponto' };
     if (p.audioId && p.audioId === id) return { kind: 'audio', name: 'guardiao-ponto-audio' };
   }
+  for (const tr of g.trilhas || []) {
+    if ((tr.imageIds || []).includes(id)) return { kind: 'image', name: 'guardiao-trilha' };
+  }
   for (const v of g.vegetacao || []) {
     if ((v.imageIds || []).includes(id)) return { kind: 'image', name: 'guardiao-vegetacao' };
   }
@@ -777,56 +801,102 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
   const myPending = myPendingPage.itens;
   const allDenuncias = allDenunciasPage ? allDenunciasPage.itens : null;
 
+  const accountsById = new Map((state.accounts || []).map(a => [a.id, a]));
+  const authorMeta = (authorId, fallbackName = '') => {
+    const acc = authorId ? accountsById.get(authorId) : null;
+    const avatar = acc?.avatarId ? `/api/media?id=${acc.avatarId}` : (acc?.avatar || '');
+    return {
+      autor_nome: acc?.name || fallbackName || 'Membro',
+      autor_avatar: avatar,
+      autor_key: acc ? `id:${acc.id}` : '',
+      autor_username: acc?.username || ''
+    };
+  };
+
   // UTAC 038 (R6): listas paginadas — a view não devolve TODAS as trilhas/pontos/vegetação de uma vez.
+  const pontosVisiveis = g.pontos.filter(p => p.status !== 'rejeitado' || admin || (myId && p.authorId === myId));
   const pontosPage = paginar(
-    g.pontos.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    pontosVisiveis.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     opts, 'pontos', V.pontosPorPagina, V.pontosPorPaginaMax
   );
-  const pontos = pontosPage.itens.map(p => ({
-    id: p.id,
-    nome: p.nome,
-    categoria: p.categoria,
-    categoriaLabel: PONTO_CATEGORIAS[p.categoria]?.label || p.categoria,
-    categoriaEmoji: PONTO_CATEGORIAS[p.categoria]?.emoji || '•',
-    descricao: p.descricao || '',
-    latitude: roundSafeCoord(p.latitude),
-    longitude: roundSafeCoord(p.longitude),
-    precisao_m: p.precisao_m ?? null,
-    altitude_m: p.altitude_m ?? null,
-    imagens: imgUrls(p.imageIds),
-    audio: p.audioId ? `/api/media?id=${p.audioId}` : '',
-    povo_id: p.povo_id || '',
-    terra_id: p.terra_id || '',
-    autor_nome: p.autor_nome || '',
-    canDelete: admin || (!!myId && p.authorId === myId),
-    createdAt: p.createdAt
-  }));
+  const pontos = pontosPage.itens.map(p => {
+    const cmts = Array.isArray(p.comentarios) ? p.comentarios : [];
+    return {
+      id: p.id,
+      nome: p.nome,
+      categoria: p.categoria,
+      categoriaLabel: PONTO_CATEGORIAS[p.categoria]?.label || p.categoria,
+      categoriaEmoji: PONTO_CATEGORIAS[p.categoria]?.emoji || '•',
+      descricao: p.descricao || '',
+      status: p.status || 'aprovado',
+      latitude: roundSafeCoord(p.latitude),
+      longitude: roundSafeCoord(p.longitude),
+      precisao_m: p.precisao_m ?? null,
+      altitude_m: p.altitude_m ?? null,
+      imagens: imgUrls(p.imageIds),
+      audio: p.audioId ? `/api/media?id=${p.audioId}` : '',
+      povo_id: p.povo_id || '',
+      terra_id: p.terra_id || '',
+      ...authorMeta(p.authorId, p.autor_nome),
+      comentariosTotal: cmts.length,
+      comentarios: cmts.slice(-15).map(c => ({
+        id: c.id,
+        ...authorMeta(c.authorId, c.autor_nome),
+        texto: c.texto,
+        createdAt: c.createdAt,
+        canDelete: admin || (!!myId && c.authorId === myId)
+      })),
+      canDelete: admin || (!!myId && p.authorId === myId),
+      createdAt: p.createdAt
+    };
+  });
 
+  const trilhasVisiveis = g.trilhas.filter(tr => tr.status !== 'rejeitado' || admin || (myId && tr.authorId === myId));
   const trilhasPage = paginar(
-    g.trilhas.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    trilhasVisiveis.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     opts, 'trilhas', V.trilhasPorPagina, V.trilhasPorPaginaMax
   );
   const trilhas = trilhasPage.itens.map(tr => {
     const geo = decimarPontos(tr.pontos, V.trilhaPontosResumo);
+    const difKey = TRILHA_DIFICULDADES[tr.dificuldade] ? tr.dificuldade : 'moderada';
+    const modKey = TRILHA_MODALIDADES[tr.modalidade] ? tr.modalidade : 'pe';
+    const cmts = Array.isArray(tr.comentarios) ? tr.comentarios : [];
     return {
       id: tr.id,
       nome: tr.nome,
       descricao: tr.descricao || '',
+      status: tr.status || 'aprovado',
+      dificuldade: difKey,
+      dificuldadeLabel: TRILHA_DIFICULDADES[difKey].label,
+      dificuldadeColor: TRILHA_DIFICULDADES[difKey].color,
+      modalidade: modKey,
+      modalidadeLabel: TRILHA_MODALIDADES[modKey].label,
+      modalidadeEmoji: TRILHA_MODALIDADES[modKey].emoji,
       pontos: geo.pontos.map(pt => ({ ...pt, lat: roundTrailCoord(pt.lat), lng: roundTrailCoord(pt.lng) })),
       pontosTotal: Array.isArray(tr.pontos) ? tr.pontos.length : 0,
       pontosResumo: geo.resumido,
       distancia_m: tr.distancia_m || 0,
       duracao_s: tr.duracao_s || 0,
+      imagens: imgUrls(tr.imageIds),
       povo_id: tr.povo_id || '',
       terra_id: tr.terra_id || '',
-      autor_nome: tr.autor_nome || '',
+      ...authorMeta(tr.authorId, tr.autor_nome),
+      comentariosTotal: cmts.length,
+      comentarios: cmts.slice(-15).map(c => ({
+        id: c.id,
+        ...authorMeta(c.authorId, c.autor_nome),
+        texto: c.texto,
+        createdAt: c.createdAt,
+        canDelete: admin || (!!myId && c.authorId === myId)
+      })),
       canDelete: admin || (!!myId && tr.authorId === myId),
       createdAt: tr.createdAt
     };
   });
 
+  const vegVisiveis = g.vegetacao.filter(v => v.status !== 'rejeitado' || admin || (myId && v.authorId === myId));
   const vegetacaoPage = paginar(
-    g.vegetacao.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    vegVisiveis.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     opts, 'vegetacao', V.vegetacaoPorPagina, V.vegetacaoPorPaginaMax
   );
   const vegetacao = vegetacaoPage.itens.map(v => {
@@ -837,16 +907,17 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
       nome: v.nome,
       especie: v.especie || '',
       descricao: v.descricao || '',
+      status: v.status || 'aprovado',
       latitude: roundSafeCoord(v.latitude),
       longitude: roundSafeCoord(v.longitude),
       imagens: imgUrls(v.imageIds),
-      autor_nome: v.autor_nome || '',
+      ...authorMeta(v.authorId, v.autor_nome),
       canDelete: admin || (!!myId && v.authorId === myId),
       createdAt: v.createdAt,
       comentariosTotal: todos.length,
       comentarios: todos.slice(-V.comentariosPorVegetacao).map(c => ({
         id: c.id,
-        autor_nome: c.autor_nome || 'Membro',
+        ...authorMeta(c.authorId, c.autor_nome),
         texto: c.texto,
         createdAt: c.createdAt,
         canDelete: admin || (!!myId && c.authorId === myId)
@@ -1006,6 +1077,9 @@ export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
       denunciasPendentes: base.stats.denunciasPendentesAcessiveis ?? (base.allDenuncias || []).filter(d => ['pendente', 'em_analise', 'info_solicitada'].includes(d.status)).length
     },
     denuncias: base.allDenuncias || [],
+    pontos: base.pontos || [],
+    trilhas: base.trilhas || [],
+    vegetacao: base.vegetacao || [],
     statusCounts: base.allDenunciasStatusCounts || null,
     terras: scopedTerras,
     allTerras: base.terras,
@@ -1137,6 +1211,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         nome,
         categoria,
         descricao,
+        status: admin ? 'aprovado' : 'pendente',
         latitude: roundSafeCoord(lat),
         longitude: roundSafeCoord(lng),
         precisao_m,
@@ -1145,13 +1220,55 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         audioId: upload?.audioId || '',
         povo_id,
         terra_id,
+        comentarios: [],
         authorId: account.id,
         autor_nome: account.name || 'Membro',
+        sharedToFeed: false,
         createdAt: now,
         updatedAt: now
       };
       g.pontos.push(item);
+      if (body.shareFeed !== false && Array.isArray(state.posts)) {
+        const catMeta = PONTO_CATEGORIAS[categoria] || { emoji: '📍', label: categoria };
+        const postId = randomUUID();
+        state.posts.unshift({
+          id: postId,
+          authorId: account.id,
+          author: account.name || 'Membro',
+          text: `${catMeta.emoji} Marcou um ponto no Guardião da Floresta: "${nome}" (${catMeta.label})${descricao ? `\n${descricao.slice(0, 220)}` : ''}\n🗺️ Veja no mapa: /guardiao/#coleta`,
+          audience: 'public',
+          media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
+          reactions: {},
+          comments: [],
+          createdAt: now
+        });
+        item.sharedToFeed = true;
+      }
       return { pontoId: item.id, guardiao: guardiaoView(state, account, env) };
+    }
+
+    case 'guardiao_ponto_comment': {
+      const pontoId = String(body.pontoId || '');
+      const texto = cleanMultiline(body.texto, 1500, true, 'o comentário');
+      const p = g.pontos.find(x => x.id === pontoId);
+      if (!p) fail(404, 'Ponto de interesse não encontrado.');
+      p.comentarios ||= [];
+      if (p.comentarios.length >= 200) p.comentarios.shift();
+      p.comentarios.push({ id: randomUUID(), authorId: account.id, autor_nome: account.name || 'Membro', texto, createdAt: now });
+      p.updatedAt = now;
+      return { guardiao: guardiaoView(state, account, env) };
+    }
+
+    case 'guardiao_ponto_comment_delete': {
+      const pontoId = String(body.pontoId || '');
+      const commentId = String(body.commentId || '');
+      const p = g.pontos.find(x => x.id === pontoId);
+      if (!p) fail(404, 'Ponto de interesse não encontrado.');
+      const idx = (p.comentarios || []).findIndex(c => c.id === commentId);
+      if (idx < 0) fail(404, 'Comentário não encontrado.');
+      if (!admin && p.comentarios[idx].authorId !== account.id) fail(403, 'Você só pode apagar o próprio comentário.');
+      p.comentarios.splice(idx, 1);
+      return { guardiao: guardiaoView(state, account, env) };
     }
 
     case 'guardiao_ponto_delete': {
@@ -1186,23 +1303,72 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       const duracao_s = Math.max(0, Math.round(Number(body.duracao_s) || 0));
       const povo_id = clean(body.povo_id || '', 80, false);
       const terra_id = clean(body.terra_id || '', 80, false);
+      const dificuldade = TRILHA_DIFICULDADES[body.dificuldade] ? body.dificuldade : 'moderada';
+      const modalidade = TRILHA_MODALIDADES[body.modalidade] ? body.modalidade : 'pe';
 
       const item = {
         id: randomUUID(),
         nome,
         descricao,
+        status: admin ? 'aprovado' : 'pendente',
+        dificuldade,
+        modalidade,
         pontos,
         distancia_m,
         duracao_s,
+        imageIds,
         povo_id,
         terra_id,
+        comentarios: [],
         authorId: account.id,
         autor_nome: account.name || 'Membro',
+        sharedToFeed: false,
         createdAt: now,
         updatedAt: now
       };
       g.trilhas.push(item);
+      if (body.shareFeed !== false && Array.isArray(state.posts)) {
+        const mod = TRILHA_MODALIDADES[modalidade];
+        const dif = TRILHA_DIFICULDADES[dificuldade];
+        const distTxt = distancia_m >= 1000 ? `${(distancia_m / 1000).toFixed(2)} km` : `${distancia_m} m`;
+        state.posts.unshift({
+          id: randomUUID(),
+          authorId: account.id,
+          author: account.name || 'Membro',
+          text: `${mod.emoji} Registrou uma trilha GPS no Guardião da Floresta: "${nome}" · ${mod.label} · Dificuldade: ${dif.label} · ${distTxt}${descricao ? `\n${descricao.slice(0, 220)}` : ''}\n🗺️ Veja a trilha: /guardiao/#coleta`,
+          audience: 'public',
+          media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
+          reactions: {},
+          comments: [],
+          createdAt: now
+        });
+        item.sharedToFeed = true;
+      }
       return { trilhaId: item.id, guardiao: guardiaoView(state, account, env) };
+    }
+
+    case 'guardiao_trilha_comment': {
+      const trilhaId = String(body.trilhaId || '');
+      const texto = cleanMultiline(body.texto, 1500, true, 'o comentário');
+      const tr = g.trilhas.find(x => x.id === trilhaId);
+      if (!tr) fail(404, 'Trilha não encontrada.');
+      tr.comentarios ||= [];
+      if (tr.comentarios.length >= 200) tr.comentarios.shift();
+      tr.comentarios.push({ id: randomUUID(), authorId: account.id, autor_nome: account.name || 'Membro', texto, createdAt: now });
+      tr.updatedAt = now;
+      return { guardiao: guardiaoView(state, account, env) };
+    }
+
+    case 'guardiao_trilha_comment_delete': {
+      const trilhaId = String(body.trilhaId || '');
+      const commentId = String(body.commentId || '');
+      const tr = g.trilhas.find(x => x.id === trilhaId);
+      if (!tr) fail(404, 'Trilha não encontrada.');
+      const idx = (tr.comentarios || []).findIndex(c => c.id === commentId);
+      if (idx < 0) fail(404, 'Comentário não encontrado.');
+      if (!admin && tr.comentarios[idx].authorId !== account.id) fail(403, 'Você só pode apagar o próprio comentário.');
+      tr.comentarios.splice(idx, 1);
+      return { guardiao: guardiaoView(state, account, env) };
     }
 
     case 'guardiao_trilha_delete': {
@@ -1384,6 +1550,25 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         pushGuardiaoNotice(state, d.authorId, 'Atualização no Guardião da Floresta', msg, '/guardiao/', now);
       }
       return { denuncia: projectDenuncia(d, true), guardiao: guardiaoView(state, actor, env) };
+    }
+
+    case 'guardiao_admin_campo_status': {
+      const kind = String(body.kind || '');
+      const id = String(body.id || '');
+      const status = body.status === 'rejeitado' ? 'rejeitado' : 'aprovado';
+      const list = kind === 'ponto' ? g.pontos : kind === 'trilha' ? g.trilhas : kind === 'vegetacao' ? g.vegetacao : null;
+      if (!list) fail(400, 'Tipo de registro de campo inválido.');
+      const item = list.find(x => x.id === id);
+      if (!item) fail(404, 'Registro de campo não encontrado.');
+      const prev = item.status || 'pendente';
+      item.status = status;
+      item.moderacaoNota = clean(body.nota || '', 300, false);
+      item.updatedAt = now;
+      appendAudit(state, actor, `Campo (${kind}) ${status}`, item.nome || id, item.moderacaoNota || `Status alterado de ${prev} para ${status}`, now, {
+        estadoAnterior: prev,
+        estadoPosterior: status
+      });
+      return { ok: true, id: item.id, status };
     }
 
     case 'guardiao_admin_reveal': {

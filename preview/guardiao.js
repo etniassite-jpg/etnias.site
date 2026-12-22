@@ -2203,7 +2203,7 @@ function render() {
   const emBody = el('div', undefined, 'gf-v2-emerg-copy');
   emBody.append(
     el('strong', 'EMERGÊNCIA: Ligue 193'),
-    el('span', '(Bombeiros / Prevfogo · IBAMA — não substitui os órgãos oficiais)')
+    el('span', '(Bombeiros 193 · Prevfogo/IBAMA — não substitui os órgãos oficiais)')
   );
   const call193 = el('a', undefined, 'gf-v2-emerg-call');
   call193.href = 'tel:193';

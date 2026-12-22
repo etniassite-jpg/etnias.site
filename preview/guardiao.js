@@ -1303,6 +1303,12 @@ function renderColetaPonto(host) {
     );
   };
 
+  const sharePontoLbl = el('label', undefined, 'gf-share-chk');
+  const sharePontoChk = el('input');
+  sharePontoChk.type = 'checkbox';
+  sharePontoChk.checked = true;
+  sharePontoLbl.append(sharePontoChk, el('span', '📢 Compartilhar este ponto na aba Localização do Feed'));
+
   // Botão verde largo SALVAR PONTO DE INTERESSE
   const sub = el('button', undefined, 'gf-col-submit');
   sub.type = 'submit';
@@ -1311,7 +1317,7 @@ function renderColetaPonto(host) {
     el('small', '✓ Será salvo no celular e enviado quando houver internet.')
   );
 
-  form.append(secGps, secCat, secNome, secOpt, sub);
+  form.append(secGps, secCat, secNome, secOpt, sharePontoLbl, sub);
   form.onsubmit = async e => {
     e.preventDefault();
     if (!fix) { det.open = true; toast('Capture o GPS ou marque o ponto no mapa.', true); return; }
@@ -1326,6 +1332,7 @@ function renderColetaPonto(host) {
       altitude_m: fix.alt,
       povo_id: sPovo.value,
       terra_id: sTerra.value,
+      shareFeed: sharePontoChk.checked,
       images: imgs,
       ...(audioPayload ? { audio: audioPayload } : {})
     };
@@ -1340,7 +1347,7 @@ function renderColetaPonto(host) {
     try {
       const res = await apiPost(payload);
       if (res?.guardiao) data = res.guardiao;
-      toast('Ponto salvo no mapa territorial!');
+      toast(sharePontoChk.checked ? 'Ponto salvo no mapa e compartilhado no Feed!' : 'Ponto salvo no mapa territorial!');
       render();
     } catch (err) {
       if (!navigator.onLine || /fetch|network|offline|load failed|conex/i.test(String(err?.message || ''))) {
@@ -1360,28 +1367,149 @@ function renderColetaPonto(host) {
   if ((data.pontos || []).length) {
     const saved = el('section', undefined, 'gf-col-saved');
     saved.append(el('div', `PONTOS REGISTRADOS (${data.pontos.length})`, 'gf-col-sec-lbl'));
-    const ul = el('div', undefined, 'gf-mini-list');
+    const ul = el('div', undefined, 'gf-tr-list');
     data.pontos.slice(0, 15).forEach(p => {
-      const row = el('div', undefined, 'gf-mini-item');
-      const info = el('div');
-      info.append(el('strong', `${p.categoriaEmoji} ${p.nome}`), el('small', `${p.categoriaLabel} · ${p.latitude.toFixed(3)}°, ${p.longitude.toFixed(3)}°`, 'gf-meta'));
+      const card = el('article', undefined, 'gf-tr-card');
+      const top = el('div', undefined, 'gf-tr-top');
+      top.append(gfAuthorChip(p, p.createdAt));
+      const stBadge = el('span', p.status === 'pendente' ? '⏳ Em curadoria' : (p.status === 'rejeitado' ? '✕ Rejeitado' : '✓ Aprovado'), 'gf-st-pill is-' + (p.status || 'aprovado'));
+      top.append(stBadge);
+      card.append(top);
+      card.append(
+        el('strong', `${p.categoriaEmoji} ${p.nome}`, 'gf-tr-title'),
+        el('small', `${p.categoriaLabel} · ${p.latitude.toFixed(3)}°, ${p.longitude.toFixed(3)}°`, 'gf-meta')
+      );
+      if (p.descricao) card.append(el('p', p.descricao, 'gf-tr-desc'));
+      if (p.imagens?.length) {
+        const imgs = el('div', undefined, 'gf-thumbs');
+        p.imagens.slice(0, 4).forEach(u => { const a = el('a'); a.href = u; a.target = '_blank'; const im = el('img'); im.src = u; im.alt = p.nome; a.append(im); imgs.append(a); });
+        card.append(imgs);
+      }
       if (p.audio) {
         const aud = el('audio', undefined, 'gf-den-audio-player');
         aud.controls = true; aud.preload = 'none'; aud.src = p.audio;
-        info.append(aud);
+        card.append(aud);
       }
-      row.append(info);
+      card.append(gfCampoChat('ponto', p));
       if (p.canDelete) {
-        row.append(btn('Excluir', async () => {
+        const foot = el('div', undefined, 'gf-tr-foot');
+        foot.append(btn('Excluir ponto', async () => {
           if (!confirm(`Excluir ponto "${p.nome}"?`)) return;
           try { const r = await apiPost({ action: 'guardiao_ponto_delete', id: p.id }); if (r?.guardiao) data = r.guardiao; toast('Ponto removido.'); render(); } catch (err) { toast(err.message, true); }
         }, 'preview-secondary cx-mini-btn'));
+        card.append(foot);
       }
-      ul.append(row);
+      ul.append(card);
     });
     saved.append(ul);
     host.append(saved);
   }
+}
+
+function gfAuthorChip(item, ts) {
+  const wrap = el(item.autor_key ? 'a' : 'div', undefined, 'gf-author-chip');
+  if (item.autor_key) { wrap.href = `/perfil/?u=${encodeURIComponent(item.autor_key)}`; }
+  const name = item.autor_nome || 'Membro';
+  const av = el('span', undefined, 'gf-author-av');
+  if (item.autor_avatar) {
+    const im = el('img'); im.src = item.autor_avatar; im.alt = name; im.loading = 'lazy';
+    av.append(im);
+  } else {
+    av.textContent = name.trim().charAt(0).toUpperCase() || 'E';
+  }
+  const txt = el('span', undefined, 'gf-author-txt');
+  txt.append(el('strong', name));
+  if (ts) txt.append(el('small', fmtDateBR(ts)));
+  wrap.append(av, txt);
+  return wrap;
+}
+
+function buildTrailMiniSvg(tr) {
+  const pts = Array.isArray(tr.pontos) ? tr.pontos : [];
+  const box = el('div', undefined, 'gf-trail-svg-card');
+  const col = tr.dificuldadeColor || '#16a34a';
+  if (pts.length < 2) {
+    box.append(el('small', 'Traçado sem pontos suficientes', 'gf-meta'));
+    return box;
+  }
+  const lats = pts.map(p => Number(p.lat)), lngs = pts.map(p => Number(p.lng));
+  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+  const spanLat = Math.max(0.0005, maxLat - minLat);
+  const spanLng = Math.max(0.0005, maxLng - minLng);
+  const W = 320, H = 96, pad = 16;
+  const coords = pts.map(p => {
+    const x = pad + ((Number(p.lng) - minLng) / spanLng) * (W - pad * 2);
+    const y = H - pad - ((Number(p.lat) - minLat) / spanLat) * (H - pad * 2);
+    return [x, y];
+  });
+  const d = coords.map((c, idx) => `${idx === 0 ? 'M' : 'L'}${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(' ');
+  const s = coords[0], e = coords[coords.length - 1], m = coords[Math.floor(coords.length / 2)];
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('class', 'gf-trail-svg');
+  svg.innerHTML = `<defs><pattern id="gfgrid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="rgba(31,77,52,.09)" stroke-width="1"/></pattern></defs><rect width="${W}" height="${H}" rx="10" fill="url(#gfgrid)"/><path d="${d}" fill="none" stroke="rgba(255,255,255,.9)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="rgba(255,255,255,.65)" stroke-width="1.5" stroke-dasharray="5 8" stroke-linecap="round"/><circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="6" fill="#16a34a" stroke="#fff" stroke-width="2"/><circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="6" fill="#dc2626" stroke="#fff" stroke-width="2"/><circle cx="${m[0].toFixed(1)}" cy="${m[1].toFixed(1)}" r="10" fill="${col}" stroke="#fff" stroke-width="2"/><text x="${m[0].toFixed(1)}" y="${(m[1] + 4).toFixed(1)}" text-anchor="middle" font-size="11">${tr.modalidadeEmoji || '🚶'}</text>`;
+  box.append(svg);
+  const leg = el('div', undefined, 'gf-trail-svg-leg');
+  leg.append(
+    el('span', '🟢 Início'),
+    el('span', `${tr.modalidadeEmoji || '🚶'} ${tr.modalidadeLabel || 'A pé'} · ${fmtDist(tr.distancia_m)}`),
+    el('span', '🔴 Fim')
+  );
+  box.append(leg);
+  return box;
+}
+
+function gfCampoChat(kind, item) {
+  const det = el('details', undefined, 'gf-tr-chat');
+  const cmts = Array.isArray(item.comentarios) ? item.comentarios : [];
+  const total = item.comentariosTotal ?? cmts.length;
+  det.append(el('summary', `💬 Comentários / Relatos (${total})`));
+  const wrap = el('div', undefined, 'gf-tr-chat-body');
+  if (!cmts.length) {
+    wrap.append(el('p', 'Nenhum comentário ainda. Conte como está o acesso, dificuldade ou condições do local.', 'gf-meta'));
+  } else {
+    cmts.forEach(c => {
+      const row = el('div', undefined, 'gf-tr-cmt');
+      const head = el('div', undefined, 'gf-tr-cmt-head');
+      head.append(gfAuthorChip(c, c.createdAt));
+      if (c.canDelete) {
+        head.append(btn('✕', async () => {
+          try {
+            const payload = kind === 'trilha'
+              ? { action: 'guardiao_trilha_comment_delete', trilhaId: item.id, commentId: c.id }
+              : { action: 'guardiao_ponto_comment_delete', pontoId: item.id, commentId: c.id };
+            const r = await apiPost(payload);
+            if (r?.guardiao) data = r.guardiao;
+            render();
+          } catch (err) { toast(err.message, true); }
+        }, 'cx-mini-btn'));
+      }
+      row.append(head, el('p', c.texto));
+      wrap.append(row);
+    });
+  }
+  const cForm = el('form', undefined, 'gf-cmt-form');
+  const cInp = Object.assign(el('input'), { required: true, maxLength: 1500, placeholder: 'Comentar sobre esta medição / caminho…' });
+  const cSub = el('button', 'Enviar', 'gf-col-sync-btn');
+  cSub.type = 'submit';
+  cForm.append(cInp, cSub);
+  cForm.onsubmit = async e => {
+    e.preventDefault();
+    if (!cInp.value.trim()) return;
+    cSub.disabled = true;
+    try {
+      const payload = kind === 'trilha'
+        ? { action: 'guardiao_trilha_comment', trilhaId: item.id, texto: cInp.value.trim() }
+        : { action: 'guardiao_ponto_comment', pontoId: item.id, texto: cInp.value.trim() };
+      const r = await apiPost(payload);
+      if (r?.guardiao) data = r.guardiao;
+      render();
+    } catch (err) { toast(err.message, true); cSub.disabled = false; }
+  };
+  wrap.append(cForm);
+  det.append(wrap);
+  return det;
 }
 
 function renderColetaTrilha(host) {
@@ -1472,11 +1600,71 @@ function renderColetaTrilha(host) {
   }, 'gf-col-clear-btn');
   recBtns.append(toggleBtn, clearBtn);
 
+  let trModalidade = 'pe';
+  let trDificuldade = 'moderada';
+  let trImgs = [];
   const secInfo = el('section', undefined, 'gf-col-sec');
-  secInfo.append(el('div', 'NOME E DETALHES DA TRILHA', 'gf-col-sec-lbl'));
-  const iNome = Object.assign(el('input'), { maxLength: 200, className: 'gf-col-input gf-col-input-box', placeholder: 'Ex: Caminho do roçado / Patrulha norte' });
-  const tDesc = Object.assign(el('textarea'), { rows: 2, maxLength: 2000, className: 'gf-den-msg', placeholder: 'Descrição opcional da trilha…' });
-  secInfo.append(iNome, tDesc);
+  secInfo.append(el('div', 'COMO PERCORRER ESTA TRILHA?', 'gf-col-sec-lbl'));
+
+  const modGrid = el('div', undefined, 'gf-tr-mod-grid');
+  const modBtns = [];
+  [['pe', '🚶', 'A pé'], ['bike', '🚲', 'Bicicleta / Bike'], ['moto', '🏍️', 'Moto'], ['carro', '🚙', 'Carro / 4×4'], ['canoa', '🛶', 'Canoa']].forEach(([k, em, lbl]) => {
+    const b = el('button', undefined, 'gf-tr-mod-card' + (trModalidade === k ? ' is-on' : ''));
+    b.type = 'button';
+    b.append(el('span', em, 'gf-tr-mod-em'), el('strong', lbl));
+    b.onclick = () => { trModalidade = k; modBtns.forEach(x => x.node.classList.toggle('is-on', x.k === k)); };
+    modBtns.push({ k, node: b });
+    modGrid.append(b);
+  });
+
+  const difLbl = el('div', 'NÍVEL DE DIFICULDADE', 'gf-col-sec-lbl');
+  const difGrid = el('div', undefined, 'gf-tr-dif-grid');
+  const difBtns = [];
+  [
+    ['facil', '🟢 FÁCIL', 'Plano, caminho limpo'],
+    ['moderada', '🟡 MÉDIO', 'Algumas subidas / pedras'],
+    ['dificil', '🔴 DIFÍCIL', 'Mata fechada / lama']
+  ].forEach(([k, lbl, sub]) => {
+    const b = el('button', undefined, 'gf-tr-dif-card' + (trDificuldade === k ? ' is-on' : ''));
+    b.type = 'button';
+    b.append(el('strong', lbl), el('small', sub));
+    b.onclick = () => { trDificuldade = k; difBtns.forEach(x => x.node.classList.toggle('is-on', x.k === k)); };
+    difBtns.push({ k, node: b });
+    difGrid.append(b);
+  });
+
+  // FOTOS DA TRILHA (+ Tirar Foto + miniaturas horizontais)
+  const fotosLbl = el('div', '📷 FOTOS DA TRILHA (Anexar fotos)', 'gf-col-sec-lbl');
+  const fotosRow = el('div', undefined, 'gf-tr-fotos-row');
+  const trFileInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const addFotoBtn = el('button', undefined, 'gf-tr-add-foto');
+  addFotoBtn.type = 'button';
+  addFotoBtn.append(el('strong', '+'), el('span', 'Tirar Foto'));
+  addFotoBtn.onclick = () => trFileInp.click();
+  const paintTrFotos = () => {
+    fotosRow.replaceChildren(addFotoBtn);
+    trImgs.forEach((imObj, idx) => {
+      const box = el('div', undefined, 'gf-thumb-edit');
+      const im = el('img'); im.src = imObj.data; im.alt = imObj.name;
+      const rm = btn('✕', () => { trImgs.splice(idx, 1); paintTrFotos(); }, 'gf-thumb-rm');
+      rm.setAttribute('aria-label', 'Remover foto');
+      box.append(im, rm);
+      fotosRow.append(box);
+    });
+  };
+  trFileInp.onchange = async () => {
+    trImgs = [...trImgs, ...(await readImageFiles(trFileInp.files, 6 - trImgs.length))].slice(0, 6);
+    trFileInp.value = '';
+    paintTrFotos();
+  };
+  paintTrFotos();
+
+  const iNome = Object.assign(el('input'), { maxLength: 200, className: 'gf-col-input gf-col-input-box', placeholder: 'Nome da trilha (Ex: Caminho do roçado / Aldeia Morro Alto)' });
+  const tDesc = Object.assign(el('textarea'), { rows: 2, maxLength: 2000, className: 'gf-den-msg', placeholder: 'Condições do caminho, obstáculos, pontes ou igarapés…' });
+  const shareLbl = el('label', undefined, 'gf-share-chk');
+  const shareChk = Object.assign(el('input'), { type: 'checkbox', checked: true });
+  shareLbl.append(shareChk, el('span', '📢 Compartilhar esta trilha na aba Localização do Feed'));
+  secInfo.append(modGrid, difLbl, difGrid, fotosLbl, fotosRow, trFileInp, iNome, tDesc, shareLbl);
 
   const saveB = el('button', undefined, 'gf-col-submit');
   saveB.type = 'button';
@@ -1491,6 +1679,10 @@ function renderColetaTrilha(host) {
       action: 'guardiao_trilha_create',
       nome: iNome.value.trim(),
       descricao: tDesc.value.trim(),
+      dificuldade: trDificuldade,
+      modalidade: trModalidade,
+      shareFeed: shareChk.checked,
+      images: trImgs,
       pontos: trackPts,
       distancia_m: Math.round(calcDist()),
       duracao_s: trackStartAt ? Math.round((Date.now() - trackStartAt) / 1000) : 0
@@ -1508,7 +1700,7 @@ function renderColetaTrilha(host) {
       const res = await apiPost(payload);
       if (res?.guardiao) data = res.guardiao;
       trackPts = []; trackStartAt = 0;
-      toast('Trilha salva no mapa territorial!');
+      toast(shareChk.checked ? 'Trilha salva no mapa e compartilhada no Feed!' : 'Trilha salva no mapa territorial!');
       render();
     } catch (err) {
       if (!navigator.onLine || /fetch|network|offline|load failed|conex/i.test(String(err?.message || ''))) {
@@ -1530,19 +1722,40 @@ function renderColetaTrilha(host) {
   if ((data.trilhas || []).length) {
     const saved = el('section', undefined, 'gf-col-saved');
     saved.append(el('div', `TRILHAS REGISTRADAS (${data.trilhas.length})`, 'gf-col-sec-lbl'));
-    const ul = el('div', undefined, 'gf-mini-list');
+    const ul = el('div', undefined, 'gf-tr-list');
     data.trilhas.slice(0, 12).forEach(tr => {
-      const row = el('div', undefined, 'gf-mini-item');
-      const info = el('div');
-      info.append(el('strong', `🥾 ${tr.nome}`), el('small', `${fmtDist(tr.distancia_m)} · ${(tr.pontos || []).length} pts`, 'gf-meta'));
-      row.append(info);
+      const card = el('article', undefined, 'gf-tr-card');
+      const top = el('div', undefined, 'gf-tr-top');
+      top.append(gfAuthorChip(tr, tr.createdAt));
+      const badges = el('div', undefined, 'gf-tr-badges');
+      badges.append(el('span', `${tr.modalidadeEmoji || '🚶'} ${tr.modalidadeLabel || 'A pé'}`, 'gf-st-pill'));
+      const dPill = el('span', tr.dificuldadeLabel || 'Moderada', 'gf-diff-badge');
+      dPill.style.background = tr.dificuldadeColor || '#d97706';
+      badges.append(dPill);
+      if (tr.status === 'pendente') badges.append(el('span', '⏳ Em curadoria', 'gf-st-pill is-pendente'));
+      top.append(badges);
+      card.append(
+        top,
+        el('strong', tr.nome, 'gf-tr-title'),
+        buildTrailMiniSvg(tr),
+        el('small', `${fmtDist(tr.distancia_m)} · ${fmtDur(tr.duracao_s || 0)} · ${tr.pontosTotal ?? (tr.pontos || []).length} pontos GPS`, 'gf-meta')
+      );
+      if (tr.descricao) card.append(el('p', tr.descricao, 'gf-tr-desc'));
+      if (tr.imagens?.length) {
+        const gal = el('div', undefined, 'gf-thumbs');
+        tr.imagens.slice(0, 5).forEach(u => { const a = el('a'); a.href = u; a.target = '_blank'; const im = el('img'); im.src = u; im.alt = tr.nome; a.append(im); gal.append(a); });
+        card.append(gal);
+      }
+      card.append(gfCampoChat('trilha', tr));
       if (tr.canDelete) {
-        row.append(btn('Excluir', async () => {
+        const foot = el('div', undefined, 'gf-tr-foot');
+        foot.append(btn('Excluir trilha', async () => {
           if (!confirm(`Excluir trilha "${tr.nome}"?`)) return;
           try { const r = await apiPost({ action: 'guardiao_trilha_delete', id: tr.id }); if (r?.guardiao) data = r.guardiao; toast('Trilha excluída.'); render(); } catch (err) { toast(err.message, true); }
         }, 'preview-secondary cx-mini-btn'));
+        card.append(foot);
       }
-      ul.append(row);
+      ul.append(card);
     });
     saved.append(ul);
     host.append(saved);

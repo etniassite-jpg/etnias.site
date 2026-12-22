@@ -1357,24 +1357,58 @@ function create(container, opts = {}) {
       gTerras.append(marker);
     }
 
-    // 2. Trilhas GPS
+    // 2. Trilhas GPS (traçado com contorno de contraste, cor por dificuldade, marcadores Início/Fim e modalidade)
     gTrilhas.replaceChildren();
     for (const tr of data.trilhas || []) {
       const pts = (tr.pontos || []).map(p => [p.lat, p.lng]);
       if (pts.length < 2) continue;
-      const line = svgEl('path', {
-        d: buildSmoothPath(pts), fill: 'none', stroke: '#10b981', 'stroke-width': 3.2,
-        'stroke-linecap': 'round', 'stroke-dasharray': '10 6', 'vector-effect': 'non-scaling-stroke',
-        class: 'gm-trilha gm-trilha-anim gm-interactive'
+      const dPath = buildSmoothPath(pts);
+      const col = tr.dificuldadeColor || '#10b981';
+      const modEm = tr.modalidadeEmoji || '🚶';
+      const grp = svgEl('g', { class: 'gm-trilha-group gm-interactive' });
+      const casing = svgEl('path', {
+        d: dPath, fill: 'none', stroke: 'rgba(255,255,255,0.9)', 'stroke-width': 6.4,
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke'
       });
-      line.addEventListener('click', e => {
+      const baseLine = svgEl('path', {
+        d: dPath, fill: 'none', stroke: col, 'stroke-width': 3.6,
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
+        class: 'gm-trilha'
+      });
+      const flowLine = svgEl('path', {
+        d: dPath, fill: 'none', stroke: 'rgba(255,255,255,0.68)', 'stroke-width': 1.6,
+        'stroke-linecap': 'round', 'stroke-dasharray': '6 10', 'vector-effect': 'non-scaling-stroke',
+        class: 'gm-trilha-anim'
+      });
+      grp.append(casing, baseLine, flowLine);
+
+      const [sx, sy] = proj(pts[0][0], pts[0][1]);
+      const startG = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${sx.toFixed(1)},${sy.toFixed(1)})` });
+      startG.append(svgEl('circle', { r: 6.5, fill: '#16a34a', stroke: '#fff', 'stroke-width': 2 }));
+      const [ex, ey] = proj(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+      const endG = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${ex.toFixed(1)},${ey.toFixed(1)})` });
+      endG.append(svgEl('circle', { r: 6.5, fill: '#dc2626', stroke: '#fff', 'stroke-width': 2 }));
+      const midPt = pts[Math.floor(pts.length / 2)];
+      const [mx, my] = proj(midPt[0], midPt[1]);
+      const midG = svgEl('g', { class: 'gm-pin-scaled', transform: `translate(${mx.toFixed(1)},${my.toFixed(1)})` });
+      midG.append(svgEl('circle', { r: 10.5, fill: col, stroke: '#fff', 'stroke-width': 2 }));
+      const midTxt = svgEl('text', { x: 0, y: 3.8, 'text-anchor': 'middle', class: 'gm-pin-emoji' });
+      midTxt.textContent = modEm;
+      midG.append(midTxt);
+      grp.append(startG, endG, midG);
+
+      grp.addEventListener('click', e => {
         if (moved) return; e.stopPropagation();
-        showPopup(pts[0][0], pts[0][1], body => {
-          body.append(el('strong', `🥾 ${tr.nome}`), el('div', `${fmtDist(tr.distancia_m)} · ${pts.length} pontos GPS`, 'gm-pop-sub'));
+        showPopup(midPt[0], midPt[1], body => {
+          body.append(
+            el('strong', `${modEm} ${tr.nome}`),
+            el('div', `${tr.modalidadeLabel || 'A pé'} · Dificuldade: ${tr.dificuldadeLabel || 'Moderada'} · ${fmtDist(tr.distancia_m)}`, 'gm-pop-sub')
+          );
+          if (tr.autor_nome) body.append(el('div', `Medido por: ${tr.autor_nome}`, 'gm-pop-sub'));
           if (tr.descricao) body.append(el('p', tr.descricao, 'gm-pop-desc'));
         });
       });
-      gTrilhas.append(line);
+      gTrilhas.append(grp);
     }
 
     // 3. Pontos de Interesse

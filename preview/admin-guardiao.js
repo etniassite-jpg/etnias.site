@@ -153,8 +153,10 @@
     box.append(head);
 
     // Sub-navegação respeitando permissões RBAC
+    const campoTotal = (ga.pontos || []).length + (ga.trilhas || []).length + (ga.vegetacao || []).length;
     const tabsAvail = [
       ['denuncias', `Denúncias (${ga.denunciasTotal ?? (ga.denuncias || []).length})`],
+      ['campo', `Coleta & Vegetação (${campoTotal})`],
       ...(canManageMods ? [['gestores', `Lideranças & Moderadores (${(ga.gestores || []).length})`]] : []),
       ...(canManageTerras ? [['terras', `Demarcação Territorial (${(ga.terras || []).length})`]] : []),
       ...(isGeneral ? [['povos', `Povos (${(ga.povos || []).length})`]] : []),
@@ -167,6 +169,76 @@
       nav.append(btn(label, () => { subTab = id; render(); }, subTab === id ? 'is-primary' : ''));
     });
     box.append(nav);
+
+    // 1B. COLETA DE CAMPO & VEGETAÇÃO (APROVAÇÃO NO PAINEL ADMIN)
+    if (subTab === 'campo') {
+      const sec = el('section', undefined, 'adm-card');
+      sec.append(
+        el('h4', 'Curadoria de Pontos de Campo, Trilhas GPS e Vegetação & Árvores'),
+        el('p', 'Aprove ou rejeite registros enviados pelos usuários nas abas Coleta de Campo e Vegetação do Guardião da Floresta.', 'adm-muted')
+      );
+      const allCampo = [
+        ...(ga.pontos || []).map(x => ({ kind: 'ponto', label: 'Ponto', emoji: x.categoriaEmoji || '📍', item: x })),
+        ...(ga.trilhas || []).map(x => ({ kind: 'trilha', label: 'Trilha GPS', emoji: x.modalidadeEmoji || '🥾', item: x })),
+        ...(ga.vegetacao || []).map(x => ({ kind: 'vegetacao', label: 'Vegetação', emoji: x.tipo === 'arvore' ? '🌳' : '🌿', item: x }))
+      ].sort((a, b) => (b.item.createdAt || 0) - (a.item.createdAt || 0));
+
+      if (!allCampo.length) {
+        sec.append(el('p', 'Nenhum ponto, trilha ou vegetação registrado ainda.', 'adm-empty'));
+      } else {
+        allCampo.forEach(({ kind, label, emoji, item }) => {
+          const card = el('article', undefined, 'adm-alert');
+          const top = el('div', undefined, 'adm-card-head');
+          const title = el('div');
+          title.append(
+            el('strong', `${emoji} [${label}] ${item.nome}`),
+            el('div', `Medido por: ${item.autor_nome || 'Membro'} · ${fmtDate(item.createdAt)}`, 'adm-muted')
+          );
+          const stKey = item.status || 'aprovado';
+          top.append(title, pill(stKey === 'pendente' ? 'Pendente' : stKey === 'rejeitado' ? 'Rejeitado' : 'Aprovado', stKey === 'rejeitado' ? 'is-danger' : stKey === 'pendente' ? 'is-warn' : 'is-ok'));
+          card.append(top);
+          if (kind === 'trilha') {
+            const dist = (item.distancia_m || 0) >= 1000 ? `${((item.distancia_m || 0) / 1000).toFixed(2)} km` : `${item.distancia_m || 0} m`;
+            card.append(el('p', `${item.modalidadeLabel || 'A pé'} · Dificuldade: ${item.dificuldadeLabel || 'Moderada'} · ${dist} · ${item.pontosTotal ?? (item.pontos || []).length} pts GPS`, 'adm-muted'));
+          } else if (item.latitude != null && item.longitude != null) {
+            card.append(el('p', `${item.categoriaLabel || item.especie || ''} · ${Number(item.latitude).toFixed(3)}, ${Number(item.longitude).toFixed(3)}`, 'adm-muted'));
+          }
+          if (item.descricao) card.append(el('p', item.descricao));
+          if (item.audio) {
+            const aud = document.createElement('audio');
+            aud.controls = true; aud.preload = 'none'; aud.src = item.audio;
+            aud.style.width = '100%'; aud.style.marginTop = '6px';
+            card.append(aud);
+          }
+          if (item.imagens?.length) {
+            const gal = el('div', undefined, 'gf-photo-grid');
+            item.imagens.forEach(src => {
+              const a = el('a'); a.href = src; a.target = '_blank'; a.rel = 'noopener noreferrer';
+              const im = el('img'); im.src = src; im.alt = item.nome; im.loading = 'lazy';
+              a.append(im); gal.append(a);
+            });
+            card.append(gal);
+          }
+          const acts = el('div', undefined, 'adm-actions');
+          if (stKey !== 'aprovado') {
+            acts.append(btn('✅ Aprovar', async () => {
+              await act({ action: 'guardiao_admin_campo_status', kind, id: item.id, status: 'aprovado' }, `${label} aprovado.`);
+            }, 'adm-btn is-primary'));
+          }
+          if (stKey !== 'rejeitado') {
+            acts.append(btn('❌ Rejeitar', async () => {
+              const r = await ask({ title: `Rejeitar ${label} "${item.nome}"`, help: 'O item deixará de aparecer no mapa público.', confirm: 'Rejeitar' });
+              if (!r) return;
+              await act({ action: 'guardiao_admin_campo_status', kind, id: item.id, status: 'rejeitado', nota: r.reason || '' }, `${label} rejeitado.`);
+            }, 'adm-btn is-danger-ghost'));
+          }
+          card.append(acts);
+          sec.append(card);
+        });
+      }
+      box.append(sec);
+      return box;
+    }
 
     // 1. DENÚNCIAS
     if (subTab === 'denuncias') {

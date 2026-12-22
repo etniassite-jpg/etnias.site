@@ -31,15 +31,17 @@ export const DENUNCIA_STATUSES = [
 
 export const PONTO_CATEGORIAS = {
   nascente: { label: 'Nascente / Água', emoji: '💧' },
-  roca: { label: 'Roça', emoji: '🌽' },
-  aldeia: { label: 'Aldeia / Moradia', emoji: '🏠' },
-  cemiterio: { label: 'Cemitério', emoji: '🪦' },
-  sitio_sagrado: { label: 'Sítio sagrado', emoji: '✨' },
-  marco_territorial: { label: 'Marco territorial', emoji: '📍' },
-  caca_pesca: { label: 'Caça / Pesca', emoji: '🏹' },
-  recurso_natural: { label: 'Recurso natural', emoji: '🌿' },
-  infraestrutura: { label: 'Infraestrutura', emoji: '🛠' },
-  outro: { label: 'Outro', emoji: '•' }
+  aldeia: { label: 'Aldeia / Comunidade', emoji: '🏠' },
+  roca: { label: 'Roça / Alimento', emoji: '🌽' },
+  sitio_sagrado: { label: 'Lugar Sagrado', emoji: '✨' },
+  recurso_natural: { label: 'Árvores / Plantas', emoji: '🌿' },
+  marco_territorial: { label: 'Trilha / Caminhada', emoji: '🥾' },
+  mata: { label: 'Mata / Floresta', emoji: '🌲' },
+  rio_igarape: { label: 'Rio / Igarapé', emoji: '🏞️' },
+  caca_pesca: { label: 'Caça / Pesca', emoji: '🐟' },
+  cemiterio: { label: 'Cemitério / Memória', emoji: '🪨' },
+  infraestrutura: { label: 'Escola / Posto / Apoio', emoji: '🏫' },
+  outro: { label: 'Outro Local', emoji: '📍' }
 };
 
 export const DEMARCACAO_STATUSES = {
@@ -712,9 +714,14 @@ const truncarCampo = (v, max) => {
   return s.length > max ? { texto: `${s.slice(0, max)}…`, truncado: true } : { texto: s, truncado: false };
 };
 
-function projectDenuncia(d, includePrivate = false, full = false) {
+function projectDenuncia(d, includePrivate = false, full = false, accountsById = null) {
   const desc = full ? { texto: d.descricao || '', truncado: false } : truncarCampo(d.descricao, 1200);
   const cosm = full ? { texto: d.cosmovisao || '', truncado: false } : truncarCampo(d.cosmovisao || '', 600);
+  const acc = !d.anonimo && accountsById && d.authorId ? accountsById.get(d.authorId) : null;
+  const autor_avatar = !d.anonimo && acc
+    ? (acc.avatarUrl || (acc.avatarId ? `/api/media?id=${acc.avatarId}` : ''))
+    : '';
+  const autor_key = !d.anonimo && acc ? `id:${acc.id}` : '';
   return {
     id: d.id,
     tipo: d.tipo,
@@ -732,7 +739,9 @@ function projectDenuncia(d, includePrivate = false, full = false) {
     imagens: imgUrls(d.imageIds),
     audio: d.audioId ? `/api/media?id=${d.audioId}` : '',
     anonimo: !!d.anonimo,
-    autor_nome: d.anonimo ? '' : (d.autor_nome || ''),
+    autor_nome: d.anonimo ? '' : (acc?.name || d.autor_nome || ''),
+    autor_avatar,
+    autor_key,
     status: d.status,
     moderacaoNota: d.moderacaoNota || '',
     terraId: d.terraId || '',
@@ -757,10 +766,11 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
   const myId = account?.id || '';
   const V = GUARDIAO_LIMITES.view;
 
+  const accountsByIdTop = new Map((state.accounts || []).map(a => [a.id, a]));
   const publicDenunciasFull = g.denuncias
     .filter(d => d.status === 'aprovado' || d.status === 'verificado')
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-    .map(d => projectDenuncia(d, !!myId && d.authorId === myId));
+    .map(d => projectDenuncia(d, !!myId && d.authorId === myId, false, accountsByIdTop));
 
   const myPendingFull = myId
     ? g.denuncias
@@ -947,7 +957,12 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
         ? { aceitarDenuncia: true, rejeitarDenuncia: true, solicitarInfo: true, analisarDenuncia: true, encaminharDenuncia: true, demarcacaoPropria: true }
         : (roleInfo.gestor?.permissoes || null)
     },
-    me: account ? { id: account.id, name: account.name, username: account.username || '' } : null,
+    me: account ? {
+      id: account.id,
+      name: account.name,
+      username: account.username || '',
+      avatar: account.avatarUrl || (account.avatarId ? `/api/media?id=${account.avatarId}` : '')
+    } : null,
     tipos: DENUNCIA_TIPOS,
     categorias: PONTO_CATEGORIAS,
     demarcacaoStatuses: DEMARCACAO_STATUSES,
@@ -1231,15 +1246,27 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       if (body.shareFeed !== false && Array.isArray(state.posts)) {
         const catMeta = PONTO_CATEGORIAS[categoria] || { emoji: '📍', label: categoria };
         const terraNome = g.terras.find(t => t.id === terra_id)?.nome || '';
+        const localLabel = terraNome || `${item.latitude.toFixed(3)}°, ${item.longitude.toFixed(3)}°`;
         const postId = randomUUID();
         state.posts.unshift({
           id: postId,
           authorId: account.id,
           author: account.name || 'Membro',
-          text: `${catMeta.emoji} Marcou um ponto no Guardião da Floresta: "${nome}" (${catMeta.label})${descricao ? `\n${descricao.slice(0, 220)}` : ''}\n🗺️ Veja no mapa: /guardiao/#coleta`,
-          location: terraNome ? `Guardião da Floresta · ${terraNome}` : 'Guardião da Floresta',
+          text: `${catMeta.emoji} Marcou um ponto no Guardião da Floresta: "${nome}" (${catMeta.label}) · Local: ${localLabel}${descricao ? `\n${descricao.slice(0, 220)}` : ''}`,
+          location: terraNome ? `Guardião da Floresta · ${terraNome}` : `Guardião da Floresta · ${localLabel}`,
           locationOnly: true,
           guardiaoOrigin: true,
+          guardiaoCard: {
+            kind: 'ponto',
+            id: item.id,
+            nome,
+            categoriaEmoji: catMeta.emoji,
+            categoriaLabel: catMeta.label,
+            local: localLabel,
+            lat: item.latitude,
+            lng: item.longitude,
+            guardiaoUrl: `/guardiao/#ponto=${item.id}`
+          },
           audience: 'public',
           media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
           reactions: {},
@@ -1336,14 +1363,34 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         const dif = TRILHA_DIFICULDADES[dificuldade];
         const distTxt = distancia_m >= 1000 ? `${(distancia_m / 1000).toFixed(2)} km` : `${distancia_m} m`;
         const terraNome = g.terras.find(t => t.id === terra_id)?.nome || '';
+        const startP = pontos[0], endP = pontos[pontos.length - 1];
+        const localLabel = terraNome || `${startP.lat.toFixed(3)}°, ${startP.lng.toFixed(3)}°`;
         state.posts.unshift({
           id: randomUUID(),
           authorId: account.id,
           author: account.name || 'Membro',
-          text: `${mod.emoji} Registrou uma trilha GPS no Guardião da Floresta: "${nome}" · ${mod.label} · Dificuldade: ${dif.label} · ${distTxt}${descricao ? `\n${descricao.slice(0, 220)}` : ''}\n🗺️ Veja a trilha: /guardiao/#coleta`,
-          location: terraNome ? `Guardião da Floresta · ${terraNome}` : 'Guardião da Floresta',
+          text: `${mod.emoji} Registrou uma trilha GPS no Guardião da Floresta: "${nome}" · ${mod.label} · Dificuldade: ${dif.label} · ${distTxt} · Local: ${localLabel}${descricao ? `\n${descricao.slice(0, 220)}` : ''}`,
+          location: terraNome ? `Guardião da Floresta · ${terraNome}` : `Guardião da Floresta · ${localLabel}`,
           locationOnly: true,
           guardiaoOrigin: true,
+          guardiaoCard: {
+            kind: 'trilha',
+            id: item.id,
+            nome,
+            modalidade,
+            modalidadeEmoji: mod.emoji,
+            modalidadeLabel: mod.label,
+            dificuldadeLabel: dif.label,
+            dificuldadeColor: dif.color,
+            distancia_m,
+            duracao_s,
+            local: localLabel,
+            startLat: startP.lat,
+            startLng: startP.lng,
+            endLat: endP.lat,
+            endLng: endP.lng,
+            guardiaoUrl: `/guardiao/#trilha=${item.id}`
+          },
           audience: 'public',
           media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
           reactions: {},

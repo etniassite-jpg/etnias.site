@@ -424,6 +424,7 @@ function projectPost(p, me, state, ctx) {
     editedAt: p.editedAt || 0, saved: (p.saves || []).includes(me.id), commentsClosed: (!!p.authorId && !canComment(state, me.id, p.authorId)) || (!!page && page.allowComments === false && !pageRole(page, ctx.accountsById.get(me.id))),
     tupanScoreboard: p.tupanScoreboard || null,
     turiawaraMatch: p.turiawaraMatch || null,
+    guardiaoCard: p.guardiaoCard || null,
     poll: p.poll ? { options: p.poll.options, counts: p.poll.options.map((_, i) => Object.values(p.poll.votes).filter(v => v === i).length), voted: p.poll.votes[me.id] ?? null } : null
   };
 }

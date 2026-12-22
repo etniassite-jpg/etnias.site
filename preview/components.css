@@ -497,3 +497,19 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 :root[data-theme=dark] .gf-tr-mod-card,:root[data-theme=dark] .gf-tr-dif-card,:root[data-theme=dark] .gf-tr-add-foto{background:#251f1a;border-color:#3f352b;color:#f4ede3}
 :root[data-theme=dark] .gf-tr-mod-card.is-on{background:rgba(37,127,75,.24);border-color:#44a66a;color:#a8ebd4}
 :root[data-theme=dark] .gf-tr-dif-card.is-on{background:rgba(185,122,38,.24);border-color:#d4963f;color:#f6d9a0}
+.gf-trail-route-strip{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:.45rem;margin-top:.45rem;padding:.45rem .55rem;background:var(--color-surface,#fff);border:1px solid rgba(44,91,62,.14);border-radius:10px}
+.gf-route-end{display:flex;flex-direction:column;gap:.08rem;min-width:0}
+.gf-route-end.is-end{text-align:right;align-items:flex-end}
+.gf-route-lbl{font-size:.74rem;font-weight:800;color:#1f4d34}
+.gf-route-end small{font-size:.68rem;color:#6b7280}
+.gf-route-mid{display:flex;flex-direction:column;align-items:center;gap:.05rem;padding:.22rem .55rem;border-radius:999px;background:#f0f7f2;border:1px dashed rgba(31,77,52,.35);font-size:.73rem;font-weight:800;color:#1f4d34;white-space:nowrap}
+.gf-route-mid small{font-size:.66rem;font-weight:600;color:#4b5563}
+.gm-pop-author{display:inline-flex;align-items:center;gap:.42rem;text-decoration:none;color:#1c2520;font-size:.78rem;font-weight:800;margin-bottom:.35rem;padding:.18rem .5rem .18rem .2rem;background:#f4f1e6;border-radius:999px;border:1px solid rgba(44,91,62,.16)}
+.gm-pop-av{width:22px;height:22px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#2c5b3e;color:#fff;font-size:.72rem;font-weight:800;flex-shrink:0}
+.gm-pop-av img{width:100%;height:100%;object-fit:cover;display:block}
+.gm-pop-route{font-size:.74rem;font-weight:700;color:#1f4d34;background:#f0f7f2;border-radius:8px;padding:.3rem .45rem;margin:.3rem 0}
+:root[data-theme=dark] .gf-trail-route-strip{background:#212723;border-color:rgba(168,235,212,.18)}
+:root[data-theme=dark] .gf-route-lbl,:root[data-theme=dark] .gf-route-mid{color:#a8ebd4}
+:root[data-theme=dark] .gf-route-mid{background:rgba(37,127,75,.22);border-color:rgba(168,235,212,.3)}
+:root[data-theme=dark] .gm-pop-author{background:#242d27;color:#eef5f0;border-color:rgba(168,235,212,.22)}
+:root[data-theme=dark] .gm-pop-route{background:rgba(37,127,75,.2);color:#a8ebd4}

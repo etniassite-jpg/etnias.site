@@ -712,9 +712,14 @@ const truncarCampo = (v, max) => {
   return s.length > max ? { texto: `${s.slice(0, max)}…`, truncado: true } : { texto: s, truncado: false };
 };
 
-function projectDenuncia(d, includePrivate = false, full = false) {
+function projectDenuncia(d, includePrivate = false, full = false, accountsById = null) {
   const desc = full ? { texto: d.descricao || '', truncado: false } : truncarCampo(d.descricao, 1200);
   const cosm = full ? { texto: d.cosmovisao || '', truncado: false } : truncarCampo(d.cosmovisao || '', 600);
+  const acc = !d.anonimo && accountsById && d.authorId ? accountsById.get(d.authorId) : null;
+  const autor_avatar = !d.anonimo && acc
+    ? (acc.avatarUrl || (acc.avatarId ? `/api/media?id=${acc.avatarId}` : ''))
+    : '';
+  const autor_key = !d.anonimo && acc ? `id:${acc.id}` : '';
   return {
     id: d.id,
     tipo: d.tipo,
@@ -732,7 +737,9 @@ function projectDenuncia(d, includePrivate = false, full = false) {
     imagens: imgUrls(d.imageIds),
     audio: d.audioId ? `/api/media?id=${d.audioId}` : '',
     anonimo: !!d.anonimo,
-    autor_nome: d.anonimo ? '' : (d.autor_nome || ''),
+    autor_nome: d.anonimo ? '' : (acc?.name || d.autor_nome || ''),
+    autor_avatar,
+    autor_key,
     status: d.status,
     moderacaoNota: d.moderacaoNota || '',
     terraId: d.terraId || '',
@@ -757,10 +764,11 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
   const myId = account?.id || '';
   const V = GUARDIAO_LIMITES.view;
 
+  const accountsByIdTop = new Map((state.accounts || []).map(a => [a.id, a]));
   const publicDenunciasFull = g.denuncias
     .filter(d => d.status === 'aprovado' || d.status === 'verificado')
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-    .map(d => projectDenuncia(d, !!myId && d.authorId === myId));
+    .map(d => projectDenuncia(d, !!myId && d.authorId === myId, false, accountsByIdTop));
 
   const myPendingFull = myId
     ? g.denuncias
@@ -947,7 +955,12 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
         ? { aceitarDenuncia: true, rejeitarDenuncia: true, solicitarInfo: true, analisarDenuncia: true, encaminharDenuncia: true, demarcacaoPropria: true }
         : (roleInfo.gestor?.permissoes || null)
     },
-    me: account ? { id: account.id, name: account.name, username: account.username || '' } : null,
+    me: account ? {
+      id: account.id,
+      name: account.name,
+      username: account.username || '',
+      avatar: account.avatarUrl || (account.avatarId ? `/api/media?id=${account.avatarId}` : '')
+    } : null,
     tipos: DENUNCIA_TIPOS,
     categorias: PONTO_CATEGORIAS,
     demarcacaoStatuses: DEMARCACAO_STATUSES,

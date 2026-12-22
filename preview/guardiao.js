@@ -1424,6 +1424,7 @@ function gfAuthorChip(item, ts) {
   return wrap;
 }
 
+let trailSvgSeq = 0;
 function buildTrailMiniSvg(tr) {
   const pts = Array.isArray(tr.pontos) ? tr.pontos : [];
   const box = el('div', undefined, 'gf-trail-svg-card');
@@ -1437,26 +1438,48 @@ function buildTrailMiniSvg(tr) {
   const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
   const spanLat = Math.max(0.0005, maxLat - minLat);
   const spanLng = Math.max(0.0005, maxLng - minLng);
-  const W = 320, H = 96, pad = 16;
+  const W = 360, H = 132, padX = 34, padY = 24;
   const coords = pts.map(p => {
-    const x = pad + ((Number(p.lng) - minLng) / spanLng) * (W - pad * 2);
-    const y = H - pad - ((Number(p.lat) - minLat) / spanLat) * (H - pad * 2);
+    const x = padX + ((Number(p.lng) - minLng) / spanLng) * (W - padX * 2);
+    const y = H - padY - ((Number(p.lat) - minLat) / spanLat) * (H - padY * 2);
     return [x, y];
   });
   const d = coords.map((c, idx) => `${idx === 0 ? 'M' : 'L'}${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(' ');
   const s = coords[0], e = coords[coords.length - 1], m = coords[Math.floor(coords.length / 2)];
+  const uid = `gftr${++trailSvgSeq}`;
+  // Setas direcionais ao longo do caminho (mostrando de onde saiu até onde chegou)
+  const arrowFracs = coords.length >= 4 ? [0.28, 0.72] : [0.5];
+  const arrowsSvg = arrowFracs.map(frac => {
+    const idx = Math.min(coords.length - 2, Math.max(0, Math.floor(frac * (coords.length - 1))));
+    const p1 = coords[idx], p2 = coords[idx + 1];
+    const ang = (Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) * 180) / Math.PI;
+    const ax = ((p1[0] + p2[0]) / 2).toFixed(1), ay = ((p1[1] + p2[1]) / 2).toFixed(1);
+    return `<g transform="translate(${ax},${ay}) rotate(${ang.toFixed(1)})"><polygon points="-5,-4.5 6,0 -5,4.5 -2,0" fill="#ffffff" stroke="${col}" stroke-width="1.3"/></g>`;
+  }).join('');
+  const avUrl = tr.autor_avatar || '';
+  const avInit = (tr.autor_nome || 'E').trim().charAt(0).toUpperCase() || 'E';
+  const startAvSvg = avUrl
+    ? `<defs><clipPath id="${uid}-av"><circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="10.5"/></clipPath></defs><circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="13.5" fill="rgba(22,163,74,.22)"/><circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="12" fill="#16a34a" stroke="#fff" stroke-width="2"/><image href="${avUrl.replace(/"/g, '&quot;')}" x="${(s[0] - 10.5).toFixed(1)}" y="${(s[1] - 10.5).toFixed(1)}" width="21" height="21" preserveAspectRatio="xMidYMid slice" clip-path="url(#${uid}-av)"/>`
+    : `<circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="13.5" fill="rgba(22,163,74,.22)"/><circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="11" fill="#16a34a" stroke="#fff" stroke-width="2"/><text x="${s[0].toFixed(1)}" y="${(s[1] + 4).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">${avInit}</text>`;
+  const midLbl = `${tr.modalidadeEmoji || '🚶'} ${fmtDist(tr.distancia_m)}`;
+  const pillW = Math.max(58, midLbl.length * 6.4 + 14);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.setAttribute('class', 'gf-trail-svg');
-  svg.innerHTML = `<defs><pattern id="gfgrid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="rgba(31,77,52,.09)" stroke-width="1"/></pattern></defs><rect width="${W}" height="${H}" rx="10" fill="url(#gfgrid)"/><path d="${d}" fill="none" stroke="rgba(255,255,255,.9)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="rgba(255,255,255,.65)" stroke-width="1.5" stroke-dasharray="5 8" stroke-linecap="round"/><circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="6" fill="#16a34a" stroke="#fff" stroke-width="2"/><circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="6" fill="#dc2626" stroke="#fff" stroke-width="2"/><circle cx="${m[0].toFixed(1)}" cy="${m[1].toFixed(1)}" r="10" fill="${col}" stroke="#fff" stroke-width="2"/><text x="${m[0].toFixed(1)}" y="${(m[1] + 4).toFixed(1)}" text-anchor="middle" font-size="11">${tr.modalidadeEmoji || '🚶'}</text>`;
+  svg.innerHTML = `<defs><linearGradient id="${uid}-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f4f1e6"/><stop offset="100%" stop-color="#e7efe4"/></linearGradient><pattern id="${uid}-g" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0L0 0 0 24" fill="none" stroke="rgba(31,77,52,.07)" stroke-width="1"/></pattern></defs><rect width="${W}" height="${H}" rx="12" fill="url(#${uid}-bg)"/><rect width="${W}" height="${H}" rx="12" fill="url(#${uid}-g)"/><path d="M0,108 Q80,82 170,104 T360,96 L360,132 L0,132 Z" fill="rgba(44,91,62,.07)"/><path d="M0,36 Q90,14 195,30 T360,22" fill="none" stroke="rgba(44,91,62,.10)" stroke-width="1.2" stroke-dasharray="4 4"/><text x="14" y="22" font-size="12" opacity=".45">🌲</text><text x="332" y="24" font-size="12" opacity=".45">🌳</text><text x="16" y="122" font-size="11" opacity=".4">🌿</text><path d="${d}" fill="none" stroke="rgba(15,23,42,.18)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="rgba(255,255,255,.96)" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="rgba(255,255,255,.78)" stroke-width="1.6" stroke-dasharray="5 9" stroke-linecap="round"/>${arrowsSvg}${startAvSvg}<circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="11" fill="#dc2626" stroke="#fff" stroke-width="2"/><text x="${e[0].toFixed(1)}" y="${(e[1] + 4).toFixed(1)}" text-anchor="middle" font-size="11">🏁</text><rect x="${(m[0] - pillW / 2).toFixed(1)}" y="${(m[1] - 12).toFixed(1)}" width="${pillW}" height="22" rx="11" fill="${col}" stroke="#fff" stroke-width="2"/><text x="${m[0].toFixed(1)}" y="${(m[1] + 3).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="800">${midLbl}</text>`;
   box.append(svg);
-  const leg = el('div', undefined, 'gf-trail-svg-leg');
-  leg.append(
-    el('span', '🟢 Início'),
-    el('span', `${tr.modalidadeEmoji || '🚶'} ${tr.modalidadeLabel || 'A pé'} · ${fmtDist(tr.distancia_m)}`),
-    el('span', '🔴 Fim')
-  );
-  box.append(leg);
+
+  // Faixa visual De → Para mostrando saída, percurso e chegada
+  const p0 = pts[0], pN = pts[pts.length - 1];
+  const routeStrip = el('div', undefined, 'gf-trail-route-strip');
+  const fromEl = el('div', undefined, 'gf-route-end');
+  fromEl.append(el('span', '🚩 Saída', 'gf-route-lbl'), el('small', `${Number(p0.lat).toFixed(3)}°, ${Number(p0.lng).toFixed(3)}°`));
+  const midEl = el('div', undefined, 'gf-route-mid');
+  midEl.append(el('span', `${tr.modalidadeEmoji || '🚶'} ${fmtDist(tr.distancia_m)}`), el('small', fmtDur(tr.duracao_s || 0)));
+  const toEl = el('div', undefined, 'gf-route-end is-end');
+  toEl.append(el('span', '🏁 Chegada', 'gf-route-lbl'), el('small', `${Number(pN.lat).toFixed(3)}°, ${Number(pN.lng).toFixed(3)}°`));
+  routeStrip.append(fromEl, midEl, toEl);
+  box.append(routeStrip);
   return box;
 }
 
@@ -1747,14 +1770,22 @@ function renderColetaTrilha(host) {
         card.append(gal);
       }
       card.append(gfCampoChat('trilha', tr));
+      const foot = el('div', undefined, 'gf-tr-foot');
+      if ((tr.pontos || []).length >= 2) {
+        foot.append(btn('🗺️ Ver trajeto no mapa', () => {
+          const pts = (tr.pontos || []).map(p => [Number(p.lat), Number(p.lng)]);
+          tab = 'mapa';
+          render();
+          setTimeout(() => { if (mapApi && pts.length >= 2) mapApi.fitCoords(pts, 1.8); }, 140);
+        }, 'preview-secondary cx-mini-btn'));
+      }
       if (tr.canDelete) {
-        const foot = el('div', undefined, 'gf-tr-foot');
         foot.append(btn('Excluir trilha', async () => {
           if (!confirm(`Excluir trilha "${tr.nome}"?`)) return;
           try { const r = await apiPost({ action: 'guardiao_trilha_delete', id: tr.id }); if (r?.guardiao) data = r.guardiao; toast('Trilha excluída.'); render(); } catch (err) { toast(err.message, true); }
         }, 'preview-secondary cx-mini-btn'));
-        card.append(foot);
       }
+      if (foot.childNodes.length) card.append(foot);
       ul.append(card);
     });
     saved.append(ul);

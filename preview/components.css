@@ -205,7 +205,7 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 }
 
 /* ===== GUARDIÃO — TELA DENUNCIAR PERIGO URGENTE ===== */
-.gf-den-wrap{display:flex;flex-direction:column;gap:14px;width:100%;max-width:680px;min-width:0;box-sizing:border-box;margin:0 auto;padding:0 0 24px;background:var(--color-surface,#fffdf9);border:1px solid var(--color-border-subtle,#e7dfd3);border-radius:18px;overflow:hidden;box-shadow:0 8px 26px rgba(24,20,16,.07)}
+.gf-den-wrap{display:flex;flex-direction:column;gap:14px;width:100%;max-width:820px;min-width:0;box-sizing:border-box;margin:0 auto;padding:0 0 24px;background:var(--color-surface,#fffdf9);border:1px solid var(--color-border-subtle,#e7dfd3);border-radius:18px;overflow:hidden;box-shadow:0 8px 26px rgba(24,20,16,.07)}
 .gf-den-head{display:flex;align-items:center;gap:12px;padding:14px 16px;background:linear-gradient(180deg,#fce7e6 0%,#fae0de 100%);border-bottom:1px solid #f2c8c4}
 .gf-den-back{border:0;background:transparent;color:#7a2018;font-size:14px;font-weight:700;cursor:pointer;padding:6px 8px;border-radius:8px;flex:0 0 auto}
 .gf-den-back:hover{background:rgba(122,32,24,.08)}
@@ -268,8 +268,12 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 .gf-den-gps-dot::after{content:"";width:10px;height:10px;border-radius:50%;background:#9ca3af}
 .gf-den-gps-btn.is-ready .gf-den-gps-dot::after{background:#2f7d49}
 .gf-den-map-card{width:100%;max-width:100%;min-width:0;box-sizing:border-box;border-radius:13px;overflow:hidden;border:1.5px solid var(--color-border-subtle,#ddd2c2);background:var(--color-surface,#fff)}
-.gf-den-picker{width:100%!important;max-width:100%!important;min-width:0!important;min-height:240px!important;height:240px!important;overflow:hidden}
-.gf-den-picker .opy-geomap-wrap,.gf-den-picker .opy-gm-stage{width:100%!important;max-width:100%!important;min-width:0!important}
+.gf-den-picker{width:100%!important;max-width:100%!important;min-width:0!important;min-height:440px!important;height:440px!important;display:flex;flex-direction:column;overflow:hidden}
+.gf-den-picker .opy-geomap-wrap{width:100%!important;max-width:100%!important;min-width:0!important;height:100%!important;display:flex;flex-direction:column}
+.gf-den-picker .opy-gm-stage{width:100%!important;max-width:100%!important;min-width:0!important;flex:1 1 auto!important;min-height:0!important;height:auto!important}
+@media (max-width:860px){
+  .gf-den-picker{min-height:360px!important;height:360px!important}
+}
 .gf-den-map-foot{padding:8px 12px;font-size:12px;font-weight:600;color:var(--color-text-secondary,#5d5248);text-align:center;background:var(--color-surface-subtle,#f7f3ec);border-top:1px solid var(--color-border-subtle,#e7dfd3)}
 .gf-den-anon{margin:0 16px;padding:11px 14px;border-radius:12px;border:1.5px solid var(--color-border-subtle,#ddd2c2);background:var(--color-surface-subtle,#f8f4ee);display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer}
 .gf-den-anon-txt{font-size:13px;color:var(--color-text-primary,#1f1a16)}
@@ -296,7 +300,7 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 }
 
 /* ===== GUARDIÃO — TELA COLETA DE CAMPO (PALETA OCRE / DOURADO) ===== */
-.gf-col-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:680px;min-width:0;box-sizing:border-box;margin:0 auto;padding:0 0 22px;background:var(--color-surface,#fffdf9);border:1px solid #e6d2ae;border-radius:18px;overflow:hidden;box-shadow:0 8px 26px rgba(24,20,16,.07)}
+.gf-col-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:820px;min-width:0;box-sizing:border-box;margin:0 auto;padding:0 0 22px;background:var(--color-surface,#fffdf9);border:1px solid #e6d2ae;border-radius:18px;overflow:hidden;box-shadow:0 8px 26px rgba(24,20,16,.07)}
 .gf-col-head{display:flex;align-items:center;gap:10px;padding:14px 16px 12px;background:linear-gradient(180deg,#faf0dc 0%,#f5e5c4 100%);border-bottom:1px solid #e5cca0}
 .gf-col-back{border:0;background:transparent;color:#69400e;font-size:14px;font-weight:700;cursor:pointer;padding:6px 8px;border-radius:8px;flex:0 0 auto}
 .gf-col-back:hover{background:rgba(105,64,14,.09)}
@@ -388,7 +392,7 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 }
 
 /* ===== GUARDIÃO — TELA VEGETAÇÃO & ÁRVORES (PALETA VERDE-ESMERALDA) ===== */
-.gf-veg-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:680px;min-width:0;box-sizing:border-box;margin:0 auto;padding:0 0 22px;background:var(--color-surface,#fffdf9);border:1px solid #c5dfd6;border-radius:18px;overflow:hidden;box-shadow:0 8px 26px rgba(24,20,16,.07)}
+.gf-veg-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:820px;min-width:0;box-sizing:border-box;margin:0 auto;padding:0 0 22px;background:var(--color-surface,#fffdf9);border:1px solid #c5dfd6;border-radius:18px;overflow:hidden;box-shadow:0 8px 26px rgba(24,20,16,.07)}
 .gf-veg-head{display:flex;align-items:center;gap:10px;padding:14px 16px 12px;background:linear-gradient(180deg,#e1f3ec 0%,#d2ece2 100%);border-bottom:1px solid #b5ddd0}
 .gf-veg-back{border:0;background:transparent;color:#14493a;font-size:14px;font-weight:700;cursor:pointer;padding:6px 8px;border-radius:8px;flex:0 0 auto}
 .gf-veg-back:hover{background:rgba(20,73,58,.09)}

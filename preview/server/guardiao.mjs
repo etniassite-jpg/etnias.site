@@ -31,15 +31,17 @@ export const DENUNCIA_STATUSES = [
 
 export const PONTO_CATEGORIAS = {
   nascente: { label: 'Nascente / Água', emoji: '💧' },
-  roca: { label: 'Roça', emoji: '🌽' },
-  aldeia: { label: 'Aldeia / Moradia', emoji: '🏠' },
-  cemiterio: { label: 'Cemitério', emoji: '🪦' },
-  sitio_sagrado: { label: 'Sítio sagrado', emoji: '✨' },
-  marco_territorial: { label: 'Marco territorial', emoji: '📍' },
-  caca_pesca: { label: 'Caça / Pesca', emoji: '🏹' },
-  recurso_natural: { label: 'Recurso natural', emoji: '🌿' },
-  infraestrutura: { label: 'Infraestrutura', emoji: '🛠' },
-  outro: { label: 'Outro', emoji: '•' }
+  aldeia: { label: 'Aldeia / Comunidade', emoji: '🏠' },
+  roca: { label: 'Roça / Alimento', emoji: '🌽' },
+  sitio_sagrado: { label: 'Lugar Sagrado', emoji: '✨' },
+  recurso_natural: { label: 'Árvores / Plantas', emoji: '🌿' },
+  marco_territorial: { label: 'Trilha / Caminhada', emoji: '🥾' },
+  mata: { label: 'Mata / Floresta', emoji: '🌲' },
+  rio_igarape: { label: 'Rio / Igarapé', emoji: '🏞️' },
+  caca_pesca: { label: 'Caça / Pesca', emoji: '🐟' },
+  cemiterio: { label: 'Cemitério / Memória', emoji: '🪨' },
+  infraestrutura: { label: 'Escola / Posto / Apoio', emoji: '🏫' },
+  outro: { label: 'Outro Local', emoji: '📍' }
 };
 
 export const DEMARCACAO_STATUSES = {

@@ -532,6 +532,7 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
   .gf-feed-card-acts{display:flex;flex-wrap:wrap;gap:8px}
   .gf-feed-card-acts a,.gf-feed-card-acts button{min-width:165px}
 }
+.gf-col-cat-em{font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center;width:36px;height:36px}
 :root[data-theme=dark] .gf-feed-card{background:linear-gradient(135deg,#212823 0%,#1c2520 100%);border-color:rgba(168,235,212,.22)}
 :root[data-theme=dark] .gf-feed-card-title{color:#eef5f0}
 :root[data-theme=dark] .gf-feed-card-meta{color:#b6d3be}

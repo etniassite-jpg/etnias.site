@@ -1081,7 +1081,7 @@ function renderColetaPonto(host) {
   gpsCard.append(gpsBtn, gpsStatusRow);
   secGps.append(gpsCard);
 
-  // 2. O QUE VOCÊ ESTÁ MARCANDO? (Grade 3x2 com ilustrações)
+  // 2. O QUE VOCÊ ESTÁ MARCANDO? (Grade com categorias ampliadas)
   const secCat = el('section', undefined, 'gf-col-sec');
   secCat.append(el('div', 'O QUE VOCÊ ESTÁ MARCANDO?', 'gf-col-sec-lbl'));
   const catGrid = el('div', undefined, 'gf-col-grid');
@@ -1090,8 +1090,14 @@ function renderColetaPonto(host) {
     ['aldeia', 'Aldeia / Comunidade', 'aldeia'],
     ['roca', 'Roça / Alimento', 'roca'],
     ['sitio_sagrado', 'Lugar Sagrado', 'sitio_sagrado'],
-    ['recurso_natural', 'Árvore / Castanheira', 'recurso_natural'],
-    ['marco_territorial', 'Marco / Caminho', 'marco_territorial']
+    ['recurso_natural', 'Árvores / Plantas', 'recurso_natural'],
+    ['marco_territorial', 'Trilha / Caminhada', 'marco_territorial'],
+    ['mata', 'Mata / Floresta', 'emoji:🌲'],
+    ['rio_igarape', 'Rio / Igarapé', 'emoji:🏞️'],
+    ['caca_pesca', 'Caça / Pesca', 'emoji:🐟'],
+    ['cemiterio', 'Cemitério / Memória', 'emoji:🪨'],
+    ['infraestrutura', 'Escola / Posto / Apoio', 'emoji:🏫'],
+    ['outro', 'Outro Local', 'emoji:📍']
   ];
   const catNodes = [];
   const paintCats = () => {
@@ -1106,7 +1112,10 @@ function renderColetaPonto(host) {
     b.type = 'button';
     const chk = el('span', '✓', 'gf-den-check');
     chk.setAttribute('aria-hidden', 'true');
-    b.append(chk, gfSvg(GF_COL_ICONS[iconKey], 'gf-col-cat-ic'), el('span', label, 'gf-col-cat-lbl'));
+    const ic = iconKey.startsWith('emoji:')
+      ? el('span', iconKey.slice(6), 'gf-col-cat-em')
+      : gfSvg(GF_COL_ICONS[iconKey], 'gf-col-cat-ic');
+    b.append(chk, ic, el('span', label, 'gf-col-cat-lbl'));
     b.onclick = () => { categoria = key; paintCats(); };
     catNodes.push({ key, node: b });
     catGrid.append(b);

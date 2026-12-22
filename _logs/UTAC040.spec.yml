@@ -1,0 +1,42 @@
+# UTAC 040 — spec (higiene do repositório e CI)
+# Executor: Hermes (DeepSeek). Worktree: CODIGO/wt-utac040, branch utac040/higiene-ci, base origin/main 6d0b9aec.
+n: 040
+titulo: "Higiene do repositório e CI: audit no deploy, limpeza e dívida consolidada"
+tipo: saneamento
+repo: etniassite-jpg/etnias.site
+worktree: "C:/Users/Moltbot/Desktop/01_PROJETOS/Projeto Etniais/CODIGO/wt-utac040"
+base: 6d0b9aec
+producao_medida: 6d0b9aec
+baseline:
+  ruleset: 29784472
+  required_checks: [lint, build, unit, gate-baseline]
+  required_checks_audit: false
+  preview_audit: 0 vulnerabilidades
+  public_html_nodejs_audit: "49 (5 low, 7 moderate, 28 high, 9 critical)"
+  games_tupan_audit: "1 high (zod)"
+  pr68_logs_036_3: OPEN
+  pr67_logs_038_3: MERGED 2026-12-22T01:25:25Z
+  pr74_dependabot_blob_3: "MERGEABLE, 5 checks verdes"
+  tests_node_modules_versionado: true
+  branches_utac038_2: "nao existem (remoto verificado)"
+  logs_042_3: "nao existem no repo nem no disco nem em nenhum branch"
+  temp_validador_036_3: "295 diretorias, 260 750 784 bytes"
+frentes:
+  A: baseline confirmado (audit fora dos required checks; PR 68 aberto) — pendências declaradas
+  B: audit no job ci do deploy.yml + comentario do testes.yml corrigido
+  C: audit de public_html/nodejs e games/tupan — declarado fora de escopo (estao vermelhos)
+  D: "@vercel/blob 3.x — nao aprovado: pendencia declarada (audit ja em 0 pelo override de zod 4.6.7)"
+  E: symlink fora do git; divida consolidada em _logs/DIVIDA.md; branches ja apagados; logs 042.3 inexistentes; temporarios limpos
+  F: PR unico, CI verde, logs SEG-1..5, fecho formal
+r18_adotadas:
+  R18-1: "nao fazer agora — pendencia declarada (D-040-4); PR #74 verde fica disponivel"
+  R18-2: "declarar fora de escopo (D-040-12): os dois audits estao vermelhos e travariam o CI"
+  R18-3: "PR unico"
+  R18-4: "nao aplicavel — logs do 042.3 inexistentes (D-040-13)"
+  R18-5: "nao aplicavel — branches utac038.2/* ja nao existem no remoto"
+  R18-6: "sim — 295 diretorias apagadas com caminhos absolutos literais"
+  R18-7: "nao — validador adversarial dispensado (higiene; CI valida)"
+desvios:
+  - "_logs/DEBT.md nao criado: o registo unico de divida do repo e _logs/DIVIDA.md (referenciado por tests/opy). A divida foi consolidada la (D-040-1..15)."
+  - "audit NAO entrou nos required checks do ruleset (nao estava nas autorizacoes); declarado em D-040-14."
+  - "premissa do spec corrigida: o comentario do testes.yml nao estava falso — o audit ainda nao e required check; foi reescrito com o medido."

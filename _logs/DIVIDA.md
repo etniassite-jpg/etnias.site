@@ -17,7 +17,7 @@
 
 ## UTAC 039.2 — dívida declarada no fecho (21/12/2026, aberta)
 
-- **a) Amizades já partidas pelo corte antigo não são reparadas; aceitar pedido de quem já é amigo
+- **[fechada no UTAC 041] a) Amizades já partidas pelo corte antigo não são reparadas; aceitar pedido de quem já é amigo
   desfaz dos dois lados.** O corte antigo (`.slice(-200)`) era só de um lado: em produção há pares em
   que `A` tem `B` na lista e `B` não tem `A`, e o 039.2 não os repara (o `capFriends` só age em cortes
   novos). Além disso, em `preview/server/community.mjs` (caso `friend`, aceite) o teste é
@@ -26,7 +26,7 @@
   amizade válida. É anterior a este UTAC e simétrico, por isso não bloqueia o fecho.
   *A fazer:* contar os pares assimétricos em produção (só leitura) e decidir se o aceite passa a ser
   idempotente; reparar em UTAC próprio. Origem: SEG-4 ronda 1, achados 3 e 6; SEG-5 §5.1.
-- **b) `scripts/opy-import-legacy.mjs` sem teto em `friends`.** O import escreve `friends` dos dois
+- **[fechada no UTAC 041] b) `scripts/opy-import-legacy.mjs` sem teto em `friends`.** O import escreve `friends` dos dois
   lados, mas não chama `capFriends`: pode gravar listas acima de 200. *A fazer:* chamar `capFriends` no
   fecho do import, com teste de mutação. Origem: SEG-4 ronda 1, achado 5; SEG-5 §5.2.
 - **c) `CODIGO/etnias.site` (worktree local da `main`) vazio com 16 776 remoções indexadas.** Medido em
@@ -43,8 +43,8 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 
 | ID | Descrição | Origem | Severidade | Estado |
 |---|---|---|---|---|
-| D-040-1 | Amizades já partidas pelo corte antigo não são reparadas e aceitar pedido de quem já é amigo remove dos dois lados (detalhe em «UTAC 039.2» acima) | 039.2 SEG-4/SEG-5 | média | aberta — precisa UTAC próprio |
-| D-040-2 | `scripts/opy-import-legacy.mjs` não chama `capFriends`: pode gravar `friends` acima de 200 (detalhe em «UTAC 039.2» acima) | 039.2 SEG-4 | média | aberta |
+| D-040-1 | ~~Aceitar pedido de quem já é amigo remove dos dois lados; pares partidos pelo corte antigo por contar~~ **RESOLVIDA**: aceite idempotente (PR #79, `d5e7472e`) e contagem de produção feita (1170 pares assimétricos em 803 contas, 22/12/2026). A reparação passa a D-041-1 | 039.2 SEG-4/SEG-5 · UTAC 041 | — | **fechada em 22/12/2026** no código; deploy por fazer à data do fecho (041 SEG-5 §3) |
+| D-040-2 | ~~`scripts/opy-import-legacy.mjs` não chama `capFriends`~~ **RESOLVIDA**: o import respeita o teto de 200 dos dois lados e é idempotente acima dele (PR #79, `d5e7472e`) | 039.2 SEG-4 · UTAC 041 | — | **fechada em 22/12/2026** |
 | D-040-3 | `deploy/opy/publicar.sh` só faz cópia consistente e restauro do `community.sqlite`; `payments.sqlite` e `shipping.sqlite` (também em `/data`) não têm backup nem rollback pelo script | 037 (backup/rollback) · 038.3 (unificação adiada) | alta | aberta — grep em `publicar.sh`: só `community.sqlite` |
 | D-040-4 | ~~`@vercel/blob` 2.8.2~~ **RESOLVIDA**: `@vercel/blob` **3.0.0** em `preview/` (PR #74, squash `2f6cc5e5`, 22/12/2026). Teste funcional de `put`/`get`/`del` de `store.mjs` com MockAgent do undici: 10/10 em 3.0.0 **e** 10/10 em 2.8.2 (A/B pareado, mesmas chamadas e cabeçalhos) — script em `_logs/UTAC040_blob3-mock.mjs`; `npm audit` de `preview/` continua 0; `zod` 4.6.7 mantido pelo `overrides` | 036.3 · UTAC 040 · PR #74 | — | **fechada em 22/12/2026** (dependencia); deploy feito em 2f6cc5e5. **ATENCAO:** o `put`/`get`/`del` so foi provado contra MockAgent — falta validar com token real (ver D-040-20) |
 | D-040-5 | OPA / Docker authz na VPS não instalado (fase 2 do R18-2) | 042.2.3 · 042.2.4 | média | aberta — decisão do operador |
@@ -57,12 +57,21 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 | D-040-12 | Dependências fora do CI: `public_html/nodejs` com **49 vulnerabilidades** (5 low · 7 moderate · 28 high · **9 critical**) e `games/tupan` com **1 high** (`zod`) — medido com `npm audit` em 22/12/2026. Não entram no CI enquanto estiverem vermelhas | UTAC 040 (Frente C, R18-2) | média | aberta — UTAC próprio |
 | D-040-13 | Logs do UTAC 042.3 (`_logs/UTAC042.3_SEG-1.md`, `_SEG-4.md`) nunca foram commitados e **não existem** no repo, em nenhum worktree nem em nenhum branch (medido em 22/12/2026: `find` no Desktop e `git log --all -- '*UTAC042.3*'` vazios) | 038.2 handoff | baixa | aberta — se o texto existir noutro sítio, recuperar |
 | D-040-14 | ~~`audit` fora dos required checks~~ **RESOLVIDA**: `audit` entrou nos required status checks do ruleset 29784472 em 22/12/2026 19:33 UTC (GET: lint, build, unit, gate-baseline, **audit**; `integration_id` 15368; aprovacoes 0; bypass 353929779/always; strict true). Aplicado com `_logs/UTAC036.3_aplicar-ruleset.sh` (guarda de estado passou: ruleset inalterado desde o 036.3). O `audit` corre em `testes.yml` e no job `ci` do `deploy.yml` (run 51156331726, ci success) | 036.3 · UTAC 040 | — | **fechada em 22/12/2026** |
-| D-040-15 | Worktree principal `CODIGO/etnias.site` continua vazio com 16 776 remoções indexadas (HEAD `f80971aa`, 456 commits atrasado); confirmado em 22/12/2026 | 039.2 SEG-5 §5.3 | média | aberta — usar worktree próprio até resolver |
+| D-040-15 | Worktree principal `CODIGO/etnias.site` vazio com 16 776 remoções indexadas (HEAD `f80971aa`). **Causa de raiz (provável, UTAC 041):** `core.longpaths` desligado, o checkout no Windows morre com «Filename too long» (reproduzido num clone novo) e a pasta fica sem `.git/index`; o valor à data do clone original não ficou registado | 039.2 SEG-5 §5.3 · 041 SEG-1/SEG-4 §4 | média | aberta — clone limpo pronto em `CODIGO/etnias.site.reclone` (`core.longpaths=true`); a troca espera o fecho do `wt-utac042`, porque a pasta é o gitdir de todos os worktrees |
 | D-040-16 | `web-push` 4.0.0 (PR dependabot #73) **quebra o import default**: `preview/server/push.mjs:1` faz `import webpush from 'web-push'` e em 4.0.0 o modulo nao tem export `default` (`SyntaxError: The requested module 'web-push' does not provide an export named 'default'`), derrubando os testes que carregam o servidor. O release tambem sobe `https-proxy-agent` 7.1.4→9.0.0 e mexe em jws/certificado | PR #73, run 51068825937 | media | aberta — PR nao mergeado; precisa UTAC proprio |
 | D-040-17 | `node:22-alpine` → `node:26-alpine` na imagem `deploy/opy` (PR dependabot #72, 5 checks verdes em 22/12). Nao mergeado por decisao do operador: mudanca de imagem/runtime pede UTAC proprio de validacao | PR #72 | media | aberta — nao mergear agora |
 | D-040-18 | PR #53 (secrets `_V2` em `deploy.yml`, `medir-vps.yml`, `monitor-authorized-keys.yml`, `verify-health-robustness.yml`): bloqueado a espera de o operador criar 6 secrets no GitHub — `TS_OAUTH_CLIENT_ID_V2`, `TS_OAUTH_SECRET_V2`, `DEPLOY_SSH_HOST_V2`, `DEPLOY_SSH_USER_V2`, `DEPLOY_SSH_KEY_V2`, `DEPLOY_SSH_KNOWN_HOSTS_V2`. O `audit` do PR falhou em 21/12 por causa do zod (5 vulnerabilidades), ja resolvido pelo override | PR #53 (042.7.7b) | alta | aberta — bloqueada no operador |
 | D-040-19 | PR #2 (Jogo da Onca no menu, `public_html/assets/opy/bootstrap.php`): **CONFLITANTE/DIRTY** (aberto em 17/12, +10/-2, 1 ficheiro). O menu de main ja tem um item nativo `jogos` («Tupan, Papagaio, Caninde e jogos dos povos») entre Coleta e Sobre, e o PR apontava para um URL externo `https://tupi-guarani-play-hub.lovable.app/`. Provavelmente obsoleto | PR #2 | baixa | aberta — decidir com o operador (recomendacao: fechar como obsoleto) |
 | D-040-20 | **`@vercel/blob` 3.0.0 sem validacao contra o Blob real.** O teste do 040 correu com `MockAgent` do undici (sem rede, token falso) porque nao ha `BLOB_READ_WRITE_TOKEN` nesta maquina; a suite do CI usa o modo local de `store.mjs` (`OPY_LOCAL_DATA_DIR`), por isso o caminho `put`/`get`/`del` com `access: 'private'` e `ifMatch` contra `https://vercel.com/api/blob` nunca correu em 3.0.0 com token a serio. *A fazer:* com um store de homolog (ou o de producao em leitura+escrita controlada), correr `saveMedia` -> `readMedia` -> `deleteMedia` e um `transact` (put condicional) e confirmar `etag`/`ifMatch`; se falhar, reverter para 2.8.2 (pin no `preview/package.json` + deploy). Ate la o 3.0.0 fica em producao (2f6cc5e5) com o A/B de cabecalhos como unica prova | PR #74 · UTAC 040 (pedido do operador, 22/12) | media | aberta — precisa `BLOB_READ_WRITE_TOKEN` (homolog ou Vercel CLI) |
+
+## UTAC 041 — dívida declarada no fecho (22/12/2026)
+
+| ID | Descrição | Origem | Severidade | Estado |
+|---|---|---|---|---|
+| D-041-1 | **1170 pares de amizade assimétricos em produção** (803 contas; 3301 pares mútuos; nenhuma conta acima de 200). Apurar a origem antes de reparar: o corte antigo é a causa conhecida, mas não está provado que explique todos. Decidir entre completar o lado em falta ou remover o que sobra | 041 SEG-5 §2 | média | aberta — decisão do operador e UTAC próprio |
+| D-041-2 | `scripts/opy-contar-amizades-assimetricas.mjs` pode dar zero falso: `kv_root` inválido e valores que não são lista não entram em `linhas_invalidas`; o fallback não é por coleção. Não afetou a medição de 22/12 | 041 SEG-4 §3 | baixa | aberta |
+| D-041-3 | 7 mutantes vivos nos testes do 041: par aceite no fim da lista do outro, destinatário e envio do aviso «Amizade aceita», `--amostra 0` no `medir-vps.yml`, `readOnly`, `query_only`, fallback `kv_root` | 041 SEG-4 §2 | baixa | aberta |
+| D-041-4 | `capFriends` (`preview/server/caps.mjs`) com duplicados na lista pode deixar a amizade pela metade; anterior ao 041. Em produção há 0 duplicados (22/12) | 041 SEG-4 §3 | baixa | aberta |
 
 ## Auditoria pré-existente
 

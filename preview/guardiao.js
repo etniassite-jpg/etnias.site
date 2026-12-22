@@ -1391,14 +1391,23 @@ function renderColetaPonto(host) {
         card.append(aud);
       }
       card.append(gfCampoChat('ponto', p));
+      const pFoot = el('div', undefined, 'gf-tr-foot');
+      pFoot.append(btn('🗺️ Ver no Guardião', () => {
+        tab = 'mapa';
+        render();
+        setTimeout(() => { if (mapApi) mapApi.flyTo(p.latitude, p.longitude, 9); }, 140);
+      }, 'opy-primary cx-mini-btn'));
+      const pGps = el('a', '🧭 Abrir no GPS', 'preview-secondary cx-mini-btn');
+      pGps.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.latitude)},${encodeURIComponent(p.longitude)}`;
+      pGps.target = '_blank'; pGps.rel = 'noopener noreferrer';
+      pFoot.append(pGps);
       if (p.canDelete) {
-        const foot = el('div', undefined, 'gf-tr-foot');
-        foot.append(btn('Excluir ponto', async () => {
+        pFoot.append(btn('Excluir ponto', async () => {
           if (!confirm(`Excluir ponto "${p.nome}"?`)) return;
           try { const r = await apiPost({ action: 'guardiao_ponto_delete', id: p.id }); if (r?.guardiao) data = r.guardiao; toast('Ponto removido.'); render(); } catch (err) { toast(err.message, true); }
         }, 'preview-secondary cx-mini-btn'));
-        card.append(foot);
       }
+      card.append(pFoot);
       ul.append(card);
     });
     saved.append(ul);
@@ -1772,11 +1781,30 @@ function renderColetaTrilha(host) {
       card.append(gfCampoChat('trilha', tr));
       const foot = el('div', undefined, 'gf-tr-foot');
       if ((tr.pontos || []).length >= 2) {
-        foot.append(btn('🗺️ Ver trajeto no mapa', () => {
+        foot.append(btn('🗺️ Ver no Guardião', () => {
           const pts = (tr.pontos || []).map(p => [Number(p.lat), Number(p.lng)]);
           tab = 'mapa';
           render();
           setTimeout(() => { if (mapApi && pts.length >= 2) mapApi.fitCoords(pts, 1.8); }, 140);
+        }, 'opy-primary cx-mini-btn'));
+        const p0 = tr.pontos[0], pN = tr.pontos[tr.pontos.length - 1];
+        const tMode = tr.modalidade === 'bike' ? 'bicycling' : (tr.modalidade === 'moto' || tr.modalidade === 'carro') ? 'driving' : 'walking';
+        const gpsA = el('a', '🧭 Abrir no GPS', 'preview-secondary cx-mini-btn');
+        gpsA.href = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(p0.lat)},${encodeURIComponent(p0.lng)}&destination=${encodeURIComponent(pN.lat)},${encodeURIComponent(pN.lng)}&travelmode=${tMode}`;
+        gpsA.target = '_blank'; gpsA.rel = 'noopener noreferrer';
+        foot.append(gpsA);
+        foot.append(btn('📥 Baixar GPX', () => {
+          const esc = s => String(s || '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+          const trkpts = (tr.pontos || []).map(p => `      <trkpt lat="${Number(p.lat)}" lon="${Number(p.lng)}"></trkpt>`).join('\n');
+          const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Etnias Guardiao da Floresta" xmlns="http://www.topografix.com/GPX/1/1">\n  <trk>\n    <name>${esc(tr.nome)}</name>\n    <desc>${esc(tr.descricao || '')}</desc>\n    <trkseg>\n${trkpts}\n    </trkseg>\n  </trk>\n</gpx>`;
+          const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+          const u = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = u;
+          a.download = `${(tr.nome || 'trilha').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'trilha'}.gpx`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(u), 2000);
+          toast('Arquivo GPX baixado para abrir no seu GPS!');
         }, 'preview-secondary cx-mini-btn'));
       }
       if (tr.canDelete) {
@@ -2509,12 +2537,44 @@ window.addEventListener('online', async () => {
     if (r.sent) { toast(`Conexão restabelecida: ${r.sent} registro(s) sincronizado(s)!`); render(); }
   }
 });
+let pendingDeepFocus = null;
+function applyHashTarget() {
+  const raw = location.hash.replace('#', '');
+  if (raw.startsWith('ponto=')) {
+    tab = 'mapa';
+    pendingDeepFocus = { kind: 'ponto', id: decodeURIComponent(raw.slice(6)) };
+    return;
+  }
+  if (raw.startsWith('trilha=')) {
+    tab = 'mapa';
+    pendingDeepFocus = { kind: 'trilha', id: decodeURIComponent(raw.slice(7)) };
+    return;
+  }
+  if (raw) tab = raw;
+}
+function runPendingDeepFocus() {
+  if (!pendingDeepFocus || !data || !mapApi) return;
+  const f = pendingDeepFocus;
+  pendingDeepFocus = null;
+  if (f.kind === 'ponto') {
+    const p = (data.pontos || []).find(x => x.id === f.id);
+    if (p) setTimeout(() => { mapApi?.flyTo(p.latitude, p.longitude, 9); }, 160);
+  } else if (f.kind === 'trilha') {
+    const tr = (data.trilhas || []).find(x => x.id === f.id);
+    if (tr && (tr.pontos || []).length >= 2) {
+      const pts = tr.pontos.map(p => [Number(p.lat), Number(p.lng)]);
+      setTimeout(() => { mapApi?.fitCoords(pts, 1.8); }, 160);
+    }
+  }
+}
 window.addEventListener('hashchange', () => {
-  const next = location.hash.replace('#', '') || 'mapa';
-  if (next !== tab) { tab = next; render(); }
+  applyHashTarget();
+  render();
+  runPendingDeepFocus();
 });
 
+applyHashTarget();
 root.replaceChildren(el('p', 'Carregando mapa territorial do Guardião da Floresta…', 'pf-empty'));
 
-reload();
+reload().then(() => runPendingDeepFocus());
 })();

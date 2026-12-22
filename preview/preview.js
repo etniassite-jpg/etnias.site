@@ -980,6 +980,37 @@ function renderPost(post, communityContext=null){
  }
  if(post.attachmentMissing)card.append(make('small','O anexo original ainda não foi recuperado.'));
  if(window.OpyJogos?.renderFeedCard)window.OpyJogos.renderFeedCard(post,card,make);
+ if(post.guardiaoCard){
+  const gc=post.guardiaoCard;
+  const gBox=make('div',undefined,'gf-feed-card');
+  const gHead=make('div',undefined,'gf-feed-card-head');
+  const badge=gc.kind==='trilha'?`${gc.modalidadeEmoji||'🚶'} Trilha GPS · ${gc.modalidadeLabel||'A pé'}`:`${gc.categoriaEmoji||'📍'} Ponto no Território`;
+  gHead.append(make('span',badge,'gf-feed-card-tag'));
+  if(gc.dificuldadeLabel){
+   const dp=make('span',gc.dificuldadeLabel,'gf-feed-card-diff');
+   dp.style.background=gc.dificuldadeColor||'#16a34a';
+   gHead.append(dp);
+  }
+  const distStr=gc.distancia_m!=null?(gc.distancia_m>=1000?`${(gc.distancia_m/1000).toFixed(2)} km`:`${gc.distancia_m} m`):'';
+  const subParts=[gc.local?`📍 ${gc.local}`:'',distStr?`📏 ${distStr}`:'',gc.categoriaLabel||''].filter(Boolean);
+  gBox.append(gHead,make('strong',gc.nome||'Registro do Guardião','gf-feed-card-title'));
+  if(subParts.length)gBox.append(make('div',subParts.join(' · '),'gf-feed-card-meta'));
+  if(gc.kind==='trilha'&&gc.startLat!=null&&gc.endLat!=null){
+   gBox.append(make('div',`🚩 Saída (${Number(gc.startLat).toFixed(3)}°, ${Number(gc.startLng).toFixed(3)}°) → 🏁 Chegada (${Number(gc.endLat).toFixed(3)}°, ${Number(gc.endLng).toFixed(3)}°)`,'gf-feed-card-route'));
+  }
+  const gActs=make('div',undefined,'gf-feed-card-acts');
+  const openG=make('a','🗺️ Ver no Guardião','opy-primary cx-mini-btn');
+  openG.href=gc.guardiaoUrl||'/guardiao/';
+  const travelMode=gc.modalidade==='bike'?'bicycling':(gc.modalidade==='moto'||gc.modalidade==='carro')?'driving':'walking';
+  const gpsHref=gc.kind==='trilha'&&gc.startLat!=null&&gc.endLat!=null
+   ?`https://www.google.com/maps/dir/?api=1&origin=${gc.startLat},${gc.startLng}&destination=${gc.endLat},${gc.endLng}&travelmode=${travelMode}`
+   :`https://www.google.com/maps/search/?api=1&query=${gc.lat??gc.startLat},${gc.lng??gc.startLng}`;
+  const openGps=make('a','🧭 Abrir no GPS','preview-secondary cx-mini-btn');
+  openGps.href=gpsHref;openGps.target='_blank';openGps.rel='noopener noreferrer';
+  gActs.append(openG,openGps);
+  gBox.append(gActs);
+  card.append(gBox);
+ }
  if(post.poll){const poll=make('div',undefined,'post-poll');post.poll.options.forEach((option,i)=>{const b=button(option+' · '+post.poll.counts[i]+' voto(s)',()=>change({action:'vote',postId:post.id,option:i}),poll);b.setAttribute('aria-pressed',String(post.poll.voted===i));});card.append(poll);}
  const reacted=reactions.filter(([id])=>post.reactions[id]);
  const total=reacted.reduce((sum,[id])=>sum+post.reactions[id],0);

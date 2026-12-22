@@ -1244,15 +1244,27 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       if (body.shareFeed !== false && Array.isArray(state.posts)) {
         const catMeta = PONTO_CATEGORIAS[categoria] || { emoji: '📍', label: categoria };
         const terraNome = g.terras.find(t => t.id === terra_id)?.nome || '';
+        const localLabel = terraNome || `${item.latitude.toFixed(3)}°, ${item.longitude.toFixed(3)}°`;
         const postId = randomUUID();
         state.posts.unshift({
           id: postId,
           authorId: account.id,
           author: account.name || 'Membro',
-          text: `${catMeta.emoji} Marcou um ponto no Guardião da Floresta: "${nome}" (${catMeta.label})${descricao ? `\n${descricao.slice(0, 220)}` : ''}\n🗺️ Veja no mapa: /guardiao/#coleta`,
-          location: terraNome ? `Guardião da Floresta · ${terraNome}` : 'Guardião da Floresta',
+          text: `${catMeta.emoji} Marcou um ponto no Guardião da Floresta: "${nome}" (${catMeta.label}) · Local: ${localLabel}${descricao ? `\n${descricao.slice(0, 220)}` : ''}`,
+          location: terraNome ? `Guardião da Floresta · ${terraNome}` : `Guardião da Floresta · ${localLabel}`,
           locationOnly: true,
           guardiaoOrigin: true,
+          guardiaoCard: {
+            kind: 'ponto',
+            id: item.id,
+            nome,
+            categoriaEmoji: catMeta.emoji,
+            categoriaLabel: catMeta.label,
+            local: localLabel,
+            lat: item.latitude,
+            lng: item.longitude,
+            guardiaoUrl: `/guardiao/#ponto=${item.id}`
+          },
           audience: 'public',
           media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
           reactions: {},
@@ -1349,14 +1361,34 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         const dif = TRILHA_DIFICULDADES[dificuldade];
         const distTxt = distancia_m >= 1000 ? `${(distancia_m / 1000).toFixed(2)} km` : `${distancia_m} m`;
         const terraNome = g.terras.find(t => t.id === terra_id)?.nome || '';
+        const startP = pontos[0], endP = pontos[pontos.length - 1];
+        const localLabel = terraNome || `${startP.lat.toFixed(3)}°, ${startP.lng.toFixed(3)}°`;
         state.posts.unshift({
           id: randomUUID(),
           authorId: account.id,
           author: account.name || 'Membro',
-          text: `${mod.emoji} Registrou uma trilha GPS no Guardião da Floresta: "${nome}" · ${mod.label} · Dificuldade: ${dif.label} · ${distTxt}${descricao ? `\n${descricao.slice(0, 220)}` : ''}\n🗺️ Veja a trilha: /guardiao/#coleta`,
-          location: terraNome ? `Guardião da Floresta · ${terraNome}` : 'Guardião da Floresta',
+          text: `${mod.emoji} Registrou uma trilha GPS no Guardião da Floresta: "${nome}" · ${mod.label} · Dificuldade: ${dif.label} · ${distTxt} · Local: ${localLabel}${descricao ? `\n${descricao.slice(0, 220)}` : ''}`,
+          location: terraNome ? `Guardião da Floresta · ${terraNome}` : `Guardião da Floresta · ${localLabel}`,
           locationOnly: true,
           guardiaoOrigin: true,
+          guardiaoCard: {
+            kind: 'trilha',
+            id: item.id,
+            nome,
+            modalidade,
+            modalidadeEmoji: mod.emoji,
+            modalidadeLabel: mod.label,
+            dificuldadeLabel: dif.label,
+            dificuldadeColor: dif.color,
+            distancia_m,
+            duracao_s,
+            local: localLabel,
+            startLat: startP.lat,
+            startLng: startP.lng,
+            endLat: endP.lat,
+            endLng: endP.lng,
+            guardiaoUrl: `/guardiao/#trilha=${item.id}`
+          },
           audience: 'public',
           media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
           reactions: {},

@@ -532,6 +532,15 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
   .gf-feed-card-acts{display:grid;grid-template-columns:repeat(2,minmax(160px,220px));gap:8px}
 }
 .gf-col-cat-em{font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center;width:36px;height:36px}
+.gf-tr-mod-card{position:relative}
+.gf-veg-top-acts{display:grid;grid-template-columns:1.35fr 1fr;gap:8px}
+.gf-veg-gps-btn.is-cam{background:#1d6b47}
+.gf-veg-media-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gf-veg-media-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 10px;border-radius:12px;border:1.5px solid #d7c9b6;background:#faf5ec;color:#3d2f22;font-size:.8rem;font-weight:800;cursor:pointer;text-align:center}
+.gf-veg-media-btn.is-recording{background:#fee2e2;border-color:#dc2626;color:#991b1b}
+.gf-veg-submit small{display:block;font-size:.72rem;font-weight:600;opacity:.92;margin-top:2px}
+:root[data-theme=dark] .gf-veg-media-btn{background:#242b26;border-color:#3a4a3f;color:#e8f1eb}
+@media (max-width:480px){.gf-veg-top-acts{grid-template-columns:1fr}}
 :root[data-theme=dark] .gf-feed-card{background:linear-gradient(135deg,#212823 0%,#1c2520 100%);border-color:rgba(168,235,212,.22)}
 :root[data-theme=dark] .gf-feed-card-title{color:#eef5f0}
 :root[data-theme=dark] .gf-feed-card-meta{color:#b6d3be}

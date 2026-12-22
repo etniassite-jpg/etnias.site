@@ -7,12 +7,12 @@
 //  - abre o SQLite com readOnly + PRAGMA query_only (duas travas) e só faz SELECT;
 //  - não abre um banco WAL sem -wal/-shm (abrir criaria ficheiros em /data);
 //  - não escreve nada em disco;
-//  - nada de PII na saída: as contas saem como fingerprint (sha256 do key, 12 hex), nunca o id,
-//    o username ou o e-mail.
+//  - nada de PII na saída: as contas saem como fingerprint (HMAC-SHA256 com chave aleatória por execução,
+//    12 hex), nunca o id, o username ou o e-mail; `--amostra 0` (o que o pipeline usa) só dá contagens.
 //
 // Uso: node scripts/opy-contar-amizades-assimetricas.mjs [--db /data/community.sqlite] [--amostra 8]
 // Também pode ser corrido com o estado em JSON: --estado <community.json> (mesma saída).
-import { createHash } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +21,12 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 
 export const FRIENDS_MAX = 200;
-const fp = key => createHash('sha256').update(String(key)).digest('hex').slice(0, 12);
+// Fingerprint com chave HMAC ALEATÓRIA por execução (nunca impressa): o sha256 simples de um `id:<uuid>`
+// é reversível para as contas do legado (o uuid deriva de um inteiro) e um artifact público diria quem
+// tem quem — achado 1 (bloqueante) do validador do 041. Com a chave efémera a amostra não identifica
+// ninguém nem permite cruzar execuções.
+const CHAVE_AMOSTRA = randomBytes(32);
+const fp = key => createHmac('sha256', CHAVE_AMOSTRA).update(String(key)).digest('hex').slice(0, 12);
 
 // Listas de amigos/pedidos a partir das duas formas possíveis do estado.
 function listasDe(mapas) {
@@ -36,11 +41,11 @@ function listasDe(mapas) {
  * @param {{friends?: object, friendRequests?: object, accounts?: Array<{id: string}>}} estado
  * @param {{amostra?: number, contasConhecidas?: Set<string>}} [opcoes]
  */
-export function contarAmizades(estado, { amostra = 8, contasConhecidas } = {}) {
+export function contarAmizades(estado, { amostra = 8, contasConhecidas, linhasInvalidas = 0 } = {}) {
   const { friends, requests } = listasDe(estado || {});
   const conhecidas = contasConhecidas || new Set((estado?.accounts || []).map(a => `id:${a.id}`));
 
-  let direcionadas = 0, mutuas = 0, assimetricas = 0, autoAmizade = 0, chavesDesconhecidas = 0;
+  let direcionadas = 0, mutuas = 0, assimetricas = 0, assimetricasSemConta = 0, autoAmizade = 0, chavesDesconhecidas = 0;
   let listasComDuplicados = 0, duplicados = 0;
   const acimaDoTeto = [];
   const contasAssimetricas = new Set();
@@ -68,6 +73,7 @@ export function contarAmizades(estado, { amostra = 8, contasConhecidas } = {}) {
         if (!paresVistos.has(chavePar)) { paresVistos.add(chavePar); mutuas++; }
       } else {
         assimetricas++;
+        if (conhecidas.size && !conhecidas.has(alvo)) assimetricasSemConta++;
         contasAssimetricas.add(dono);
         if (amostraAssimetricas.length < amostra) amostraAssimetricas.push({ de: fp(dono), para: fp(alvo) });
       }
@@ -104,6 +110,8 @@ export function contarAmizades(estado, { amostra = 8, contasConhecidas } = {}) {
     amizadesDirecionadas: direcionadas,
     paresMutuos: mutuas,
     paresAssimetricos: assimetricas,
+    paresAssimetricosSemConta: assimetricasSemConta,
+    linhasInvalidas,
     contasAssimetricas: contasAssimetricas.size,
     contasAcimaDoTeto: acimaDoTeto.length,
     maiorLista: acimaDoTeto.length ? acimaDoTeto[0].amigos : (friends.size ? Math.max(...[...friends.values()].map(l => l.length)) : 0),
@@ -137,8 +145,9 @@ export function lerDoSqlite(dbPath) {
     db.exec('PRAGMA query_only = 1');
     const mapas = { friends: {}, friendRequests: {} };
     const linhas = db.prepare("SELECT collection, entry_key, json FROM map_entries WHERE collection IN ('friends','friendRequests')").all();
+    let linhasInvalidas = 0;
     for (const { collection, entry_key, json } of linhas) {
-      try { mapas[collection][entry_key] = JSON.parse(json); } catch { /* linha inválida: ignorada */ }
+      try { mapas[collection][entry_key] = JSON.parse(json); } catch { linhasInvalidas++; }
     }
     // Bancos anteriores ao esquema por mapas guardavam tudo em kv_root.
     if (!linhas.length) {
@@ -155,7 +164,7 @@ export function lerDoSqlite(dbPath) {
         if (id) contas.add(`id:${id}`);
       }
     } catch { /* sem list_items/accounts: fica sem a lista de contas conhecidas */ }
-    return { estado: mapas, contasConhecidas: contas };
+    return { estado: mapas, contasConhecidas: contas, linhasInvalidas };
   } finally {
     db.close();
   }
@@ -166,12 +175,14 @@ function main() {
   const opt = (nome, omissao) => { const i = args.indexOf(nome); return i >= 0 && args[i + 1] ? args[i + 1] : omissao; };
   const dbPath = opt('--db', '/data/community.sqlite');
   const estadoPath = opt('--estado');
-  const amostra = Number(opt('--amostra', '8')) || 8;
-  let estado, contasConhecidas;
+  // --amostra 0 desliga a amostra (o pipeline read-only usa 0: o artifact é público).
+  const pedida = Number(opt('--amostra', '8'));
+  const amostra = Number.isFinite(pedida) && pedida >= 0 ? Math.floor(pedida) : 8;
+  let estado, contasConhecidas, linhasInvalidas = 0;
   if (estadoPath) { estado = JSON.parse(readFileSync(estadoPath, 'utf8')); }
-  else { ({ estado, contasConhecidas } = lerDoSqlite(dbPath)); }
-  const out = contarAmizades(estado, { amostra, contasConhecidas });
-  console.log(`RESUMO assimetria friends: pares_assimetricos=${out.paresAssimetricos} contas_assimetricas=${out.contasAssimetricas} contas_acima_200=${out.contasAcimaDoTeto} excesso=${out.excessoAcimaDoTeto} pedidos_para_ja_amigos=${out.pedidosParaJaAmigos} duplicados=${out.duplicados}`);
+  else { ({ estado, contasConhecidas, linhasInvalidas } = lerDoSqlite(dbPath)); }
+  const out = contarAmizades(estado, { amostra, contasConhecidas, linhasInvalidas });
+  console.log(`RESUMO assimetria friends: pares_assimetricos=${out.paresAssimetricos} pares_sem_conta=${out.paresAssimetricosSemConta} contas_assimetricas=${out.contasAssimetricas} contas_acima_200=${out.contasAcimaDoTeto} excesso=${out.excessoAcimaDoTeto} pedidos_para_ja_amigos=${out.pedidosParaJaAmigos} duplicados=${out.duplicados} linhas_invalidas=${out.linhasInvalidas}`);
   console.log(JSON.stringify(out, null, 1));
 }
 

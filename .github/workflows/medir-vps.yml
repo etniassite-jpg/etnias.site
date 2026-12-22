@@ -176,7 +176,8 @@ jobs:
       #   nada é gravado na VPS.
       # - Abre /data/community.sqlite com readOnly + PRAGMA query_only, só SELECT, e não abre um
       #   banco WAL sem -wal/-shm (não cria ficheiros em /data).
-      # - Saída: contagens e amostra só com fingerprints (sha256 de 12 hex) — sem id, username ou email.
+      # - Saída: SÓ contagens (`--amostra 0`): o artifact é público e qualquer amostra de quem-é-amigo-de-quem
+      #   seria PII reversível (achado 1 do validador do 041).
       # - Só conta: não repara, não escreve, não faz restart nem deploy.
       # ---------------------------------------------------------------------------------------------
       - name: Contar amizades assimétricas (SSH, só leitura)
@@ -193,7 +194,7 @@ jobs:
                -o ConnectTimeout=20 "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}")
           {
             printf '\n===== UTAC 041: amizades assimétricas (community.sqlite, readOnly) =====\n'
-            "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node --no-warnings --input-type=module -' < scripts/opy-contar-amizades-assimetricas.mjs || echo "[ssh/assimetria falhou rc=$?]"
+            "${SSH[@]}" 'docker exec -i casa-opy-opy-1 node --no-warnings --input-type=module - --db /data/community.sqlite --amostra 0' < scripts/opy-contar-amizades-assimetricas.mjs || echo "[ssh/assimetria falhou rc=$?]"
           } 2>&1 | perl -pe 'BEGIN { $| = 1; $h = $ENV{DEPLOY_SSH_HOST} // ""; $u = $ENV{DEPLOY_SSH_USER} // "" } s/\Q$h\E/<host>/g if length $h; s/\Q$u\E\@/<user>@/g if length $u' >> "$OUT"
           echo "linhas na medição (total): $(wc -l < "$OUT")"
 

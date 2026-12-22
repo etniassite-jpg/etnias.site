@@ -6,6 +6,7 @@
 // Sem o campo, o pedido continua a significar «quero que sejamos amigos» (idempotente).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 import { initialState } from '../../preview/server/store.mjs';
 
@@ -20,7 +21,6 @@ globalThis.opyIntegrationStore = {
   deleteMedia: async id => media.delete(id),
   archiveAvatar: post => post.avatar || ''
 };
-globalThis.opyIntegrationStore.archiveAvatar = post => post.avatar || '';
 registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL?.endsWith('/preview/server/community.mjs') && specifier === './store.mjs') return { url: 'opy-test:store', shortCircuit: true };
@@ -77,6 +77,31 @@ test('aceitar pedido de quem já é amigo mantém a amizade dos dois lados (não
   assert.equal(tem(biaKey, anaKey), true, 'bia continua com ana depois do repetido');
 });
 
+test('aceite de quem já é amigo com lista acima de 200 não apaga a amizade (capFriends só quando muda)', async () => {
+  state.friends = {}; state.friendRequests = {};
+  // ana com 201 amigos e bia na posição MAIS ANTIGA (é a que um corte cego tiraria).
+  state.friends[anaKey] = [biaKey, ...Array.from({ length: 200 }, (_, i) => `id:99999999-9999-4999-8999-${String(i).padStart(12, '0')}`)];
+  state.friends[biaKey] = [anaKey];
+  state.friendRequests[anaKey] = [biaKey];
+  assert.equal((await api({ action: 'friend', authorKey: biaKey }, ana.cookie)).status, 200, 'aceite');
+  assert.equal(tem(anaKey, biaKey), true, 'ana continua com bia (o aceite não cortou a amizade que reafirmava)');
+  assert.equal(tem(biaKey, anaKey), true, 'bia continua com ana');
+  assert.deepEqual(pedidos(anaKey), [], 'o pedido pendente foi limpo');
+});
+
+test('aceite de amizade pela metade com lista acima de 200: o par aceite nunca é o cortado', async () => {
+  state.friends = {}; state.friendRequests = {};
+  // ana tem 201 com bia na posição MAIS ANTIGA; bia não tem ana ⇒ o aceite muda as listas e o corte corre.
+  state.friends[anaKey] = [biaKey, ...Array.from({ length: 200 }, (_, i) => `id:99999999-9999-4999-8999-${String(i).padStart(12, '0')}`)];
+  state.friends[biaKey] = [];
+  state.friendRequests[anaKey] = [biaKey];
+  assert.equal((await api({ action: 'friend', authorKey: biaKey }, ana.cookie)).status, 200, 'aceite');
+  assert.equal(tem(anaKey, biaKey), true, 'ana ficou com bia');
+  assert.equal(tem(biaKey, anaKey), true, 'bia ficou com ana');
+  assert.equal(state.friends[anaKey].length, 200, 'o excedente saiu: a mais antiga das OUTRAS');
+  assert.equal(new Set(state.friends[anaKey]).size, 200, 'sem duplicados');
+});
+
 test('aceite reafirma o lado que faltava (amizade assimétrica do corte antigo)', async () => {
   state.friends = {}; state.friendRequests = {};
   state.friends[anaKey] = [biaKey]; // só ana tem bia (corte antigo de um lado)
@@ -120,12 +145,20 @@ test('friends: false desfaz a amizade dos dois lados (pill «Amigos ✓») e rep
   assert.equal(tem(biaKey, anaKey), false, 'continua sem amizade do outro lado');
 });
 
-test('friends: false cancela o pedido enviado e não cria amizade', async () => {
+test('friends: false desfaz também uma amizade pela metade (só um lado a tinha)', async () => {
   state.friends = {}; state.friendRequests = {};
-  await api({ action: 'friend', authorKey: caioKey }, ana.cookie);
-  assert.deepEqual(pedidos(caioKey), [anaKey], 'pedido pendente');
-  assert.equal((await api({ action: 'friend', authorKey: anaKey, friends: false }, caio.cookie)).status, 200, 'cancelar');
-  assert.deepEqual(pedidos(caioKey), [], 'o pedido saiu');
+  state.friends[anaKey] = [biaKey]; // só ana tem bia
+  assert.equal((await api({ action: 'friend', authorKey: anaKey, friends: false }, bia.cookie)).status, 200, 'bia desfaz');
+  assert.equal(tem(anaKey, biaKey), false, 'a ana perdeu a bia (o lado que existia)');
+  assert.equal(tem(biaKey, anaKey), false, 'bia continua sem ana');
+});
+
+test('friends: false cancela o pedido ENVIADO (quem pediu é quem cancela)', async () => {
+  state.friends = {}; state.friendRequests = {};
+  await api({ action: 'friend', authorKey: caioKey }, ana.cookie); // ana pede a caio
+  assert.deepEqual(pedidos(caioKey), [anaKey], 'pedido pendente em caio');
+  assert.equal((await api({ action: 'friend', authorKey: caioKey, friends: false }, ana.cookie)).status, 200, 'ana cancela o próprio pedido');
+  assert.deepEqual(pedidos(caioKey), [], 'o pedido saiu da lista de caio');
   assert.equal(tem(anaKey, caioKey), false, 'ninguém ficou amigo');
   assert.equal(tem(caioKey, anaKey), false, 'ninguém ficou amigo do outro lado');
 });
@@ -137,4 +170,17 @@ test('friends: false também limpa o pedido pendente do par que se desfaz', asyn
   assert.equal((await api({ action: 'friend', authorKey: biaKey, friends: false }, ana.cookie)).status, 200, 'desfazer');
   assert.equal(tem(anaKey, biaKey), false, 'amizade desfeita');
   assert.deepEqual(pedidos(anaKey), [], 'o pedido pendente também saiu');
+});
+
+// O aviso «Amizade aceita» e o capFriends do aceite estão dentro de `if (nova)`: o código acima prova o
+// comportamento; esta asserção de fonte impede que o guarda desapareça sem nenhum teste dar por isso.
+test('community.mjs: aceite só corta e só avisa quando a amizade mudou; pill do perfil manda a intenção', async () => {
+  const src = await readFile(new URL('../../preview/server/community.mjs', import.meta.url), 'utf8');
+  assert.match(src, /const nova = !myFriends\.includes\(key\) \|\| !theirFriends\.includes\(myKey\);\s*\r?\n\s*if \(nova\) \{/, 'o bloco do aceite está guardado por `nova`');
+  const aceite = src.slice(src.indexOf('if (nova) {'), src.indexOf("} else if (myFriends.includes(key) || outgoing.includes(myKey))"));
+  assert.match(aceite, /capFriends\(state, \[myKey, key\]\)/, 'capFriends só dentro do if (nova)');
+  assert.match(aceite, /title: 'Amizade aceita'/, 'o aviso de aceite também só dentro do if (nova)');
+  const preview = await readFile(new URL('../../preview/preview.js', import.meta.url), 'utf8');
+  assert.match(preview, /friends:!\['friends','outgoing'\]\.includes\(person\.friendStatus\)/,
+    'o pill do perfil manda `friends` (sem isso «Amigos ✓» ficava inerte)');
 });

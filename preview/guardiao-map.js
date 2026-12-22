@@ -2132,6 +2132,31 @@ function create(container, opts = {}) {
         if (p.descricao) body.append(el('p', p.descricao, 'gm-pop-desc'));
       });
     },
+    focusVegetacao(v) {
+      if (!v || v.latitude == null || v.longitude == null) return;
+      flyTo(Number(v.latitude), Number(v.longitude), 9);
+      showPopup(Number(v.latitude), Number(v.longitude), body => {
+        if (v.autor_nome) {
+          const row = el(v.autor_key ? 'a' : 'div', undefined, 'gm-pop-author');
+          if (v.autor_key) row.href = `/perfil/?u=${encodeURIComponent(v.autor_key)}`;
+          const av = el('span', undefined, 'gm-pop-av');
+          if (v.autor_avatar) { const im = el('img'); im.src = v.autor_avatar; im.alt = v.autor_nome; av.append(im); }
+          else av.textContent = v.autor_nome.trim().charAt(0).toUpperCase() || 'E';
+          row.append(av, el('span', v.autor_nome));
+          body.append(row);
+        }
+        body.append(
+          el('strong', `${v.tipo === 'arvore' ? '🌳' : '🌿'} ${v.nome}`),
+          el('div', v.especie || (v.tipo === 'arvore' ? 'Árvore' : 'Vegetação / Planta'), 'gm-pop-sub')
+        );
+        if (v.descricao) body.append(el('p', v.descricao.slice(0, 220), 'gm-pop-desc'));
+        if (v.imagens?.length) {
+          const imgs = el('div', undefined, 'gm-pop-imgs');
+          v.imagens.slice(0, 3).forEach(u => { const im = el('img'); im.src = u; im.alt = v.nome; imgs.append(im); });
+          body.append(imgs);
+        }
+      });
+    },
     focusTrail(tr) {
       const pts = (tr?.pontos || []).map(p => [Number(p.lat), Number(p.lng)]);
       if (pts.length < 2) return;

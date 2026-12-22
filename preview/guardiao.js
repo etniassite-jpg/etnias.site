@@ -1317,7 +1317,7 @@ function renderColetaPonto(host) {
   const sharePontoChk = el('input');
   sharePontoChk.type = 'checkbox';
   sharePontoChk.checked = true;
-  sharePontoLbl.append(sharePontoChk, el('span', '📢 Compartilhar este ponto na aba Localização do Feed'));
+  sharePontoLbl.append(sharePontoChk, el('span', '📢 Compartilhar em Explorar e Localização no Feed'));
 
   // Botão verde largo SALVAR PONTO DE INTERESSE
   const sub = el('button', undefined, 'gf-col-submit');
@@ -1646,19 +1646,33 @@ function renderColetaTrilha(host) {
   }, 'gf-col-clear-btn');
   recBtns.append(toggleBtn, clearBtn);
 
-  let trModalidade = 'pe';
+  const trModalidades = new Set(['pe']);
   let trDificuldade = 'moderada';
   let trImgs = [];
   const secInfo = el('section', undefined, 'gf-col-sec');
-  secInfo.append(el('div', 'COMO PERCORRER ESTA TRILHA?', 'gf-col-sec-lbl'));
+  secInfo.append(el('div', 'COMO PERCORRER ESTA TRILHA? (selecione 1 ou mais)', 'gf-col-sec-lbl'));
 
   const modGrid = el('div', undefined, 'gf-tr-mod-grid');
   const modBtns = [];
   [['pe', '🚶', 'A pé'], ['bike', '🚲', 'Bicicleta / Bike'], ['moto', '🏍️', 'Moto'], ['carro', '🚙', 'Carro / 4×4'], ['canoa', '🛶', 'Canoa']].forEach(([k, em, lbl]) => {
-    const b = el('button', undefined, 'gf-tr-mod-card' + (trModalidade === k ? ' is-on' : ''));
+    const b = el('button', undefined, 'gf-tr-mod-card' + (trModalidades.has(k) ? ' is-on' : ''));
     b.type = 'button';
-    b.append(el('span', em, 'gf-tr-mod-em'), el('strong', lbl));
-    b.onclick = () => { trModalidade = k; modBtns.forEach(x => x.node.classList.toggle('is-on', x.k === k)); };
+    b.setAttribute('aria-pressed', String(trModalidades.has(k)));
+    const chk = el('span', '✓', 'gf-den-check'); chk.setAttribute('aria-hidden', 'true');
+    b.append(chk, el('span', em, 'gf-tr-mod-em'), el('strong', lbl));
+    b.onclick = () => {
+      if (trModalidades.has(k)) {
+        if (trModalidades.size <= 1) { toast('Mantenha pelo menos 1 forma de percorrer selecionada.'); return; }
+        trModalidades.delete(k);
+      } else {
+        trModalidades.add(k);
+      }
+      modBtns.forEach(x => {
+        const on = trModalidades.has(x.k);
+        x.node.classList.toggle('is-on', on);
+        x.node.setAttribute('aria-pressed', String(on));
+      });
+    };
     modBtns.push({ k, node: b });
     modGrid.append(b);
   });
@@ -1709,7 +1723,7 @@ function renderColetaTrilha(host) {
   const tDesc = Object.assign(el('textarea'), { rows: 2, maxLength: 2000, className: 'gf-den-msg', placeholder: 'Condições do caminho, obstáculos, pontes ou igarapés…' });
   const shareLbl = el('label', undefined, 'gf-share-chk');
   const shareChk = Object.assign(el('input'), { type: 'checkbox', checked: true });
-  shareLbl.append(shareChk, el('span', '📢 Compartilhar esta trilha na aba Localização do Feed'));
+  shareLbl.append(shareChk, el('span', '📢 Compartilhar em Explorar e Localização no Feed'));
   secInfo.append(modGrid, difLbl, difGrid, fotosLbl, fotosRow, trFileInp, iNome, tDesc, shareLbl);
 
   const saveB = el('button', undefined, 'gf-col-submit');
@@ -1721,12 +1735,14 @@ function renderColetaTrilha(host) {
   saveB.onclick = async () => {
     if (trackPts.length < 2) { toast('Grave pelo menos 2 pontos (via GPS ou clicando no mapa).', true); return; }
     if (!iNome.value.trim()) { toast('Informe o nome da trilha.', true); return; }
+    const modsArr = [...trModalidades];
     const payload = {
       action: 'guardiao_trilha_create',
       nome: iNome.value.trim(),
       descricao: tDesc.value.trim(),
       dificuldade: trDificuldade,
-      modalidade: trModalidade,
+      modalidade: modsArr[0] || 'pe',
+      modalidades: modsArr,
       shareFeed: shareChk.checked,
       images: trImgs,
       pontos: trackPts,
@@ -1891,6 +1907,14 @@ function renderVegetacaoTab(host) {
   let newCoord = null;
   let newTipo = 'arvore';
   let newImgs = [];
+  let vegAudioPayload = null;
+  let vegAudioPreviewUrl = '';
+  let vegMediaRec = null;
+  let vegRecStream = null;
+  let vegRecChunks = [];
+  let vegRecTimer = 0;
+  let vegRecSec = 0;
+  let vegRecActive = false;
 
   const shell = el('div', undefined, 'gf-veg-wrap');
 
@@ -1909,8 +1933,24 @@ function renderVegetacaoTab(host) {
 
   const body = el('div', undefined, 'gf-veg-body');
 
+  // Ações rápidas no topo: GPS + Câmera/Foto direto (igual ao mockup)
+  const topActs = el('div', undefined, 'gf-veg-top-acts');
   const gpsBtn = el('button', '📍 MARCAR ONDE ESTOU (GPS)', 'gf-veg-gps-btn');
   gpsBtn.type = 'button';
+  const quickCamInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', capture: 'environment', multiple: true, hidden: true });
+  const quickCamBtn = el('button', '📷 CÂMERA / FOTO', 'gf-veg-gps-btn is-cam');
+  quickCamBtn.type = 'button';
+  quickCamBtn.onclick = () => quickCamInp.click();
+  quickCamInp.onchange = async () => {
+    const added = await readImageFiles(quickCamInp.files, 6 - newImgs.length);
+    newImgs = [...newImgs, ...added].slice(0, 6);
+    quickCamInp.value = '';
+    if (!newCoord) {
+      toast('Foto anexada! Agora toque no mapa ou clique em GPS para marcar o local.');
+    }
+    paintAside();
+  };
+  topActs.append(gpsBtn, quickCamBtn, quickCamInp);
 
   const mapCard = el('div', undefined, 'gf-den-map-card');
   const mapBox = el('div', undefined, 'gf-picker-stage gf-den-picker');
@@ -1946,14 +1986,20 @@ function renderVegetacaoTab(host) {
 
   const aside = el('div', undefined, 'gf-veg-panel');
 
+  const stopVegRec = () => {
+    clearInterval(vegRecTimer); vegRecTimer = 0; vegRecActive = false;
+    if (vegMediaRec && vegMediaRec.state !== 'inactive') { try { vegMediaRec.stop(); } catch {} }
+    if (vegRecStream) { vegRecStream.getTracks().forEach(t => t.stop()); vegRecStream = null; }
+  };
+
   const paintAside = () => {
     aside.replaceChildren();
-    if (newCoord) {
+    if (newCoord || newImgs.length) {
       const form = el('form', undefined, 'gf-col-form');
       const hd = el('div', undefined, 'gf-veg-subhead');
       hd.append(
-        el('div', `NOVA MARCAÇÃO (${newCoord.lat.toFixed(4)}°, ${newCoord.lng.toFixed(4)}°)`, 'gf-col-sec-lbl'),
-        btn('✕ Cancelar', () => { newCoord = null; vMap?.setPicked(null, null); paintAside(); }, 'gf-col-clear-btn')
+        el('div', newCoord ? `NOVA MARCAÇÃO (${newCoord.lat.toFixed(4)}°, ${newCoord.lng.toFixed(4)}°)` : 'NOVA MARCAÇÃO (toque no mapa ou use GPS)', 'gf-col-sec-lbl'),
+        btn('✕ Cancelar', () => { stopVegRec(); newCoord = null; newImgs = []; vegAudioPayload = null; vMap?.setPicked(null, null); paintAside(); }, 'gf-col-clear-btn')
       );
 
       const tRow = el('div', undefined, 'gf-veg-type-grid');
@@ -1967,29 +2013,96 @@ function renderVegetacaoTab(host) {
       };
       tRow.append(mkType('arvore', '🌳', 'Árvore'), mkType('vegetacao', '🌿', 'Vegetação / Planta'));
 
-      const iNome = Object.assign(el('input'), { required: true, maxLength: 200, className: 'gf-col-input gf-col-input-box', placeholder: 'Ex: Castanheira centenária / Copaíba' });
+      const iNome = Object.assign(el('input'), { required: true, maxLength: 200, className: 'gf-col-input gf-col-input-box', placeholder: 'Ex: Castanheira centenária / Copaíba / Cupuaçu' });
       const iEsp = Object.assign(el('input'), { maxLength: 200, className: 'gf-col-input gf-col-input-box', placeholder: 'Espécie / nome na língua (opcional)' });
-      const tDesc = Object.assign(el('textarea'), { rows: 3, maxLength: 2000, className: 'gf-den-msg', placeholder: 'História, uso medicinal, alimentar ou observação…' });
+      const tDesc = Object.assign(el('textarea'), { rows: 3, maxLength: 2000, className: 'gf-den-msg', placeholder: 'Saberes tradicionais, uso medicinal, época de colheita ou observação…' });
 
-      const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
-      const photoBtn = el('button', undefined, 'gf-veg-photo-btn');
-      photoBtn.type = 'button';
-      const photoSub = el('small', newImgs.length ? `${newImgs.length}/6 foto(s) adicionada(s)` : '+ Adicionar fotos (opcional)');
-      photoBtn.append(el('strong', '📷 TIRAR FOTO / ADICIONAR IMAGEM'), photoSub);
-      photoBtn.onclick = () => fInp.click();
+      // FOTO E SABERES DA ÁRVORE / PLANTA (Câmera + Áudio lado a lado + miniaturas + botão +)
+      const mediaLbl = el('div', 'FOTO E SABERES DA ÁRVORE / PLANTA', 'gf-col-sec-lbl');
+      const mediaRow = el('div', undefined, 'gf-veg-media-row');
+      const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', capture: 'environment', multiple: true, hidden: true });
+      const camBtn = el('button', '📷 TIRAR FOTO (CÂMERA)', 'gf-veg-media-btn');
+      camBtn.type = 'button';
+      camBtn.onclick = () => fInp.click();
 
-      const fPrev = el('div', undefined, 'gf-thumbs gf-den-thumbs');
+      const audBtn = el('button', vegRecActive ? '⏹️ PARAR ÁUDIO' : (vegAudioPayload ? '✓ ÁUDIO GRAVADO' : '🎙️ GRAVAR ÁUDIO'), 'gf-veg-media-btn' + (vegRecActive ? ' is-recording' : ''));
+      audBtn.type = 'button';
+      const audPrev = el('div', undefined, 'gf-den-audio-prev');
+      const paintVegAudio = () => {
+        audPrev.replaceChildren();
+        if (!vegAudioPayload || !vegAudioPreviewUrl) { audPrev.hidden = true; return; }
+        audPrev.hidden = false;
+        const pl = el('audio', undefined, 'gf-den-audio-player');
+        pl.controls = true; pl.src = vegAudioPreviewUrl;
+        const rm = btn('✕', () => {
+          if (vegAudioPreviewUrl) { try { URL.revokeObjectURL(vegAudioPreviewUrl); } catch {} }
+          vegAudioPayload = null; vegAudioPreviewUrl = '';
+          audBtn.textContent = '🎙️ GRAVAR ÁUDIO';
+          paintVegAudio();
+        }, 'gf-thumb-rm');
+        rm.setAttribute('aria-label', 'Remover áudio');
+        audPrev.append(pl, rm);
+      };
+      audBtn.onclick = async () => {
+        if (vegRecActive) { stopVegRec(); audBtn.classList.remove('is-recording'); audBtn.textContent = '🎙️ GRAVAR ÁUDIO'; return; }
+        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+          toast('Gravação de áudio não suportada neste navegador.'); return;
+        }
+        try {
+          vegRecStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported?.(m)) || '';
+          vegMediaRec = mime ? new MediaRecorder(vegRecStream, { mimeType: mime }) : new MediaRecorder(vegRecStream);
+          vegRecChunks = []; vegRecSec = 0; vegRecActive = true;
+          audBtn.classList.add('is-recording');
+          audBtn.textContent = '⏹️ GRAVANDO 0:00';
+          vegRecTimer = setInterval(() => {
+            vegRecSec++;
+            audBtn.textContent = `⏹️ GRAVANDO ${Math.floor(vegRecSec / 60)}:${String(vegRecSec % 60).padStart(2, '0')}`;
+            if (vegRecSec >= 60) stopVegRec();
+          }, 1000);
+          vegMediaRec.ondataavailable = ev => { if (ev.data?.size) vegRecChunks.push(ev.data); };
+          vegMediaRec.onstop = () => {
+            clearInterval(vegRecTimer); vegRecTimer = 0; vegRecActive = false;
+            audBtn.classList.remove('is-recording');
+            if (vegRecStream) { vegRecStream.getTracks().forEach(t => t.stop()); vegRecStream = null; }
+            const blob = new Blob(vegRecChunks, { type: vegMediaRec.mimeType || 'audio/webm' });
+            if (!blob.size) { audBtn.textContent = '🎙️ GRAVAR ÁUDIO'; return; }
+            if (vegAudioPreviewUrl) { try { URL.revokeObjectURL(vegAudioPreviewUrl); } catch {} }
+            vegAudioPreviewUrl = URL.createObjectURL(blob);
+            const rd = new FileReader();
+            rd.onload = () => {
+              vegAudioPayload = { name: `saber-${Date.now()}.webm`, type: blob.type || 'audio/webm', data: String(rd.result || '') };
+              audBtn.textContent = '✓ ÁUDIO GRAVADO';
+              paintVegAudio();
+              toast('Áudio gravado!');
+            };
+            rd.readAsDataURL(blob);
+          };
+          vegMediaRec.start();
+        } catch (err) {
+          stopVegRec();
+          audBtn.textContent = '🎙️ GRAVAR ÁUDIO';
+          toast('Microfone indisponível: ' + (err?.message || 'permissão negada'), true);
+        }
+      };
+      mediaRow.append(camBtn, audBtn);
+
+      const fRow = el('div', undefined, 'gf-tr-fotos-row');
+      const addPlus = el('button', undefined, 'gf-tr-add-foto');
+      addPlus.type = 'button';
+      addPlus.append(el('strong', '+'), el('span', 'Foto'));
+      addPlus.onclick = () => fInp.click();
       const paintPrev = () => {
-        fPrev.replaceChildren();
-        photoSub.textContent = newImgs.length ? `${newImgs.length}/6 foto(s) adicionada(s)` : '+ Adicionar fotos (opcional)';
+        fRow.replaceChildren();
         newImgs.forEach((imObj, idx) => {
           const box = el('div', undefined, 'gf-thumb-edit');
           const im = el('img'); im.src = imObj.data; im.alt = imObj.name;
           const rm = btn('✕', () => { newImgs.splice(idx, 1); paintPrev(); }, 'gf-thumb-rm');
           rm.setAttribute('aria-label', 'Remover foto');
           box.append(im, rm);
-          fPrev.append(box);
+          fRow.append(box);
         });
+        if (newImgs.length < 6) fRow.append(addPlus);
       };
       fInp.onchange = async () => {
         newImgs = [...newImgs, ...(await readImageFiles(fInp.files, 6 - newImgs.length))].slice(0, 6);
@@ -1997,25 +2110,35 @@ function renderVegetacaoTab(host) {
         paintPrev();
       };
       paintPrev();
+      paintVegAudio();
+
+      const shareVegLbl = el('label', undefined, 'gf-share-chk');
+      const shareVegChk = Object.assign(el('input'), { type: 'checkbox', checked: true });
+      shareVegLbl.append(shareVegChk, el('span', '📢 Compartilhar em Explorar e Localização no Feed'));
 
       const sub = el('button', undefined, 'gf-veg-submit');
       sub.type = 'submit';
-      sub.append(el('strong', '💾 SALVAR MARCAÇÃO NO MAPA'));
+      sub.append(el('strong', '💾 SALVAR MARCAÇÃO NO MAPA'), el('small', 'Salva no celular mesmo sem internet'));
 
-      form.append(hd, tRow, iNome, iEsp, tDesc, photoBtn, fInp, fPrev, sub);
+      form.append(hd, tRow, iNome, iEsp, tDesc, mediaLbl, mediaRow, fInp, fRow, audPrev, shareVegLbl, sub);
       form.onsubmit = async e => {
         e.preventDefault();
+        if (!newCoord) { toast('Toque no mapa ou clique em GPS para marcar o local da planta/árvore.', true); return; }
+        if (vegRecActive) stopVegRec();
         sub.disabled = true;
         try {
           const res = await apiPost({
             action: 'guardiao_vegetacao_create',
             tipo: newTipo, nome: iNome.value.trim(), especie: iEsp.value.trim(), descricao: tDesc.value.trim(),
-            latitude: newCoord.lat, longitude: newCoord.lng, images: newImgs
+            latitude: newCoord.lat, longitude: newCoord.lng,
+            shareFeed: shareVegChk.checked,
+            images: newImgs,
+            ...(vegAudioPayload ? { audio: vegAudioPayload } : {})
           });
           if (res?.guardiao) data = res.guardiao;
-          newCoord = null; newImgs = [];
+          newCoord = null; newImgs = []; vegAudioPayload = null;
           selectedVegId = res?.vegetacaoId || '';
-          toast('Marcação salva no mapa!');
+          toast(shareVegChk.checked ? 'Marcação salva no mapa e publicada em Explorar/Localização!' : 'Marcação salva no mapa!');
           render();
         } catch (err) { toast(err.message, true); sub.disabled = false; }
       };
@@ -2025,37 +2148,49 @@ function renderVegetacaoTab(host) {
 
     const sel = (data.vegetacao || []).find(v => v.id === selectedVegId);
     if (sel) {
-      const box = el('div', undefined, 'gf-col-form');
-      const hd = el('div', undefined, 'gf-veg-subhead');
-      hd.append(el('strong', `${sel.tipo === 'arvore' ? '🌳' : '🌿'} ${sel.nome}`, 'gf-veg-sel-title'));
-      const acts = el('div', undefined, 'gf-inline-tools');
-      if (sel.canDelete) {
-        acts.append(btn('Excluir', async () => {
-          if (!confirm(`Excluir "${sel.nome}"?`)) return;
-          try { const r = await apiPost({ action: 'guardiao_vegetacao_delete', id: sel.id }); if (r?.guardiao) data = r.guardiao; selectedVegId = ''; toast('Marcação excluída.'); render(); } catch (err) { toast(err.message, true); }
-        }, 'mk-btn-danger cx-mini-btn'));
-      }
-      acts.append(btn('✕', () => { selectedVegId = ''; paintAside(); }, 'cx-mini-btn'));
-      hd.append(acts);
-      box.append(hd);
-      if (sel.especie) box.append(el('p', sel.especie, 'gf-meta'));
-      if (sel.descricao) box.append(el('p', sel.descricao, 'gf-den-desc'));
+      const box = el('div', undefined, 'gf-tr-card');
+      const top = el('div', undefined, 'gf-tr-top');
+      top.append(gfAuthorChip(sel, sel.createdAt));
+      top.append(btn('✕ Fechar', () => { selectedVegId = ''; paintAside(); }, 'preview-secondary cx-mini-btn'));
+      box.append(top);
+      box.append(el('strong', `${sel.tipo === 'arvore' ? '🌳' : '🌿'} ${sel.nome}`, 'gf-tr-title'));
+      if (sel.especie) box.append(el('small', sel.especie, 'gf-meta'));
+      if (sel.descricao) box.append(el('p', sel.descricao, 'gf-tr-desc'));
       if (sel.imagens?.length) {
         const imgs = el('div', undefined, 'gf-thumbs');
         sel.imagens.forEach(u => { const a = el('a'); a.href = u; a.target = '_blank'; const im = el('img'); im.src = u; im.alt = sel.nome; a.append(im); imgs.append(a); });
         box.append(imgs);
       }
-      box.append(el('small', `Marcado por ${sel.autor_nome || 'Membro'} · ${fmtDateBR(sel.createdAt)}`, 'gf-meta'));
+      if (sel.audio) {
+        const aud = el('audio', undefined, 'gf-den-audio-player');
+        aud.controls = true; aud.preload = 'none'; aud.src = sel.audio;
+        box.append(aud);
+      }
 
-      // Conversa comunitária
+      // Comentários da comunidade (com foto de perfil de quem comentou)
       const cSec = el('div', undefined, 'gf-veg-chat');
       const totalCmt = sel.comentariosTotal ?? (sel.comentarios || []).length;
-      cSec.append(el('h4', `💬 Conversa (${totalCmt})`));
+      cSec.append(el('div', `COMENTÁRIOS DA COMUNIDADE (${totalCmt})`, 'gf-col-sec-lbl'));
+      const cForm = el('form', undefined, 'gf-cmt-form');
+      const cInp = Object.assign(el('input'), { required: true, maxLength: 2000, placeholder: '+ Escrever comentário ou saber tradicional…' });
+      const cSub = el('button', 'Enviar', 'gf-veg-send-btn'); cSub.type = 'submit';
+      cForm.append(cInp, cSub);
+      cForm.onsubmit = async e => {
+        e.preventDefault();
+        if (!cInp.value.trim()) return;
+        cSub.disabled = true;
+        try {
+          const r = await apiPost({ action: 'guardiao_vegetacao_comment', vegetacaoId: sel.id, texto: cInp.value.trim() });
+          if (r?.guardiao) data = r.guardiao;
+          render();
+        } catch (err) { toast(err.message, true); cSub.disabled = false; }
+      };
+      cSec.append(cForm);
       if (!(sel.comentarios || []).length) cSec.append(el('p', 'Ninguém comentou ainda. Compartilhe seu saber sobre esta planta/árvore.', 'gf-meta'));
       (sel.comentarios || []).forEach(c => {
-        const ci = el('div', undefined, 'gf-veg-cmt');
-        const ch = el('div', undefined, 'gf-den-top');
-        ch.append(el('strong', c.autor_nome), el('small', fmtDateBR(c.createdAt), 'gf-meta'));
+        const ci = el('div', undefined, 'gf-tr-cmt');
+        const ch = el('div', undefined, 'gf-tr-cmt-head');
+        ch.append(gfAuthorChip(c, c.createdAt));
         if (c.canDelete) {
           ch.append(btn('✕', async () => {
             try { const r = await apiPost({ action: 'guardiao_vegetacao_comment_delete', vegetacaoId: sel.id, commentId: c.id }); if (r?.guardiao) data = r.guardiao; render(); } catch (err) { toast(err.message, true); }
@@ -2079,22 +2214,29 @@ function renderVegetacaoTab(host) {
           } catch (err) { toast(err.message || 'Não foi possível carregar os comentários.', true); }
         }, 'preview-secondary gf-load-more'));
       }
-      const cForm = el('form', undefined, 'gf-cmt-form');
-      const cInp = Object.assign(el('input'), { required: true, maxLength: 2000, placeholder: 'Escreva uma mensagem…' });
-      const cSub = el('button', 'Enviar', 'gf-veg-send-btn'); cSub.type = 'submit';
-      cForm.append(cInp, cSub);
-      cForm.onsubmit = async e => {
-        e.preventDefault();
-        if (!cInp.value.trim()) return;
-        cSub.disabled = true;
-        try {
-          const r = await apiPost({ action: 'guardiao_vegetacao_comment', vegetacaoId: sel.id, texto: cInp.value.trim() });
-          if (r?.guardiao) data = r.guardiao;
-          render();
-        } catch (err) { toast(err.message, true); cSub.disabled = false; }
-      };
-      cSec.append(cForm);
       box.append(cSec);
+
+      const vFoot = el('div', undefined, 'gf-tr-foot');
+      vFoot.append(btn('🗺️ Ver no Guardião', () => {
+        tab = 'mapa';
+        render();
+        setTimeout(() => {
+          document.querySelector('.gf-stage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          if (mapApi?.focusVegetacao) mapApi.focusVegetacao(sel);
+          else mapApi?.flyTo(sel.latitude, sel.longitude, 9);
+        }, 140);
+      }, 'opy-primary cx-mini-btn'));
+      const vGps = el('a', '🧭 Abrir no GPS', 'preview-secondary cx-mini-btn');
+      vGps.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(sel.latitude)},${encodeURIComponent(sel.longitude)}`;
+      vGps.target = '_blank'; vGps.rel = 'noopener noreferrer';
+      vFoot.append(vGps);
+      if (sel.canDelete) {
+        vFoot.append(btn('Excluir', async () => {
+          if (!confirm(`Excluir "${sel.nome}"?`)) return;
+          try { const r = await apiPost({ action: 'guardiao_vegetacao_delete', id: sel.id }); if (r?.guardiao) data = r.guardiao; selectedVegId = ''; toast('Marcação excluída.'); render(); } catch (err) { toast(err.message, true); }
+        }, 'preview-secondary cx-mini-btn'));
+      }
+      box.append(vFoot);
       aside.append(box);
       return;
     }
@@ -2108,15 +2250,48 @@ function renderVegetacaoTab(host) {
       );
       aside.append(emp);
     } else {
-      const list = el('div', undefined, 'gf-veg-list');
+      const list = el('div', undefined, 'gf-tr-list');
       (data.vegetacao || []).forEach(v => {
-        const card = el('button', undefined, 'gf-veg-item');
-        card.type = 'button';
+        const card = el('article', undefined, 'gf-tr-card');
+        const top = el('div', undefined, 'gf-tr-top');
+        top.append(gfAuthorChip(v, v.createdAt));
+        top.append(el('span', `💬 ${v.comentariosTotal ?? (v.comentarios || []).length}`, 'gf-st-pill'));
+        card.append(top);
         card.append(
-          el('strong', `${v.tipo === 'arvore' ? '🌳' : '🌿'} ${v.nome}`),
-          el('small', `${v.especie || (v.tipo === 'arvore' ? 'Árvore' : 'Vegetação')} · ${v.comentariosTotal ?? (v.comentarios || []).length} coment.`, 'gf-meta')
+          el('strong', `${v.tipo === 'arvore' ? '🌳' : '🌿'} ${v.nome}`, 'gf-tr-title'),
+          el('small', `${v.especie || (v.tipo === 'arvore' ? 'Árvore' : 'Vegetação / Planta')} · ${v.latitude.toFixed(3)}°, ${v.longitude.toFixed(3)}°`, 'gf-meta')
         );
-        card.onclick = () => { selectedVegId = v.id; vMap?.flyTo(v.latitude, v.longitude, 0.22); paintAside(); };
+        if (v.descricao) card.append(el('p', v.descricao.slice(0, 180), 'gf-tr-desc'));
+        if (v.imagens?.length) {
+          const imgs = el('div', undefined, 'gf-thumbs');
+          v.imagens.slice(0, 4).forEach(u => { const a = el('a'); a.href = u; a.target = '_blank'; const im = el('img'); im.src = u; im.alt = v.nome; a.append(im); imgs.append(a); });
+          card.append(imgs);
+        }
+        if (v.audio) {
+          const aud = el('audio', undefined, 'gf-den-audio-player');
+          aud.controls = true; aud.preload = 'none'; aud.src = v.audio;
+          card.append(aud);
+        }
+        const foot = el('div', undefined, 'gf-tr-foot');
+        foot.append(btn('🗺️ Ver no Guardião', () => {
+          tab = 'mapa';
+          render();
+          setTimeout(() => {
+            document.querySelector('.gf-stage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            if (mapApi?.focusVegetacao) mapApi.focusVegetacao(v);
+            else mapApi?.flyTo(v.latitude, v.longitude, 9);
+          }, 140);
+        }, 'opy-primary cx-mini-btn'));
+        const gA = el('a', '🧭 Abrir no GPS', 'preview-secondary cx-mini-btn');
+        gA.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.latitude)},${encodeURIComponent(v.longitude)}`;
+        gA.target = '_blank'; gA.rel = 'noopener noreferrer';
+        foot.append(gA);
+        foot.append(btn(`💬 Saberes (${v.comentariosTotal ?? (v.comentarios || []).length})`, () => {
+          selectedVegId = v.id;
+          vMap?.flyTo(v.latitude, v.longitude, 0.22);
+          paintAside();
+        }, 'preview-secondary cx-mini-btn'));
+        card.append(foot);
         list.append(card);
       });
       aside.append(list);
@@ -2128,7 +2303,7 @@ function renderVegetacaoTab(host) {
   };
   paintAside();
 
-  body.append(gpsBtn, mapCard, aside);
+  body.append(topActs, mapCard, aside);
   shell.append(head, note, body);
   host.append(shell);
 }
@@ -2568,6 +2743,11 @@ function applyHashTarget() {
     pendingDeepFocus = { kind: 'trilha', id: decodeURIComponent(raw.slice(7)) };
     return;
   }
+  if (raw.startsWith('vegetacao=')) {
+    tab = 'mapa';
+    pendingDeepFocus = { kind: 'vegetacao', id: decodeURIComponent(raw.slice(10)) };
+    return;
+  }
   if (raw) tab = raw;
 }
 function runPendingDeepFocus() {
@@ -2589,6 +2769,12 @@ function runPendingDeepFocus() {
         else mapApi?.fitCoords(tr.pontos.map(p => [Number(p.lat), Number(p.lng)]), 1.8);
       }, 180);
     }
+  } else if (f.kind === 'vegetacao') {
+    const v = (data.vegetacao || []).find(x => x.id === f.id);
+    if (v) setTimeout(() => {
+      document.querySelector('.gf-stage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (mapApi?.focusVegetacao) mapApi.focusVegetacao(v); else mapApi?.flyTo(v.latitude, v.longitude, 9);
+    }, 180);
   }
 }
 window.addEventListener('hashchange', () => {

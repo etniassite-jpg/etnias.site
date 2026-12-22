@@ -984,7 +984,9 @@ function renderPost(post, communityContext=null){
   const gc=post.guardiaoCard;
   const gBox=make('div',undefined,'gf-feed-card');
   const gHead=make('div',undefined,'gf-feed-card-head');
-  const badge=gc.kind==='trilha'?`${gc.modalidadeEmoji||'🚶'} Trilha GPS · ${gc.modalidadeLabel||'A pé'}`:`${gc.categoriaEmoji||'📍'} Ponto no Território`;
+  const badge=gc.kind==='trilha'?`${gc.modalidadeEmoji||'🚶'} Trilha GPS · ${gc.modalidadeLabel||'A pé'}`
+   :gc.kind==='vegetacao'?`${gc.categoriaEmoji||'🌳'} Vegetação & Árvores`
+   :`${gc.categoriaEmoji||'📍'} Ponto no Território`;
   gHead.append(make('span',badge,'gf-feed-card-tag'));
   if(gc.dificuldadeLabel){
    const dp=make('span',gc.dificuldadeLabel,'gf-feed-card-diff');

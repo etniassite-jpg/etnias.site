@@ -703,6 +703,7 @@ export function guardiaoMedia(state, account, id) {
   }
   for (const v of g.vegetacao || []) {
     if ((v.imageIds || []).includes(id)) return { kind: 'image', name: 'guardiao-vegetacao' };
+    if (v.audioId === id) return { kind: 'audio', name: 'guardiao-vegetacao-audio' };
   }
   return null;
 }
@@ -870,6 +871,10 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
     const geo = decimarPontos(tr.pontos, V.trilhaPontosResumo);
     const difKey = TRILHA_DIFICULDADES[tr.dificuldade] ? tr.dificuldade : 'moderada';
     const modKey = TRILHA_MODALIDADES[tr.modalidade] ? tr.modalidade : 'pe';
+    const rawMods = Array.isArray(tr.modalidades) && tr.modalidades.length
+      ? tr.modalidades.filter(k => TRILHA_MODALIDADES[k])
+      : [modKey];
+    const mods = rawMods.length ? [...new Set(rawMods)] : [modKey];
     const cmts = Array.isArray(tr.comentarios) ? tr.comentarios : [];
     return {
       id: tr.id,
@@ -879,9 +884,10 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
       dificuldade: difKey,
       dificuldadeLabel: TRILHA_DIFICULDADES[difKey].label,
       dificuldadeColor: TRILHA_DIFICULDADES[difKey].color,
-      modalidade: modKey,
-      modalidadeLabel: TRILHA_MODALIDADES[modKey].label,
-      modalidadeEmoji: TRILHA_MODALIDADES[modKey].emoji,
+      modalidade: mods[0],
+      modalidades: mods,
+      modalidadeLabel: mods.map(k => TRILHA_MODALIDADES[k].label).join(' · '),
+      modalidadeEmoji: mods.map(k => TRILHA_MODALIDADES[k].emoji).join(''),
       pontos: geo.pontos.map(pt => ({ ...pt, lat: roundTrailCoord(pt.lat), lng: roundTrailCoord(pt.lng) })),
       pontosTotal: Array.isArray(tr.pontos) ? tr.pontos.length : 0,
       pontosResumo: geo.resumido,
@@ -921,6 +927,7 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
       latitude: roundSafeCoord(v.latitude),
       longitude: roundSafeCoord(v.longitude),
       imagens: imgUrls(v.imageIds),
+      audio: v.audioId ? `/api/media?id=${v.audioId}` : '',
       ...authorMeta(v.authorId, v.autor_nome),
       canDelete: admin || (!!myId && v.authorId === myId),
       createdAt: v.createdAt,
@@ -1335,7 +1342,12 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       const povo_id = clean(body.povo_id || '', 80, false);
       const terra_id = clean(body.terra_id || '', 80, false);
       const dificuldade = TRILHA_DIFICULDADES[body.dificuldade] ? body.dificuldade : 'moderada';
-      const modalidade = TRILHA_MODALIDADES[body.modalidade] ? body.modalidade : 'pe';
+      const rawMods = Array.isArray(body.modalidades)
+        ? body.modalidades.filter(k => TRILHA_MODALIDADES[k])
+        : [];
+      const fallbackMod = TRILHA_MODALIDADES[body.modalidade] ? body.modalidade : 'pe';
+      const modalidades = rawMods.length ? [...new Set(rawMods)] : [fallbackMod];
+      const modalidade = modalidades[0];
 
       const item = {
         id: randomUUID(),
@@ -1344,6 +1356,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         status: admin ? 'aprovado' : 'pendente',
         dificuldade,
         modalidade,
+        modalidades,
         pontos,
         distancia_m,
         duracao_s,
@@ -1359,7 +1372,8 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       };
       g.trilhas.push(item);
       if (body.shareFeed !== false && Array.isArray(state.posts)) {
-        const mod = TRILHA_MODALIDADES[modalidade];
+        const modEmojis = modalidades.map(k => TRILHA_MODALIDADES[k].emoji).join('');
+        const modLabels = modalidades.map(k => TRILHA_MODALIDADES[k].label).join(' · ');
         const dif = TRILHA_DIFICULDADES[dificuldade];
         const distTxt = distancia_m >= 1000 ? `${(distancia_m / 1000).toFixed(2)} km` : `${distancia_m} m`;
         const terraNome = g.terras.find(t => t.id === terra_id)?.nome || '';
@@ -1369,7 +1383,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
           id: randomUUID(),
           authorId: account.id,
           author: account.name || 'Membro',
-          text: `${mod.emoji} Registrou uma trilha GPS no Guardião da Floresta: "${nome}" · ${mod.label} · Dificuldade: ${dif.label} · ${distTxt} · Local: ${localLabel}${descricao ? `\n${descricao.slice(0, 220)}` : ''}`,
+          text: `${modEmojis} Registrou uma trilha GPS no Guardião da Floresta: "${nome}" · ${modLabels} · Dificuldade: ${dif.label} · ${distTxt} · Local: ${localLabel}${descricao ? `\n${descricao.slice(0, 220)}` : ''}`,
           location: terraNome ? `Guardião da Floresta · ${terraNome}` : `Guardião da Floresta · ${localLabel}`,
           locationOnly: true,
           guardiaoOrigin: true,
@@ -1378,8 +1392,9 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
             id: item.id,
             nome,
             modalidade,
-            modalidadeEmoji: mod.emoji,
-            modalidadeLabel: mod.label,
+            modalidades,
+            modalidadeEmoji: modEmojis,
+            modalidadeLabel: modLabels,
             dificuldadeLabel: dif.label,
             dificuldadeColor: dif.color,
             distancia_m,
@@ -1449,16 +1464,52 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         nome,
         especie,
         descricao,
+        status: admin ? 'aprovado' : 'pendente',
         latitude: roundSafeCoord(lat),
         longitude: roundSafeCoord(lng),
         imageIds,
         audioId: upload?.audioId || '',
         authorId: account.id,
         autor_nome: account.name || 'Membro',
+        sharedToFeed: false,
         comentarios: [],
         createdAt: now
       };
       g.vegetacao.push(item);
+      if (body.shareFeed !== false && Array.isArray(state.posts)) {
+        const vEmoji = tipo === 'arvore' ? '🌳' : '🌿';
+        const vLabel = tipo === 'arvore' ? 'Árvore' : 'Vegetação / Planta';
+        const localLabel = `${item.latitude.toFixed(3)}°, ${item.longitude.toFixed(3)}°`;
+        state.posts.unshift({
+          id: randomUUID(),
+          authorId: account.id,
+          author: account.name || 'Membro',
+          text: `${vEmoji} Registrou em Vegetação & Árvores no Guardião: "${nome}"${especie ? ` (${especie})` : ''} · Local: ${localLabel}${descricao ? `\n${descricao.slice(0, 220)}` : ''}`,
+          location: `Guardião da Floresta · ${localLabel}`,
+          locationOnly: true,
+          guardiaoOrigin: true,
+          guardiaoCard: {
+            kind: 'vegetacao',
+            id: item.id,
+            tipo,
+            nome,
+            especie,
+            categoriaEmoji: vEmoji,
+            categoriaLabel: especie ? `${vLabel} · ${especie}` : vLabel,
+            local: localLabel,
+            lat: item.latitude,
+            lng: item.longitude,
+            guardiaoUrl: `/guardiao/#vegetacao=${item.id}`
+          },
+          audience: 'public',
+          media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
+          audio: item.audioId ? { id: item.audioId, kind: 'audio', type: 'audio/webm', name: `Áudio · ${nome}` } : null,
+          reactions: {},
+          comments: [],
+          createdAt: now
+        });
+        item.sharedToFeed = true;
+      }
       return { vegetacaoId: item.id, guardiao: guardiaoView(state, account, env) };
     }
 

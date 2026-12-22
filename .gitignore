@@ -20,6 +20,9 @@ public_html/enviar-etnias.zip
 public_html/wowonder.sql
 public_html/error_log
 preview/node_modules/
+# UTAC 040: link criado pelo CI e pelos testes locais (tests/node_modules -> ../preview/node_modules).
+# Fica fora do Git: `node_modules/` no .gitignore sÃ³ apanha diretorias, e um link simbÃ³lico era versionado desde antes.
+tests/node_modules
 preview/dist/
 preview/local-data/
 
@@ -41,5 +44,5 @@ preview/server/legado-areas.json
 tests/opy/audit-out/
 audit-out/
 
-# Cópia local somente-leitura do código em produção na VPS
+# Cï¿½pia local somente-leitura do cï¿½digo em produï¿½ï¿½o na VPS
 vps-producao-5750fbc1/

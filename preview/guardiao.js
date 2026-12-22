@@ -22,6 +22,7 @@ const btn = (label, fn, cls = 'preview-secondary') => {
 
 const OFFLINE_KEY = 'opy_guardiao_offline_v1';
 let data = null;
+let mapApi = null;
 let tab = (location.hash.replace('#', '') || 'mapa');
 let activeTipos = new Set();
 let showTerras = true, showPontos = true, showTrilhas = true, showVeg = false;
@@ -333,7 +334,7 @@ function renderMapaTab(host) {
     qfCoordEl.classList.toggle('is-picked', !!qfCoord);
   };
 
-  let mapApi = null;
+  mapApi = null;
   if (window.OpyGeoMap) {
     mapApi = window.OpyGeoMap.create(mapCard, {
       mode: 'view',
@@ -1395,7 +1396,11 @@ function renderColetaPonto(host) {
       pFoot.append(btn('🗺️ Ver no Guardião', () => {
         tab = 'mapa';
         render();
-        setTimeout(() => { if (mapApi) mapApi.flyTo(p.latitude, p.longitude, 9); }, 140);
+        setTimeout(() => {
+          document.querySelector('.gf-stage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          if (mapApi?.focusPoint) mapApi.focusPoint(p);
+          else if (mapApi) mapApi.flyTo(p.latitude, p.longitude, 9);
+        }, 140);
       }, 'opy-primary cx-mini-btn'));
       const pGps = el('a', '🧭 Abrir no GPS', 'preview-secondary cx-mini-btn');
       pGps.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.latitude)},${encodeURIComponent(p.longitude)}`;
@@ -1785,7 +1790,11 @@ function renderColetaTrilha(host) {
           const pts = (tr.pontos || []).map(p => [Number(p.lat), Number(p.lng)]);
           tab = 'mapa';
           render();
-          setTimeout(() => { if (mapApi && pts.length >= 2) mapApi.fitCoords(pts, 1.8); }, 140);
+          setTimeout(() => {
+            document.querySelector('.gf-stage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            if (mapApi?.focusTrail) mapApi.focusTrail(tr);
+            else if (mapApi && pts.length >= 2) mapApi.fitCoords(pts, 1.8);
+          }, 140);
         }, 'opy-primary cx-mini-btn'));
         const p0 = tr.pontos[0], pN = tr.pontos[tr.pontos.length - 1];
         const tMode = tr.modalidade === 'bike' ? 'bicycling' : (tr.modalidade === 'moto' || tr.modalidade === 'carro') ? 'driving' : 'walking';
@@ -2558,12 +2567,18 @@ function runPendingDeepFocus() {
   pendingDeepFocus = null;
   if (f.kind === 'ponto') {
     const p = (data.pontos || []).find(x => x.id === f.id);
-    if (p) setTimeout(() => { mapApi?.flyTo(p.latitude, p.longitude, 9); }, 160);
+    if (p) setTimeout(() => {
+      document.querySelector('.gf-stage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (mapApi?.focusPoint) mapApi.focusPoint(p); else mapApi?.flyTo(p.latitude, p.longitude, 9);
+    }, 180);
   } else if (f.kind === 'trilha') {
     const tr = (data.trilhas || []).find(x => x.id === f.id);
     if (tr && (tr.pontos || []).length >= 2) {
-      const pts = tr.pontos.map(p => [Number(p.lat), Number(p.lng)]);
-      setTimeout(() => { mapApi?.fitCoords(pts, 1.8); }, 160);
+      setTimeout(() => {
+        document.querySelector('.gf-stage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (mapApi?.focusTrail) mapApi.focusTrail(tr);
+        else mapApi?.fitCoords(tr.pontos.map(p => [Number(p.lat), Number(p.lng)]), 1.8);
+      }, 180);
     }
   }
 }

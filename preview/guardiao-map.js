@@ -2111,6 +2111,47 @@ function create(container, opts = {}) {
     },
     undoPolygonPoint() { polygonPts = polygonPts.slice(0, -1); drawAuthorLayer(); opts.onPolygonChange?.(polygonPts.slice()); },
     clearPolygon() { polygonPts = []; drawAuthorLayer(); opts.onPolygonChange?.([]); },
+    focusPoint(p) {
+      if (!p || p.latitude == null || p.longitude == null) return;
+      flyTo(Number(p.latitude), Number(p.longitude), 9);
+      showPopup(Number(p.latitude), Number(p.longitude), body => {
+        if (!p.anonimo && p.autor_nome) {
+          const row = el(p.autor_key ? 'a' : 'div', undefined, 'gm-pop-author');
+          if (p.autor_key) row.href = `/perfil/?u=${encodeURIComponent(p.autor_key)}`;
+          const av = el('span', undefined, 'gm-pop-av');
+          if (p.autor_avatar) { const im = el('img'); im.src = p.autor_avatar; im.alt = p.autor_nome; av.append(im); }
+          else av.textContent = p.autor_nome.trim().charAt(0).toUpperCase() || 'E';
+          row.append(av, el('span', p.autor_nome));
+          body.append(row);
+        }
+        body.append(el('strong', `${p.categoriaEmoji || '📍'} ${p.nome}`), el('div', p.categoriaLabel || p.categoria, 'gm-pop-sub'));
+        if (p.descricao) body.append(el('p', p.descricao, 'gm-pop-desc'));
+      });
+    },
+    focusTrail(tr) {
+      const pts = (tr?.pontos || []).map(p => [Number(p.lat), Number(p.lng)]);
+      if (pts.length < 2) return;
+      fitCoords(pts, 1.8);
+      const midPt = pts[Math.floor(pts.length / 2)];
+      const sPt = pts[0], ePt = pts[pts.length - 1];
+      showPopup(midPt[0], midPt[1], body => {
+        if (tr.autor_nome) {
+          const row = el(tr.autor_key ? 'a' : 'div', undefined, 'gm-pop-author');
+          if (tr.autor_key) row.href = `/perfil/?u=${encodeURIComponent(tr.autor_key)}`;
+          const av = el('span', undefined, 'gm-pop-av');
+          if (tr.autor_avatar) { const im = el('img'); im.src = tr.autor_avatar; im.alt = tr.autor_nome; av.append(im); }
+          else av.textContent = tr.autor_nome.trim().charAt(0).toUpperCase() || 'E';
+          row.append(av, el('span', tr.autor_nome));
+          body.append(row);
+        }
+        body.append(
+          el('strong', `${tr.modalidadeEmoji || '🚶'} ${tr.nome}`),
+          el('div', `${tr.modalidadeLabel || 'A pé'} · Dificuldade: ${tr.dificuldadeLabel || 'Moderada'} · ${fmtDist(tr.distancia_m)}`, 'gm-pop-sub'),
+          el('div', `🚩 Saída (${sPt[0].toFixed(3)}°, ${sPt[1].toFixed(3)}°) → 🏁 Chegada (${ePt[0].toFixed(3)}°, ${ePt[1].toFixed(3)}°)`, 'gm-pop-route')
+        );
+        if (tr.descricao) body.append(el('p', tr.descricao, 'gm-pop-desc'));
+      });
+    },
     flyTo, fitCoords, resetView, locateUser, toggleFullscreen, setFullscreen, isFullscreen: isFs
   };
 }

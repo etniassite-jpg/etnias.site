@@ -1,0 +1,60 @@
+## 1. VEREDITO: APROVADO COM RESSALVAS
+
+A correção funciona: o audit dá 0, o lock só muda dois pacotes, e o CI está verde no PR e na main. Não encontrei regressão. **C3 e parte de C4 e C8 são falsas**: a justificação de risco nos logs está errada, embora o resultado se mantenha.
+
+## 2. Tabela
+
+| Claim | Tentativa de refutação | Resultado | Evidência |
+|---|---|---|---|
+| C1 | `npm audit --omit=dev --audit-level=high`; `npm ls` | nao refutado | `found 0 vulnerabilities`, `exit=0`; `cross-spawn@7.1.1 overridden`, `zod@4.6.7 overridden` |
+| C2 | Comparação nó a nó do lock, `e808da7f` × `5cff5df9` | nao refutado | Só `cross-spawn` e `zod` diferem, 50 entradas em ambos; os 6 pacotes citados não mudaram |
+| C3 | `grep` no repo inteiro; hook de carregamento de módulos | **refutado em parte** | `deploy/opy/backup/blob.mjs:3` também importa `@vercel/blob`. `preview/server` não importa zod nem cross-spawn, mas "cannot change app behaviour" não decorre disso (ver C4) |
+| C4 | Import do `store.mjs`; `put`/`del`/`list` contra um servidor HTTP local falso | **refutado em parte** | `store OK 12`; `put ok`, `del ok`, `list ok`. Mas importar o blob **carrega** `cross-spawn` |
+| C5 | Logs do CI; 8 ficheiros de teste locais | nao refutado | Runs 50941743835 e 50942077062: `tests 491, pass 476, fail 0`. Nenhuma falha local aponta para zod, cross-spawn ou blob |
+| C6 | `isDeepStrictEqual` com o ruleset atual, sem `audit` | nao refutado | `conditions` e `rules` iguais; único acréscimo `{"context":"audit","integration_id":15368}` |
+| C7 | Leitura e `bash -n` | nao refutado | A linha 13 trava outras contas; só há um PUT (linha 19) e nenhum DELETE. Ver ressalva 5 |
+| C8 | Números refeitos | **refutado em parte** | Audits, versões e cadeia conferem; há frases falsas (ressalvas 1 a 4) |
+
+## 3. RESSALVAS
+
+1. **`cross-spawn` é carregado no arranque da app.**
+   - A cadeia de imports é `store.mjs:3` → `@vercel/blob/dist/chunk-XKVPKJPO.js:61` → `@vercel/oidc/dist/index.js:37` → `token-util.js:44` → `cli-exec/dist/exec.js:35` → `execa` → `cross-spawn`.
+   - Um `cross-spawn` partido impediria a app de arrancar. O 7.1.1 carrega bem, e `execa` executou um comando com ele.
+   - A frase do SEG-1 §2 "código do CLI/OIDC […] que o cliente HTTP do blob não usa" só vale para a execução, não para o carregamento.
+
+2. **O override do `zod` limpa o audit, mas não remove o código vulnerável.**
+   - `@vercel/cli-config/dist/index.js` traz o zod **4.1.11 embutido** (`version={major:4,minor:1,patch:11`) e não faz `require("zod")`.
+   - O `zod@4.6.7` instalado nunca foi carregado no meu teste.
+   - A frase do SEG-2 §1 "o que muda é o que corre dentro deles" é falsa para o zod.
+   - O risco prático parece baixo: essa cópia valida a configuração local do CLI da Vercel. Mas o "0 vulnerabilidades" não prova a remoção.
+
+3. **O SEG-2 §1 erra sobre o `@vercel/blob@3.0.1`.**
+   - Diz que "não fecha o problema". O audit marca como vulneráveis blob até 2.9.0, oidc 3.6.0–4.0.5 e cli-config até 0.3.5.
+   - O 3.0.1 pede `oidc ^6.0.4`, fora dessas faixas, e é a correção que o próprio npm propõe. Evitar o major continua a ser uma razão válida.
+
+4. **SEG-3 §2 tem duas imprecisões.**
+   - `video-pipeline` "falha também isolado": numa das minhas corridas, com outros testes em paralelo, passou 4/4. As corridas seguintes foram inconclusivas, porque o meu limite de tempo pode tê-las cortado. Não reproduzi o `undefined !== 'ready'`.
+   - A prova 2 omite que o teste importa `helpers-server.mjs` (linha 18), que lança o servidor da app. Esse servidor usa módulos que importam `store.mjs`, logo o blob entra nesse caminho.
+
+5. **`_logs/UTAC036.3_aplicar-ruleset.sh` pode sobrepor alterações.**
+   - O PUT (linha 19) envia um JSON fixo sem o comparar com o estado atual. Uma mudança feita entretanto por outra pessoa seria apagada.
+   - A linha 16 trunca `ruleset-antes.json` antes de o GET terminar; se o GET falhar, perde-se essa cópia.
+
+6. **O SEG-3 §3 cita o run do commit anterior.** O 50940830279 é do `12aaacc8`. O da ponta do PR (`5cff5df9`) é o 50941743835. Ambos passaram.
+
+7. **Comentário que vai ficar desatualizado.** `.github/workflows/testes.yml`, acima do job `audit`, diz que ele está "FORA dos checks obrigatórios". Deixa de ser verdade após o PUT.
+
+8. **O contexto do pedido está desatualizado.**
+   - Produção já não está em `aac70633`: `/api/health` devolve `{"ok":true,"commit":"169d5f94"}`, e o deploy 50942077052 terminou com `success`.
+   - O HEAD local é `5cff5df9` na branch `feat/utac036.3-deps`, não `main`. O conteúdo é o mesmo (tree `d8244fae`).
+
+## 4. O que não verifiquei
+
+- **PUT do ruleset:** às 01:17 UTC ainda não estava aplicado (`lint,build,unit,gate-baseline`). Não testei se funciona com a conta dona.
+- **`bypass_actors`:** o GET não os mostra. O JSON coincide com o valor do seu pedido, mas não o comparei com o ficheiro do 042.2.2.
+- **Blob real:** não testei `get`, o upload multipart do backup nem a autenticação por OIDC. Os testes usaram um token falso e um servidor local.
+- **Produção:** só li `/api/health`.
+- **Suíte local completa:** não a repeti, por isso 471/454/8 não está confirmado. Dos 8 ficheiros, `security` passou 9/9; quatro falharam com `EPERM` e dois com `%20` no caminho.
+- **Medições passadas:** `aac70633` às 21:45 e a saída do `npm install` não são reproduzíveis agora.
+
+Não alterei ficheiros do repo. Os testes usaram a pasta temporária do Windows, e os que falharam com `EPERM` podem ter deixado lá pastas (`fg-test-*`, `etnias-pay-test-*`, `etnias-e2e-5stores-*`, `opy-shipping-multistore-*`).

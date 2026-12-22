@@ -172,7 +172,10 @@ function denunciasAplicarTeto(state, g, now = Date.now(), incoming = 0) {
     g.denuncias.splice(i, 1);
     excess--;
   }
-  const imageIds = removed.flatMap(d => Array.isArray(d.imageIds) ? d.imageIds : []);
+  const imageIds = removed.flatMap(d => [
+    ...(Array.isArray(d.imageIds) ? d.imageIds : []),
+    ...(d.audioId ? [d.audioId] : [])
+  ]);
   if (removed.length) {
     appendAudit(state, null, 'Teto de denúncias: descarte das mais antigas', `${removed.length} denúncia(s) não protegida(s)`, 'Limite de 2000 denúncias; verificadas e aprovadas preservadas.', now, {
       estadoAnterior: String(removed.length),
@@ -630,7 +633,6 @@ function stripWebpMetadata(buf) {
 
 export async function guardiaoPrepareUpload(body, { mediaInput, saveMedia }) {
   const rawList = Array.isArray(body.images) ? body.images.slice(0, 6) : (body.media ? [body.media] : []);
-  if (!rawList.length) return { ids: [] };
   const ids = [];
   for (const item of rawList) {
     if (!item || typeof item !== 'object' || !item.data) continue;
@@ -643,7 +645,15 @@ export async function guardiaoPrepareUpload(body, { mediaInput, saveMedia }) {
     await saveMedia(up.id, sanitized, up.type);
     ids.push(up.id);
   }
-  return { ids };
+  let audioId = '';
+  if (body.audio && typeof body.audio === 'object' && body.audio.data) {
+    const up = mediaInput(body.audio);
+    if (!up || up.kind !== 'audio') fail(400, 'Envie um áudio válido (WebM, OGG, MP4, MP3 ou WAV).');
+    if (up.bytes.length > 6 * 1024 * 1024) fail(413, 'O áudio deve ter no máximo 6 MB.');
+    await saveMedia(up.id, up.bytes, up.type);
+    audioId = up.id;
+  }
+  return { ids, audioId };
 }
 
 export function guardiaoMedia(state, account, id) {
@@ -651,15 +661,18 @@ export function guardiaoMedia(state, account, id) {
   if (!g || !id) return null;
   const roleInfo = getGuardiaoRole(state, account);
   for (const d of g.denuncias || []) {
-    if ((d.imageIds || []).includes(id)) {
+    if ((d.imageIds || []).includes(id) || (d.audioId && d.audioId === id)) {
       if (d.status === 'aprovado' || d.status === 'verificado' || canAccessDenuncia(roleInfo, d) || (account && d.authorId === account.id)) {
-        return { kind: 'image', name: 'guardiao-denuncia' };
+        return d.audioId === id
+          ? { kind: 'audio', name: 'guardiao-denuncia-audio' }
+          : { kind: 'image', name: 'guardiao-denuncia' };
       }
       return null;
     }
   }
   for (const p of g.pontos || []) {
     if ((p.imageIds || []).includes(id)) return { kind: 'image', name: 'guardiao-ponto' };
+    if (p.audioId && p.audioId === id) return { kind: 'audio', name: 'guardiao-ponto-audio' };
   }
   for (const v of g.vegetacao || []) {
     if ((v.imageIds || []).includes(id)) return { kind: 'image', name: 'guardiao-vegetacao' };
@@ -692,6 +705,7 @@ function projectDenuncia(d, includePrivate = false, full = false) {
     latitude: d.latitude,
     longitude: d.longitude,
     imagens: imgUrls(d.imageIds),
+    audio: d.audioId ? `/api/media?id=${d.audioId}` : '',
     anonimo: !!d.anonimo,
     autor_nome: d.anonimo ? '' : (d.autor_nome || ''),
     status: d.status,
@@ -779,6 +793,7 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
     precisao_m: p.precisao_m ?? null,
     altitude_m: p.altitude_m ?? null,
     imagens: imgUrls(p.imageIds),
+    audio: p.audioId ? `/api/media?id=${p.audioId}` : '',
     povo_id: p.povo_id || '',
     terra_id: p.terra_id || '',
     autor_nome: p.autor_nome || '',
@@ -1033,6 +1048,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         latitude: roundSafeCoord(lat),
         longitude: roundSafeCoord(lng),
         imageIds,
+        audioId: upload?.audioId || '',
         anonimo,
         autor_nome,
         authorId: account.id,
@@ -1119,6 +1135,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         precisao_m,
         altitude_m,
         imageIds,
+        audioId: upload?.audioId || '',
         povo_id,
         terra_id,
         authorId: account.id,
@@ -1207,6 +1224,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         latitude: roundSafeCoord(lat),
         longitude: roundSafeCoord(lng),
         imageIds,
+        audioId: upload?.audioId || '',
         authorId: account.id,
         autor_nome: account.name || 'Membro',
         comentarios: [],

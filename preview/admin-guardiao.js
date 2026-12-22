@@ -192,6 +192,12 @@
           }
           if (d.cosmovisao) card.append(el('blockquote', `Cosmovisão: ${d.cosmovisao}`));
           card.append(el('p', `${d.comunidade || 'Comunidade não informada'} · ${d.anonimo ? 'Relato anônimo' : (d.autor_nome || 'Identificado')} · ${Number(d.latitude).toFixed(2)}, ${Number(d.longitude).toFixed(2)}`, 'adm-muted'));
+          if (d.audio) {
+            const aud = document.createElement('audio');
+            aud.controls = true; aud.preload = 'none'; aud.src = d.audio;
+            aud.style.width = '100%'; aud.style.marginTop = '8px';
+            card.append(aud);
+          }
           if (d.imagens?.length) {
             const gal = el('div', undefined, 'gf-photo-grid');
             d.imagens.forEach(src => {

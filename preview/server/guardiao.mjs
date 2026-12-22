@@ -855,6 +855,11 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
   });
 
   const pendingCount = g.denuncias.filter(d => d.status === 'pendente').length;
+  const denunciasPorTipo = publicDenunciasFull.reduce((acc, d) => {
+    const k = d.tipo || 'outro';
+    acc[k] = (acc[k] || 0) + 1;
+    return acc;
+  }, {});
 
   return {
     isAdmin: admin,
@@ -893,6 +898,7 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
     },
     stats: {
       denunciasPublicas: publicDenunciasFull.length,
+      denunciasPorTipo,
       denunciasVerificadas: publicDenunciasFull.filter(d => d.status === 'verificado').length,
       denunciasPendentes: pendingCount,
       ...(allDenunciasFull ? { denunciasPendentesAcessiveis: allDenunciasFull.filter(d => ['pendente', 'em_analise', 'info_solicitada'].includes(d.status)).length } : {}),

@@ -158,8 +158,37 @@ function go(nextTab) {
 
 // UTAC 038: paginação — carrega a página seguinte das listas (trilhas/pontos/vegetação/denúncias) e junta ao que já está na tela.
 let loadingMore = false;
+let loadingAllDenuncias = false;
 function hasMorePages() {
   return Object.values(data?.paginacao || {}).some(p => p && p.hasMore);
+}
+async function loadAllDenuncias() {
+  if (loadingAllDenuncias || !data) return;
+  const mergeById = (cur, next) => {
+    const seen = new Set((cur || []).map(x => x.id));
+    return [...(cur || []), ...(next || []).filter(x => !seen.has(x.id))];
+  };
+  loadingAllDenuncias = true;
+  try {
+    let page = 1;
+    let guard = 0;
+    while (data?.paginacao?.denuncias?.hasMore && guard < 25) {
+      guard++;
+      const q = new URLSearchParams({ denunciasPagina: String(page), denunciasPorPagina: '100' });
+      const r = await fetch('/api/community?view=guardiao&' + q.toString(), { credentials: 'same-origin', cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) break;
+      data.denuncias = mergeById(data.denuncias, j.denuncias);
+      if (j.paginacao?.denuncias) data.paginacao = { ...data.paginacao, denuncias: j.paginacao.denuncias };
+      else break;
+      if (j.stats) data.stats = j.stats;
+      page = (j.paginacao.denuncias.pagina || page) + 1;
+      if (tab === 'mapa') render();
+    }
+    if (tab === 'mapa') render();
+  } catch {} finally {
+    loadingAllDenuncias = false;
+  }
 }
 async function loadMore() {
   if (loadingMore || !data) return;
@@ -220,6 +249,7 @@ async function reload() {
   try {
     data = await apiGet();
     render();
+    if (data?.paginacao?.denuncias?.hasMore) loadAllDenuncias();
   } catch (err) {
     root.replaceChildren(el('p', err.message, 'pf-empty'));
   }
@@ -233,10 +263,12 @@ function renderMapaTab(host) {
   const trilhas = showTrilhas ? (data.trilhas || []) : [];
   const vegs = showVeg ? (data.vegetacao || []) : [];
 
-  // Opções de filtro de ocorrências (exibidas na barra do mapa, no lugar do botão Incêndio)
-  const filterOptions = [{ value: '', label: `Todas as ocorrências (${(data.denuncias || []).length})` }];
+  // Opções de filtro de ocorrências (exibidas na barra do mapa, usando os totais reais de todas as denúncias)
+  const totalPublic = data.stats?.denunciasPublicas ?? (data.denuncias || []).length;
+  const porTipo = data.stats?.denunciasPorTipo || null;
+  const filterOptions = [{ value: '', label: `Todas as ocorrências (${totalPublic})` }];
   for (const [k, meta] of Object.entries(data.tipos || {})) {
-    const cnt = (data.denuncias || []).filter(d => d.tipo === k).length;
+    const cnt = porTipo ? (porTipo[k] || 0) : (data.denuncias || []).filter(d => d.tipo === k).length;
     filterOptions.push({ value: k, label: `${meta.emoji} ${meta.label} (${cnt})` });
   }
   const activeFilter = activeTipos.size === 1 ? [...activeTipos][0] : '';

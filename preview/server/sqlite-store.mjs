@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createLocalStore } from './local-store.mjs';
+import { migrate, coreCounts, countsMatch, countsText, userVersion } from './migrations.mjs';
+import { coreRowsFromDb, coreRowsFromState } from './core-tables.mjs';
 
 const ROW_LISTS = new Set(['posts', 'accounts', 'dms', 'followEvents', 'communities', 'chatGroups']);
 const ROW_MAPS = new Set(['follows', 'friends', 'etnia', 'chatPreferences', 'pushSubscriptions', 'friendRequests']);
@@ -35,6 +37,7 @@ export function createSqliteStore(directory, initialState) {
   let pending = Promise.resolve();
   let cache = null;
   let stateVersion = 1;
+  let coreReady = false; // UTAC 038.3: as tabelas relacionais existem e batem com o list_items
   // Rastreia { id -> pos } por coleção ROW_LISTS para suportar unshift/push/delete em O(1) linhas no SQLite.
   const listTrack = new Map(); // col -> { idByObj: WeakMap<obj, string>, posById: Map<string, number>, minPos: number, maxPos: number }
 
@@ -87,7 +90,32 @@ export function createSqliteStore(directory, initialState) {
       delMapKey: db.prepare('DELETE FROM map_entries WHERE collection = ? AND entry_key = ?'),
       clearMap: db.prepare('DELETE FROM map_entries WHERE collection = ?')
     };
+    prepareCore();
     return db;
+  }
+
+  // UTAC 038.3: leva o esquema à versão atual e confere as tabelas. O app lê o estado do list_items/kv_root, que a
+  // migração não altera: se ela falhar, a transação é desfeita, o erro fica no log e o app sobe como antes.
+  function prepareCore() {
+    coreReady = false;
+    try {
+      const t0 = performance.now();
+      const { from, to, counts } = migrate(db);
+      const now = counts || coreCounts(db);
+      coreReady = countsMatch(now);
+      const line = `community.sqlite: user_version ${from} -> ${to}, tabela/JSON ${countsText(now)}, ${Math.round(performance.now() - t0)} ms`;
+      if (!coreReady) console.error(`ERRO ${line}: tabelas fora de sincronia, a leitura fica no JSON`);
+      else if (counts) console.log(line);
+    } catch (err) {
+      console.error(`ERRO migração do community.sqlite desfeita (user_version ${userVersion(db)}), a leitura fica no JSON: ${err.message}`);
+    }
+  }
+
+  // Leitura dupla: tabelas relacionais, ou o JSON quando elas não estão disponíveis. Mesmo formato de linha nos dois.
+  async function readCore(table, where = {}) {
+    await pending;
+    const { data } = await readState();
+    return coreReady && db ? coreRowsFromDb(db, table, where) : coreRowsFromState(data, table, where);
   }
 
   function writeFullStateToDb(data) {
@@ -614,6 +642,7 @@ export function createSqliteStore(directory, initialState) {
 
   return {
     readState,
+    readCore,
     transact,
     flush,
     close,

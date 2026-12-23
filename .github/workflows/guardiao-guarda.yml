@@ -1,11 +1,11 @@
 # UTAC 046.1 — Guarda do guardião: scripts/guardiao-ci.mjs ou guardiao-*.yml alterados sem o operador.
-# pull_request_target: corre o workflow da main, não o do PR. Só lê objetos do git; nunca executa código do PR.
+# Usa pull_request: o GitHub bloqueia pull_request_target em repositórios públicos (startup_failure, o check nunca corria).
 # Num PR reprova o check. Num push (main, ou ramo de simulação) reverte o push inteiro e abre uma issue.
 # A lógica está em scripts/guardiao-ci.mjs e corre-se a versão ANTERIOR à mudança, para que ela não possa afrouxar o guardião.
 name: guardiao-guarda
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
   push:
     branches: [main, 'test/simulacao-**']
@@ -14,7 +14,8 @@ permissions: {}
 
 jobs:
   guardiao-guarda:
-    name: guardiao-guarda
+    # Nome diferente num push: senão um push de simulação punha um check verde no mesmo commit de um PR vermelho.
+    name: ${{ github.event_name == 'push' && 'guardiao-guarda (push)' || 'guardiao-guarda' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -32,18 +33,13 @@ jobs:
           EVENTO: ${{ github.event_name }}
           ATOR: ${{ github.actor }}
           ANTES: ${{ github.event.before }}
-          PR: ${{ github.event.number }}
         run: |
           set -euo pipefail
-          depois="$(git rev-parse HEAD)"
-          if [ "$EVENTO" != push ]; then
-            git fetch -q origin "refs/pull/$PR/head"
-            depois="$(git rev-parse FETCH_HEAD)"
-            ANTES="$(git merge-base HEAD "$depois")"
-          fi
+          # Num PR, HEAD é o merge de teste e o 1.º pai é a main.
+          if [ "$EVENTO" = pull_request ]; then ANTES="$(git rev-parse HEAD^1)"; fi
           g="$RUNNER_TEMP/guardiao-ci.mjs"
           git show "$ANTES:scripts/guardiao-ci.mjs" > "$g" 2>/dev/null || cp scripts/guardiao-ci.mjs "$g"
-          node "$g" verificar guarda "$ANTES" "$depois"
+          node "$g" verificar guarda "$ANTES" "$(git rev-parse HEAD)"
 
   # Só com violação confirmada: um erro de rede ou do próprio guardião reprova o check, mas nunca reverte.
   reverter:

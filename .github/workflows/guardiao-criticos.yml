@@ -13,7 +13,8 @@ permissions: {}
 
 jobs:
   guardiao-criticos:
-    name: guardiao-criticos
+    # Nome diferente num push: senão um push de simulação punha um check verde no mesmo commit de um PR vermelho.
+    name: ${{ github.event_name == 'push' && 'guardiao-criticos (push)' || 'guardiao-criticos' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

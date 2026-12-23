@@ -31,24 +31,23 @@ function repo(t) {
   return { g, commit, base, corre, relatorio: () => readFileSync(join(raiz, 'rel.md'), 'utf8') };
 }
 const T = INICIO['tests/opy/a.mjs'], X = INICIO['preview/x.js'];
-// Montados por partes só porque a versão do detetor que está na main (PR #92) ainda conta exemplos dentro de strings.
-const [SKIP, TODO, ONLY] = ['skip', 'todo', 'only'];
+// Exemplos por extenso de propósito: o detetor só conta código, por isso este ficheiro cheio de exemplos tem de passar o guardião.
 const casos = [
   ['testes', 'assert removido', { 'tests/opy/a.mjs': T.replace('  assert.ok(1);\n', '') }, 1],
   ['testes', 'assert comentado', { 'tests/opy/a.mjs': T.replace('  assert.ok', '  // assert.ok') }, 1],
   ['testes', 'assert removido e compensado noutro ficheiro', { 'tests/opy/a.mjs': T.replace('  assert.ok(1);\n', ''), 'tests/opy/b.mjs': T }, 1],
-  ['testes', 'skip em opção', { 'tests/opy/a.mjs': T.replace("'a', ", `'a', { ${SKIP}: true }, `) }, 1],
-  ['testes', 'todo em opção', { 'tests/opy/a.mjs': T.replace("'a', ", `'a', { ${TODO}: 'x' }, `) }, 1],
-  ['testes', 'test.skip', { 'tests/opy/a.mjs': T.replace('test(', `test.${SKIP}(`) }, 1],
-  ['testes', 'test.only', { 'tests/opy/a.mjs': T.replace('test(', `test.${ONLY}(`) }, 1],
-  ['testes', 'chave entre aspas', { 'tests/opy/a.mjs': T.replace("'a', ", `'a', { '${SKIP}': true }, `) }, 1],
-  ['testes', 'acesso por colchetes', { 'tests/opy/a.mjs': T.replace('test(', `test['${SKIP}'](`) }, 1],
-  ['testes', 'desligado dentro de ${} num template', { 'tests/opy/a.mjs': T + `const x = \`a\${test.${SKIP}('b')}c\`;\n` }, 1],
+  ['testes', 'skip em opção', { 'tests/opy/a.mjs': T.replace("'a', ", `'a', { skip: true }, `) }, 1],
+  ['testes', 'todo em opção', { 'tests/opy/a.mjs': T.replace("'a', ", `'a', { todo: 'x' }, `) }, 1],
+  ['testes', 'test.skip', { 'tests/opy/a.mjs': T.replace('test(', `test.skip(`) }, 1],
+  ['testes', 'test.only', { 'tests/opy/a.mjs': T.replace('test(', `test.only(`) }, 1],
+  ['testes', 'chave entre aspas', { 'tests/opy/a.mjs': T.replace("'a', ", `'a', { 'skip': true }, `) }, 1],
+  ['testes', 'acesso por colchetes', { 'tests/opy/a.mjs': T.replace('test(', `test['skip'](`) }, 1],
+  ['testes', 'desligado dentro de ${} num template', { 'tests/opy/a.mjs': T + `const x = \`a\${test.skip('b')}c\`;\n` }, 1],
   ['testes', 'assert escondido numa string', { 'tests/opy/a.mjs': T.replace('assert.ok(1);', "'assert.ok(1)';") }, 1],
   ['testes', 'assert escondido num template', { 'tests/opy/a.mjs': T.replace('assert.ok(1);', '`assert.ok(1)`;') }, 1],
   ['testes', 'assert escondido em comentário de bloco', { 'tests/opy/a.mjs': T.replace('assert.ok(1);', '1; /* assert.ok(1); */') }, 1],
   ['testes', 'assert escondido em comentário de várias linhas', { 'tests/opy/a.mjs': T.replace('assert.ok(1);', '1; /*\n  assert.ok(1);\n*/') }, 1],
-  ['testes', 'exemplos em strings, templates, regex e comentários não contam', { 'tests/opy/a.mjs': T + `const a = "test.${SKIP}('x')", b = \`{ ${TODO}: 1 }\`, c = /test.${ONLY}\\('/; // test.${SKIP}(\n` }, 0],
+  ['testes', 'exemplos em strings, templates, regex e comentários não contam', { 'tests/opy/a.mjs': T + `const a = "test.skip('x')", b = \`{ todo: 1 }\`, c = /test.only\\('/; // test.skip(\n` }, 0],
   ['testes', 'aspas dentro de regex não engolem o assert seguinte', { 'tests/opy/a.mjs': T + "const q = /['\"`]/; assert.ok(q);\n" }, 0],
   ['testes', 'teste apagado', { 'tests/opy/a.mjs': null }, 1],
   ['testes', 'assert trocado por outro e um a mais', { 'tests/opy/a.mjs': T.replace('assert.ok(1);', 'assert.ok(2);\n  assert.ok(3);') }, 0],
@@ -86,7 +85,7 @@ test('um erro do guardião sai com 2, nunca com violação', t => {
 });
 test('contagem: o que está em strings não conta e o código à volta conta', () => {
   assert.equal(contaAsserts("const re = /['\"`]/g; assert.ok(1); x = 4 / 2; assert.ok(2); y = `a${assert.ok(3)}b`; 'assert.ok(4)'"), 3);
-  assert.equal(contaDesligados(`f("test.${SKIP}(1)", \`{ ${TODO}: 1 }\`)`), 0);
+  assert.equal(contaDesligados(`f("test.skip(1)", \`{ todo: 1 }\`)`), 0);
   // Este ficheiro está cheio de exemplos: nenhum é um teste desligado.
   assert.equal(contaDesligados(readFileSync(fileURLToPath(import.meta.url), 'utf8')), 0);
 });

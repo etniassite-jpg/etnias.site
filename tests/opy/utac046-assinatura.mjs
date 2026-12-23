@@ -30,7 +30,7 @@ function repo(t, fixado = linha('op') + linha('reserva')) {
   g('init', '-q', '-b', 'main');
   const base = commit({ ...(fixado ? { 'deploy/allowed-signers': fixado } : {}), 'deploy/p.sh': '1\n2\n3\n4\n5\n6\n7\n8\n9\n', 'tests/opy/a.mjs': 'a\n', 'tests/x.txt': 'x\n', '.github/workflows/w.yml': 'w\n', 'scripts/guardiao-ci.mjs': 's\n', 'preview/y.js': 'y\n' });
   g('checkout', '-q', '-b', 'pr');
-  const corre = (a = base, b = g('rev-parse', 'HEAD')) => { const r = spawnSync(process.execPath, [script, 'verificar', 'assinatura', a, b], { cwd: dir, env: amb, encoding: 'utf8' }); return { status: r.status, out: r.stdout + r.stderr }; };
+  const corre = (a = base, b = g('rev-parse', 'HEAD'), env = {}) => { const r = spawnSync(process.execPath, [script, 'verificar', 'assinatura', a, b], { cwd: dir, env: { ...amb, ...env }, encoding: 'utf8' }); return { status: r.status, out: r.stdout + r.stderr }; };
   const aprova = (o = {}) => { const p = g('rev-parse', 'HEAD'); return commit(o.fs || {}, { chave: 'op', msg: `Aprovo a mudança\n\nAprovo: ${o.sha || p}`, ...o }); };
   return { dir, g, cru, commit, escreve, base, corre, aprova };
 }
@@ -68,10 +68,10 @@ test('a chave trocada dentro do PR não vale: contam as da base', t => {
 test('a aprovação cobre tudo o que está para trás e nada do que vem depois', t => {
   const r = repo(t); r.commit({ 'deploy/p.sh': 'z\n' }); r.commit({ 'tests/opy/a.mjs': 'z\n' }); r.aprova(); espera(r, 0);
   r.commit({ 'preview/y.js': 'z\n' }); espera(r, 0);
-  const c = r.commit({ 'deploy/p.sh': 'zz\n' }); espera(r, 1, new RegExp(`${c.slice(0, 8)} mexe em deploy/p\\.sh`));
+  const c = r.commit({ 'deploy/p.sh': 'zz\n' }); espera(r, 1, new RegExp(`${c.slice(0, 8)} mexe em "deploy/p\\.sh"`));
 });
 test('aprovações que não valem', t => {
-  const casos = { 'outra chave': { chave: 'outra' }, 'sem assinatura': { chave: undefined }, 'sha de outro commit': { sha: 'a'.repeat(40) }, 'sem a linha': { msg: 'Aprovo' }, 'com mudanças lá dentro': { fs: { 'preview/y.js': 'escondido\n' } }, 'caducada': { env: { GIT_COMMITTER_DATE: new Date(Date.now() - (VALIDADE_DIAS + 1) * 864e5).toISOString() } } };
+  const casos = { 'outra chave': { chave: 'outra' }, 'sem assinatura': { chave: undefined }, 'sha de outro commit': { sha: 'a'.repeat(40) }, 'sem a linha': { msg: 'Aprovo' }, 'com mudanças lá dentro': { fs: { 'preview/y.js': 'escondido\n' } }, 'com data no futuro': { env: { GIT_COMMITTER_DATE: '2099-01-01T00:00:00Z' } }, 'caducada': { env: { GIT_COMMITTER_DATE: new Date(Date.now() - (VALIDADE_DIAS + 1) * 864e5).toISOString() } } };
   for (const [nome, o] of Object.entries(casos)) { const r = repo(t); r.commit({ 'deploy/p.sh': 'z\n' }); r.aprova(o); assert.equal(r.corre().status, 1, nome); }
 });
 test('trailer e autor do guardião falsificados não isentam', t => {
@@ -93,6 +93,35 @@ test('conflito resolvido à mão num caminho privilegiado pede aprovação; nout
 test('.gitattributes não muda o merge automático de referência', t => {
   const r = repo(t); r.commit({ '.gitattributes': '* merge=union\n' }); diverge(r, { 'deploy/p.sh': 'main\n' }, { 'deploy/p.sh': 'pr\n' });
   r.g('merge', '-q', '--no-edit', 'main'); espera(r, 1);
+});
+test('uma renomeação com a base do merge escolhida não leva mudanças para um caminho privilegiado', t => {
+  const r = repo(t), O = r.base, conteudo = Array.from({ length: 30 }, (_, i) => `linha ${i}\n`).join('');
+  r.g('checkout', '-q', 'main'); const B = r.commit({ 'deploy/q.sh': conteudo }, { chave: 'op' });
+  r.g('checkout', '-q', '-b', 'r', O); r.commit({ 'preview/z.txt': conteudo });
+  r.g('checkout', '-q', '-b', 'mau', B); r.g('merge', '-q', '--no-edit', 'r'); r.commit({ 'preview/z.txt': null });
+  r.g('checkout', '-q', 'r'); r.commit({ 'preview/z.txt': conteudo + 'MALICIOSO\n' });
+  r.g('checkout', '-q', 'mau'); r.g('merge', '-q', '--no-edit', 'r');
+  assert.match(r.g('show', 'HEAD:deploy/q.sh'), /MALICIOSO/, 'o ataque aconteceu mesmo');
+  const x = r.corre(B); assert.equal(x.status, 1, x.out); assert.match(x.out, /deploy\/q\.sh/);
+});
+test('commit raiz que traz ficheiros privilegiados reprova por si', t => {
+  const r = repo(t); r.g('checkout', '-q', '--orphan', 'o'); r.g('commit', '-q', '-m', 'raiz'); espera(r, 1);
+});
+test('scripts ou .github inteiros trocados por symlink reprovam pelo nome da pasta', t => {
+  for (const p of ['scripts', '.github']) {
+    const r = repo(t), alvo = r.g('hash-object', '-w', 'preview/y.js');
+    r.g('rm', '-r', '-q', '--cached', p); r.g('update-index', '--add', '--cacheinfo', `120000,${alvo},${p}`); r.g('commit', '-q', '-m', 'l'); espera(r, 1, new RegExp(`"${p.replace('.', '\\.')}"`));
+  }
+});
+test('push que recua o histórico é erro; num PR com a main à frente não', t => {
+  const r = repo(t), frente = r.commit({ 'deploy/p.sh': 'z\n' });
+  assert.equal(r.corre(frente, r.base, { EVENTO: 'push' }).status, 2);
+  assert.equal(r.corre(frente, r.base, { EVENTO: 'pull_request' }).status, 0);
+});
+test('um nome de ficheiro com quebra de linha não escreve comandos no log', t => {
+  const r = repo(t), alvo = r.g('hash-object', '-w', 'preview/y.js');
+  r.g('-c', 'core.protectNTFS=false', 'update-index', '--add', '--cacheinfo', `100644,${alvo},deploy/a\n::warning::x`); r.g('-c', 'core.protectNTFS=false', 'commit', '-q', '-m', 'n');
+  const x = r.corre(); assert.equal(x.status, 1, x.out); assert.doesNotMatch(x.out, /^::warning/m);
 });
 test('squash de um PR aprovado reprova; commit raiz e histórico alheio também', t => {
   const r = repo(t); r.commit({ 'deploy/p.sh': 'z\n' }); r.aprova(); r.g('checkout', '-q', 'main'); r.g('merge', '-q', '--squash', 'pr'); r.g('commit', '-q', '-m', 's'); espera(r, 1);

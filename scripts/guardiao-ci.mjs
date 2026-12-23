@@ -116,7 +116,8 @@ function privilegiadosDe(c, pais, base) {
   if (pais.length < 2) return mudou(pais[0] || VAZIA, c).filter(m => PRIVILEGIADOS.test(m[2]) && !isento(base, m)).map(m => m[2]);
   if (pais.length > 2) return ['merge com mais de 2 pais'];
   // Um merge só é isento no que for igual ao merge automático; .gitattributes não conta (merge=union mudava o resultado).
-  const r = git(`--attr-source=${VAZIA}`, '-c', 'merge.renames=true', '-c', 'merge.directoryRenames=conflict', 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', ...pais);
+  // Sem renomeações: quem abre o PR escolhe a base do merge e levava uma edição de um ficheiro comum para dentro de um privilegiado.
+  const r = git(`--attr-source=${VAZIA}`, '-c', 'merge.renames=false', '-c', 'merge.directoryRenames=false', 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', ...pais);
   if (r.status !== 0 && r.status !== 1) return ['merge que o git não consegue refazer'];
   const [arvore, ...conflitos] = r.stdout.split('\0').filter(Boolean);
   return [...new Set([...conflitos.filter(f => PRIVILEGIADOS.test(f)), ...mudou(arvore, c).filter(m => PRIVILEGIADOS.test(m[2]) && !isento(base, m)).map(m => m[2])])];
@@ -129,6 +130,8 @@ function chavesFixadas(base) {
 }
 function verificarAssinatura(base, head, agora = Date.now()) {
   process.env.GIT_NO_REPLACE_OBJECTS = '1';
+  // Num PR a main pode ter avançado; num push, uma base que não é antepassada é histórico reescrito e não haveria nada a verificar.
+  if (process.env.EVENTO === 'push' && git('merge-base', '--is-ancestor', base, head).status !== 0) throw new Error('o push reescreveu o histórico');
   const commits = ok('rev-list', '--topo-order', '--parents', head, `^${base}`).split('\n').filter(Boolean).map(l => { const [c, ...pais] = l.split(' '); return { c, pais }; });
   const tocam = commits.map(x => ({ ...x, f: privilegiadosDe(x.c, x.pais, base) })).filter(x => x.f.length);
   if (!tocam.length) return [];
@@ -137,7 +140,7 @@ function verificarAssinatura(base, head, agora = Date.now()) {
     writeFileSync(fixado, texto);
     const assinado = c => {
       const [estado, fp, quem, data] = ok('-c', `gpg.ssh.allowedSignersFile=${fixado}`, '-c', 'gpg.ssh.program=ssh-keygen', 'log', '-1', '--no-show-signature', '--format=%G?|%GF|%GS|%ct', c).trim().split('|');
-      return estado === 'G' && dig.includes(fp) && quem === 'operador' && agora - data * 1000 <= VALIDADE_DIAS * 864e5;
+      return estado === 'G' && dig.includes(fp) && quem === 'operador' && agora - data * 1000 <= VALIDADE_DIAS * 864e5 && data * 1000 - agora <= 864e5;
     };
     const arvore = c => ok('rev-parse', `${c}^{tree}`).trim();
     const aprovacoes = commits.filter(({ c, pais }) => {
@@ -146,7 +149,7 @@ function verificarAssinatura(base, head, agora = Date.now()) {
       return l.length === 1 && l[0].trim() === `Aprovo: ${pais[0]}` && arvore(c) === arvore(pais[0]) && assinado(c);
     });
     return tocam.filter(({ c }) => !assinado(c) && !aprovacoes.some(a => git('merge-base', '--is-ancestor', c, a.pais[0]).status === 0))
-      .map(({ c, f }) => `${c.slice(0, 8)} mexe em ${f.slice(0, 3).join(', ')}${f.length > 3 ? ` e mais ${f.length - 3}` : ''} sem assinatura nem aprovação do operador`);
+      .map(({ c, f }) => `${c.slice(0, 8)} mexe em ${f.slice(0, 3).map(x => JSON.stringify(x)).join(', ')}${f.length > 3 ? ` e mais ${f.length - 3}` : ''} sem assinatura nem aprovação do operador`);
   } finally { rmSync(pasta, { recursive: true, force: true }); }
 }
 const ZERO = /^0*$/;

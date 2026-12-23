@@ -1,6 +1,6 @@
 // Etnias — service worker: esqueleto do app guardado para abrir sem internet (e mais rápido em rede lenta), página offline e leitura do que já foi
 // visto. Dados privados (API e imagens da rede) ficam só neste aparelho, expiram em 7 dias e são apagados ao sair da conta.
-const VERSION = 'v87';
+const VERSION = 'v88';
 const SHELL = `opy-shell-${VERSION}`, API = `opy-api-${VERSION}`, MEDIA = `opy-media-${VERSION}`;
 const KEEP = [SHELL, API, MEDIA];
 const MAX_AGE = 7 * 24 * 3600e3;
@@ -93,22 +93,27 @@ self.addEventListener('push', (event) => {
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data && event.data.text() }; }
   const isCall = data.kind === 'call';
   const tasks = [self.registration.showNotification(data.title || 'Etnias', {
-    body: data.body || '', tag: data.tag || undefined, renotify: !!data.tag, data: { href: data.href || '/', kind: data.kind || '' },
+    body: data.body || '', tag: data.tag || undefined, renotify: !!data.tag, silent: false,
+    data: { href: data.href || '/', kind: data.kind || '' },
     icon: '/assets/opy/icon-192.png', badge: '/assets/opy/icon-192.png',
-    ...(isCall ? { requireInteraction: true, vibrate: [350, 180, 350, 180, 350, 180, 350], actions: [{ action: 'answer', title: 'Atender' }] } : {})
+    vibrate: isCall ? [350, 180, 350, 180, 350, 180, 350] : [180, 90, 180],
+    ...(isCall ? { requireInteraction: true, actions: [{ action: 'answer', title: 'Atender' }] } : {})
   })];
   if (Number.isFinite(data.unread) && self.navigator && typeof self.navigator.setAppBadge === 'function') {
     tasks.push((data.unread > 0 ? self.navigator.setAppBadge(data.unread) : self.navigator.clearAppBadge()).catch(() => {}));
   }
   event.waitUntil(Promise.all(tasks));
 });
-// Tocar no aviso abre (ou traz para a frente) a página certa.
+// Tocar no aviso abre (ou traz para a frente) a página certa (com fallback seguro para iOS/Samsung PWA).
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const href = new URL((event.notification.data && event.notification.data.href) || '/', self.location.origin).href;
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     const open = list.find((c) => 'focus' in c);
-    if (open) return open.navigate(href).then((c) => c && c.focus());
+    if (open) {
+      return (typeof open.navigate === 'function' ? open.navigate(href).catch(() => open) : Promise.resolve(open))
+        .then((c) => (c && typeof c.focus === 'function' ? c.focus() : self.clients.openWindow(href)));
+    }
     return self.clients.openWindow(href);
   }));
 });

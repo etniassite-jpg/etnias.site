@@ -912,55 +912,132 @@ function create(container, opts = {}) {
 
   topBar.append(styleSel, jumpSel, osmBtn);
 
-  if (baseMode === 'view') {
+  // Busca inteligente de local OU latitude/longitude em TODOS os mapas (Mapa Vivo, Denúncia, Coleta e Vegetação)
+  const parseLatLngInput = raw => {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    // Aceita links do Google Maps (@lat,lng ou query=lat,lng ou q=lat,lng)
+    const mUrl = s.match(/(?:@|[?&](?:q|query)=)(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+    if (mUrl) {
+      const la = Number(mUrl[1]), ln = Number(mUrl[2]);
+      if (Math.abs(la) <= 90 && Math.abs(ln) <= 180) return { lat: la, lng: ln };
+    }
+    // Aceita "-3.119, -60.021", "-3.119 -60.021", "-3,119; -60,021"
+    const mNum = s.match(/^(-?\d{1,2}(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:[.,]\d+)?)$/);
+    if (mNum) {
+      const la = Number(mNum[1].replace(',', '.')), ln = Number(mNum[2].replace(',', '.'));
+      if (Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180) return { lat: la, lng: ln };
+    }
+    return null;
+  };
+  const dropFlagAt = (la, ln, zoom = 0.05) => {
+    flyTo(la, ln, zoom);
+    if (activeMode() === 'pick') {
+      picked = { lat: la, lng: ln, tipo: picked?.tipo || quickPickTipo || opts.pickTipo || 'queimada' };
+      drawAuthorLayer();
+      if (quickPickCb) quickPickCb({ lat: la, lng: ln });
+      else opts.onPick?.({ lat: la, lng: ln });
+    }
+  };
+
+  {
     const searchWrap = el('div', undefined, 'opy-gm-search-wrap');
     const searchInp = el('input', undefined, 'opy-gm-search');
     searchInp.type = 'search';
-    searchInp.placeholder = 'Buscar TI, cidade ou UF…';
-    searchInp.setAttribute('aria-label', 'Buscar Terra Indígena, cidade, floresta ou estado');
+    searchInp.placeholder = 'Buscar cidade, TI ou lat, lng…';
+    searchInp.setAttribute('aria-label', 'Buscar cidade, Terra Indígena, estado ou coordenadas latitude e longitude');
     const resBox = el('div', undefined, 'opy-gm-search-res');
     resBox.hidden = true;
     const closeRes = () => { resBox.hidden = true; resBox.replaceChildren(); };
+    let topHitAction = null;
     searchInp.oninput = () => {
-      const q = searchInp.value.trim().toLowerCase();
+      const raw = searchInp.value.trim();
+      const q = raw.toLowerCase();
+      topHitAction = null;
       if (q.length < 2) { closeRes(); return; }
       const hits = [];
+      const ll = parseLatLngInput(raw);
+      if (ll) {
+        hits.push({
+          label: `🚩 Ir para ${ll.lat.toFixed(4)}°, ${ll.lng.toFixed(4)}°`,
+          sub: activeMode() === 'pick' ? 'Centralizar e fincar bandeirinha neste ponto' : 'Coordenadas GPS (latitude, longitude)',
+          run: () => dropFlagAt(ll.lat, ll.lng, 0.04)
+        });
+      }
       for (const t of data.terras || []) {
         if (`${t.nome} ${t.povo}`.toLowerCase().includes(q)) {
-          hits.push({ label: `⚑ ${t.nome}`, sub: `Povo ${t.povo}`, run: () => { fitCoords(t.coordenadas, 2.0); openTerraPopup(t); } });
+          hits.push({
+            label: `⚑ ${t.nome}`,
+            sub: `Povo ${t.povo}`,
+            run: () => {
+              fitCoords(t.coordenadas, 2.0);
+              if (activeMode() === 'pick' && t.coordenadas?.length) {
+                const c = centroid(t.coordenadas);
+                dropFlagAt(c[0], c[1], 0.08);
+              } else openTerraPopup(t);
+            }
+          });
         }
       }
       for (const st of BR_STATES) {
         if (`${st.uf} ${st.nome}`.toLowerCase().includes(q)) {
-          hits.push({ label: `${st.uf} · ${st.nome}`, sub: BIOMAS[st.bioma]?.nome || st.regiao, run: () => focusState(st) });
+          hits.push({
+            label: `${st.uf} · ${st.nome}`,
+            sub: BIOMAS[st.bioma]?.nome || st.regiao,
+            run: () => {
+              focusState(st);
+              if (activeMode() === 'pick' && st.labelLL) dropFlagAt(st.labelLL[0], st.labelLL[1], 0.14);
+            }
+          });
         }
       }
       for (const ct of BR_CITIES) {
         if (ct.nome.toLowerCase().includes(q)) {
-          hits.push({ label: `• ${ct.nome}`, sub: 'Cidade', run: () => flyTo(ct.lat, ct.lng, 0.08) });
+          hits.push({ label: `📍 ${ct.nome}`, sub: activeMode() === 'pick' ? 'Centralizar e marcar bandeirinha' : 'Cidade', run: () => dropFlagAt(ct.lat, ct.lng, 0.07) });
         }
       }
       for (const n of BR_NATURE) {
         if (`${n.nome} ${n.sub}`.toLowerCase().includes(q)) {
-          hits.push({ label: `${n.emoji} ${n.nome}`, sub: n.sub, run: () => { flyTo(n.lat, n.lng, 0.14); openNaturePopup(n); } });
+          hits.push({
+            label: `${n.emoji} ${n.nome}`,
+            sub: n.sub,
+            run: () => {
+              if (activeMode() === 'pick') dropFlagAt(n.lat, n.lng, 0.12);
+              else { flyTo(n.lat, n.lng, 0.14); openNaturePopup(n); }
+            }
+          });
         }
       }
       resBox.replaceChildren();
-      if (!hits.length) resBox.append(el('div', 'Nenhum local encontrado', 'opy-gm-sr-empty'));
-      else hits.slice(0, 7).forEach(h => {
-        const b = el('button', undefined, 'opy-gm-sr-item');
-        b.type = 'button';
-        b.append(el('strong', h.label), el('small', h.sub));
-        b.onclick = () => { h.run(); searchInp.value = ''; closeRes(); };
-        resBox.append(b);
-      });
+      if (!hits.length) resBox.append(el('div', 'Nenhum local encontrado. Dica: digite cidade, estado ou lat, lng (ex.: -3.12, -60.02)', 'opy-gm-sr-empty'));
+      else {
+        topHitAction = hits[0].run;
+        hits.slice(0, 7).forEach(h => {
+          const b = el('button', undefined, 'opy-gm-sr-item');
+          b.type = 'button';
+          b.append(el('strong', h.label), el('small', h.sub));
+          b.onmousedown = e => e.preventDefault();
+          b.onclick = () => { h.run(); searchInp.value = ''; closeRes(); };
+          resBox.append(b);
+        });
+      }
       resBox.hidden = false;
     };
+    searchInp.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && topHitAction) {
+        e.preventDefault();
+        topHitAction();
+        searchInp.value = '';
+        closeRes();
+      }
+    });
     searchInp.onblur = () => setTimeout(closeRes, 180);
     searchWrap.append(searchInp);
     topBar.append(searchWrap);
     container._resBox = resBox;
+  }
 
+  if (baseMode === 'view') {
     if (Array.isArray(opts.filterOptions) && typeof opts.onFilterChange === 'function') {
       const occSel = el('select', undefined, 'opy-gm-select opy-gm-occ-sel');
       occSel.setAttribute('aria-label', 'Filtrar ocorrências no mapa');
@@ -1031,10 +1108,8 @@ function create(container, opts = {}) {
     mkCtrl('◎', 'Centralizar Brasil', () => resetView()),
     mkCtrl('📍', 'Minha localização (GPS)', () => locateUser())
   );
-  if (baseMode === 'view') {
-    fsBtn = mkCtrl('⛶', 'Tela inteira', () => toggleFullscreen());
-    controls.append(fsBtn);
-  }
+  fsBtn = mkCtrl('⛶', 'Abrir mapa completo (tela inteira)', () => toggleFullscreen());
+  controls.append(fsBtn);
 
   const footBar = el('div', undefined, 'opy-gm-foot');
   const coordOut = el('span', 'Brasil · -14.20°, -53.20°', 'opy-gm-coords');
@@ -1631,7 +1706,9 @@ function create(container, opts = {}) {
       } else {
         inner.append(
           svgEl('circle', { cx: 0, cy: 0, r: 15, fill: color, class: 'gm-pulse-ring' }),
-          svgEl('circle', { cx: 0, cy: 0, r: 9, fill: color, stroke: '#fff', 'stroke-width': 2 })
+          svgEl('circle', { cx: 0, cy: 0, r: 5.5, fill: '#ffffff', stroke: color, 'stroke-width': 2.2 }),
+          svgEl('line', { x1: 0, y1: 0, x2: 0, y2: -22, stroke: '#1f2937', 'stroke-width': 2.2, 'stroke-linecap': 'round' }),
+          svgEl('path', { d: 'M0,-22 L17,-16.5 L0,-11 Z', fill: color, stroke: '#ffffff', 'stroke-width': 1.3, 'stroke-linejoin': 'round' })
         );
       }
       grp.append(inner);

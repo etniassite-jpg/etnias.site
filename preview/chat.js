@@ -306,7 +306,26 @@ function setRecording(on) {
 }
 function stopRecording() { recordingGeneration++; if(recorder?.state==='recording')recorder.stop();stream?.getTracks().forEach(t=>t.stop());stream=null;clearTimeout(timer);setRecording(false); }
 function stash() { if(key)drafts.set(key,{text:$('#chat-text').value,reply,attachment}); }
-function grow() { const t=$('#chat-text');t.style.height='auto';t.style.height=Math.min(140,t.scrollHeight)+'px'; }
+let lastChatLen=0;
+function grow() {
+ const t=$('#chat-text');if(!t)return;
+ const len=t.value.length;
+ const prevTop=t.scrollTop;
+ const atEnd=(t.selectionStart??len)>=len-1;
+ if(len===0){
+  t.style.height='40px';
+ }else if(len<lastChatLen){
+  t.style.height='40px';
+  t.style.height=Math.min(140,Math.max(40,t.scrollHeight))+'px';
+  t.scrollTop=atEnd?t.scrollHeight:prevTop;
+ }else if(t.scrollHeight>t.clientHeight&&t.clientHeight<140){
+  t.style.height=Math.min(140,t.scrollHeight)+'px';
+  if(atEnd)t.scrollTop=t.scrollHeight;
+ }else if(atEnd&&t.scrollHeight>t.clientHeight){
+  t.scrollTop=t.scrollHeight;
+ }
+ lastChatLen=len;
+}
 
 async function choose(next, fromPop) {
  if(sending){status('Aguarde o envio terminar.');return;}stopRecording();fileGeneration++;closeInlineMenus();setUploadProgress(null);stash();const previous=key;key=next;query='';$('#chat-search').value='';$('#chat-search-form').hidden=true;older=false;reply=null;attachment=null;

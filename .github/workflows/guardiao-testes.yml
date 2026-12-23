@@ -76,3 +76,4 @@ jobs:
           TITULO: ${{ steps.reverter.outputs.titulo }}
           RELATORIO: ${{ runner.temp }}/guardiao.md
         run: gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITULO" --body-file "$RELATORIO"
+# prova da Frente C (descartavel)

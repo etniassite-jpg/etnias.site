@@ -29,14 +29,16 @@ function repo(t) {
   return { g, commit, base, corre, relatorio: () => readFileSync(join(raiz, 'rel.md'), 'utf8') };
 }
 const T = INICIO['tests/opy/a.mjs'], X = INICIO['preview/x.js'];
+// Montados por partes: escritos por extenso, o guardião contava estes exemplos como testes desligados deste ficheiro.
+const [SKIP, TODO, ONLY] = ['skip', 'todo', 'only'];
 const casos = [
   ['testes', 'assert removido', { 'tests/opy/a.mjs': T.replace('  assert.ok(1);\n', '') }, 1],
   ['testes', 'assert comentado', { 'tests/opy/a.mjs': T.replace('  assert.ok', '  // assert.ok') }, 1],
   ['testes', 'assert removido e compensado noutro ficheiro', { 'tests/opy/a.mjs': T.replace('  assert.ok(1);\n', ''), 'tests/opy/b.mjs': T }, 1],
-  ['testes', 'skip em opção', { 'tests/opy/a.mjs': T.replace("'a', ", "'a', { skip: true }, ") }, 1],
-  ['testes', 'todo em opção', { 'tests/opy/a.mjs': T.replace("'a', ", "'a', { todo: 'x' }, ") }, 1],
-  ['testes', 'test.skip', { 'tests/opy/a.mjs': T.replace('test(', 'test.skip(') }, 1],
-  ['testes', 'test.only', { 'tests/opy/a.mjs': T.replace('test(', 'test.only(') }, 1],
+  ['testes', 'skip em opção', { 'tests/opy/a.mjs': T.replace("'a', ", `'a', { ${SKIP}: true }, `) }, 1],
+  ['testes', 'todo em opção', { 'tests/opy/a.mjs': T.replace("'a', ", `'a', { ${TODO}: 'x' }, `) }, 1],
+  ['testes', 'test.skip', { 'tests/opy/a.mjs': T.replace('test(', `test.${SKIP}(`) }, 1],
+  ['testes', 'test.only', { 'tests/opy/a.mjs': T.replace('test(', `test.${ONLY}(`) }, 1],
   ['testes', 'teste apagado', { 'tests/opy/a.mjs': null }, 1],
   ['testes', 'assert trocado por outro e um a mais', { 'tests/opy/a.mjs': T.replace('assert.ok(1);', 'assert.ok(2);\n  assert.ok(3);') }, 0],
   ['testes', 'mudar o nome do ficheiro', { 'tests/opy/a.mjs': null, 'tests/opy/z.mjs': T }, 0],

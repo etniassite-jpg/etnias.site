@@ -99,6 +99,24 @@ Validado localmente em 2026-11-07: imagem construída, container servindo com CS
 - Backup diário: `docker run --rm -v casa-opy_opy-data:/d -v "$PWD":/b alpine tar czf /b/opy-$(date +%F).tgz --exclude='rum.sqlite*' -C /d .` (o `rum.sqlite` fica fora, como no `backup/opy-backup.sh`: LGPD, UTAC 042.6.1)
 - Restaurar exige parar o container `opy` antes de extrair no volume.
 
+### Cópias feitas antes de cada deploy (UTAC 043)
+
+O `publicar.sh` copia `community.sqlite`, `payments.sqlite` e `shipping.sqlite` para `/srv/casa-opy/deploys/<stamp>/` e confere a integridade. Se uma cópia falhar, não publica. Ficam as 7 pastas mais recentes.
+
+A volta automática repõe **só o `community.sqlite`**. Repor `payments` ou `shipping` apaga o que foi confirmado depois da cópia, por isso é sempre uma decisão de uma pessoa, e só quando o banco atual está mesmo danificado. Na VPS, como root (exemplo com `payments`):
+
+```bash
+S=<stamp>; B=payments; cd /srv/casa-opy/deploy/opy
+C="docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .env"
+$C stop opy video-worker
+# o banco atual sai com o -wal/-shm e fica guardado como .depois-<stamp>; não apagar antes de conferir os pagamentos
+docker run --rm --user root --entrypoint sh -v casa-opy_opy-data:/data -v /srv/casa-opy/deploys/$S:/b:ro casa-opy:local -ec "
+  test -s /b/$B.sqlite
+  for x in $B.sqlite $B.sqlite-wal $B.sqlite-shm; do if [ -f /data/\$x ]; then mv /data/\$x /data/\$x.depois-$S; fi; done
+  cp /b/$B.sqlite /data/$B.sqlite && chown node:node /data/$B.sqlite"
+$C start opy video-worker
+```
+
 ## Limites conhecidos
 
 - **Armazenamento em JSON único:** serve para a homologação e para os primeiros grupos de uso. Antes de abrir ao público, migrar para MariaDB/PostgreSQL (`docs/ETNIAS_IMPLEMENTATION_PLAN.md`).

@@ -5,3 +5,5 @@
 - **E:** `apple-touch-icon.png.webp`, 180×180, qualidade 90: 3 746 B contra 13 512 B do PNG. Sem mudança no HTML. Gerado com o ImageMagick 7.1.2, porque o `sharp` não está em `preview/node_modules`, ao contrário do que o spec dizia.
 
 Mutação 2/2 RED (Vary retirado; lock retirado da lista do gate).
+
+**Correção depois do 1.º CI (PR #118):** o `unit` reprovou porque `scripts/export-opy-preview.php` copia `/assets/opy/` por lista e o WebP novo não estava lá: em produção continuaria a sair o PNG. Localmente o teste passava porque o ficheiro tinha sido copiado à mão para o `dist`. Acrescentado o nome à lista. Este ficheiro não constava das autorizações do spec; é a alteração mínima para a frente E ter efeito.

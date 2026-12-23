@@ -2,7 +2,7 @@
 #   docker compose -f deploy/opy/compose.yaml build
 # Antes do build, gere as pÃ¡ginas: docker run --rm -v "$PWD":/app -w /app php:8.2-cli php scripts/export-opy-preview.php
 # VersÃ£o fixada pelo digest (S-18); para atualizar: docker pull node:22-alpine e trocar o sha256 apÃ³s testar.
-FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 WORKDIR /app
 COPY preview/package.json preview/package-lock.json preview/
 RUN cd preview && npm ci --omit=dev --ignore-scripts && npm cache clean --force

@@ -186,6 +186,7 @@ function subscribeOsmOverview(fn) {
 }
 
 // Pré-decodifica buffers leves em memória (carregados 1 única vez por sessão!)
+let worldBufReady = null, reliefBufReady = null; // já decodificados: o mapa seguinte pinta logo com eles
 let worldBufPromise = null;
 function loadWorldBuffer() {
   if (worldBufPromise) return worldBufPromise;
@@ -217,7 +218,7 @@ function loadWorldBuffer() {
             lutB[p] = Math.min(255, (base * 1.06 + b * 0.10) | 0);
           }
         }
-        resolve({ w, h, lutR, lutG, lutB });
+        resolve(worldBufReady = { w, h, lutR, lutG, lutB });
       } catch { resolve(null); }
     };
     img.onerror = () => resolve(null);
@@ -240,7 +241,7 @@ function loadReliefBuffer() {
         const ctx = c.getContext('2d', { willReadFrequently: true });
         ctx.drawImage(img, 0, 0, w, h);
         const id = ctx.getImageData(0, 0, w, h);
-        resolve({ w, h, u32: new Uint32Array(id.data.buffer) });
+        resolve(reliefBufReady = { w, h, u32: new Uint32Array(id.data.buffer) });
       } catch { resolve(null); }
     };
     img.onerror = () => resolve(null);
@@ -379,8 +380,9 @@ function create(container, opts = {}) {
   let pendingRaf = 0;
   let pendingFast = false;
   let sharpTimer = 0;
-  let worldBuf = null;
-  let reliefBuf = null;
+  let globeRaf = 0;
+  let worldBuf = worldBufReady;
+  let reliefBuf = reliefBufReady;
   let osmBaseBuf = null;
   const brMaskBuf = ensureBrMask();
   const SMALL_UFS = new Set(['DF', 'SE', 'AL', 'PB', 'RN', 'PE', 'ES', 'RJ']);
@@ -1137,25 +1139,32 @@ function create(container, opts = {}) {
     if (sharpTimer) clearTimeout(sharpTimer);
     sharpTimer = setTimeout(() => {
       sharpTimer = 0;
-      if (isPlanet()) {
+      if (isPlanet() && container.isConnected) {
         renderGlobeCanvas(false);
         renderOsmTiles(false);
       }
     }, 120);
   }
 
+  // UTAC 044: só o globo mudou (textura nova ou palco redimensionado). Junta os pedidos do mesmo quadro numa pintura leve; a nítida vem a seguir.
+  function scheduleGlobePaint() {
+    if (globeRaf || !isPlanet() || !container.isConnected) return;
+    // A nítida só se marca depois da leve: com a aba escondida o quadro atrasa, e a leve pintaria por cima da nítida.
+    globeRaf = requestAnimationFrame(() => { globeRaf = 0; renderGlobeCanvas(true); scheduleSharpRender(); });
+  }
+
   // Carregamento assíncrono em segundo plano das texturas locais + mosaico OSM Brasil z=5
-  loadWorldBuffer().then(buf => {
+  if (!worldBuf) loadWorldBuffer().then(buf => {
     worldBuf = buf;
-    if (buf && isPlanet() && container.isConnected) renderGlobeCanvas(false);
+    if (buf) scheduleGlobePaint();
   });
-  loadReliefBuffer().then(buf => {
+  if (!reliefBuf) loadReliefBuffer().then(buf => {
     reliefBuf = buf;
-    if (buf && isPlanet() && container.isConnected) renderGlobeCanvas(false);
+    if (buf) scheduleGlobePaint();
   });
   subscribeOsmOverview(buf => {
     osmBaseBuf = buf;
-    if (buf?.u32 && isPlanet() && showOsm && container.isConnected) renderGlobeCanvas(false);
+    if (buf?.u32 && showOsm) scheduleGlobePaint();
   });
 
   function updateScale() {
@@ -1243,7 +1252,9 @@ function create(container, opts = {}) {
         }
       }
 
-      renderGlobeCanvas(fast);
+      // UTAC 044: a pintura nítida custa mais de 100 ms num celular modesto; nunca corre dentro do toque, vem logo depois.
+      renderGlobeCanvas(true);
+      if (!fast) scheduleSharpRender();
 
       if (showBrazil) {
         gStates.style.display = '';
@@ -2235,7 +2246,7 @@ function create(container, opts = {}) {
       const r = entries[0]?.contentRect;
       if (!r || (Math.abs(r.width - lastRw) < 4 && Math.abs(r.height - lastRh) < 4)) return;
       lastRw = r.width; lastRh = r.height;
-      if (isPlanet()) scheduleRedraw(false);
+      scheduleGlobePaint();
     });
     ro.observe(stageBox);
   }

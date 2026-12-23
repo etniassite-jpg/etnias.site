@@ -39,7 +39,7 @@ arvore() { git ls-tree -r --name-only "$REF" -- public_html/assets/opy; }
 # preview.js/preview.css por scripts/gerar-entrar-bundle.mjs e versionado. A 1.ª linha de cada um guarda o sha256 (16 hex,
 # bytes sem CR) das fontes e do próprio corpo; aqui recalculam-se sem Node nem dependências. Um sha diferente quer dizer
 # que uma fonte mudou sem regenerar (ou que o bundle foi editado à mão): o /entrar/ ficaria a servir código velho.
-FONTES_ENTRAR="preview/preview.js preview/preview.css public_html/assets/opy/opy.css preview/i18n.js preview/theme.js preview/page.php#entrar scripts/gerar-entrar-bundle.mjs"
+FONTES_ENTRAR="preview/preview.js preview/preview.css public_html/assets/opy/opy.css preview/i18n.js preview/theme.js preview/page.php#entrar scripts/gerar-entrar-bundle.mjs scripts/gerar-entrar-bundle/package-lock.json"
 ocorrencias_em() { git cat-file -e "${REF}:$1" 2>/dev/null || { echo 0; return; }
   git show "${REF}:$1" | { grep -oF -- "$2" || true; } | wc -l | tr -d ' '; }
 bloco_entrar() { # o ramo 'entrar' do page.php, recortado com as mesmas marcas do gerador

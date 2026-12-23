@@ -108,8 +108,10 @@ if [[ "$CMD" =~ ^rsync[[:space:]]+--server[[:space:]]+ ]] && [[ "$CMD" =~ $CHARS
   # UTAC 042.2.4 (P-jail-mknod): o rsync do cliente pode pedir -D/-a (devices+specials) e, dentro da
   # gaiola, criava nodes de dispositivo como root. --no-devices --no-specials vem DEPOIS das opcoes do
   # cliente (a ultima ganha) e o rsync passa a ignorar esse pedido.
-  args=(/usr/bin/rsync --server "${a[@]:2:$((n-3))}" --no-devices --no-specials /in/)
-  chroot "$JAIL" "${args[@]}"; rc=$?
+  # UTAC 046: um cliente que mande um device mesmo assim fica desalinhado com o servidor, e a sessao nunca
+  # acabava. --timeout corta ao fim de 60 s sem trafego; o timeout de fora corta qualquer sessao aos 15 min.
+  args=(/usr/bin/rsync --server "${a[@]:2:$((n-3))}" --no-devices --no-specials --timeout=60 /in/)
+  timeout -k 10 900 chroot "$JAIL" "${args[@]}"; rc=$?
   rm -rf -- "$JAIL/in" "$JAIL/tmp" 2>/dev/null
   log rsync quarantine "$rc"
   exit "$rc"

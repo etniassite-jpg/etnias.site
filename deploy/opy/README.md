@@ -17,7 +17,7 @@ Validado localmente em 2026-11-07: imagem construída, container servindo com CS
 - **Atalho:** `bash deploy/opy/publicar.sh` faz os três passos abaixo (gerar páginas, enviar, subir) e mostra os containers no fim.
 - **Atualizar** (da raiz do repositório, depois de exportar as páginas). Sempre envie a lista completa e **sem `--delete`**, senão arquivos irmãos de `preview/` somem no servidor:
   ```bash
-  rsync -az -e "ssh -i ~/.ssh/casa_opy_deploy" --relative preview/package.json preview/package-lock.json preview/server preview/middleware.js preview/public-posts.json preview/i18n preview/dist/public scripts/opy-preview-server.mjs scripts/opy-import-legacy.mjs deploy/opy/Dockerfile deploy/opy/Dockerfile.dockerignore deploy/opy/compose.yaml deploy/opy/compose.vps-caddy.yaml deploy/opy/mediamtx.yml root@179.66.136.125:/srv/casa-opy/
+  rsync -az --chown=root:root -e "ssh -i ~/.ssh/casa_opy_deploy" --relative preview/package.json preview/package-lock.json preview/server preview/middleware.js preview/public-posts.json preview/i18n preview/dist/public scripts/opy-preview-server.mjs scripts/opy-import-legacy.mjs deploy/opy/Dockerfile deploy/opy/Dockerfile.dockerignore deploy/opy/compose.yaml deploy/opy/compose.vps-caddy.yaml deploy/opy/mediamtx.yml root@179.66.136.125:/srv/casa-opy/
   ssh -i ~/.ssh/casa_opy_deploy root@179.66.136.125 'cd /srv/casa-opy/deploy/opy && docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .env up -d --build'
   ```
   (Sem o nome do serviço no `up`, para que o servidor de live `live` também suba; o TURN não é recriado se nada mudou.)
@@ -98,6 +98,24 @@ Validado localmente em 2026-11-07: imagem construída, container servindo com CS
 - Tudo fica no volume `casa-opy_opy-data` (`/data/community.json`, sessão e mídia).
 - Backup diário: `docker run --rm -v casa-opy_opy-data:/d -v "$PWD":/b alpine tar czf /b/opy-$(date +%F).tgz --exclude='rum.sqlite*' -C /d .` (o `rum.sqlite` fica fora, como no `backup/opy-backup.sh`: LGPD, UTAC 042.6.1)
 - Restaurar exige parar o container `opy` antes de extrair no volume.
+
+### Cópias feitas antes de cada deploy (UTAC 043)
+
+O `publicar.sh` copia `community.sqlite`, `payments.sqlite` e `shipping.sqlite` para `/srv/casa-opy/deploys/<stamp>/` e confere a integridade. Se uma cópia falhar, não publica. Ficam as 7 pastas mais recentes.
+
+A volta automática repõe **só o `community.sqlite`**. Repor `payments` ou `shipping` apaga o que foi confirmado depois da cópia, por isso é sempre uma decisão de uma pessoa, e só quando o banco atual está mesmo danificado. Na VPS, como root (exemplo com `payments`):
+
+```bash
+S=<stamp>; B=payments; cd /srv/casa-opy/deploy/opy
+C="docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .env"
+$C stop opy video-worker
+# o banco atual sai com o -wal/-shm e fica guardado como .depois-<stamp>; não apagar antes de conferir os pagamentos
+docker run --rm --user root --entrypoint sh -v casa-opy_opy-data:/data -v /srv/casa-opy/deploys/$S:/b:ro casa-opy:local -ec "
+  test -s /b/$B.sqlite
+  for x in $B.sqlite $B.sqlite-wal $B.sqlite-shm; do if [ -f /data/\$x ]; then mv /data/\$x /data/\$x.depois-$S; fi; done
+  cp /b/$B.sqlite /data/$B.sqlite && chown node:node /data/$B.sqlite"
+$C start opy video-worker
+```
 
 ## Limites conhecidos
 

@@ -69,11 +69,31 @@ if docker exec casa-opy-opy-1 test -f /data/community.sqlite; then
 else
   echo '   sem /data/community.sqlite (engine json): só o community.json'
 fi" <<<"$SQLITE_JS" || { echo "A cópia do community.sqlite falhou; nada foi publicado." >&2; exit 1; }
+# UTAC 043 (D-040-3): payments.sqlite e shipping.sqlite, com a mesma cópia e as mesmas provas. Um banco que existe e não se
+# deixa copiar impede a publicação. Ausente não é falha: o app cria-o no primeiro uso.
+# Decisão do operador (23/12/2026): a volta automática NÃO repõe estes dois. Apagaria pagamentos e envios confirmados entre
+# a cópia e a volta. A cópia serve para reposição manual (deploy/opy/README.md).
+for BANCO in payments shipping; do
+  "${SSH[@]}" "set -e; D=${APP}/deploys/${STAMP}; T=/tmp/opy-rollback-${STAMP}-${BANCO}.sqlite
+E=\$(docker exec casa-opy-opy-1 sh -c 'if [ -e /data/${BANCO}.sqlite ]; then echo existe; else echo ausente; fi')
+if [ \"\$E\" = existe ]; then
+  docker exec -i casa-opy-opy-1 node --no-warnings - backup /data/${BANCO}.sqlite \$T | grep ': integrity_check=ok\$'
+  docker exec casa-opy-opy-1 test -s \$T
+  (umask 077; docker exec casa-opy-opy-1 cat \$T > \$D/${BANCO}.sqlite)
+  H=\$(docker exec casa-opy-opy-1 sha256sum \$T | cut -d' ' -f1); docker exec casa-opy-opy-1 rm -f \$T
+  [ \"\$H\" = \"\$(sha256sum \$D/${BANCO}.sqlite | cut -d' ' -f1)\" ]
+  echo \"   ${BANCO}.sqlite guardado: integrity_check=ok, sha256 igual\"
+elif [ \"\$E\" = ausente ]; then
+  echo '   sem /data/${BANCO}.sqlite: nada a copiar'
+else
+  echo 'não consegui ver se o ${BANCO}.sqlite existe' >&2; exit 1
+fi" <<<"$SQLITE_JS" || { echo "A cópia do ${BANCO}.sqlite falhou; nada foi publicado." >&2; exit 1; }
+done
 
 echo "3/5 Enviando ${COMMIT} para ${HOST}…"
-rsync -az -e "ssh -i ${KEY}" --relative preview/package.json preview/package-lock.json preview/server preview/middleware.js preview/public-posts.json preview/i18n preview/dist/public scripts/opy-preview-server.mjs scripts/opy-import-legacy.mjs deploy/opy/Dockerfile deploy/opy/Dockerfile.dockerignore deploy/opy/compose.yaml deploy/opy/compose.vps-caddy.yaml deploy/opy/mediamtx.yml deploy/opy/turnserver.conf deploy/opy/backup deploy/opy/monitor "${HOST}:${APP}/"
+rsync -az --chown=root:root -e "ssh -i ${KEY}" --relative preview/package.json preview/package-lock.json preview/server preview/middleware.js preview/public-posts.json preview/i18n preview/dist/public scripts/opy-preview-server.mjs scripts/opy-import-legacy.mjs deploy/opy/Dockerfile deploy/opy/Dockerfile.dockerignore deploy/opy/compose.yaml deploy/opy/compose.vps-caddy.yaml deploy/opy/mediamtx.yml deploy/opy/turnserver.conf deploy/opy/backup deploy/opy/monitor "${HOST}:${APP}/"
 # Fotos das áreas do OPY (Blogs, Mercado, Eventos…): só acrescenta arquivos que faltam na VPS, nunca apaga.
-if [ -s preview/legacy/areas-media-manifest.txt ]; then rsync -a --partial -e "ssh -i ${KEY}" --files-from=preview/legacy/areas-media-manifest.txt public_html/ "${HOST}:${APP}/legacy-media/"; fi
+if [ -s preview/legacy/areas-media-manifest.txt ]; then rsync -a --chown=root:root --partial -e "ssh -i ${KEY}" --files-from=preview/legacy/areas-media-manifest.txt public_html/ "${HOST}:${APP}/legacy-media/"; fi
 COMPOSE='docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .env'
 
 echo "4/5 Subindo os containers…"
@@ -165,6 +185,7 @@ if [ -f \$D/community.sqlite ]; then
     || { echo 'integrity_check do community.sqlite restaurado FALHOU: o opy fica parado. Cópia em '\$D'; o banco de antes do restauro está em /data/community.sqlite*.depois-${STAMP}.' >&2; exit 3; }
 fi
 COMMIT_NO_AR=\"\$ANTES\" ${COMPOSE} up -d --no-build --force-recreate opy turn" <<<"$SQLITE_JS"
-  echo "Voltou para a versão anterior (banco restaurado da cópia de ${STAMP}). Veja ${SITE}/ e os logs." >&2; exit 1
+  echo "Voltou para a versão anterior (community.sqlite restaurado da cópia de ${STAMP}). Veja ${SITE}/ e os logs." >&2
+  echo "payments.sqlite e shipping.sqlite NÃO foram repostos: seguem com tudo o que foi registado. Cópias de antes do deploy em ${APP}/deploys/${STAMP}/." >&2; exit 1
 fi
 echo "Pronto: ${COMMIT} no ar. Confira ${SITE}/ (ponto de volta ${STAMP})."

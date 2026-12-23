@@ -13,7 +13,8 @@ permissions: {}
 
 jobs:
   guardiao-criticos:
-    name: guardiao-criticos
+    # Nome diferente num push: senão um push de simulação punha um check verde no mesmo commit de um PR vermelho.
+    name: ${{ github.event_name == 'push' && 'guardiao-criticos (push)' || 'guardiao-criticos' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -45,13 +46,17 @@ jobs:
     if: always() && github.event_name == 'push' && needs.guardiao-criticos.outputs.violacao == 'sim'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # O segredo só existe neste ambiente, limitado à main.
+    environment: ${{ github.ref_name == 'main' && 'guardiao' || '' }}
     permissions:
       contents: write
       issues: write
     steps:
+      # O GITHUB_TOKEN não pode escrever em .github/workflows/. Com GUARDIAO_TOKEN (âmbito workflow) esses pushes também se revertem.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          token: ${{ secrets.GUARDIAO_TOKEN || github.token }}
       - name: Reverter o push
         id: reverter
         env:

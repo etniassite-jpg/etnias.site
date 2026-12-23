@@ -1,0 +1,126 @@
+# UTAC 043 — RUN A: diagnóstico da VPS (sshd, donos, mknod, resíduos, vigia). TEMPORÁRIO: removido no fecho do UTAC.
+# - Está na main porque o environment production só entrega os secrets a runs da main.
+# - Só dispara à mão e espera aprovação do revisor. Comandos fixos em scripts/utac043-diagnostico.sh, sem input livre.
+# - Não chama o gate-deploy.sh, não faz deploy e não altera a VPS (só uma pasta própria em /tmp, apagada no fim).
+# - Repo público: o output completo sai cifrado (só o operador tem a chave); o log leva apenas contagens.
+name: utac043-diagnostico
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['scripts/utac043-diagnostico.sh', '.github/workflows/utac043-diagnostico.yml']
+
+permissions: {}
+
+concurrency:
+  group: utac043-diagnostico-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  autoteste:
+    # Sem secrets: monta uma gaiola igual no runner e prova que a sonda distingue «device criado» de «device recusado».
+    name: autoteste da sonda
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Correr a sonda contra uma gaiola de ensaio
+        run: |
+          set -euo pipefail
+          bash -n scripts/utac043-diagnostico.sh
+          J=/srv/casa-opy-gate/jail
+          sudo mkdir -p "$J/usr/bin" "$J/in" "$J/tmp" /srv/casa-opy
+          sudo cp /usr/bin/rsync "$J/usr/bin/"
+          ldd /usr/bin/rsync | grep -oE '/[^ ]+' | while read -r l; do sudo install -D "$l" "$J$l"; done
+          sudo bash scripts/utac043-diagnostico.sh > saida.txt 2>&1 || true
+          sed -n '/mknod na gaiola/,$p' saida.txt
+          grep -q 'caso=controlo_sem_opcoes rc=0 device_criado=sim ficheiro_normal=sim' saida.txt
+          grep -q 'caso=portao_com_device .*device_criado=nao' saida.txt
+          grep -q 'caso=portao_sem_device rc=0 device_criado=nao ficheiro_normal=sim' saida.txt
+          grep -q 'caso=portao_cliente_sem_D rc=0 device_criado=nao ficheiro_normal=sim' saida.txt
+          grep -q '===== fim =====' saida.txt
+          [ -z "$(ls -d /tmp/utac043.* 2>/dev/null)" ]
+
+  diagnostico:
+    name: diagnóstico (só leitura)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/utac043-diagnostico.sh
+          sparse-checkout-cone-mode: false
+      - name: Conectar à tailnet
+        continue-on-error: true
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+      - name: Medir e cifrar
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          trap 'rm -f u043_key u043_kh saida.txt' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > u043_key
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > u043_kh
+          cat > cert.pem <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEHTCCAoWgAwIBAgIUWqcB6h+snfayXYyrSB2KjV9VT4wwDQYJKoZIhvcNAQEL
+          BQAwHjEcMBoGA1UEAwwTdXRhYzA0My1kaWFnbm9zdGljbzAeFw0yNjEyMjMwMzQ5
+          MThaFw0yNzAxMDYwMzQ5MThaMB4xHDAaBgNVBAMME3V0YWMwNDMtZGlhZ25vc3Rp
+          Y28wggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCtC/Hk+IuEeGW/1GuU
+          hNiR91Jen8Apzlu6nFKodwfDeUfsjrfZlZBs/mddAKA8+J64u7vDxaRtTOXuHgP5
+          asesoATxkDPAtV8oIr7KJzYQAWj9JoxSq8AF7hzWWsIXS4nXh5T26rOzY5Gw1Ayz
+          RFSRGKAKS454x0LYLZP1YPKSdxLZDdLzmhJViUcPleIo8djO/CitXlKUDWnhZAxn
+          aW+sssEKZBJ6uy30vA14RZ0EvdN2TUTcxIrLUuyTPjY8YZzGeN2T/tAyVMBOklrv
+          zRnw8X7RH8uaTc51wu+F+NRgA3zFLYVNuOZpgrBy4EHyDFxdVHExNrukoNv/E2oB
+          nDzbzigN+/8+OaGqDEVlwe6L0vmD8mR1RMs7iAgB6a+VVgt66t/mJNT7UrQnCkpC
+          JuQpl9erVVV7bAUxnxIsDOL7F7QSKvemzmcdqqYqTmw8m5eREZWznzy/Sv3e1Okt
+          cb+X3cT5lG36y7hRJNsr4uOxnKreN63ngNhG8S1E7BxZjDMCAwEAAaNTMFEwHQYD
+          VR0OBBYEFIk8aSiaMzyBYrR/tBV4CyG2T677MB8GA1UdIwQYMBaAFIk8aSiaMzyB
+          YrR/tBV4CyG2T677MA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGB
+          AF1z5PLAUN3YKCh4gC/FzuI2KBSOL7m6Lq0sju49sspQig32wihhMjOOcnIN62B+
+          b8j70uYsSmlAb5N8NkR0tHUjIj/Va1f5GAL3mLKGrvcBy5Y/W6iSTPqCLWheFN8b
+          9dl23oVWDFTD4gW91rsZQbImFlW4FJhdj9sXOQ69KMSf05ehJYhlSxya1uj9mhP+
+          YYLvVslSnGAbl/0g+MXV2Bwy148xZzN9mdT+grOn2CsUsTp/aIYeh6iAzqWTHu/R
+          vVygSTpQ7/V+PmUeV+C4GRWXVRkmwc8YUUmaFrpPQplV8Gckc1/b5bPcmHXyB1fa
+          TeGnG0dZcy08rmcvr+C6/SSTkql5CXdAj+myT+bkoK033W8Mz9ue7CnoU4b7omFC
+          Kk+BPKmxYNaTV1A0YXHb+nKCT4xeCv9wdOLOhsR4gsXQ0Fh8iFdstqHZZ9O/98ge
+          GS49dFhrIeMGQC4hxVEZTVft9cQevCMTUd+Avm2G86dzceobJD1jZrXcbET/48Mf
+          iQ==
+          -----END CERTIFICATE-----
+          CERT
+          timeout 540 ssh -i u043_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=u043_kh \
+            -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+            "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}" 'bash -s' \
+            < "$GITHUB_WORKSPACE/scripts/utac043-diagnostico.sh" > saida.txt 2>&1
+          rc=$?
+          openssl cms -encrypt -binary -aes-256-cbc -in saida.txt -outform DER -out utac043-run-a.cms cert.pem || exit 1
+          fim=nao; grep -q '===== fim =====' saida.txt && fim=sim
+          echo "ssh rc=$rc linhas=$(wc -l < saida.txt) completo=$fim" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$fim" = sim ]
+      - name: Guardar o resultado cifrado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: utac043-run-a
+          path: ${{ runner.temp }}/utac043-run-a.cms
+          retention-days: 1
+          if-no-files-found: error

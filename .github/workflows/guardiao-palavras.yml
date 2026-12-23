@@ -1,0 +1,74 @@
+# UTAC 046-AUTO — Palavras de segurança: «ODbL», «193», «Bombeiros» ou «Convide só pessoas» a desaparecer.
+# Num PR reprova o check. Num push (main, ou ramo de simulação) reverte o push inteiro e abre uma issue.
+# A lógica está em scripts/guardiao-ci.mjs e corre-se a versão ANTERIOR à mudança, para que ela não possa afrouxar o guardião.
+name: guardiao-palavras
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'test/simulacao-**']
+
+permissions: {}
+
+jobs:
+  guardiao-palavras:
+    name: guardiao-palavras
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      violacao: ${{ steps.verificar.outputs.violacao }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verificar
+        id: verificar
+        env:
+          EVENTO: ${{ github.event_name }}
+          ANTES: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          # Num PR, HEAD é o merge de teste e o 1.º pai é a main.
+          if [ "$EVENTO" = pull_request ]; then ANTES="$(git rev-parse HEAD^1)"; fi
+          g="$RUNNER_TEMP/guardiao-ci.mjs"
+          git show "$ANTES:scripts/guardiao-ci.mjs" > "$g" 2>/dev/null || cp scripts/guardiao-ci.mjs "$g"
+          node "$g" verificar palavras "$ANTES" "$(git rev-parse HEAD)"
+
+  # Só com violação confirmada: um erro de rede ou do próprio guardião reprova o check, mas nunca reverte.
+  reverter:
+    name: reverter (palavras)
+    needs: guardiao-palavras
+    if: always() && github.event_name == 'push' && needs.guardiao-palavras.outputs.violacao == 'sim'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reverter o push
+        id: reverter
+        env:
+          ANTES: ${{ github.event.before }}
+          RAMO: ${{ github.ref_name }}
+          RELATORIO: ${{ runner.temp }}/guardiao.md
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          g="$RUNNER_TEMP/guardiao-ci.mjs"
+          git show "$ANTES:scripts/guardiao-ci.mjs" > "$g" 2>/dev/null || cp scripts/guardiao-ci.mjs "$g"
+          node "$g" reverter palavras "$ANTES" "$GITHUB_SHA" "$RAMO"
+      - name: Abrir issue
+        if: always() && steps.reverter.outputs.titulo != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITULO: ${{ steps.reverter.outputs.titulo }}
+          RELATORIO: ${{ runner.temp }}/guardiao.md
+        run: gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITULO" --body-file "$RELATORIO"

@@ -1,0 +1,37 @@
+# UTAC 046-AUTO, Frente K — Assinatura do operador em tests/, .github/workflows/, deploy/ e scripts/guardiao-ci.mjs.
+# Reprova o check; nunca reverte. A lógica e as chaves (deploy/allowed-signers) vêm da versão ANTERIOR à mudança.
+# Como aprovar um PR:  git commit -S --allow-empty -m "Aprovo a mudança" -m "Aprovo: $(git rev-parse HEAD)"
+name: guardiao-assinatura
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  guardiao-assinatura:
+    name: ${{ github.event_name == 'push' && 'guardiao-assinatura (push)' || 'guardiao-assinatura' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verificar
+        env:
+          EVENTO: ${{ github.event_name }}
+          ANTES: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          # Num PR, HEAD é o merge de teste e o 1.º pai é a main. Verifica-se o próprio merge, não só a ponta do PR: se a main mudou
+          # o nome de um ficheiro para um caminho privilegiado, é o merge que leva a edição para lá.
+          if [ "$EVENTO" = pull_request ]; then ANTES="$(git rev-parse HEAD^1)"; fi
+          g="$RUNNER_TEMP/guardiao-ci.mjs"
+          git show "$ANTES:scripts/guardiao-ci.mjs" > "$g"
+          node "$g" verificar assinatura "$ANTES" "$(git rev-parse HEAD)"

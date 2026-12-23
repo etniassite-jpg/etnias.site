@@ -12,6 +12,8 @@ Decisão do operador: bloqueio total com reversão automática. Lógica em `scri
 
 **Palavras protegidas:** `ODbL`, `193`, `Bombeiros`, `Convide só pessoas`, em `preview/` e `public_html/assets/opy/`. Ficam fora `preview/guardiao-br-geo.js` e `preview/server/desenvolvimento.json`, onde «193» é só um número. Mudar a frase de ficheiro é permitido. À data, `ODbL` tem 0 ocorrências no código (saiu no PR #82); o guardião só a protege se voltar.
 
+> **Correção (SEG-2, 22/12/2026):** na `main` a reversão automática **não chega a acontecer**: o ruleset recusa o push do GitHub Actions (GH013) e a issue fica «POR REVERTER». Só reverte sozinha em `test/simulacao-**`. E o `guardiao-guarda` do #98 nunca correu em PRs (`pull_request_target` está bloqueado por omissão em repositórios públicos); corrigido no PR #102 (`ac547086`), onde passou a `pull_request`.
+
 ## O que acontece
 - **Num PR:** o check reprova. Nada é revertido.
 - **Num push à main (ou a `test/simulacao-**`):** o push inteiro é revertido num commit novo e abre-se uma issue. Merges revertem-se com `-m 1`. Com conflito, force-push ou push recusado, não se reverte: a issue diz «POR REVERTER».

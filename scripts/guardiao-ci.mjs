@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // UTAC 046-AUTO: guardiões automáticos do repositório. Lista e regras em _logs/UTAC046-AUTO_SEG-1.md.
-//   node guardiao-ci.mjs verificar <testes|criticos|palavras> <base> <head>   → 0 limpo, 1 violação, 2 erro (nunca reverte)
+//   node guardiao-ci.mjs verificar <testes|criticos|palavras|guarda|assinatura> <base> <head>   → 0 limpo, 1 violação, 2 erro (nunca reverte)
 //   node guardiao-ci.mjs reverter  <guardião> <antes> <depois> <ramo>         → reverte o push inteiro e escreve o relatório
 // Só lê objetos do git; nunca executa código do commit que está a verificar. Sem dependências.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const CRITICOS = ['preview/server/community.mjs', 'preview/server/chat.mjs', 'preview/server/store.mjs', 'deploy/opy/publicar.sh'];
@@ -13,7 +16,7 @@ export const PALAVRAS = [['ODbL', /\bODbL\b/g], ['193', /(?<![\d.])193(?![\d.]*\
 export const ONDE_PALAVRAS = ['preview', 'public_html/assets/opy'];
 export const FORA_PALAVRAS = ['preview/guardiao-br-geo.js', 'preview/server/desenvolvimento.json'];
 // UTAC 046.1: mudar o próprio guardião exige o operador. Num PR reprova sempre; num push só passa se foi o operador a fazê-lo.
-export const GUARDA = /^(scripts\/guardiao-ci\.mjs|\.github\/workflows\/guardiao-[^/]*\.ya?ml)$/;
+export const GUARDA = /^(scripts\/guardiao-ci\.mjs|\.github\/workflows\/guardiao-[^/]*\.ya?ml|deploy\/allowed-signers)$/;
 export const OPERADORES = ['RamonBaretec'];
 // O que o CI corre (testes.yml: node --test tests/opy/*.mjs). Um teste que sai daqui deixa de correr: vale o mesmo que apagá-lo.
 export const CORRE_NO_CI = /^tests\/opy\/[^/]+\.mjs$/;
@@ -91,8 +94,60 @@ export function verificar(guardiao, base, head) {
     const aprovado = process.env.EVENTO === 'push' && OPERADORES.includes(process.env.ATOR);
     if (tocados.size && aprovado) console.log(`guarda: ${[...tocados].join(', ')} alterado pelo operador (${process.env.ATOR})`);
     else for (const f of tocados) v.push(`${f}: só o operador (${OPERADORES.join(', ')}) pode aprovar mudanças ao guardião`);
-  } else throw new Error(`guardião desconhecido: ${guardiao}`);
+  } else if (guardiao === 'assinatura') v.push(...verificarAssinatura(base, head));
+  else throw new Error(`guardião desconhecido: ${guardiao}`);
   return v;
+}
+// ---- assinatura (Frente K). Cada commit novo que toque num caminho privilegiado tem de estar assinado pela chave fixada, ou ser
+// antepassado de um commit de aprovação assinado por ela (mesma árvore, um só pai, linha «Aprovo: <sha do pai>»).
+// Os nomes sem «/» final apanham a pasta trocada por um symlink ou submódulo.
+export const PRIVILEGIADOS = /^(tests|deploy|\.github\/workflows)(\/|$)|^scripts\/guardiao-ci\.mjs$|^(scripts|\.github)$/;
+export const CHAVES = 'deploy/allowed-signers'; // lê-se SEMPRE da base: trocar a chave pede a assinatura da anterior
+export const VALIDADE_DIAS = 30; // uma aprovação abandonada não pode ser reapresentada para sempre
+const VAZIA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'; // árvore vazia do git
+function mudou(a, b) { // [estado, modo novo, caminho], sem deteção de renomeações
+  const p = ok('diff-tree', '-r', '--raw', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', '-z', a, b).split('\0'), out = [];
+  for (let i = 0; i + 1 < p.length; i += 2) { const c = p[i].split(' '); out.push([c[4][0], c[1], p[i + 1]]); }
+  return out;
+}
+// Um teste novo (ausente na base do PR), ficheiro normal e na pasta que o CI corre, não pede assinatura.
+const isento = (base, [, modo, f]) => CORRE_NO_CI.test(f) && (modo === '100644' || modo === '000000') && !ok('ls-tree', '-z', base, '--', f);
+function privilegiadosDe(c, pais, base) {
+  if (pais.length < 2) return mudou(pais[0] || VAZIA, c).filter(m => PRIVILEGIADOS.test(m[2]) && !isento(base, m)).map(m => m[2]);
+  if (pais.length > 2) return ['merge com mais de 2 pais'];
+  // Um merge só é isento no que for igual ao merge automático; .gitattributes não conta (merge=union mudava o resultado).
+  const r = git(`--attr-source=${VAZIA}`, '-c', 'merge.renames=true', '-c', 'merge.directoryRenames=conflict', 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', ...pais);
+  if (r.status !== 0 && r.status !== 1) return ['merge que o git não consegue refazer'];
+  const [arvore, ...conflitos] = r.stdout.split('\0').filter(Boolean);
+  return [...new Set([...conflitos.filter(f => PRIVILEGIADOS.test(f)), ...mudou(arvore, c).filter(m => PRIVILEGIADOS.test(m[2]) && !isento(base, m)).map(m => m[2])])];
+}
+function chavesFixadas(base) {
+  const linhas = ler(base, CHAVES).split(/\r?\n/).filter(l => l.trim() && !l.startsWith('#'));
+  const dig = linhas.map(l => { const m = /^operador namespaces="git" ssh-ed25519 ([A-Za-z0-9+/]+=*)$/.exec(l); if (!m) throw new Error(`${CHAVES}: linha inválida`); return 'SHA256:' + createHash('sha256').update(Buffer.from(m[1], 'base64')).digest('base64').replace(/=+$/, ''); });
+  if (!linhas.length) throw new Error(`${CHAVES} não existe na base: sem chave fixada nada pode ser aprovado`);
+  return { texto: linhas.join('\n') + '\n', dig };
+}
+function verificarAssinatura(base, head, agora = Date.now()) {
+  process.env.GIT_NO_REPLACE_OBJECTS = '1';
+  const commits = ok('rev-list', '--topo-order', '--parents', head, `^${base}`).split('\n').filter(Boolean).map(l => { const [c, ...pais] = l.split(' '); return { c, pais }; });
+  const tocam = commits.map(x => ({ ...x, f: privilegiadosDe(x.c, x.pais, base) })).filter(x => x.f.length);
+  if (!tocam.length) return [];
+  const { texto, dig } = chavesFixadas(base), pasta = mkdtempSync(join(tmpdir(), 'assina-')), fixado = join(pasta, 'chaves');
+  try {
+    writeFileSync(fixado, texto);
+    const assinado = c => {
+      const [estado, fp, quem, data] = ok('-c', `gpg.ssh.allowedSignersFile=${fixado}`, '-c', 'gpg.ssh.program=ssh-keygen', 'log', '-1', '--no-show-signature', '--format=%G?|%GF|%GS|%ct', c).trim().split('|');
+      return estado === 'G' && dig.includes(fp) && quem === 'operador' && agora - data * 1000 <= VALIDADE_DIAS * 864e5;
+    };
+    const arvore = c => ok('rev-parse', `${c}^{tree}`).trim();
+    const aprovacoes = commits.filter(({ c, pais }) => {
+      if (pais.length !== 1) return false;
+      const l = ok('log', '-1', '--format=%B', c).split(/\r?\n/).filter(x => x.startsWith('Aprovo:'));
+      return l.length === 1 && l[0].trim() === `Aprovo: ${pais[0]}` && arvore(c) === arvore(pais[0]) && assinado(c);
+    });
+    return tocam.filter(({ c }) => !assinado(c) && !aprovacoes.some(a => git('merge-base', '--is-ancestor', c, a.pais[0]).status === 0))
+      .map(({ c, f }) => `${c.slice(0, 8)} mexe em ${f.slice(0, 3).join(', ')}${f.length > 3 ? ` e mais ${f.length - 3}` : ''} sem assinatura nem aprovação do operador`);
+  } finally { rmSync(pasta, { recursive: true, force: true }); }
 }
 const ZERO = /^0*$/;
 // Ramo novo (antes = zeros): compara com o ponto de onde saiu da main.
@@ -133,6 +188,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (!v.length) console.log(`guardião ${guardiao}: limpo (${base.slice(0, 8)}..${b.slice(0, 8)})`);
       process.exitCode = v.length ? 1 : 0;
     } else if (modo === 'reverter') {
+      if (guardiao === 'assinatura') throw new Error('a assinatura nunca reverte: reprova e avisa');
       if (!v.length) throw new Error('sem violação: não reverto');
       const r = reverter(a, b, ramo);
       writeFileSync(process.env.RELATORIO || 'guardiao.md', [`O guardião **${guardiao}** encontrou uma violação no push \`${b}\` ao ramo \`${ramo}\`.`, '', ...v.map(l => `- ${l}`), '',

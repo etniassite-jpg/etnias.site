@@ -2868,6 +2868,7 @@ function pushCard(){
  card.append(body);
  if(iosNoApp||denied)return card;
  if(pushSub===undefined){pushSub=null;navigator.serviceWorker.ready.then(r=>r.pushManager.getSubscription()).then(s=>{if(s){pushSub=s;render();}}).catch(()=>{});}
+ window.OpySyncPush?.(state.me?.id,state.pushPublicKey);
  const lembrar=v=>{try{localStorage.setItem('opy-push-'+state.me.id,v);}catch{}};// escolha desta conta neste aparelho; o calls.js só age com 'on'
  const b=button(pushSub?'Desativar avisos':'Ativar avisos',async()=>{
   const reg=await navigator.serviceWorker.ready;
@@ -3480,7 +3481,7 @@ let audioAttachment=null,postBgColor='',taggedUsers=[];
 function syncComposerUi(){}
 if(publisher){
  const composeText=$('#preview-text');
- const growCompose=()=>{if(!composeText)return;if(composeDialog?.open){composeText.style.height='';return;}composeText.style.height='auto';composeText.style.height=Math.min(220,Math.max(120,composeText.scrollHeight))+'px';};
+ const growCompose=()=>{if(!composeText)return;if(composeDialog?.open){composeText.style.height='';return;}window.OpyUI?.growBox?.(composeText,120,220);};
  const openComposer=()=>{publisher.classList.add('is-open');growCompose();};
  const cleanupModalState=()=>{if(!$('#compose-camera')?.hidden){stopCamera();$('#compose-camera').hidden=true;}if($('#compose-emoji-box')){$('#compose-emoji-box').hidden=true;$('#compose-emoji')?.setAttribute('aria-expanded','false');}if(!$('#opy-creator')?.open&&!$('#story-viewer')?.open)document.documentElement.classList.remove('sv-lock');};
  const openComposerDialog=(tool='text')=>{

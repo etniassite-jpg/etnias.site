@@ -4,8 +4,8 @@ import webpush from 'web-push';
 // `npx web-push generate-vapid-keys`); sem elas o recurso fica desligado e o cliente não oferece o botão.
 export const pushActions = ['push_subscribe', 'push_unsubscribe'];
 const configured = env => !!(env.OPY_VAPID_PUBLIC_KEY && env.OPY_VAPID_PRIVATE_KEY);
-// Só os serviços de push dos navegadores: um endereço qualquer faria o servidor chamar o que o usuário escolhesse (SSRF).
-const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^([a-z0-9-]+\.)*push\.services\.mozilla\.com$/, /^([a-z0-9-]+\.)*push\.apple\.com$/, /^([a-z0-9-]+\.)*notify\.windows\.com$/];
+// Só os serviços de push dos navegadores (Chrome/FCM, Android, Samsung Internet, Firefox, Apple/iOS, Edge/Windows).
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /^([a-z0-9-]+\.)*push\.samsungosp\.com$/, /^([a-z0-9-]+\.)*push\.services\.mozilla\.com$/, /^([a-z0-9-]+\.)*push\.apple\.com$/, /^([a-z0-9-]+\.)*notify\.windows\.com$/];
 export function pushEndpointAllowed(endpoint) {
   let url; try { url = new URL(endpoint); } catch { return false; }
   return url.protocol === 'https:' && !url.username && !url.password && (url.port === '' || url.port === '443') && PUSH_HOSTS.some(rx => rx.test(url.hostname));

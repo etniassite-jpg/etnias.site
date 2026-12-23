@@ -544,6 +544,10 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 .opy-gm-viewport,.opy-gm-stage-box,.opy-geomap-svg,.gf-picker-stage{touch-action:none;-webkit-user-select:none;user-select:none}
 #chat-text,.chat-dock-form input,.publisher-box textarea,.preview-composer textarea,.preview-comment-form textarea{overflow-y:auto!important;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain}
 .opy-gm-controls{bottom:52px!important}
+.community-post.is-boosted{border:2px solid #c97a2b!important;box-shadow:0 4px 18px rgba(201,122,43,.16)!important;background:linear-gradient(180deg,rgba(201,122,43,.06) 0%,var(--color-surface,#fff) 72px)}
+.post-boost-sub{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:800;color:#9a4e10;background:rgba(201,122,43,.13);border:1px solid rgba(201,122,43,.32);border-radius:999px;padding:1px 9px;margin:2px 0 3px;width:fit-content;line-height:1.45}
+:root[data-theme=dark] .community-post.is-boosted{border:2px solid #c97a2b!important;box-shadow:0 4px 20px rgba(201,122,43,.22)!important;background:linear-gradient(180deg,rgba(201,122,43,.12) 0%,var(--color-surface,#181f1b) 72px)}
+:root[data-theme=dark] .post-boost-sub{color:#f5bd7a;background:rgba(201,122,43,.22);border-color:rgba(201,122,43,.5)}
 :root[data-theme=dark] .gf-feed-card{background:linear-gradient(135deg,#212823 0%,#1c2520 100%);border-color:rgba(168,235,212,.22)}
 :root[data-theme=dark] .gf-feed-card-title{color:#eef5f0}
 :root[data-theme=dark] .gf-feed-card-meta{color:#b6d3be}

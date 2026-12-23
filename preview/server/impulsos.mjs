@@ -23,6 +23,7 @@ export function settleBoosts(state, now = Date.now()) {
     if (!post) { b.status = 'encerrado'; b.endedAt = now; b.endReason = 'Publicação excluída'; continue; }
     if (b.kind === 'campanha' && b.endAt && b.endAt <= now) { b.status = 'encerrado'; b.endedAt = b.endAt; b.endReason = 'Duração concluída'; }
     if (b.kind === 'plano' && !planOf(owner, now).ativo) { b.status = 'encerrado'; b.endedAt = now; b.endReason = 'Plano encerrado'; }
+    if (b.kind === 'cocar' && !owner?.verified) { b.status = 'encerrado'; b.endedAt = now; b.endReason = 'Verificação encerrada'; }
   }
 }
 const eligiblePost = (post, me) => post && post.authorId === me.id && post.audience === 'public' && !post.communityId && !post.live;
@@ -36,6 +37,11 @@ export function boostAction(state, me, account, body, env = process.env, now = D
       if (!post || post.authorId !== me.id) fail(404, 'Publicação não encontrada.');
       if (!eligiblePost(post, me)) fail(400, 'Só publicações públicas do seu feed podem ser impulsionadas (não de comunidades, para amizades ou lives).');
       if (state.boosts.some(b => b.postId === post.id && ['ativo', 'aguardando_pagamento'].includes(b.status))) fail(409, 'Esta publicação já tem um impulsionamento em andamento.');
+      if (body.mode === 'cocar') {
+        if (!account?.verified) fail(403, 'Somente contas verificadas (selo Cocar) podem impulsionar publicações diretamente.');
+        state.boosts.push({ id: randomUUID(), postId: post.id, userId: me.id, kind: 'cocar', status: 'ativo', createdAt: now, startAt: now, views: {}, impressions: 0 });
+        return {};
+      }
       if (body.mode === 'plano') {
         const plan = planOf(account, now);
         const used = state.boosts.filter(b => b.userId === me.id && b.kind === 'plano' && b.status === 'ativo').length;
@@ -57,7 +63,7 @@ export function boostAction(state, me, account, body, env = process.env, now = D
       const b = state.boosts.find(x => x.id === body.boostId && x.userId === me.id);
       if (!b) fail(404, 'Impulsionamento não encontrado.');
       if (b.status === 'aguardando_pagamento') { b.status = 'cancelado'; b.endedAt = now; return {}; }
-      if (b.status === 'ativo' && b.kind === 'plano') { b.status = 'encerrado'; b.endedAt = now; b.endReason = 'Encerrado por você'; return {}; }
+      if (b.status === 'ativo' && (b.kind === 'plano' || b.kind === 'cocar')) { b.status = 'encerrado'; b.endedAt = now; b.endReason = 'Encerrado por você'; return {}; }
       if (b.status === 'ativo') fail(409, 'Campanhas pagas seguem até o fim da duração. Fale com a equipe para interromper.');
       fail(409, 'Este impulsionamento já terminou.');
     }
@@ -76,11 +82,11 @@ export function boostAction(state, me, account, body, env = process.env, now = D
 // Um patrocinado por página inicial do feed, para quem não é o autor, respeitando quem pode ver a publicação.
 // Rodízio pelo que teve menos visualizações.
 export function sponsoredFor(state, me, pageIds, canSee, now = Date.now()) {
-  const pool = (state.boosts || []).filter(b => b.status === 'ativo' && b.userId !== me.id && !(b.views || {})[me.id]);
+  const pool = (state.boosts || []).filter(b => b.status === 'ativo' && b.userId !== me.id && (b.kind === 'cocar' || !(b.views || {})[me.id]));
   const ranked = pool.map(b => ({ b, post: (state.posts || []).find(p => p.id === b.postId) })).filter(x => x.post && canSee(x.post)).sort((x, y) => (x.b.impressions || 0) - (y.b.impressions || 0));
   const pick = ranked[0]; if (!pick) return null;
   // Já está entre as primeiras do feed: o rótulo vai na própria publicação (sem card repetido).
-  return { boostId: pick.b.id, post: pick.post, inPage: pageIds.has(pick.post.id), label: pick.b.kind === 'plano' ? 'Impulsionado' : 'Patrocinado', test: !!pick.b.test };
+  return { boostId: pick.b.id, post: pick.post, inPage: pageIds.has(pick.post.id), label: pick.b.kind === 'cocar' ? 'Postagem impulsionada' : (pick.b.kind === 'plano' ? 'Impulsionado' : 'Patrocinado'), test: !!pick.b.test };
 }
 
 function results(state, b) {

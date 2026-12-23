@@ -426,6 +426,7 @@ function projectPost(p, me, state, ctx) {
     tupanScoreboard: p.tupanScoreboard || null,
     turiawaraMatch: p.turiawaraMatch || null,
     guardiaoCard: p.guardiaoCard || null,
+    boosted: (() => { const ab = (state.boosts || []).find(b => b.postId === p.id && b.status === 'ativo'); return ab ? { boostId: ab.id, kind: ab.kind, label: 'Postagem impulsionada' } : null; })(),
     poll: p.poll ? { options: p.poll.options, counts: p.poll.options.map((_, i) => Object.values(p.poll.votes).filter(v => v === i).length), voted: p.poll.votes[me.id] ?? null } : null
   };
 }

@@ -944,7 +944,8 @@ function appendPostBody(item, parent, opts={}){
 }
 function renderPost(post, communityContext=null){
  const card=make('article',undefined,'preview-post community-post');card.dataset.origin=post.origin;card.id='post-'+post.id;
- if(post.sponsored){const tag=make('p',post.sponsored.label+(post.sponsored.test?' · teste':''),'post-sponsored');card.dataset.boost=post.sponsored.boostId;card.classList.add('is-sponsored');card.append(tag);}
+ if(post.boosted||post.sponsored)card.classList.add('is-boosted');
+ if(post.sponsored){card.dataset.boost=post.sponsored.boostId;card.classList.add('is-sponsored');}
  const head=make('div',undefined,'preview-author');
  const pKey=post.authorKey||`name:${post.author}`;
  const pg=post.page&&!post.pageVisitorPost?post.page:null;const openAuthor=pg?()=>{location.href='/paginas/?p='+encodeURIComponent(pg.id);}:()=>openProfile(pKey,post.author,post.avatar);
@@ -959,6 +960,7 @@ function renderPost(post, communityContext=null){
  if(post.editedAt)metaLine.append(' ',make('span','· editada'));
  if(post.audience==='private')metaLine.append(' ',make('span','· Somente eu'));else if(post.audience==='friends')metaLine.append(' ',make('span','· Amigos'));
  who.append(nameBtn);
+ if(post.boosted||post.sponsored)who.append(make('span','✨ '+(post.boosted?.label||post.sponsored?.label||'Postagem impulsionada'),'post-boost-sub'));
  if(post.communityId&&post.communityName){
   const commLink=make('a','Comunidade · '+post.communityName,'post-community-badge');
   commLink.href='/grupos/?c='+encodeURIComponent(post.communityId);
@@ -1136,7 +1138,10 @@ function renderPost(post, communityContext=null){
    f.addEventListener('submit',async ev=>{ev.preventDefault();save.disabled=true;try{await change({action:'post_edit',postId:post.id,text:ta.value});}catch(err){showError(err.message);save.disabled=false;}});
    actions.before(f);ta.focus();
   }]);
-  if(post.audience==='public'&&!post.communityId&&!post.live)menuItems.push(['Impulsionar publicação',()=>openBoostDialog(post)]);
+  if(state.me?.verified&&post.audience==='public'&&!post.communityId&&!post.live){
+   if(post.boosted?.boostId)menuItems.push(['Remover impulso',()=>change({action:'boost_cancel',boostId:post.boosted.boostId}).then(()=>toast('Impulso removido.')).catch(e=>showError(e.message))]);
+   else menuItems.push(['Impulsionar postagem',()=>change({action:'boost_create',postId:post.id,mode:'cocar'}).then(()=>toast('Postagem impulsionada no feed!')).catch(e=>showError(e.message))]);
+  }
   menuItems.push(['Excluir publicação',async()=>{if(!confirm('Excluir esta publicação?'))return;try{await change({action:'delete',postId:post.id});}catch(e){showError(e.message);}}]);
  }else{
   menuItems.push(['Denunciar publicação',()=>reportContent(post)]);
@@ -2661,7 +2666,7 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
  return wrap;
 }
   const welcome=!key&&!saved?welcomeCard():null;
-  const postSig=p=>JSON.stringify([state.presence?.[p.authorKey]||'',(p.comments||[]).map(c=>state.presence?.[c.authorKey]||'').join(),p.media?.kind==='video'||p.repostOf?.media?.kind==='video'?state.me?.videoAutoplay:'',p.sponsored?.boostId,p.reaction,p.comments?.length,p.comments?.map(c=>[c.id,c.likes,c.liked,c.text]),p.saved,p.editedAt,p.live?.active,p.live?.recording,p.following,p.shares,p.reactions,p.media?.url,p.media?.processing,p.text,p.poll?.counts,p.repostOf?.id,expandedComments.has(p.id),replyTargets.has(p.id)]);
+  const postSig=p=>JSON.stringify([state.presence?.[p.authorKey]||'',(p.comments||[]).map(c=>state.presence?.[c.authorKey]||'').join(),p.media?.kind==='video'||p.repostOf?.media?.kind==='video'?state.me?.videoAutoplay:'',p.sponsored?.boostId,p.boosted?.boostId,p.reaction,p.comments?.length,p.comments?.map(c=>[c.id,c.likes,c.liked,c.text]),p.saved,p.editedAt,p.live?.active,p.live?.recording,p.following,p.shares,p.reactions,p.media?.url,p.media?.processing,p.text,p.poll?.counts,p.repostOf?.id,expandedComments.has(p.id),replyTargets.has(p.id)]);
   // O patrocinado fica o mesmo enquanto a pessoa lê: o rodízio do servidor só vale na próxima abertura do feed (sem redesenhar a lista).
   if(!key&&!saved&&fs.sponsored===undefined&&state.sponsored!==undefined)fs.sponsored=state.sponsored||null;
   const sponsoredPost=!key&&!saved?(fs.sponsored||null):null;

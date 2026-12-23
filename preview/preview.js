@@ -1344,18 +1344,15 @@ async function addProfilePhoto(input){
 }
 function openProfileEdit(){const d=$('#profile-edit-dialog');if(d&&!d.open){window.OpyConexao?.renderProfilePhotosManager?.($('#profile-edit-photos-slot'));d.showModal();}}
 let profileSignature='';
-// Perfil no padrão de rede social: capa, foto, identidade, ações, abas e apresentação.
-// Configurações da própria conta (missão "Conta e experiência", P2). Tudo o que muda aqui é aplicado no servidor;
-// a acessibilidade (texto maior, menos movimento) é preferência do aparelho, aplicada antes da pintura por theme.js.
+// Perfil e configurações da conta.
 let settingsData=null,settingsLoading=false;
 function prefGet(k,d){try{return localStorage.getItem(k)||d;}catch{return d;}}
-// Barra inferior: cada botão tem nome acessível e dica (title) mesmo quando só o ícone aparece (Configurações > Aparência).
 function labelBottomBar(){for(const a of all('.opy-bottom .opy-nav-item')){const label=(a.getAttribute('aria-label')||a.querySelector('span')?.textContent||'').trim();if(!label)continue;if(!a.hasAttribute('aria-label'))a.setAttribute('aria-label',label);a.title=label;}}
 function applyA11y(){const r=document.documentElement;r.dataset.nav=prefGet('opy-nav','labels')==='icons'?'icons':'labels';labelBottomBar();r.dataset.text=prefGet('opy-text','normal');r.dataset.motion=prefGet('opy-motion','auto');{const v=prefGet('opy-saver','');r.dataset.saver=v==='on'||(v!=='off'&&navigator.connection?.saveData)?'on':'off';}}
 let plansData=null,cartHubData=null,myPaymentsData=null,myDeliveriesData=null;
 async function loadSettings(){settingsLoading=true;try{const [a,p,m,pay,deliv]=await Promise.all([apiGet({view:'account'}),apiGet({view:'plans'}),apiGet({view:'market_hub'}).catch(()=>null),apiGet({view:'my_payments'}).catch(()=>null),apiGet({view:'my_deliveries'}).catch(()=>null)]);settingsData=a;plansData=p;cartHubData=m;myPaymentsData=pay;myDeliveriesData=deliv;}catch(e){showError(e.message);}finally{settingsLoading=false;renderSettings();}}
 async function accountChange(body,ok){try{const next=await change(body);if(next?.account)settingsData=next.account;if(next?.plans)plansData=next.plans;if(next?.payment&&window.OpyPayments?.openCheckout)window.OpyPayments.openCheckout(next.payment,{onUpdated:()=>loadSettings()});if(!next?.account&&!next?.plans)await loadSettings();if(ok)toast(ok);renderSettings();}catch(e){showError(e.message);}}
-// Planos, verificação e impulsionamentos (P2/P3/P4): textos e formatos usados nas configurações e no diálogo de impulsionar.
+// Planos, verificação e impulsionamentos.
 const money=(cents,cur)=>{try{return new Intl.NumberFormat('pt-BR',{style:'currency',currency:cur||'BRL'}).format((cents||0)/100);}catch{return ((cents||0)/100).toFixed(2)+' '+(cur||'');}};
 const dayBR=ts=>ts?new Intl.DateTimeFormat('pt-BR',{dateStyle:'medium'}).format(new Date(ts)):'';
 const STATUS_PT={ativo:'Ativo',aguardando_pagamento:'Aguardando pagamento',encerrado:'Encerrado',cancelado:'Cancelado',recusado:'Recusado',pendente:'Em análise',aprovado:'Aprovado',rejeitado:'Rejeitado'};
@@ -1373,6 +1370,7 @@ function planCard(card,p){
   if(p.contratacaoAberta){box.append(make('p',(pl.preco!=null?pl.moeda+' '+pl.preco:'')+(p.pagamentoTeste?' (ambiente de teste)':''),'set-plan-price'));const b=button('Contratar',()=>accountChange({action:'plan_request',planId:pl.id},'Pedido registrado. O plano é ativado quando o pagamento for confirmado.'),box);b.className='opy-primary';b.disabled=cur.ativo&&cur.id===pl.id||p.pedidos.some(r=>r.status==='aguardando_pagamento');}
   list.append(box);}
  c.append(make('h3','Planos do Etnias'),list);
+ window.OpyGamificacao?.renderSettingsBlock?.(c,p,accountChange);
  if(!p.contratacaoAberta)c.append(make('p','A contratação de planos está em definição: valores, moeda e forma de pagamento ainda vão ser aprovados. Nenhuma cobrança é feita pela rede neste momento.','set-desc'));
  if(p.pedidos.length){const ul=make('ul',undefined,'set-people');for(const r of p.pedidos){const li=make('li');const t=make('div');t.append(make('strong',r.nome+' · '+(STATUS_PT[r.status]||r.status)),make('small','Pedido em '+dayBR(r.createdAt)+(r.teste?' · teste':'')+(r.note?' · '+r.note:'')));li.append(t);if(r.status==='aguardando_pagamento'){const x=button('Cancelar pedido',()=>accountChange({action:'plan_request_cancel',requestId:r.id},'Pedido cancelado.'),li);x.className='preview-secondary';}ul.append(li);}c.append(make('h3','Seus pedidos'),ul);}
 }
@@ -1671,7 +1669,7 @@ function renderProfile(){
  const own=key==='id:'+state.me.id;
  if(profileData.key!==key){profileData.key=key;profileData.person=null;profileData.communities=null;profileData.blog=null;profileData.posts=[];profileData.hasMore=false;profileData.loading=true;profileSignature='';
   const profileReq=profilePrefetch&&profilePrefetch.key===key&&!profilePrefetch.used?(profilePrefetch.used=true,profilePrefetch.req):apiGet({view:'profile',key});
-  profileReq.then(d=>{if(profileData.key!==key)return;profileData.person=d.person;profileData.communities=d.communities||null;profileData.blog=d.blog||null;profileData.posts=d.posts;profileData.hasMore=d.hasMore;profileData.loading=false;renderProfile();}).catch(e=>{profileData.loading=false;root.replaceChildren(emptyState(e.status===404?'Pessoa não encontrada':'Não foi possível carregar o perfil',e.status===404?'Este perfil não existe ou não está disponível.':e.message,[['Voltar ao feed','/']]));});
+  profileReq.then(d=>{if(profileData.key!==key)return;profileData.person=d.person;profileData.communities=d.communities||null;profileData.blog=d.blog||null;profileData.professional=d.professional||null;profileData.gamificacao=d.gamificacao||null;profileData.posts=d.posts;profileData.hasMore=d.hasMore;profileData.loading=false;renderProfile();}).catch(e=>{profileData.loading=false;root.replaceChildren(emptyState(e.status===404?'Pessoa não encontrada':'Não foi possível carregar o perfil',e.status===404?'Este perfil não existe ou não está disponível.':e.message,[['Voltar ao feed','/']]));});
   return;
  }
  if(profileData.loading&&!profileData.person)return;
@@ -1749,6 +1747,7 @@ function renderProfile(){
  window.OpyConexao?.renderProfileSide?.(null,person,own,facts);
  intro.append(facts);side.append(intro);
  window.OpyConexao?.renderProfileSide?.(side,person,own,null);
+ window.OpyGamificacao?.renderProfileCard?.(side,profileData.gamificacao,own,async(planId,nome)=>{await change({action:'plan_redeem_points',planId});toast(`Plano ${nome} resgatado com seus pontos!`);profileSignature='';profileData.key='';renderProfile();});
  const pagesCard=window.OpyPages?.profileCard?.(key,own);if(pagesCard)side.append(pagesCard);
  if(profileData.blog){const bc=make('section',undefined,'pf-card');bc.append(make('h2','Blog pessoal'));const ba=make('a',undefined,'pf-blog-link');ba.href='/blogs/?b='+encodeURIComponent(profileData.blog.slug||profileData.blog.id);ba.append(make('strong',profileData.blog.title),make('small',`${plural(profileData.blog.articlesCount||0,'artigo','artigos')} · ${plural(profileData.blog.followersCount||0,'seguidor','seguidores')}`));bc.append(ba);side.append(bc);}
  if(photos.length){const pc=make('section',undefined,'pf-card pf-side-photos');const h=make('div',undefined,'pf-card-head');h.append(make('h2','Fotos'));const more=button('Ver todas',()=>{profileTab='photos';renderProfile();},h);more.className='pf-link';pc.append(h,photoGrid(photoItems.slice(0,9)));side.append(pc);}

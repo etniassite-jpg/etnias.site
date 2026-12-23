@@ -14,7 +14,7 @@ const legacyFile = new URL('legado-planos.json', here);
 const legacyPlans = existsSync(legacyFile) ? new Map(JSON.parse(readFileSync(legacyFile, 'utf8')).assinantes.map(a => [a.legacyId, a])) : new Map();
 const DAY = 864e5;
 const PERIOD_DAYS = { mes: 30, ano: 365 };
-export const planActions = ['plan_request', 'plan_request_cancel', 'verification_request', 'verification_cancel'];
+export const planActions = ['plan_request', 'plan_request_cancel', 'plan_redeem_points', 'verification_request', 'verification_cancel'];
 
 function fail(status, message) { throw Object.assign(new Error(message), { status }); }
 const planById = id => catalog.planos.find(p => p.id === id);
@@ -45,6 +45,7 @@ export function plansView(state, account, env = process.env, now = Date.now()) {
     planos: catalog.planos.map(p => ({ id: p.id, nome: p.nome, cor: p.cor, periodo: p.periodo, impulsosPublicacoes: p.impulsosPublicacoes, ...(plansOpen(env) ? { preco: p.precoLegado, moeda: catalog.moedaLegado } : {}) })),
     beneficios: catalog.beneficiosNa2,
     pedidos: (state.planRequests || []).filter(mine).sort((a, b) => b.createdAt - a.createdAt).slice(0, 20).map(r => ({ id: r.id, planId: r.planId, nome: planById(r.planId)?.nome || r.planId, status: r.status, createdAt: r.createdAt, decidedAt: r.decidedAt || 0, note: r.note || '', teste: !!r.test })),
+    gamificacao: userGamificationView(state, account, true, now),
     verificacao: {
       verificado: !!account.verified,
       celularVerificado: !!account.phoneVerifiedAt,
@@ -99,6 +100,9 @@ export function planAction(state, account, body, env = process.env, now = Date.n
       if (r.status !== 'aguardando_pagamento') fail(409, 'Só dá para cancelar um pedido que ainda aguarda pagamento.');
       r.status = 'cancelado'; r.decidedAt = now; return {};
     }
+    case 'plan_redeem_points': {
+      return redeemPlanWithPoints(state, account, body.planId, now);
+    }
     case 'verification_request': {
       if (account.verified) fail(409, 'Seu perfil já é verificado.');
       state.verificationRequests ||= [];
@@ -117,6 +121,307 @@ export function planAction(state, account, body, env = process.env, now = Date.n
     }
   }
   fail(400, 'Ação de plano desconhecida.');
+}
+
+export const planAdminActions = ['admin_plan_config_save', 'admin_plan_item_save', 'admin_boost_stop', 'admin_gamification_save'];
+const DEFAULT_ICONS = { star: '⭐', hot: '🔥', ultima: '⚡', vip: '🚀' };
+
+const DEFAULT_MISSIONS = [
+  { id: 'jogar', label: 'Jogar 1 partida (Tupan ou TURIWARA)', pontos: 25, limiteDia: 2, ativo: true },
+  { id: 'publicar_foto', label: 'Fazer uma publicação (foto, vídeo ou relato)', pontos: 20, limiteDia: 2, ativo: true },
+  { id: 'curtir', label: 'Curtir foto, vídeo ou publicação', pontos: 5, limiteDia: 5, ativo: true },
+  { id: 'visitar_pagina', label: 'Curtir ou acessar uma Página', pontos: 10, limiteDia: 3, ativo: true },
+  { id: 'compartilhar_pagina', label: 'Compartilhar uma Página', pontos: 15, limiteDia: 2, ativo: true },
+  { id: 'divulgar_produto', label: 'Compartilhar produto do Mercado no perfil', pontos: 20, limiteDia: 2, ativo: true },
+  { id: 'compartilhar', label: 'Compartilhar postagem / fazer repost', pontos: 15, limiteDia: 3, ativo: true },
+  { id: 'visualizar_story', label: 'Visualizar Stories', pontos: 5, limiteDia: 5, ativo: true },
+  { id: 'comentar', label: 'Comentar em uma publicação', pontos: 10, limiteDia: 3, ativo: true },
+  { id: 'guardiao', label: 'Registrar ponto, trilha ou árvore no Guardião', pontos: 30, limiteDia: 2, ativo: true }
+];
+
+const DEFAULT_REDEEM = { star: 300, hot: 600, ultima: 1800, vip: 5000 };
+
+export function effectiveGamification(state) {
+  const g = state.plansConfig?.gamificacao || {};
+  const savedM = Array.isArray(g.missoes) ? new Map(g.missoes.map(m => [m.id, m])) : new Map();
+  const missoes = DEFAULT_MISSIONS.map(dm => {
+    const ov = savedM.get(dm.id) || {};
+    return {
+      id: dm.id,
+      label: String(ov.label || dm.label).slice(0, 80),
+      pontos: Number.isFinite(Number(ov.pontos)) ? Math.max(0, Math.min(1000, Math.floor(Number(ov.pontos)))) : dm.pontos,
+      limiteDia: Number.isFinite(Number(ov.limiteDia)) ? Math.max(1, Math.min(50, Math.floor(Number(ov.limiteDia)))) : dm.limiteDia,
+      ativo: ov.ativo !== false
+    };
+  });
+  const resgatePlanos = {};
+  for (const p of catalog.planos) {
+    const raw = g.resgatePlanos?.[p.id];
+    resgatePlanos[p.id] = Number.isFinite(Number(raw)) ? Math.max(0, Math.min(1000000, Math.floor(Number(raw)))) : (DEFAULT_REDEEM[p.id] ?? 500);
+  }
+  return {
+    ativo: g.ativo !== false,
+    nomeMoeda: String(g.nomeMoeda || 'Sementes').slice(0, 30),
+    limiteDiario: Number.isFinite(Number(g.limiteDiario)) ? Math.max(10, Math.min(5000, Math.floor(Number(g.limiteDiario)))) : 150,
+    missoes,
+    resgatePlanos
+  };
+}
+
+export function awardMissionPoints(state, userId, missionId, now = Date.now()) {
+  if (!userId) return { awarded: 0, balance: 0 };
+  const cfg = effectiveGamification(state);
+  if (!cfg.ativo) return { awarded: 0, balance: Number(state.userPoints?.[userId]?.saldo || 0) };
+  const m = cfg.missoes.find(x => x.id === missionId && x.ativo && x.pontos > 0);
+  if (!m) return { awarded: 0, balance: Number(state.userPoints?.[userId]?.saldo || 0) };
+  state.userPoints ||= {};
+  const dayKey = new Date(now).toISOString().slice(0, 10);
+  const rec = state.userPoints[userId] || { saldo: 0, totalGanho: 0, dia: dayKey, ganhoHoje: 0, contagemHoje: {}, historico: [] };
+  if (rec.dia !== dayKey) { rec.dia = dayKey; rec.ganhoHoje = 0; rec.contagemHoje = {}; }
+  const usedCount = Number(rec.contagemHoje[missionId] || 0);
+  if (usedCount >= m.limiteDia || rec.ganhoHoje >= cfg.limiteDiario) {
+    state.userPoints[userId] = rec;
+    return { awarded: 0, balance: rec.saldo, reason: 'limite_diario' };
+  }
+  const add = Math.min(m.pontos, cfg.limiteDiario - rec.ganhoHoje);
+  rec.saldo += add;
+  rec.totalGanho += add;
+  rec.ganhoHoje += add;
+  rec.contagemHoje[missionId] = usedCount + 1;
+  rec.historico = [...(rec.historico || []).slice(-29), { at: now, missionId, label: m.label, pontos: add }];
+  state.userPoints[userId] = rec;
+  return { awarded: add, balance: rec.saldo };
+}
+
+export function redeemPlanWithPoints(state, account, planId, now = Date.now()) {
+  const cfg = effectiveGamification(state);
+  if (!cfg.ativo) fail(409, 'O sistema de pontos está pausado no momento.');
+  const plan = effectivePlans(state).find(p => p.id === planId && p.ativo);
+  if (!plan) fail(404, 'Plano não encontrado.');
+  const cost = Number(cfg.resgatePlanos[plan.id] || 0);
+  if (cost <= 0) fail(409, 'Este plano não está disponível para resgate por pontos.');
+  state.userPoints ||= {};
+  const rec = state.userPoints[account.id] || { saldo: 0, totalGanho: 0, historico: [] };
+  if (rec.saldo < cost) fail(400, `Saldo insuficiente: você tem ${rec.saldo} ${cfg.nomeMoeda} e precisa de ${cost}.`);
+  rec.saldo -= cost;
+  rec.historico = [...(rec.historico || []).slice(-29), { at: now, missionId: 'resgate', label: `Resgate plano ${plan.nome}`, pontos: -cost }];
+  state.userPoints[account.id] = rec;
+  account.plan = { id: plan.id, since: now, until: untilOf(plan, now), source: 'pontos' };
+  return { saldo: rec.saldo, plan: planOf(account, now) };
+}
+
+export function userBadgesOf(state, account, now = Date.now()) {
+  if (!account?.id) return [];
+  const rec = state.userPoints?.[account.id] || {};
+  const hist = Array.isArray(rec.historico) ? rec.historico : [];
+  const totalGanho = Number(rec.totalGanho || 0);
+  const myPosts = (state.posts || []).filter(p => p.authorId === account.id).length;
+  const hasGuardiao = hist.some(h => h.missionId === 'guardiao') || (state.guardiao?.pontos || []).some(p => p.userId === account.id) || (state.guardiao?.vegetacao || []).some(v => v.userId === account.id);
+  const hasJogo = hist.some(h => h.missionId === 'jogar');
+  const hasMercado = hist.some(h => h.missionId === 'divulgar_produto' || h.missionId === 'compartilhar' || h.missionId === 'compartilhar_pagina');
+  const curPlan = planOf(account, now);
+  return [
+    { id: 'primeira_semente', icone: '🌱', titulo: 'Primeira Semente', desc: 'Começou a acumular pontos na rede', desbloqueada: totalGanho > 0 || myPosts > 0 },
+    { id: 'voz_comunidade', icone: '💬', titulo: 'Voz da Comunidade', desc: 'Publicou ou interagiu ativamente no Feed', desbloqueada: myPosts >= 1 || totalGanho >= 50 },
+    { id: 'guardiao_ativo', icone: '🌿', titulo: 'Guardião Ativo', desc: 'Registrou ponto, trilha ou planta no Guardião', desbloqueada: hasGuardiao },
+    { id: 'jogador_aldeia', icone: '🎮', titulo: 'Jogador da Aldeia', desc: 'Jogou Tupan ou TURIWARA no Etnias', desbloqueada: hasJogo },
+    { id: 'apoiador_mercado', icone: '🛍️', titulo: 'Apoiador do Mercado', desc: 'Divulgou produto, página ou publicação', desbloqueada: hasMercado },
+    { id: 'membro_destaque', icone: '🏆', titulo: 'Membro Destaque', desc: 'Plano Etnias ativo ou 300+ pontos acumulados', desbloqueada: !!curPlan.ativo || totalGanho >= 300 }
+  ];
+}
+
+export function userGamificationView(state, account, isOwn = false, now = Date.now()) {
+  const cfg = effectiveGamification(state);
+  const conquistas = userBadgesOf(state, account, now);
+  const rec = state.userPoints?.[account.id] || {};
+  const saldo = Number(rec.saldo || 0);
+  const totalGanho = Number(rec.totalGanho || 0);
+  if (!isOwn) {
+    return {
+      ativo: cfg.ativo,
+      nomeMoeda: cfg.nomeMoeda,
+      saldo,
+      totalGanho,
+      conquistas: conquistas.filter(c => c.desbloqueada)
+    };
+  }
+  const dayKey = new Date(now).toISOString().slice(0, 10);
+  const sameDay = rec.dia === dayKey;
+  const ganhoHoje = sameDay ? Number(rec.ganhoHoje || 0) : 0;
+  const contagemHoje = sameDay ? (rec.contagemHoje || {}) : {};
+  const cur = planOf(account, now);
+  const planosResgate = effectivePlans(state)
+    .filter(p => p.ativo && Number(cfg.resgatePlanos[p.id] || 0) > 0)
+    .map(p => {
+      const custo = Number(cfg.resgatePlanos[p.id]);
+      return {
+        id: p.id,
+        nome: p.nome,
+        cor: p.cor,
+        icone: p.icone,
+        periodo: p.periodo,
+        custo,
+        faltam: Math.max(0, custo - saldo),
+        podeResgatar: cfg.ativo && saldo >= custo && !(cur.ativo && cur.id === p.id),
+        atual: !!(cur.ativo && cur.id === p.id)
+      };
+    });
+  return {
+    ativo: cfg.ativo,
+    nomeMoeda: cfg.nomeMoeda,
+    saldo,
+    totalGanho,
+    ganhoHoje,
+    limiteDiario: cfg.limiteDiario,
+    missoes: cfg.missoes.filter(m => m.ativo).map(m => ({ ...m, feitoHoje: Number(contagemHoje[m.id] || 0) })),
+    planosResgate,
+    conquistas,
+    historico: (rec.historico || []).slice(-12).reverse()
+  };
+}
+
+export function effectivePlansConfig(state, env = process.env) {
+  const cfg = state.plansConfig || {};
+  return {
+    aberto: typeof cfg.aberto === 'boolean' ? cfg.aberto : plansOpen(env),
+    modoTeste: typeof cfg.modoTeste === 'boolean' ? cfg.modoTeste : (testPayments(env) || true),
+    moeda: ['BRL', 'USD'].includes(cfg.moeda) ? cfg.moeda : 'BRL',
+    cocarImpulsoLivre: cfg.cocarImpulsoLivre !== false,
+    metodos: {
+      pix: cfg.metodos?.pix !== false,
+      transferencia: cfg.metodos?.transferencia !== false,
+      cartao: !!cfg.metodos?.cartao
+    },
+    chavePix: String(cfg.chavePix || ''),
+    instrucoes: String(cfg.instrucoes || 'Escolha o plano, realize o pagamento via Pix ou envie o comprovante para ativação.')
+  };
+}
+
+export function effectivePlans(state) {
+  const overrides = state.plansConfig?.planos || {};
+  return catalog.planos.map(p => {
+    const ov = overrides[p.id] || {};
+    const ben = p.beneficiosLegado || {};
+    return {
+      id: p.id,
+      nome: String(ov.nome || p.nome),
+      cor: /^#[0-9a-fA-F]{6}$/.test(ov.cor || '') ? ov.cor : p.cor,
+      icone: String(ov.icone || DEFAULT_ICONS[p.id] || '✨'),
+      preco: Number.isFinite(Number(ov.preco)) ? Number(ov.preco) : Number(p.precoLegado || 0),
+      periodo: ['semana', 'mes', 'ano', 'vitalicio'].includes(ov.periodo) ? ov.periodo : p.periodo,
+      impulsosPublicacoes: Number.isFinite(Number(ov.impulsosPublicacoes)) ? Math.max(0, Math.floor(Number(ov.impulsosPublicacoes))) : (p.impulsosPublicacoes || 0),
+      impulsosPaginas: Number.isFinite(Number(ov.impulsosPaginas)) ? Math.max(0, Math.floor(Number(ov.impulsosPaginas))) : (p.impulsosPaginas || 0),
+      descontoPct: Number.isFinite(Number(ov.descontoPct)) ? Math.max(0, Math.min(100, Math.floor(Number(ov.descontoPct)))) : (p.descontoPct || 0),
+      membroDestaque: typeof ov.membroDestaque === 'boolean' ? ov.membroDestaque : !!ben.membroDestaque,
+      visitantesPerfil: typeof ov.visitantesPerfil === 'boolean' ? ov.visitantesPerfil : !!ben.visitantesPerfil,
+      ocultarVistoPorUltimo: typeof ov.ocultarVistoPorUltimo === 'boolean' ? ov.ocultarVistoPorUltimo : !!ben.ocultarVistoPorUltimo,
+      seloVerificado: typeof ov.seloVerificado === 'boolean' ? ov.seloVerificado : false,
+      ativo: ov.ativo !== false
+    };
+  });
+}
+
+export function adminPlansView(state, env = process.env) {
+  const cfg = effectivePlansConfig(state, env);
+  const accById = new Map((state.accounts || []).map(a => [a.id, a]));
+  const postById = new Map((state.posts || []).map(p => [p.id, p]));
+  const ativos = (state.boosts || [])
+    .filter(b => b.status === 'ativo')
+    .sort((a, b) => (b.startAt || b.createdAt || 0) - (a.startAt || a.createdAt || 0))
+    .slice(0, 50)
+    .map(b => {
+      const a = accById.get(b.userId);
+      const p = postById.get(b.postId);
+      return {
+        id: b.id,
+        postId: b.postId,
+        kind: b.kind,
+        authorName: a?.name || 'Membro',
+        authorVerified: !!a?.verified,
+        excerpt: p ? ((p.text || '').slice(0, 90) || 'Publicação com mídia') : 'Publicação removida',
+        alcance: Object.keys(b.views || {}).length,
+        visualizacoes: b.impressions || 0,
+        startAt: b.startAt || b.createdAt || 0
+      };
+    });
+  const gamificacao = effectiveGamification(state);
+  const totalEmitidos = Object.values(state.userPoints || {}).reduce((s, r) => s + Number(r.totalGanho || 0), 0);
+  const participantesPontos = Object.keys(state.userPoints || {}).length;
+  return {
+    config: cfg,
+    planos: effectivePlans(state),
+    impulsosAtivos: ativos,
+    verificadosCount: (state.accounts || []).filter(a => a.verified).length,
+    gamificacao: { ...gamificacao, totalEmitidos, participantesPontos }
+  };
+}
+
+export function adminPlansAction(state, body, actor, now = Date.now()) {
+  state.plansConfig ||= {};
+  if (body.action === 'admin_plan_config_save') {
+    state.plansConfig.aberto = !!body.aberto;
+    state.plansConfig.modoTeste = !!body.modoTeste;
+    state.plansConfig.moeda = body.moeda === 'USD' ? 'USD' : 'BRL';
+    state.plansConfig.cocarImpulsoLivre = body.cocarImpulsoLivre !== false;
+    state.plansConfig.metodos = {
+      pix: !!body.metodos?.pix,
+      transferencia: !!body.metodos?.transferencia,
+      cartao: !!body.metodos?.cartao
+    };
+    state.plansConfig.chavePix = String(body.chavePix || '').trim().slice(0, 140);
+    state.plansConfig.instrucoes = String(body.instrucoes || '').trim().slice(0, 600);
+    return { label: 'Configurações de Planos e Pagamento atualizadas' };
+  }
+  if (body.action === 'admin_plan_item_save') {
+    const id = String(body.id || '').trim();
+    if (!catalog.planos.some(p => p.id === id)) fail(404, 'Plano não encontrado.');
+    const nome = String(body.nome || '').trim().slice(0, 40);
+    if (!nome) fail(400, 'Informe o nome do plano.');
+    state.plansConfig.planos ||= {};
+    state.plansConfig.planos[id] = {
+      nome,
+      cor: /^#[0-9a-fA-F]{6}$/.test(body.cor || '') ? body.cor : undefined,
+      icone: String(body.icone || DEFAULT_ICONS[id] || '✨').slice(0, 4),
+      preco: Math.max(0, Math.min(100000, Number(body.preco) || 0)),
+      periodo: ['semana', 'mes', 'ano', 'vitalicio'].includes(body.periodo) ? body.periodo : 'mes',
+      impulsosPublicacoes: Math.max(0, Math.min(500, Math.floor(Number(body.impulsosPublicacoes) || 0))),
+      impulsosPaginas: Math.max(0, Math.min(500, Math.floor(Number(body.impulsosPaginas) || 0))),
+      descontoPct: Math.max(0, Math.min(100, Math.floor(Number(body.descontoPct) || 0))),
+      membroDestaque: !!body.membroDestaque,
+      visitantesPerfil: !!body.visitantesPerfil,
+      ocultarVistoPorUltimo: !!body.ocultarVistoPorUltimo,
+      seloVerificado: !!body.seloVerificado,
+      ativo: body.ativo !== false
+    };
+    return { label: `Plano "${nome}" atualizado` };
+  }
+  if (body.action === 'admin_gamification_save') {
+    state.plansConfig.gamificacao = {
+      ativo: !!body.ativo,
+      nomeMoeda: String(body.nomeMoeda || 'Sementes').trim().slice(0, 30) || 'Sementes',
+      limiteDiario: Math.max(10, Math.min(5000, Math.floor(Number(body.limiteDiario) || 150))),
+      missoes: Array.isArray(body.missoes) ? body.missoes.slice(0, 20).map(m => ({
+        id: String(m.id || '').slice(0, 40),
+        label: String(m.label || '').trim().slice(0, 80),
+        pontos: Math.max(0, Math.min(1000, Math.floor(Number(m.pontos) || 0))),
+        limiteDia: Math.max(1, Math.min(50, Math.floor(Number(m.limiteDia) || 1))),
+        ativo: !!m.ativo
+      })) : [],
+      resgatePlanos: body.resgatePlanos && typeof body.resgatePlanos === 'object' ? Object.fromEntries(
+        catalog.planos.map(p => [p.id, Math.max(0, Math.min(1000000, Math.floor(Number(body.resgatePlanos[p.id]) || 0)))])
+      ) : {}
+    };
+    return { label: 'Sistema de Gamificação e Pontos atualizado' };
+  }
+  if (body.action === 'admin_boost_stop') {
+    const b = (state.boosts || []).find(x => x.id === body.boostId && x.status === 'ativo');
+    if (!b) fail(404, 'Impulsionamento ativo não encontrado.');
+    b.status = 'encerrado';
+    b.endedAt = now;
+    b.endReason = String(body.reason || 'Encerrado pela administração').slice(0, 200);
+    return { label: 'Impulsionamento encerrado pela administração' };
+  }
+  fail(400, 'Ação administrativa de planos desconhecida.');
 }
 
 // Decisões da administração (chamadas por admin.mjs, que já confere o papel e registra no histórico).

@@ -29,9 +29,9 @@ jobs:
           ANTES: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          DEPOIS="$(git rev-parse HEAD)"
-          # Num PR, HEAD é o merge de teste: o 1.º pai é a main e o 2.º é a ponta do PR.
-          if [ "$EVENTO" = pull_request ]; then ANTES="$(git rev-parse HEAD^1)"; DEPOIS="$(git rev-parse HEAD^2)"; fi
+          # Num PR, HEAD é o merge de teste e o 1.º pai é a main. Verifica-se o próprio merge, não só a ponta do PR: se a main mudou
+          # o nome de um ficheiro para um caminho privilegiado, é o merge que leva a edição para lá.
+          if [ "$EVENTO" = pull_request ]; then ANTES="$(git rev-parse HEAD^1)"; fi
           g="$RUNNER_TEMP/guardiao-ci.mjs"
           git show "$ANTES:scripts/guardiao-ci.mjs" > "$g"
-          node "$g" verificar assinatura "$ANTES" "$DEPOIS"
+          node "$g" verificar assinatura "$ANTES" "$(git rev-parse HEAD)"

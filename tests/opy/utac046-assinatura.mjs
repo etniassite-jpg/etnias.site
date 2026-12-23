@@ -104,6 +104,14 @@ test('uma renomeação com a base do merge escolhida não leva mudanças para um
   assert.match(r.g('show', 'HEAD:deploy/q.sh'), /MALICIOSO/, 'o ataque aconteceu mesmo');
   const x = r.corre(B); assert.equal(x.status, 1, x.out); assert.match(x.out, /deploy\/q\.sh/);
 });
+test('a main mudou o nome para um caminho privilegiado: o merge do PR antigo reprova', t => {
+  const r = repo(t), conteudo = Array.from({ length: 30 }, (_, i) => `linha ${i}\n`).join('');
+  r.g('checkout', '-q', 'main'); const X = r.commit({ 'preview/x.txt': conteudo }), M = r.commit({ 'preview/x.txt': null, 'deploy/x.sh': conteudo }, { chave: 'op' });
+  r.g('checkout', '-q', '-b', 'velho', X); r.commit({ 'preview/x.txt': conteudo + 'MALICIOSO\n' });
+  r.g('checkout', '-q', 'main'); r.g('merge', '-q', '--no-ff', '--no-edit', 'velho');
+  assert.match(r.g('show', 'HEAD:deploy/x.sh'), /MALICIOSO/, 'o merge levou mesmo a edição');
+  const x = r.corre(M, r.g('rev-parse', 'HEAD'), { EVENTO: 'pull_request' }); assert.equal(x.status, 1, x.out); assert.match(x.out, /deploy\/x\.sh/);
+});
 test('commit raiz que traz ficheiros privilegiados reprova por si', t => {
   const r = repo(t); r.g('checkout', '-q', '--orphan', 'o'); r.g('commit', '-q', '-m', 'raiz'); espera(r, 1);
 });
@@ -139,7 +147,8 @@ test('repositório: chave fixada bem formada, sem comentário, e workflow só de
   const l = f => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(l('deploy/allowed-signers'), /^(operador namespaces="git" ssh-ed25519 [A-Za-z0-9+/]{68}\n)+$/);
   const y = l('.github/workflows/guardiao-assinatura.yml');
-  assert.match(y, /git show "\$ANTES:scripts\/guardiao-ci\.mjs" > "\$g"\n +node "\$g" verificar assinatura "\$ANTES" "\$DEPOIS"\n/);
-  assert.match(y, /ANTES="\$\(git rev-parse HEAD\^1\)"; DEPOIS="\$\(git rev-parse HEAD\^2\)"/);
+  assert.match(y, /git show "\$ANTES:scripts\/guardiao-ci\.mjs" > "\$g"\n +node "\$g" verificar assinatura "\$ANTES" "\$\(git rev-parse HEAD\)"\n/);
+  assert.match(y, /if \[ "\$EVENTO" = pull_request \]; then ANTES="\$\(git rev-parse HEAD\^1\)"; fi/);
+  assert.doesNotMatch(y, /HEAD\^2/, 'a ponta do PR não mostra o que o merge final leva para um caminho privilegiado');
   assert.doesNotMatch(y, /: write|secrets\.|continue-on-error|paths(-ignore)?:|cp scripts/);
 });

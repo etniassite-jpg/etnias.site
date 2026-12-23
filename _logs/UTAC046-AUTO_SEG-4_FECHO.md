@@ -1,17 +1,20 @@
-# UTAC 046-AUTO — SEG-4: estado e ações do operador (23/12/2026)
+# UTAC 046-AUTO — SEG-4: fecho (23/12/2026)
 
-**Estado: não fechado.** Falta o merge do #102 e o ruleset. Até lá o `guardiao-guarda` não protege os PRs e nenhum guardião é obrigatório.
+**Estado: 046-AUTO FECHADO.** Os 4 guardiões estão na `main` e correm em todos os PRs. Ainda **não são obrigatórios**: isso depende do passo 1, que é do operador. Até lá, um PR com um guardião vermelho pode ser mergeado.
 
-## Ações do operador, por ordem
-1. **Mergear o #102** com `RamonBaretec`: `gh pr merge 102 --admin --merge`. O `guardiao-guarda` está vermelho de propósito: o PR muda o guardião.
-2. **Aplicar o ruleset**: `node UTAC046-AUTO_ruleset.mjs`, rever, e `node UTAC046-AUTO_ruleset.mjs --aplicar`. O script usa sozinho a conta `etniassite-jpg`; não é preciso trocar a conta ativa. Não acrescenta bypass.
-3. **Decidir o PR #95** (D-046-9) antes de publicar: está na ponta da `main`.
-4. **Cancelar os runs de deploy obsoletos** e publicar com **Run workflow** em `deploy.yml` (main, DEPLOY). Leva o 042 e tudo o que estiver na ponta.
-5. **Governança e assinatura** (D-046-2, D-046-4 a D-046-6): decisões e comandos nos documentos do operador.
-6. (Opcional) Publicar o ramo `utac045/auditoria-karuan` e cumprir o GATE 9 do 045.
+PRs: #92 `6b66ee5d`, #98 `4f197c89`, #101 `74aecc36`, #102 `ac547086`, e este (#111).
+
+## Runbook do operador
+1. **Ruleset:** `node UTAC046-AUTO_ruleset.mjs`, rever, e repetir com `--aplicar`. Não acrescenta bypass.
+2. **PR #95** (D-046-10): decidir entre reverter e acrescentar testes, antes de publicar.
+3. **Deploy:** cancelar os runs obsoletos e publicar com **Run workflow** em `deploy.yml` (main, DEPLOY).
+4. **Chaves de assinatura:** gerar as duas e entregar só as públicas (D-046-6).
+5. **Organização:** decidir e transferir, segundo a proposta (D-046-2, D-046-4).
+6. **Mirror:** criar a cópia noutra conta do operador.
 
 ## A saber
-- Qualquer mudança futura aos guardiões reprova no `guardiao-guarda` e pede o merge do operador com `--admin`. É intencional.
-- Depois do ruleset, os PRs #72 e #73 precisam de atualizar o ramo para terem os checks novos.
+- Qualquer mudança futura aos guardiões reprova no `guardiao-guarda` e pede o merge do operador com `--admin`. É intencional; foi assim que o #102 entrou.
+- Os PRs abertos antes do #102 têm de atualizar o ramo para terem os checks novos.
 - Se uma issue disser «POR REVERTER», a reversão é à mão, por PR.
-- Nada foi publicado, nenhum ruleset, conta ou chave foi alterado.
+- Fora deste UTAC: publicar o ramo `utac045/auditoria-karuan` e o GATE 9 do 045.
+- Nenhum deploy, ruleset, conta ou chave foi alterado.

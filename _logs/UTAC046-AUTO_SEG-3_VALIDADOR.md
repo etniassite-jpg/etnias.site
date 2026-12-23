@@ -1,6 +1,20 @@
-# UTAC 046-AUTO — SEG-3: validador adversarial (22/12/2026)
+# UTAC 046-AUTO — SEG-3: validador adversarial (22 e 23/12/2026)
 
-Subagente separado, só de leitura, instruído a refutar.
+Dois subagentes separados, só de leitura, instruídos a refutar.
+
+## Ronda final (`7bdf7ca2`)
+
+| objeto | veredicto |
+|---|---|
+| #102 | **APROVADO** |
+| documentos | APROVADO COM RESSALVAS: uma referência errada, corrigida |
+| script do ruleset (só lido) | APROVADO |
+| desenho da assinatura e da governança | APROVADO COM RESSALVAS: a fechar antes de implementar, registadas nos documentos do operador |
+
+- 24 → 36 → 40 casos: nenhum retirado nem enfraquecido; 52/52 testes.
+- 6 mutantes do validador: 4 mortos, 2 vivos. Faltam casos para workflows `.yaml` e para testes `.cjs`/`.js`. O código está certo; a lacuna é dos testes. Baixa, por fazer.
+
+## Primeira ronda (`b6f7533b`)
 
 | objeto | veredicto |
 |---|---|

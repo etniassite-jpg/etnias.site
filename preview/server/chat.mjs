@@ -401,7 +401,14 @@ export function chatSnapshot(state, me, params = new URLSearchParams()) {
   const eu = (state.accounts || []).find(a => a.id === me.id);
   const staffChat = ['admin', 'moderator'].includes(roleOf(eu));
   const oculto = a => !staffChat && !!a && (!!a.deletionRequestedAt || !!a.deactivatedAt);
-  const ocultoKey = k => oculto((state.accounts || []).find(a => keyOf(a) === k));
+  // UTAC 042: era uma procura em todas as contas por mensagem. As chaves a esconder juntam-se uma vez POR PEDIDO e só
+  // essas são procuradas. Não usar aqui o getAccountIndex: ele só se renova quando muda o número de contas, e uma conta
+  // trocada por outro objeto ao ser desativada continuaria visível.
+  let chavesOcultas;
+  const ocultoKey = k => {
+    chavesOcultas ??= new Set((state.accounts || []).filter(oculto).map(a => keyOf(a)));
+    return chavesOcultas.has(k) && oculto((state.accounts || []).find(a => keyOf(a) === k));
+  };
   const visivelMsg = m => staffChat || m.fromKey === keyOf(me) || !ocultoKey(m.fromKey);
   if (params.get('findOnly') === '1') {
     const mine = keyOf(me);

@@ -51,3 +51,26 @@ test('sugestões: destaque, depois motivo, depois seguidores; empates ficam na o
   assert.deepEqual(sugeridas.map(p => p.name), [7, 6, 5, 3, 2, 1, 4, 8].map(n => 'Pessoa ' + n));
   assert.deepEqual(sugeridas.slice(0, 4).map(p => p.reason), ['Membro em destaque', 'Amizade de bia.inicio', 'Amizade de bia.inicio', 'Popular na rede']);
 });
+
+test('chat: conta que sai da rede some logo, mesmo trocada por outro objeto; a equipa continua a vê-la', async () => {
+  const dm = (n, de, para, text) => ({ id: uid(900 + n), fromKey: de, fromName: 'x', toKey: para, text, createdAt: n });
+  const p1 = 'id:' + uid(1), p2 = 'id:' + uid(2), grupo = 'group:' + uid(700);
+  monta({ accounts: [...base, extra(1), extra(2)], dms: [dm(1, anaKey, p1, 'minha-pergunta'), dm(2, p2, anaKey, 'texto-dois'), dm(3, p1, anaKey, 'segredo-um'), dm(4, p1, grupo, 'segredo-grupo')],
+    chatGroups: [{ id: uid(700), name: 'Grupo', members: [anaKey, p1, p2], admins: [anaKey], createdBy: anaKey, createdAt: 1 }] });
+  // A lista de conversas, a conversa de grupo e a conversa direta aberta pelo endereço.
+  const abre = async key => JSON.stringify((await api({ query: '?view=chat&key=' + encodeURIComponent(key) }, ana)).data);
+  const chat = async () => JSON.stringify((await api({ query: '?view=chat' }, ana)).data) + await abre(grupo) + await abre(p1);
+  const antes = await chat();
+  for (const t of [/Pessoa 1/, /segredo-um/, /segredo-grupo/]) assert.match(antes, t, 'controlo: antes de sair, aparece');
+  for (const campo of ['deactivatedAt', 'deletionRequestedAt']) {
+    const i = state.accounts.findIndex(a => a.id === uid(1));
+    state.accounts[i] = extra(1, { [campo]: 5 }); versao++;
+    const visto = await chat();
+    assert.doesNotMatch(visto, /segredo-/, `${campo}: as mensagens de quem saiu não chegam`);
+    assert.match(visto, /texto-dois/, 'as outras mensagens continuam');
+    conta('ana.inicio').role = 'moderator';
+    try { assert.match(await chat(), /segredo-grupo/, 'a equipa continua a ver'); } finally { delete conta('ana.inicio').role; }
+    state.accounts[i] = extra(1); versao++;
+    assert.match(await chat(), /segredo-grupo/, 'de volta à rede, volta a aparecer');
+  }
+});

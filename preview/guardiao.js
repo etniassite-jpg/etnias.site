@@ -151,7 +151,9 @@ async function readImageFiles(fileList, maxCount = 5) {
   return out;
 }
 
+let goPedido = 0; // UTAC 044: uma navegação mais recente anula a que ainda espera pela pintura do toque
 function go(nextTab) {
+  goPedido++;
   tab = nextTab;
   history.replaceState(null, '', '#' + tab);
   render();
@@ -2620,11 +2622,20 @@ function render() {
       if (st) st.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   };
+  // UTAC 044: o cartão tocado acende já; montar a tela nova (texto, ícones e mapa) fica para depois dessa pintura.
   const goAndFocus = nextTab => {
     const changed = tab !== nextTab;
-    go(nextTab);
-    if (!changed) scrollToStage();
-    else if (nextTab !== 'mapa') scrollToStage();
+    actions.querySelectorAll('.gf-v2-action').forEach(b => {
+      const on = b.dataset.tab === nextTab;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-current', on ? 'page' : 'false');
+    });
+    const pedido = ++goPedido;
+    requestAnimationFrame(() => setTimeout(() => {
+      if (pedido !== goPedido) return;
+      go(nextTab);
+      if (!changed || nextTab !== 'mapa') scrollToStage();
+    }, 0));
   };
 
   // Hero territorial soberano (estilo verde floresta + grafismo indígena)
@@ -2665,6 +2676,7 @@ function render() {
   const mkAction = (id, tone, leftIcon, title, desc, rightArt) => {
     const b = el('button', undefined, `gf-v2-action is-${tone}` + (tab === id ? ' is-on' : ''));
     b.type = 'button';
+    b.dataset.tab = id;
     b.setAttribute('aria-current', tab === id ? 'page' : 'false');
     b.onclick = () => goAndFocus(id);
     const copy = el('span', undefined, 'gf-v2-action-copy');
@@ -2778,6 +2790,7 @@ function runPendingDeepFocus() {
   }
 }
 window.addEventListener('hashchange', () => {
+  goPedido++;
   applyHashTarget();
   render();
   runPendingDeepFocus();

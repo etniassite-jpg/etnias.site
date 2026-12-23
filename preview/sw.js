@@ -93,7 +93,8 @@ self.addEventListener('push', (event) => {
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data && event.data.text() }; }
   const isCall = data.kind === 'call';
   const tasks = [self.registration.showNotification(data.title || 'Etnias', {
-    body: data.body || '', tag: data.tag || undefined, renotify: !!data.tag, data: { href: data.href || '/', kind: data.kind || '' },
+    body: data.body || '', tag: data.tag || undefined, renotify: !!data.tag, silent: false,
+    data: { href: data.href || '/', kind: data.kind || '' },
     icon: '/assets/opy/icon-192.png', badge: '/assets/opy/icon-192.png',
     ...(isCall ? { requireInteraction: true, vibrate: [350, 180, 350, 180, 350, 180, 350], actions: [{ action: 'answer', title: 'Atender' }] } : {})
   })];
@@ -102,13 +103,16 @@ self.addEventListener('push', (event) => {
   }
   event.waitUntil(Promise.all(tasks));
 });
-// Tocar no aviso abre (ou traz para a frente) a página certa.
+// Tocar no aviso abre (ou traz para a frente) a página certa (com fallback seguro para iOS/Samsung PWA).
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const href = new URL((event.notification.data && event.notification.data.href) || '/', self.location.origin).href;
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     const open = list.find((c) => 'focus' in c);
-    if (open) return open.navigate(href).then((c) => c && c.focus());
+    if (open) {
+      return (typeof open.navigate === 'function' ? open.navigate(href).catch(() => open) : Promise.resolve(open))
+        .then((c) => (c && typeof c.focus === 'function' ? c.focus() : self.clients.openWindow(href)));
+    }
     return self.clients.openWindow(href);
   }));
 });

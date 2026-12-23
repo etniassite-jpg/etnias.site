@@ -370,5 +370,90 @@
   const COCAR_SVG = '<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M12 2.2c.9 2.4.9 5.6 0 8.6-.9-3-.9-6.2 0-8.6z"/><path d="M7.3 3.6c1.7 1.9 2.8 4.9 3 8-1.9-2.4-3-5.4-3-8z"/><path d="M16.7 3.6c0 2.6-1.1 5.6-3 8 .2-3.1 1.3-6.1 3-8z"/><path d="M3.6 7.1c2.3 1.1 4.4 3.4 5.6 6.2-2.6-1.4-4.6-3.6-5.6-6.2z"/><path d="M20.4 7.1c-1 2.6-3 4.8-5.6 6.2 1.2-2.8 3.3-5.1 5.6-6.2z"/></g><path class="cocar-band" d="M5.2 15.2c1.9-1.6 4.3-2.4 6.8-2.4s4.9.8 6.8 2.4l-1 2.3c-1.6-1.2-3.6-1.8-5.8-1.8s-4.2.6-5.8 1.8z"/><path class="cocar-grafismo" d="M7.4 17.6h9.2" stroke-width="1" stroke-dasharray="1.4 1.2"/></svg>';
   function cocar(label = 'Perfil verificado') { const s = el('span', 'opy-verified opy-cocar'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', label); s.title = label; s.innerHTML = COCAR_SVG; return s; }
 
-  window.OpyUI = { confirm, alert, prompt, copyLink, select, replaceSelect, phoneField, socialUrlError, normalizeUrl, validateForm, setFieldError, richText, richNode, stickerize, stickerMap, cocar, COUNTRIES, maskDigits };
+  const growBox = (t, minH = 40, maxH = 220) => {
+    if (!t) return;
+    const l = t.value.length, prevL = Number(t.dataset.gl || 0), pt = t.scrollTop, end = (t.selectionStart ?? l) >= l - 1;
+    if (l === 0) t.style.height = minH + 'px';
+    else if (l < prevL) { t.style.height = minH + 'px'; t.style.height = Math.min(maxH, Math.max(minH, t.scrollHeight)) + 'px'; t.scrollTop = end ? t.scrollHeight : pt; }
+    else if (t.scrollHeight > t.clientHeight && t.clientHeight < maxH) { t.style.height = Math.min(maxH, t.scrollHeight) + 'px'; if (end) t.scrollTop = t.scrollHeight; }
+    else if (end && t.scrollHeight > t.clientHeight) t.scrollTop = t.scrollHeight;
+    t.dataset.gl = String(l);
+  };
+  window.OpyUI = { confirm, alert, prompt, copyLink, select, replaceSelect, phoneField, socialUrlError, normalizeUrl, validateForm, setFieldError, richText, richNode, stickerize, stickerMap, cocar, COUNTRIES, maskDigits, growBox };
+
+  // ---------- Botão Voltar do Android/Samsung/PWA: fecha modais/abas antes de sair do app ----------
+  const isStandalonePwa = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  let lastBackToastAt = 0;
+  const closeTopOverlay = () => {
+    const openDlg = [...document.querySelectorAll('dialog[open]')].pop();
+    if (openDlg && !openDlg.dataset.forced) { try { openDlg.close(); } catch {} return true; }
+    const storyClose = document.querySelector('.sv-close, .opy-story-close');
+    if (storyClose && storyClose.offsetParent !== null) { storyClose.click(); return true; }
+    const sheetClose = document.querySelector('.ig-sheet-close, .opy-comments-close, .opy-drawer-close');
+    if (sheetClose && sheetClose.offsetParent !== null) { sheetClose.click(); return true; }
+    const chatBack = document.querySelector('#chat-back');
+    if (chatBack && chatBack.offsetParent !== null && document.querySelector('.chat-app.is-thread-open, .chat-shell.is-open')) { chatBack.click(); return true; }
+    const gmFull = document.querySelector('.is-gm-full .opy-gm-ctrl[aria-pressed="true"]');
+    if (gmFull) { gmFull.click(); return true; }
+    return false;
+  };
+  if (typeof window.history?.pushState === 'function') {
+    if (isStandalonePwa() && history.length <= 1) {
+      try { history.pushState({ opyGuard: 1 }, '', location.href); } catch {}
+    }
+    window.addEventListener('popstate', () => {
+      if (closeTopOverlay()) {
+        try { history.pushState({ opyGuard: 1 }, '', location.href); } catch {}
+        return;
+      }
+      if (!isStandalonePwa()) return;
+      const route = document.body?.dataset?.previewRoute || '';
+      if (route && route !== 'home' && route !== 'entrar') {
+        location.href = '/';
+        return;
+      }
+      if (window.scrollY > 280) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        try { history.pushState({ opyGuard: 1 }, '', location.href); } catch {}
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBackToastAt > 2200) {
+        lastBackToastAt = now;
+        try { history.pushState({ opyGuard: 1 }, '', location.href); } catch {}
+        const t = document.createElement('div');
+        t.textContent = 'Toque em Voltar novamente para sair do Etnias';
+        t.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:99999;background:#1c2520;color:#fff;padding:10px 16px;border-radius:999px;font-size:13px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.35);';
+        document.body.append(t);
+        setTimeout(() => t.remove(), 2100);
+      }
+    });
+  }
+
+  // ---------- Auto-sincronização Web Push (Android/Samsung/iOS) quando permissão já foi concedida ----------
+  window.OpySyncPush = async (meId, pushPublicKey) => {
+    if (!meId || !pushPublicKey || !('serviceWorker' in navigator) || !('PushManager' in window) || typeof Notification === 'undefined') return;
+    if (Notification.permission !== 'granted') return;
+    try { if (localStorage.getItem('opy-push-' + meId) === 'off') return; } catch {}
+    const syncKey = 'opy-push-synced-' + meId;
+    if (sessionStorage.getItem(syncKey)) return;
+    sessionStorage.setItem(syncKey, '1');
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const b64 = pushPublicKey.replace(/-/g, '+').replace(/_/g, '/');
+        const key = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      }
+      if (sub) {
+        await fetch('/api/community', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'push_subscribe', subscription: sub.toJSON() })
+        });
+        try { localStorage.setItem('opy-push-' + meId, 'on'); } catch {}
+      }
+    } catch {}
+  };
 })();

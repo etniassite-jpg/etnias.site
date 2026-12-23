@@ -52,6 +52,26 @@ test('sugestões: destaque, depois motivo, depois seguidores; empates ficam na o
   assert.deepEqual(sugeridas.slice(0, 4).map(p => p.reason), ['Membro em destaque', 'Amizade de bia.inicio', 'Amizade de bia.inicio', 'Popular na rede']);
 });
 
+test('sugestões: o motivo de amizade fica, mesmo em conta com destaque', async () => {
+  const plano = { id: 'star', since: 1, until: Date.now() + 1e9 };
+  monta({
+    accounts: [...base, extra(1, { plan: plano }), extra(2, { plan: plano }), extra(3)],
+    friends: { [anaKey]: [biaKey], [biaKey]: [anaKey, 'id:' + uid(1), 'id:' + uid(3)] }
+  });
+  const { data } = await api({}, ana);
+  assert.deepEqual(data.directory.filter(p => p.suggested).map(p => [p.name, p.reason]), [
+    ['Pessoa 1', 'Amizade de bia.inicio'], ['Pessoa 2', 'Membro em destaque'], ['Pessoa 3', 'Amizade de bia.inicio']
+  ]);
+});
+
+test('sugestões: no máximo 12, e são as mais seguidas', async () => {
+  const n = Array.from({ length: 15 }, (_, i) => i + 1);
+  // A pessoa n tem n seguidores: ficam a 15 até à 4; saem a 3, a 2 e a 1.
+  monta({ accounts: [...base, ...n.map(i => extra(i))], follows: Object.fromEntries(n.map(i => ['x' + i, n.filter(j => j >= i).map(j => 'id:' + uid(j))])) });
+  const { data } = await api({}, ana);
+  assert.deepEqual(data.directory.filter(p => p.suggested).map(p => p.name), n.slice(3).reverse().map(i => 'Pessoa ' + i));
+});
+
 test('chat: conta que sai da rede some logo, mesmo trocada por outro objeto; a equipa continua a vê-la', async () => {
   const dm = (n, de, para, text) => ({ id: uid(900 + n), fromKey: de, fromName: 'x', toKey: para, text, createdAt: n });
   const p1 = 'id:' + uid(1), p2 = 'id:' + uid(2), grupo = 'group:' + uid(700);

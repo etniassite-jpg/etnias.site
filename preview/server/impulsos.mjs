@@ -86,7 +86,7 @@ export function sponsoredFor(state, me, pageIds, canSee, now = Date.now()) {
   const ranked = pool.map(b => ({ b, post: (state.posts || []).find(p => p.id === b.postId) })).filter(x => x.post && canSee(x.post)).sort((x, y) => (x.b.impressions || 0) - (y.b.impressions || 0));
   const pick = ranked[0]; if (!pick) return null;
   // Já está entre as primeiras do feed: o rótulo vai na própria publicação (sem card repetido).
-  return { boostId: pick.b.id, post: pick.post, inPage: pageIds.has(pick.post.id), label: (pick.b.kind === 'cocar' || pick.b.kind === 'plano') ? 'Postagem impulsionada' : 'Patrocinado', test: !!pick.b.test };
+  return { boostId: pick.b.id, post: pick.post, inPage: pageIds.has(pick.post.id), label: pick.b.kind === 'cocar' ? 'Postagem impulsionada' : (pick.b.kind === 'plano' ? 'Impulsionado' : 'Patrocinado'), test: !!pick.b.test };
 }
 
 function results(state, b) {

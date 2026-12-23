@@ -15,6 +15,7 @@ on:
         type: choice
         options:
           - 1-donos
+          - 2-portao
       acao:
         description: 'ver = só leitura'
         required: true
@@ -42,6 +43,7 @@ jobs:
       matrix:
         mudanca:
           - 1-donos
+          - 2-portao
     steps:
       - uses: actions/checkout@v4
         with:
@@ -89,7 +91,7 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/k"
           printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/kh"
           P="$RUNNER_TEMP/pacote"; mkdir -p "$P"
-          cp scripts/utac046-runb/*.sh "$P/"
+          bash scripts/utac046-runb/pacote.sh "$P"
           na_vps() { # script ação — cada chamada é uma ligação SSH nova
             tar -C "$P" -cf - . | timeout 600 ssh -i "$RUNNER_TEMP/k" -o BatchMode=yes -o StrictHostKeyChecking=yes \
               -o UserKnownHostsFile="$RUNNER_TEMP/kh" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=15 \

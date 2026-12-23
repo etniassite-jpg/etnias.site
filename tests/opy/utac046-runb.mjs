@@ -11,3 +11,10 @@ test('todos os rsync do publicar.sh entregam os ficheiros como root:root', () =>
   assert.equal(envios.length, 2);
   for (const l of envios) assert.match(l, /\brsync -a\w* --chown=root:root /);
 });
+
+test('o rsync da gaiola tem limite de inatividade e limite total', () => {
+  const g = ler('deploy/opy/gate-deploy.sh');
+  assert.match(g, /\n  args=\(\/usr\/bin\/rsync --server .* --no-devices --no-specials --timeout=\d+ \/in\/\)\n/);
+  assert.match(g, /\n  timeout -k \d+ \d+ chroot "\$JAIL" "\$\{args\[@\]\}"; rc=\$\?\n/);
+  assert.equal(g.match(/^\s*chroot /gm), null);
+});

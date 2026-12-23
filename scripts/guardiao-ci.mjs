@@ -145,3 +145,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     } else throw new Error('uso: verificar|reverter');
   } catch (e) { console.error(`::error::guardião: ${e.message}`); process.exitCode = 2; }
 }
+// prova da Frente C (descartavel)

@@ -337,7 +337,10 @@ const server = http.createServer(async (req, res) => {
     if (!info.isFile()) { res.writeHead(404); return res.end(); }
     let mime = types[extname(targetFile)];
     // Negociação transparente WebP para ícones/UI em /assets/opy/ quando existe irmão .webp pré-gerado (mantém .png intacto p/ fallback e OG).
-    if (pathname.startsWith('/assets/opy/') && (mime === 'image/png' || mime === 'image/jpeg') && /\bimage\/webp\b/i.test(req.headers.accept || '')) {
+    // UTAC 044 (A7): o Vary vai em todas as respostas desta URL (PNG, WebP e 304); só no WebP, uma cache podia guardar o PNG e servi-lo a todos.
+    const negociavel = pathname.startsWith('/assets/opy/') && (mime === 'image/png' || mime === 'image/jpeg');
+    if (negociavel) res.setHeader('Vary', 'Accept');
+    if (negociavel && /\bimage\/webp\b/i.test(req.headers.accept || '')) {
       try {
         const webpFile = targetFile + '.webp';
         const webpInfo = await stat(webpFile);
@@ -345,7 +348,6 @@ const server = http.createServer(async (req, res) => {
           targetFile = webpFile;
           info = webpInfo;
           mime = 'image/webp';
-          res.setHeader('Vary', 'Accept');
         }
       } catch {}
     }

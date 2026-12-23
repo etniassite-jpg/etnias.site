@@ -935,7 +935,7 @@ function create(container, opts = {}) {
   const dropFlagAt = (la, ln, zoom = 0.05) => {
     flyTo(la, ln, zoom);
     if (activeMode() === 'pick') {
-      picked = { lat: la, lng: ln, tipo: picked?.tipo || quickPickTipo || opts.pickTipo || 'queimada' };
+      picked = { lat: la, lng: ln, tipo: picked?.tipo || (quickPickCb ? quickPickTipo : (opts.pickTipo || 'fauna_flora')) };
       drawAuthorLayer();
       if (quickPickCb) quickPickCb({ lat: la, lng: ln });
       else opts.onPick?.({ lat: la, lng: ln });
@@ -1709,19 +1709,17 @@ function create(container, opts = {}) {
       const inner = svgEl('g', { class: 'gm-pin-inner' });
       if (isFire) {
         inner.append(
-          svgEl('circle', { cx: 0, cy: 0, r: 26, fill: `url(#${uid}-fire-glow)`, class: 'gm-fire-aura' }),
-          svgEl('circle', { cx: 0, cy: 0, r: 16, fill: 'none', stroke: '#fde047', 'stroke-width': 2.2, class: 'gm-fire-wave' }),
-          svgEl('circle', { cx: 0, cy: 0, r: 9.5, fill: '#ff5a1f', stroke: '#fff', 'stroke-width': 2 }),
-          svgEl('circle', { cx: 0, cy: 0, r: 3.8, fill: '#fffbeb' })
+          svgEl('circle', { cx: 0, cy: 0, r: 22, fill: `url(#${uid}-fire-glow)`, class: 'gm-fire-aura' }),
+          svgEl('circle', { cx: 0, cy: 0, r: 14, fill: 'none', stroke: '#fde047', 'stroke-width': 2, class: 'gm-fire-wave' })
         );
       } else {
-        inner.append(
-          svgEl('circle', { cx: 0, cy: 0, r: 15, fill: color, class: 'gm-pulse-ring' }),
-          svgEl('circle', { cx: 0, cy: 0, r: 5.5, fill: '#ffffff', stroke: color, 'stroke-width': 2.2 }),
-          svgEl('line', { x1: 0, y1: 0, x2: 0, y2: -22, stroke: '#1f2937', 'stroke-width': 2.2, 'stroke-linecap': 'round' }),
-          svgEl('path', { d: 'M0,-22 L17,-16.5 L0,-11 Z', fill: color, stroke: '#ffffff', 'stroke-width': 1.3, 'stroke-linejoin': 'round' })
-        );
+        inner.append(svgEl('circle', { cx: 0, cy: 0, r: 15, fill: color, class: 'gm-pulse-ring' }));
       }
+      inner.append(
+        svgEl('circle', { cx: 0, cy: 0, r: 5.5, fill: '#ffffff', stroke: color, 'stroke-width': 2.2 }),
+        svgEl('line', { x1: 0, y1: 0, x2: 0, y2: -22, stroke: '#1f2937', 'stroke-width': 2.2, 'stroke-linecap': 'round' }),
+        svgEl('path', { d: 'M0,-22 L17,-16.5 L0,-11 Z', fill: color, stroke: '#ffffff', 'stroke-width': 1.3, 'stroke-linejoin': 'round' })
+      );
       grp.append(inner);
       gAuthor.append(grp);
     }

@@ -543,6 +543,7 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 @media (max-width:480px){.gf-veg-top-acts{grid-template-columns:1fr}}
 .opy-gm-viewport,.opy-gm-stage-box,.opy-geomap-svg,.gf-picker-stage{touch-action:none;-webkit-user-select:none;user-select:none}
 #chat-text,.chat-dock-form input,.publisher-box textarea,.preview-composer textarea,.preview-comment-form textarea{overflow-y:auto!important;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain}
+.opy-gm-controls{bottom:52px!important}
 :root[data-theme=dark] .gf-feed-card{background:linear-gradient(135deg,#212823 0%,#1c2520 100%);border-color:rgba(168,235,212,.22)}
 :root[data-theme=dark] .gf-feed-card-title{color:#eef5f0}
 :root[data-theme=dark] .gf-feed-card-meta{color:#b6d3be}

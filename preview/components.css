@@ -533,14 +533,19 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 }
 .gf-col-cat-em{font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center;width:36px;height:36px}
 .gf-tr-mod-card{position:relative}
-.gf-veg-top-acts{display:grid;grid-template-columns:1.35fr 1fr;gap:8px}
+.gf-veg-top-acts{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;align-items:stretch}
+.gf-veg-gps-btn{min-height:46px}
 .gf-veg-gps-btn.is-cam{background:#1d6b47}
-.gf-veg-media-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.gf-veg-media-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 10px;border-radius:12px;border:1.5px solid #d7c9b6;background:#faf5ec;color:#3d2f22;font-size:.8rem;font-weight:800;cursor:pointer;text-align:center}
+.gf-veg-gps-btn.is-gal{background:#2d5a46}
+.gf-veg-media-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:stretch}
+.gf-veg-media-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:8px 10px;border-radius:12px;border:1.5px solid #d7c9b6;background:#faf5ec;color:#3d2f22;font-size:.8rem;font-weight:800;cursor:pointer;text-align:center}
 .gf-veg-media-btn.is-recording{background:#fee2e2;border-color:#dc2626;color:#991b1b}
 .gf-veg-submit small{display:block;font-size:.72rem;font-weight:600;opacity:.92;margin-top:2px}
 :root[data-theme=dark] .gf-veg-media-btn{background:#242b26;border-color:#3a4a3f;color:#e8f1eb}
-@media (max-width:480px){.gf-veg-top-acts{grid-template-columns:1fr}.gf-veg-media-row{grid-template-columns:repeat(2,minmax(0,1fr))}.gf-veg-media-row>.gf-veg-media-btn:nth-child(3){grid-column:1 / -1}}
+.gf-den-media-row,.gf-col-media-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:10px!important;align-items:stretch!important}
+.gf-den-photo-btn,.gf-col-media-btn{height:100%!important;min-height:98px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:4px!important}
+.gf-den-em-ic,.gf-col-em-ic{font-size:1.5rem;line-height:1}
+@media (max-width:560px){.gf-veg-top-acts{grid-template-columns:repeat(2,minmax(0,1fr))}.gf-veg-top-acts>.gf-veg-gps-btn:first-child{grid-column:1 / -1}.gf-veg-media-row,.gf-den-media-row,.gf-col-media-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.gf-veg-media-row>.gf-veg-media-btn:nth-child(3),.gf-den-media-row>:nth-child(3),.gf-col-media-grid>:nth-child(3){grid-column:1 / -1}}
 .opy-gm-viewport,.opy-gm-stage-box,.opy-geomap-svg,.gf-picker-stage{touch-action:none;-webkit-user-select:none;user-select:none}
 #chat-text,.chat-dock-form input,.publisher-box textarea,.preview-composer textarea,.preview-comment-form textarea{overflow-y:auto!important;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain}
 .opy-gm-controls{bottom:52px!important}
@@ -593,7 +598,9 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 .gf-cam-dialog{border:none;border-radius:16px;padding:0;max-width:480px;width:calc(100% - 24px);background:#121714;color:#fff;box-shadow:0 20px 50px rgba(0,0,0,.45)}
 .gf-cam-dialog::backdrop{background:rgba(0,0,0,.72)}
 .gf-cam-box{display:grid;gap:10px;padding:14px}
-.gf-cam-head{display:flex;align-items:center;justify-content:space-between}
+.gf-cam-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.gf-cam-head-acts{display:flex;align-items:center;gap:8px}
+.gf-cam-flip{min-height:34px;padding:4px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.14);color:#fff;font-size:.78rem;font-weight:700;cursor:pointer}
 .gf-cam-close{width:34px;height:34px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;cursor:pointer}
 .gf-cam-video{width:100%;max-height:58vh;border-radius:12px;background:#000;object-fit:cover}
 .gf-cam-foot{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}

@@ -15,6 +15,8 @@ export const FORA_PALAVRAS = ['preview/guardiao-br-geo.js', 'preview/server/dese
 // UTAC 046.1: mudar o próprio guardião exige o operador. Num PR reprova sempre; num push só passa se foi o operador a fazê-lo.
 export const GUARDA = /^(scripts\/guardiao-ci\.mjs|\.github\/workflows\/guardiao-[^/]*\.ya?ml)$/;
 export const OPERADORES = ['RamonBaretec'];
+// O que o CI corre (testes.yml: node --test tests/opy/*.mjs). Um teste que sai daqui deixa de correr: vale o mesmo que apagá-lo.
+export const CORRE_NO_CI = /^tests\/opy\/[^/]+\.mjs$/;
 const TRAILER = 'Guardiao-Reverte';
 
 const git = (...a) => spawnSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 29 });
@@ -68,6 +70,7 @@ export function verificar(guardiao, base, head) {
       const x = e === 'A' ? '' : ler(base, a), y = e === 'D' ? '' : ler(head, d);
       const na = contaAsserts(x), nd = contaAsserts(y), sa = contaDesligados(x), sd = contaDesligados(y);
       if (e === 'D') { v.push(`${a}: ficheiro de teste apagado (${na} asserts)`); continue; }
+      if (e === 'R' && CORRE_NO_CI.test(a) && !CORRE_NO_CI.test(d)) v.push(`${a}: o teste deixou de correr no CI (passou a ${d})`);
       if (nd < na) v.push(`${d}: ${na - nd} assert(s) a menos (${na} → ${nd})`);
       if (sd > sa) v.push(`${d}: ${sd - sa} skip/todo/only a mais (${sa} → ${sd})`);
     }

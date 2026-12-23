@@ -52,6 +52,8 @@ const casos = [
   ['testes', 'teste apagado', { 'tests/opy/a.mjs': null }, 1],
   ['testes', 'assert trocado por outro e um a mais', { 'tests/opy/a.mjs': T.replace('assert.ok(1);', 'assert.ok(2);\n  assert.ok(3);') }, 0],
   ['testes', 'mudar o nome do ficheiro', { 'tests/opy/a.mjs': null, 'tests/opy/z.mjs': T }, 0],
+  ['testes', 'mudar a extensão tira o teste do CI', { 'tests/opy/a.mjs': null, 'tests/opy/a.txt': T }, 1],
+  ['testes', 'mudar para uma subpasta tira o teste do CI', { 'tests/opy/a.mjs': null, 'tests/opy/velhos/a.mjs': T }, 1],
   ['testes', 'código sem testes não é com este guardião', { 'preview/y.js': 'assert.ok(1)\n' }, 0],
   ['criticos', 'crítico sem testes', { 'preview/server/community.mjs': 'b\n' }, 1],
   ['criticos', 'crítico só com teste apagado', { 'preview/server/community.mjs': 'b\n', 'tests/opy/a.mjs': null }, 1],

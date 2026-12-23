@@ -17,6 +17,7 @@ on:
           - 1-donos
           - 2-portao
           - 3-limpeza
+          - 4-sshd
       acao:
         description: 'ver = só leitura'
         required: true
@@ -46,6 +47,7 @@ jobs:
           - 1-donos
           - 2-portao
           - 3-limpeza
+          - 4-sshd
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,3 +104,5 @@ jobs:
               2>/dev/null | grep '^RUNB ' | tee -a "$GITHUB_STEP_SUMMARY"
           }
           na_vps "$M" "$A"
+          # O sshd só fica mudado se uma ligação NOVA o confirmar; senão a VPS repõe sozinha ao fim de 10 min.
+          if [ "$M/$A" = 4-sshd/aplicar ]; then na_vps 4-sshd confirmar; fi

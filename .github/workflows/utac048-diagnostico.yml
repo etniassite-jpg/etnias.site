@@ -1,0 +1,141 @@
+# UTAC 048 — diagnóstico do acesso SSH à VPS. TEMPORÁRIO: removido no fecho do UTAC.
+# - SÓ LEITURA: não escreve ficheiros na VPS, não mexe em chaves, serviços nem containers, e não chama o gate-deploy.sh.
+# - O script está todo aqui, para a assinatura do operador cobrir cada comando que corre na VPS.
+# - Só dispara à mão, na main, e espera aprovação no environment production.
+# - Repo público: a saída completa sai cifrada (só o operador a abre); o log leva apenas contagens.
+name: utac048-diagnostico
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/utac048-diagnostico.yml']
+
+permissions: {}
+
+concurrency:
+  group: utac048-diagnostico-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  DIAG: |
+    set -uo pipefail
+    export LC_ALL=C
+    sec() { printf '\n===== %s =====\n' "$1"; }
+    AK=/root/.ssh/authorized_keys
+    sec 'data'; date -u +%FT%TZ; uptime
+    sec 'utilizadores com shell'; grep -E '(bash|/sh|zsh)$' /etc/passwd | cut -d: -f1,3,7
+    sec 'ssh'; systemctl status ssh --no-pager 2>&1 | head -n 15; sshd -t 2>&1
+    sshd -T 2>/dev/null | grep -E '^(port|permitrootlogin|passwordauthentication|pubkeyauthentication|allowusers|allowgroups|denyusers|maxauthtries) '
+    sec 'chaves: ficheiros'; ls -la --time-style=full-iso /root/.ssh/ /etc/opy/ 2>&1; ls -la /home/*/.ssh/authorized_keys 2>&1
+    sec 'chaves: impressões digitais (portao = sem terminal)'
+    while IFS= read -r l; do
+      case "$l" in ''|\#*) continue;; *command=*) t=portao;; *) t=livre;; esac
+      echo "$t $(printf '%s\n' "$l" | ssh-keygen -lf - 2>&1)"
+    done < "$AK"
+    sec 'chaves: cópias anteriores'
+    for f in "$AK".bak*; do [ -f "$f" ] && { echo "--- $f com_portao=$(grep -c 'command=' "$f")"; ssh-keygen -lf "$f" 2>&1; }; done
+    sec 'monitor'; sha256sum /usr/local/bin/monitor-authorized-keys.sh; grep -v '^#' /etc/opy/monitor-allowlist.txt
+    grep -v 'fim alteradas=0' /var/log/monitor-authorized-keys.log 2>&1 | tail -n 40; tail -n 2 /var/log/monitor-authorized-keys.log
+    sec 'logins aceites desde 18/12, por utilizador, origem e chave'
+    journalctl -u ssh --since '2026-12-18' --no-pager -o short-iso 2>/dev/null | grep 'Accepted ' |
+      awk '{k="";for(i=1;i<=NF;i++){if($i=="for")u=$(i+1);if($i=="from")o=$(i+1);if($i~/^SHA256:/)k=$i} c=u" "o" "k; n[c]++; if(!(c in p))p[c]=$1; z[c]=$1} END{for(c in n)print n[c],c,"primeiro="p[c],"ultimo="z[c]}' | sort -k6
+    sec 'logins recusados de root nas últimas 48 h'
+    journalctl -u ssh --since '48 hours ago' --no-pager -o short-iso 2>/dev/null | grep -E '(Failed|authenticating user root|not allowed)' | tail -n 60
+    sec 'firewall e rede'; ufw status 2>&1 | head -n 30; echo "fail2ban: $(systemctl is-active fail2ban 2>&1)"
+    command -v tailscale >/dev/null && timeout 15 tailscale status 2>&1 | head -n 30
+    sec 'sessões'; who; last -n 20 2>&1 | head -n 22
+    echo '===== fim ====='
+  CERT: |
+    -----BEGIN CERTIFICATE-----
+    MIIEHTCCAoWgAwIBAgIUXm6NrH/RWNaJoLFswjP/sa8hRdMwDQYJKoZIhvcNAQEL
+    BQAwHjEcMBoGA1UEAwwTdXRhYzA0OC1kaWFnbm9zdGljbzAeFw0yNjEyMjMxMTU2
+    MjZaFw0yNjEyMzAxMTU2MjZaMB4xHDAaBgNVBAMME3V0YWMwNDgtZGlhZ25vc3Rp
+    Y28wggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDWjrzUkqNa0eK1ZET6
+    0hv1ygLKOrTwcF19bLD2BkAwDrZGUVVahXfv9zRjUPTDFDby4gaVkpLipQHTV73g
+    z3xVu7IYo+Lk2kfRupBttCRWUhlNIfouZXXSmQw7IZsFuKOszppmdKJ+jFPGa2Ki
+    4PKvz+puZgk1SSgDcKnndQgALgt+tiPso4DCK7eQSYbTvsf5ltUbZiM1uL3WIpJ2
+    cyPqXQ7beGWXm8HRYVT/3gMFAMbOeRis9s+MsKWpD6BoyfXRa9N6kcYhZBrX9QDX
+    tCRVeqaWw9ok8CjyUsVbBMvsAdLezlMDRzBbA4ibBukEMVZFirC6tRcjF1QLnnLE
+    H4h517Is8V/F+UicEQqa9fDjXRl+MqBjN7WtNxl1tHtsjk+PtxcGvHJJj4nVIBHo
+    HeNTXAIBQ2Qk8boGpKWGA217sf3ycHiJFHcd1pRo/iBRX1fcsWYN6kNaKXzL6JUS
+    8xOUqCeHqiDVrYV2wE/mcNy49LchH7sacSuyVayGv07m0bECAwEAAaNTMFEwHQYD
+    VR0OBBYEFD7DeSTGUj1ZbWeEbtlvPL9fgKUVMB8GA1UdIwQYMBaAFD7DeSTGUj1Z
+    bWeEbtlvPL9fgKUVMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGB
+    AMn7Xp1epPRH5OmOG79q9mtOVZ4XpF8f1ZxQa/IMtkmk3GDuiM5bQfdF366Yp1/i
+    kcErQlT8MgFZ2eo+g78ZlNLy/UReNUDz1T2Igg2AworvSYvDOACzrgBZalX6wWlY
+    V3vhT8SnQe+p+q7CDAmPUoLJtt7simE1/hup6gXecoTtwNmbgaReFFlfvSskVM4z
+    LlPkiGf3zrXiezsUaNzwEMEhz8yUpc3mHEeTswq8IKmM6YBzSAGH0CGnLLjG4Z3c
+    s+wCmv9tZ46wuenQ3BnS64GLiLYrA44eWZmLrP27Rdm1CKWwbKH9g7yNd1PcSUoT
+    cXX6zkmH+BXr+6g9olSlQeGXA00Y97pgoj1PYN7qATBMPv+GaOF6wdfC08jYBZft
+    qAT62CR3Ya/JWSZacBawbmgOWP5Xy9Apfroclz/Bb01OT29fznLX+UIIWjYcSBiO
+    CSgEs105TVhGienFnC48sDSnqzpMDbUXzOZsDCuOgMmR4g26AavJilqXB6nhvOIg
+    /Q==
+    -----END CERTIFICATE-----
+
+jobs:
+  ensaio:
+    # Num runner descartável e sem secrets: o script chega ao fim, não altera as chaves e a cifra funciona.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Correr contra um authorized_keys de ensaio
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /root/.ssh /etc/opy
+          ssh-keygen -q -t ed25519 -N '' -C livre -f a; ssh-keygen -q -t ed25519 -N '' -C presa -f b
+          { cat a.pub; echo "restrict,command=\"/usr/local/bin/gate-deploy.sh\" $(cat b.pub)"; } | sudo tee /root/.ssh/authorized_keys >/dev/null
+          antes="$(sudo sha256sum /root/.ssh/authorized_keys)"
+          printf '%s' "$DIAG" | sudo bash -s > saida.txt 2>&1
+          grep -q '^livre 256 SHA256:.* livre ' saida.txt
+          grep -q '^portao 256 SHA256:.* presa ' saida.txt
+          grep -q '^===== fim =====$' saida.txt
+          [ "$antes" = "$(sudo sha256sum /root/.ssh/authorized_keys)" ]
+          printf '%s' "$CERT" > cert.pem
+          openssl cms -encrypt -binary -aes-256-cbc -in saida.txt -outform DER -out x.cms cert.pem
+          echo "ensaio ok, linhas=$(wc -l < saida.txt)"
+
+  diagnostico:
+    name: diagnóstico (só leitura)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: production
+    steps:
+      - name: Conectar à tailnet
+        continue-on-error: true
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+      - name: Ler e cifrar
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -uo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          trap 'rm -f k kh saida.txt' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > k
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > kh
+          printf '%s' "$CERT" > cert.pem
+          printf '%s' "$DIAG" | timeout 240 ssh -i k -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=kh \
+            -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+            "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}" 'bash -s' > saida.txt 2>&1
+          rc=$?
+          openssl cms -encrypt -binary -aes-256-cbc -in saida.txt -outform DER -out utac048.cms cert.pem || exit 1
+          fim=nao; grep -q '^===== fim =====$' saida.txt && fim=sim
+          echo "ssh rc=$rc linhas=$(wc -l < saida.txt) completo=$fim chaves_com_portao=$(grep -c '^portao ' saida.txt) chaves_livres=$(grep -c '^livre ' saida.txt)" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$fim" = sim ]
+      - name: Guardar o resultado cifrado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: utac048-diagnostico
+          path: ${{ runner.temp }}/utac048.cms
+          retention-days: 1
+          if-no-files-found: error

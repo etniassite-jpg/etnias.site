@@ -1,4 +1,5 @@
 # Gates de CI bloqueantes para PRs e merges na main (UTAC 036).
+# UTAC 049: linha de teste da validação do ruleset; nunca integrar.
 name: testes
 
 on:

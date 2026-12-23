@@ -87,14 +87,18 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 | D-046-1 | Um push que mexa em `.github/workflows/` não é revertido: o `GITHUB_TOKEN` não tem esse âmbito e a issue diz «POR REVERTER» (provado, issue #110). Token dedicado (`GUARDIAO_TOKEN`) adiado por decisão do operador | 046 SEG-2 | média | aberta |
 | D-046-2 | Governança de contas: a restrição por identidade não é viável neste repositório. Mitigação em duas camadas: assinatura do operador fixada em caminhos privilegiados, e governança fora do alcance do admin do repositório. Detalhe fora do repositório, por ser público | 045 · 046 | alta | aberta — operador |
 | D-046-3 | O `guardiao-testes` conta asserts e marcas; não avalia o que valem. Trocar um assert forte por um fraco, ou alterar a condição de um `skip` que já existia, não é detetado. Trava o descuido e o atalho comum; não substitui a revisão | 046 SEG-1/SEG-3 | baixa | aberta |
-| D-046-4 | Quem administra o repositório pode alterar o ruleset enquanto não existir a camada de governança. A assinatura (D-046-2) ainda não está implementada: espera a chave pública do operador | 046, correção de rota | alta | aberta |
+| D-046-4 | Quem administra o repositório pode alterar o ruleset enquanto não existir a camada de governança. A assinatura (D-046-2) está implementada no PR #114, por integrar e por ativar | 046, correção de rota | alta | aberta |
 | D-046-5 | Uma chave pública fixada dentro do repositório tem a proteção que o repositório tiver. Depende de D-046-4 | 046, correção de rota | média | aberta |
-| D-046-6 | Sem plano de recuperação, perder a chave de assinatura bloqueia a escrita em caminhos privilegiados. Plano escrito (duas chaves, uma offline); não ativar antes de testar a de reserva | 046, correção de rota | média | aberta |
+| D-046-6 | Sem plano de recuperação, perder a chave de assinatura bloqueia a escrita em caminhos privilegiados. Plano escrito (duas chaves, uma offline); não ativar antes de testar a de reserva. Em 23/12 há uma chave fixada; falta a de reserva | 046, correção de rota | média | aberta |
 | D-046-7 | A assinatura fica limitada a `tests/**` (alterados ou apagados), `.github/workflows/**`, `scripts/guardiao-ci.mjs` e `deploy/**`. Os módulos do servidor ficam com `guardiao-criticos` e `guardiao-palavras`, sem assinatura. Reavaliar se houver nova regressão neles | 046, decisão do operador | baixa | aberta |
 | D-046-8 | Os checks `guardiao-*` ainda não são obrigatórios no ruleset 29784472. O #102 já está na `main`; script pronto e testado a seco | 046 SEG-4 | alta | aberta — operador |
 | D-046-9 | **Na `main` a reversão automática não acontece:** o ruleset recusa o push do GitHub Actions (GH013, issue #100). Na `main` o guardião só avisa. Dar-lhe bypass foi recusado pelo operador | 046 SEG-2 | média | aberta |
 | D-046-10 | O PR #95 (`a5af0af8`) mudou `preview/server/community.mjs` sem testes e está na `main`, por publicar. Decidir: reverter ou acrescentar testes. A issue #100 fica aberta até lá | 046 SEG-2 | média | aberta — operador |
 | D-046-11 | O `guardiao-guarda` só cobre os ficheiros dos guardiões, não os outros workflows de CI, e em PRs os workflows correm na versão do próprio PR. Mudanças em `.github/workflows/` pedem revisão do operador | 046 SEG-3 | média | aberta |
+| D-046-12 | O `guardiao-assinatura` corre com `pull_request`, ou seja, na versão do workflow que vem no PR. Só `pull_request_target`, que o dono do repositório tem de autorizar, resolve isto. Não tornar obrigatório antes | 046 SEG-5 | alta | aberta — operador |
+| D-046-13 | O ruleset ainda permite `squash` e `rebase`, que perdem as assinaturas. Retirar ao ativar o `guardiao-assinatura` | 046 SEG-5 | média | aberta — operador |
+| D-046-14 | Uma aprovação abandonada pode ser reapresentada noutro PR durante 30 dias, só para o conteúdo aprovado | 046 SEG-5 | baixa | aceite |
+| D-046-15 | Com `[skip ci]` na mensagem do commit, o check pode não correr em vez de reprovar (não testado). Deixa de importar quando for obrigatório | 046 SEG-5 | baixa | aberta |
 
 ## Auditoria pré-existente
 

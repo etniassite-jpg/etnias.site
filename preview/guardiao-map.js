@@ -1020,7 +1020,9 @@ function create(container, opts = {}) {
   const mkCtrl = (txt, title, fn) => {
     const b = el('button', txt, 'opy-gm-ctrl');
     b.type = 'button'; b.title = title; b.setAttribute('aria-label', title);
-    b.onclick = fn;
+    b.addEventListener('pointerdown', e => e.stopPropagation());
+    b.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+    b.onclick = e => { e.stopPropagation(); fn(); };
     return b;
   };
   controls.append(
@@ -1904,23 +1906,102 @@ function create(container, opts = {}) {
     );
   }
 
-  // ===== INTERAÇÃO TOQUE-PRIMEIRO (60 FPS, pinça real centrada nos dedos, duplo toque, arraste suave) =====
+  // ===== INTERAÇÃO TOQUE-PRIMEIRO (60 FPS, pinça nativa no celular + Pointer Events + duplo toque) =====
   const pointers = new Map();
   let dragStart = null;
   let pinchState = null;
+  let touchPinch = null;
   let moved = false;
   let lastTapAt = 0;
+
+  // Bloqueia zoom nativo da página no iOS Safari / Android ao pinçar o mapa com 2 dedos
+  stageBox.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+  stageBox.addEventListener('gesturechange', e => e.preventDefault(), { passive: false });
+
+  svg.addEventListener('touchstart', e => {
+    if (e.touches.length >= 2) {
+      e.preventDefault();
+      if (animRaf) { cancelAnimationFrame(animRaf); animRaf = 0; }
+      const t0 = e.touches[0], t1 = e.touches[1];
+      const dist = Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+      touchPinch = { dist, midX, midY };
+      dragStart = null;
+      pinchState = null;
+      moved = true;
+    }
+  }, { passive: false });
+
+  svg.addEventListener('touchmove', e => {
+    if (e.touches.length >= 2) {
+      e.preventDefault();
+      const t0 = e.touches[0], t1 = e.touches[1];
+      const dist = Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+      if (!touchPinch) {
+        touchPinch = { dist, midX, midY };
+        return;
+      }
+      const ratio = touchPinch.dist / dist;
+      const midSvg = clientToSvg(midX, midY);
+      if (Math.abs(ratio - 1) > 0.004) {
+        zoomInstant(ratio, midSvg.x, midSvg.y);
+      }
+      const dxMid = midX - touchPinch.midX;
+      const dyMid = midY - touchPinch.midY;
+      if (Math.hypot(dxMid, dyMid) > 0.5) {
+        if (isPlanet()) {
+          const rect = svg.getBoundingClientRect();
+          const pxToDeg = (MAP_W / Math.max(200, Math.min(rect.width, rect.height))) * (RAD / globe.r);
+          let nLng = globe.lng0 - dxMid * pxToDeg;
+          if (nLng > 180) nLng -= 360; else if (nLng < -180) nLng += 360;
+          globe.lng0 = nLng;
+          globe.lat0 = Math.max(-72, Math.min(72, globe.lat0 + dyMid * pxToDeg));
+          scheduleRedraw(true);
+          scheduleSharpRender();
+        } else {
+          const rect = svg.getBoundingClientRect();
+          const sc = Math.min(rect.width / vb.w, rect.height / vb.h) || 1;
+          vb.x -= dxMid / sc;
+          vb.y -= dyMid / sc;
+          updateFlatViewBox();
+        }
+      }
+      touchPinch = { dist, midX, midY };
+      moved = true;
+    } else if (e.touches.length === 1 && dragStart) {
+      // Impede rolagem da página enquanto arrasta o mapa com 1 dedo no celular
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  const endTouch = e => {
+    if (e.touches.length < 2) {
+      touchPinch = null;
+    }
+    if (e.touches.length === 0) {
+      pointers.clear();
+      dragStart = null;
+      pinchState = null;
+      if (isPlanet() && moved) scheduleSharpRender();
+    }
+  };
+  svg.addEventListener('touchend', endTouch, { passive: true });
+  svg.addEventListener('touchcancel', endTouch, { passive: true });
 
   svg.addEventListener('pointerdown', e => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (animRaf) { cancelAnimationFrame(animRaf); animRaf = 0; }
+    if (pointers.size >= 2) pointers.clear();
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    if (pointers.size === 1) {
+    if (pointers.size === 1 && !touchPinch) {
       dragStart = { clientX: e.clientX, clientY: e.clientY, vx: vb.x, vy: vb.y, lat0: globe.lat0, lng0: globe.lng0 };
       pinchState = null;
       moved = false;
-    } else if (pointers.size === 2) {
+    } else if (pointers.size === 2 && !touchPinch) {
       const [a, b] = [...pointers.values()];
       const dist = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
       const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
@@ -1937,6 +2018,7 @@ function create(container, opts = {}) {
       if (ll) coordOut.textContent = `${ll.lat.toFixed(2)}°, ${ll.lng.toFixed(2)}°`;
       return;
     }
+    if (touchPinch) return;
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 

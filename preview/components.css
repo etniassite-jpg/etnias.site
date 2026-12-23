@@ -541,6 +541,7 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 .gf-veg-submit small{display:block;font-size:.72rem;font-weight:600;opacity:.92;margin-top:2px}
 :root[data-theme=dark] .gf-veg-media-btn{background:#242b26;border-color:#3a4a3f;color:#e8f1eb}
 @media (max-width:480px){.gf-veg-top-acts{grid-template-columns:1fr}}
+.opy-gm-viewport,.opy-gm-stage-box,.opy-geomap-svg,.gf-picker-stage{touch-action:none;-webkit-user-select:none;user-select:none}
 :root[data-theme=dark] .gf-feed-card{background:linear-gradient(135deg,#212823 0%,#1c2520 100%);border-color:rgba(168,235,212,.22)}
 :root[data-theme=dark] .gf-feed-card-title{color:#eef5f0}
 :root[data-theme=dark] .gf-feed-card-meta{color:#b6d3be}

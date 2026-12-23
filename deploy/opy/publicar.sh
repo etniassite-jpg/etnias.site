@@ -71,6 +71,8 @@ else
 fi" <<<"$SQLITE_JS" || { echo "A cópia do community.sqlite falhou; nada foi publicado." >&2; exit 1; }
 # UTAC 043 (D-040-3): payments.sqlite e shipping.sqlite, com a mesma cópia e as mesmas provas. Um banco que existe e não se
 # deixa copiar impede a publicação. Ausente não é falha: o app cria-o no primeiro uso.
+# Decisão do operador (23/12/2026): a volta automática NÃO repõe estes dois. Apagaria pagamentos e envios confirmados entre
+# a cópia e a volta. A cópia serve para reposição manual (deploy/opy/README.md).
 for BANCO in payments shipping; do
   "${SSH[@]}" "set -e; D=${APP}/deploys/${STAMP}; T=/tmp/opy-rollback-${STAMP}-${BANCO}.sqlite
 E=\$(docker exec casa-opy-opy-1 sh -c 'if [ -e /data/${BANCO}.sqlite ]; then echo existe; else echo ausente; fi')
@@ -183,6 +185,7 @@ if [ -f \$D/community.sqlite ]; then
     || { echo 'integrity_check do community.sqlite restaurado FALHOU: o opy fica parado. Cópia em '\$D'; o banco de antes do restauro está em /data/community.sqlite*.depois-${STAMP}.' >&2; exit 3; }
 fi
 COMMIT_NO_AR=\"\$ANTES\" ${COMPOSE} up -d --no-build --force-recreate opy turn" <<<"$SQLITE_JS"
-  echo "Voltou para a versão anterior (banco restaurado da cópia de ${STAMP}). Veja ${SITE}/ e os logs." >&2; exit 1
+  echo "Voltou para a versão anterior (community.sqlite restaurado da cópia de ${STAMP}). Veja ${SITE}/ e os logs." >&2
+  echo "payments.sqlite e shipping.sqlite NÃO foram repostos: seguem com tudo o que foi registado. Cópias de antes do deploy em ${APP}/deploys/${STAMP}/." >&2; exit 1
 fi
 echo "Pronto: ${COMMIT} no ar. Confira ${SITE}/ (ponto de volta ${STAMP})."

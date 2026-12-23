@@ -12,14 +12,13 @@ import { join } from 'node:path';
 const script = readFileSync(new URL('../../deploy/opy/publicar.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const sqliteJs = script.match(/SQLITE_JS="\$\(cat <<'JS'\n[\s\S]*?\nJS\n\)"/)?.[0];
 const bloco = script.match(/\nfor BANCO in payments shipping; do\n[\s\S]*?\ndone\n/)?.[0];
-const semBash = spawnSync('bash', ['--version']).status !== 0 && 'bash ausente';
 const px = p => p.replaceAll('\\', '/');
 
 const DOCKER = `#!/usr/bin/env bash
 [ "$1" = exec ] || exit 90; shift; [ "$1" = -i ] && shift; shift
 [ -z "\${FALHA_DOCKER:-}" ] || exit 1
 [ -z "\${DOCKER_MUDO:-}" ] || exit 0
-a=(); for x in "$@"; do x="\${x//\\/data\\//$ENSAIO/data/}"; case "$x" in /tmp/*) x="$ENSAIO/ctmp/\${x#/tmp/}";; esac; a+=("$x"); done
+a=(); for x in "$@"; do case "$x" in /tmp/opy-rollback-*) x="$ENSAIO/ctmp/\${x#/tmp/}";; *) x="\${x//\\/data\\//$ENSAIO/data/}";; esac; a+=("$x"); done
 if [ "\${a[0]}" = cat ] && [ -n "\${CORTA:-}" ]; then head -c 100 "\${a[1]}"; exit 0; fi
 if [ "\${a[0]}" = node ] && [ -n "\${INTEGRIDADE_RUIM:-}" ]; then "\${a[@]}" | sed "s/integrity_check=ok/integrity_check=row 1 missing/"; exit 2; fi
 exec "\${a[@]}"
@@ -54,7 +53,7 @@ test('o bloco existe, corre depois da cópia do community e antes de qualquer en
   assert.ok(script.indexOf('backup /data/community.sqlite') < i && i < script.indexOf('rsync -az'));
 });
 
-test('os dois bancos vivos são copiados, incluindo o que só está no -wal', { skip: semBash }, t => {
+test('os dois bancos vivos são copiados, incluindo o que só está no -wal', t => {
   const e = ensaio(t); e.banco('payments', 'pagamento-no-wal'); e.banco('shipping', 'envio-no-wal');
   const r = e.corre();
   assert.equal(r.status, 0, r.stderr + r.stdout);
@@ -64,7 +63,7 @@ test('os dois bancos vivos são copiados, incluindo o que só está no -wal', { 
   assert.deepEqual(readdirSync(join(e.dir, 'ctmp')), [], 'a cópia temporária no container é apagada');
 });
 
-test('banco ausente não impede a publicação e não deixa cópia vazia', { skip: semBash }, t => {
+test('banco ausente não impede a publicação e não deixa cópia vazia', t => {
   const e = ensaio(t); e.banco('payments', 'p');
   const r = e.corre();
   assert.equal(r.status, 0, r.stderr + r.stdout);
@@ -72,7 +71,7 @@ test('banco ausente não impede a publicação e não deixa cópia vazia', { ski
   assert.equal(existsSync(e.copia('shipping')), false);
 });
 
-for (const mau of ['payments', 'shipping']) test(`${mau}.sqlite corrompido: nada é publicado`, { skip: semBash }, t => {
+for (const mau of ['payments', 'shipping']) test(`${mau}.sqlite corrompido: nada é publicado`, t => {
   const e = ensaio(t);
   e.banco(mau === 'payments' ? 'shipping' : 'payments', 'bom');
   writeFileSync(join(e.dir, 'data', `${mau}.sqlite`), Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(8192, 0x5a)]));
@@ -82,11 +81,19 @@ for (const mau of ['payments', 'shipping']) test(`${mau}.sqlite corrompido: nada
   assert.doesNotMatch(r.stdout, /PUBLICARIA/);
 });
 
-test('cópia cortada (sha256 diferente), integrity_check a acusar, docker em erro ou docker mudo: nada é publicado', { skip: semBash }, t => {
+test('cópia cortada (sha256 diferente), integrity_check a acusar, docker em erro ou docker mudo: nada é publicado', t => {
   const e = ensaio(t); e.banco('payments', 'p'); e.banco('shipping', 's');
   for (const env of [{ CORTA: '1' }, { INTEGRIDADE_RUIM: '1' }, { FALHA_DOCKER: '1' }, { DOCKER_MUDO: '1' }]) {
     const r = e.corre(env);
     assert.equal(r.status, 1, JSON.stringify(env) + r.stderr + r.stdout);
     assert.doesNotMatch(r.stdout, /PUBLICARIA/);
   }
+});
+
+test('a volta automática repõe o community.sqlite e nunca toca em payments nem shipping', () => {
+  const volta = script.slice(script.indexOf('echo "Voltando para'));
+  assert.match(volta, /cp \/b\/community\.sqlite \/data\/community\.sqlite/);
+  const comandos = volta.split('\n').filter(l => !/^\s*(#|echo )/.test(l)).join('\n');
+  assert.doesNotMatch(comandos, /payments|shipping|BANCO|\/b\/\*|\/data\/\*/, 'repor apagaria pagamentos confirmados na janela');
+  assert.match(volta, /payments\.sqlite e shipping\.sqlite NÃO foram repostos[^\n]*deploys\/\$\{STAMP\}/, 'o log diz onde estão as cópias');
 });

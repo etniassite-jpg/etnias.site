@@ -96,7 +96,7 @@ test('guarda: apagar ou mudar o nome do guardião também reprova; só um push d
   const apagado = r.commit({ [f]: null });
   const v = (ev, ator, a = com, b = apagado) => r.corre('verificar', 'guarda', a, b, { EVENTO: ev, ATOR: ator }).status;
   assert.equal(v('push', 'etniassite-jpg'), 1);
-  assert.equal(v('pull_request_target', 'RamonBaretec'), 1, 'num PR reprova mesmo que seja o operador a abri-lo');
+  assert.equal(v('pull_request', 'RamonBaretec'), 1, 'num PR reprova mesmo que seja o operador a abri-lo');
   assert.equal(v('push', 'RamonBaretec'), 0);
   r.g('checkout', '-q', com); r.g('mv', f, 'scripts/outro.mjs'); r.g('commit', '-q', '-m', 'mv');
   assert.equal(v('push', 'x', com, r.g('rev-parse', 'HEAD')), 1);
@@ -134,7 +134,9 @@ test('reverter: com conflito ou sem violação não mexe no ramo', t => {
 });
 for (const g of ['testes', 'criticos', 'palavras', 'guarda']) test(`workflow guardiao-${g}: reprova em PR e só reverte com violação confirmada num push`, () => {
   const y = readFileSync(new URL(`../../.github/workflows/guardiao-${g}.yml`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(y, g === 'guarda' ? /pull_request_target:\n {4}branches: \[main\]\n {2}push:/ : /pull_request:\n {4}branches: \[main\]\n {2}push:/);
+  assert.match(y, /^ {2}pull_request:\n {4}branches: \[main\]\n {2}push:/m);
+  assert.doesNotMatch(y, /^ +pull_request_target:/m, 'o GitHub bloqueia-o em repositórios públicos: o check nunca chega a correr');
+  assert.match(y, /if \[ "\$EVENTO" = pull_request \]; then ANTES="\$\(git rev-parse HEAD\^1\)"; fi/);
   assert.match(y, new RegExp(`if: always\\(\\) && github\\.event_name == 'push' && needs\\.guardiao-${g}\\.outputs\\.violacao == 'sim'`));
   assert.match(y, new RegExp(`git show "\\$ANTES:scripts/guardiao-ci\\.mjs"[^\\n]+\\n +node "\\$g" verificar ${g} `));
   assert.match(y, /environment: \$\{\{ github\.ref_name == 'main' && 'guardiao' \|\| '' \}\}/);

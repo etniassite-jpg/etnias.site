@@ -1,0 +1,22 @@
+schema: utac/1
+name: UTAC044
+title: "UX residual: INP do /guardiao/, lock do gerador (A3), Vary: Accept (A7), página inicial (A9), apple-touch-icon, PR #95"
+type: saneamento
+baseline: d2a70841   # git rev-parse HEAD, 23/12/2026; produção em ba39540d (50 commits atrás)
+motivo: >-
+  Fecha os residuais A3/A7/A9 do UTAC 042.1 e o INP do /guardiao/, e decide o PR #95 antes do próximo deploy.
+frentes:
+  - {id: A, nome: "INP do /guardiao/", entrega: [preview/guardiao-map.js, preview/guardiao.js]}
+  - {id: B, nome: "A3: lock do gerador no gate", entrega: [scripts/gate-baseline.sh]}
+  - {id: C, nome: "A7: Vary Accept nas imagens", entrega: [scripts/opy-preview-server.mjs, tests/opy/]}
+  - {id: D, nome: "A9: tamanho da página inicial com sessão", entrega: [_logs/]}
+  - {id: E, nome: "apple-touch-icon", entrega: [public_html/assets/opy/]}
+  - {id: F, nome: "PR #95 e permissões de deploy", entrega: [tests/opy/, _logs/]}
+  - {id: G, nome: "validador, PR, deploy, fecho", entrega: [_logs/]}
+autoriza:
+  - editar os ficheiros de cada frente; testes novos; um PR; merge (RamonBaretec) depois do CI; deploy pelo pipeline com aprovação do Ramon
+proibe:
+  - git add -A; mexer em publicar.sh, deploy.yml, testes.yml, sshd, OPA; ativar readCore; conta sintética em produção
+  - declarar verde o que não correu
+dependencias: [040, 041, 042, 043 e 046-AUTO fechados]
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]

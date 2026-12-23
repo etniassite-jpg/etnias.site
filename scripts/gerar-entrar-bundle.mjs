@@ -113,7 +113,7 @@ const DECL_FORA_COM_EFEITO = ['reactions', 'suggestionsClosed', 'lastRead', 'pro
 
 // ---------- fontes ----------
 const FONTES = ['preview/preview.js', 'preview/preview.css', 'public_html/assets/opy/opy.css', 'preview/i18n.js',
-  'preview/theme.js', 'preview/page.php#entrar', 'scripts/gerar-entrar-bundle.mjs'];
+  'preview/theme.js', 'preview/page.php#entrar', 'scripts/gerar-entrar-bundle.mjs', 'scripts/gerar-entrar-bundle/package-lock.json']; // o lock fixa o acorn e o postcss que recortam (UTAC 044)
 const SAIDA_JS = 'preview/entrar.js';
 const SAIDA_CSS = 'preview/entrar.css';
 const INICIO_ENTRAR = "if ($route === 'entrar') { ?>"; // o gate-baseline.sh recorta o mesmo bloco, com as mesmas marcas

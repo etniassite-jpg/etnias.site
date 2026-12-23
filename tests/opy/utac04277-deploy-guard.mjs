@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -60,7 +60,7 @@ test('nada à volta da guarda a contorna: chaves, jobs, cabeçalho do deploy, co
     'Preparar chave SSH e known_hosts estrito', 'Publicar na VPS (publicar.sh)', 'Limpar credenciais temporárias']);
   assert.equal(semNotas(passos('deploy')[5]), `      - name: Publicar na VPS (publicar.sh)
         env:
-          OPY_VPS: root@\${{ secrets.DEPLOY_SSH_HOST }}
+          OPY_VPS: root@\${{ secrets.DEPLOY_SSH_HOST_V2 }}
           OPY_SITE: https://etnias.site
           OPY_SKIP_TESTS: "1"
         run: |
@@ -71,6 +71,15 @@ test('nada à volta da guarda a contorna: chaves, jobs, cabeçalho do deploy, co
 test('os dois jobs usam o mesmo script', () => {
   assert.ok(corpo('deploy').includes('git ls-remote'));
   assert.equal(corpo('ci'), corpo('deploy'));
+});
+
+// UTAC 042.7.7b: os nomes sem _V2 são apagados do environment production; um workflow que ainda os use deixa de funcionar.
+test('os workflows só usam os segredos com os nomes novos (_V2)', async () => {
+  const pasta = new URL('../../.github/workflows/', import.meta.url), usados = new Set();
+  for (const f of (await readdir(pasta)).filter(f => /\.ya?ml$/.test(f))) {
+    for (const m of (await readFile(new URL(f, pasta), 'utf8')).matchAll(/secrets\.(\w+)|secrets\[/g)) usados.add(m[1] ?? 'secrets[…]');
+  }
+  assert.deepEqual([...usados].sort(), ['DEPLOY_SSH_HOST_V2', 'DEPLOY_SSH_KEY_V2', 'DEPLOY_SSH_KNOWN_HOSTS_V2', 'DEPLOY_SSH_USER_V2', 'TS_OAUTH_CLIENT_ID_V2', 'TS_OAUTH_SECRET_V2']);
 });
 
 const git = (cwd, ...a) => {

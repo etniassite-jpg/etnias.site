@@ -48,16 +48,16 @@ jobs:
         continue-on-error: true
         uses: tailscale/github-action@v3
         with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID_V2 }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET_V2 }}
           tags: tag:ci
 
       - name: Preparar chave SSH e known_hosts estrito
         id: ssh
         continue-on-error: true
         env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY_V2 }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS_V2 }}
         run: |
           set -euo pipefail
           umask 077
@@ -153,8 +153,8 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         env:
-          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
-          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST_V2 }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER_V2 }}
         run: |
           set -uo pipefail
           SSH=(timeout 150 ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
@@ -356,8 +356,8 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         env:
-          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
-          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST_V2 }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER_V2 }}
         run: |
           set -uo pipefail
           SSH=(timeout 240 ssh -i "$RUNNER_TEMP/medir_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \

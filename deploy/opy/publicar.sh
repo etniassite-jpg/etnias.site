@@ -91,9 +91,9 @@ fi" <<<"$SQLITE_JS" || { echo "A cópia do ${BANCO}.sqlite falhou; nada foi publ
 done
 
 echo "3/5 Enviando ${COMMIT} para ${HOST}…"
-rsync -az -e "ssh -i ${KEY}" --relative preview/package.json preview/package-lock.json preview/server preview/middleware.js preview/public-posts.json preview/i18n preview/dist/public scripts/opy-preview-server.mjs scripts/opy-import-legacy.mjs deploy/opy/Dockerfile deploy/opy/Dockerfile.dockerignore deploy/opy/compose.yaml deploy/opy/compose.vps-caddy.yaml deploy/opy/mediamtx.yml deploy/opy/turnserver.conf deploy/opy/backup deploy/opy/monitor "${HOST}:${APP}/"
+rsync -az --chown=root:root -e "ssh -i ${KEY}" --relative preview/package.json preview/package-lock.json preview/server preview/middleware.js preview/public-posts.json preview/i18n preview/dist/public scripts/opy-preview-server.mjs scripts/opy-import-legacy.mjs deploy/opy/Dockerfile deploy/opy/Dockerfile.dockerignore deploy/opy/compose.yaml deploy/opy/compose.vps-caddy.yaml deploy/opy/mediamtx.yml deploy/opy/turnserver.conf deploy/opy/backup deploy/opy/monitor "${HOST}:${APP}/"
 # Fotos das áreas do OPY (Blogs, Mercado, Eventos…): só acrescenta arquivos que faltam na VPS, nunca apaga.
-if [ -s preview/legacy/areas-media-manifest.txt ]; then rsync -a --partial -e "ssh -i ${KEY}" --files-from=preview/legacy/areas-media-manifest.txt public_html/ "${HOST}:${APP}/legacy-media/"; fi
+if [ -s preview/legacy/areas-media-manifest.txt ]; then rsync -a --chown=root:root --partial -e "ssh -i ${KEY}" --files-from=preview/legacy/areas-media-manifest.txt public_html/ "${HOST}:${APP}/legacy-media/"; fi
 COMPOSE='docker compose -f compose.yaml -f compose.vps-caddy.yaml --env-file .env'
 
 echo "4/5 Subindo os containers…"

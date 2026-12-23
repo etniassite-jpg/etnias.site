@@ -40,7 +40,9 @@ jobs:
           sudo bash scripts/utac043-diagnostico.sh > saida.txt 2>&1 || true
           sed -n '/mknod na gaiola/,$p' saida.txt
           grep -q 'caso=controlo_sem_opcoes rc=0 device_criado=sim ficheiro_normal=sim' saida.txt
-          grep -q 'caso=portao .*device_criado=nao' saida.txt
+          grep -q 'caso=portao_com_device .*device_criado=nao' saida.txt
+          grep -q 'caso=portao_sem_device rc=0 device_criado=nao ficheiro_normal=sim' saida.txt
+          grep -q 'caso=portao_cliente_sem_D rc=0 device_criado=nao ficheiro_normal=sim' saida.txt
           grep -q '===== fim =====' saida.txt
           [ -z "$(ls -d /tmp/utac043.* 2>/dev/null)" ]
 

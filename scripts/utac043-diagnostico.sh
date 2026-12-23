@@ -72,9 +72,9 @@ echo "MKNOD_CONTAINER rc=$rc $([ $rc -eq 0 ] && echo PERMITIDO || echo RECUSADO)
 sec 'mknod na gaiola do rsync (cópia da gaiola em /tmp; mesmo comando que o portão monta)'
 T=$(mktemp -d /tmp/utac043.XXXXXX) || exit 1
 trap 'rm -rf -- "$T"' EXIT
-mkdir -p "$T/jail" "$T/src"
+mkdir -p "$T/jail" "$T/src" "$T/limpo"
 tar -C "$JAIL" --exclude=./in --exclude=./tmp -cf - . | tar -C "$T/jail" -xf -
-mknod "$T/src/dispositivo" c 1 3; echo ok > "$T/src/normal"   # só um device; o fifo pendurou o teste do 042.2.4
+mknod "$T/src/dispositivo" c 1 3; echo ok > "$T/src/normal"; echo ok > "$T/limpo/normal"   # só um device; o fifo pendurou o teste do 042.2.4
 cat > "$T/rsh" <<'RSH'
 #!/usr/bin/env bash
 # rsync chama: rsh <host> rsync --server <opções> . <destino>. Monta os argumentos como o gate-deploy.sh.
@@ -82,13 +82,18 @@ shift; a=("$@"); n=${#a[@]}
 exec chroot "$U043_JAIL" /usr/bin/rsync --server "${a[@]:2:$((n-3))}" ${U043_EXTRA:-} /in/
 RSH
 chmod 700 "$T/rsh"
-prova() { # nome  opções-extra
+# device_criado=nao só é recusa se a sessão acabou e o ficheiro normal chegou; rc=124 é o rsync pendurado, não uma recusa.
+prova() { # nome  opções-extra-do-servidor  origem  opções-do-cliente
   rm -rf -- "$T/jail/in" "$T/jail/tmp"; mkdir -p "$T/jail/in" "$T/jail/tmp"
-  U043_JAIL="$T/jail" U043_EXTRA="$2" timeout 20 rsync -a -e "$T/rsh" "$T/src/" exemplo:/srv/casa-opy/x/ 2>&1
+  U043_JAIL="$T/jail" U043_EXTRA="$2" timeout 8 rsync $4 -e "$T/rsh" "$T/$3/" exemplo:/srv/casa-opy/x/ 2>&1
   local rc=$? d=nao f=nao
   [ -c "$T/jail/in/dispositivo" ] && d=sim; [ -f "$T/jail/in/normal" ] && f=sim
   echo "MKNOD_GAIOLA caso=$1 rc=$rc device_criado=$d ficheiro_normal=$f"
 }
-prova controlo_sem_opcoes ''
-prova portao '--no-devices --no-specials'
+P='--no-devices --no-specials'
+prova controlo_sem_opcoes '' src -a
+prova portao_com_device "$P" src -a
+prova portao_sem_device "$P" limpo -a
+prova portao_cliente_sem_D "$P" src -rlptgo
+echo "processos rsync da sonda ainda vivos: $(pgrep -fc -- "$T" || true)"
 sec 'fim'

@@ -21,7 +21,7 @@ Subagente separado, só de leitura, instruído a refutar.
 | | gravidade | estado |
 |---|---|---|
 | Push e PR no mesmo commit davam checks com o mesmo nome | alta | **corrigida** no #102 |
-| Alcance do `guarda` descrito por defeito; outros workflows de CI fora dele | média | declarada em D-046-10 |
+| Alcance do `guarda` descrito por defeito; outros workflows de CI fora dele | média | declarada em D-046-11 |
 | Texto imprudente para um repositório público | média | **corrigida** nos documentos |
 | Condição de um `skip` existente alterada não é detetada | média | declarada em D-046-3 |
 | Script do ruleset: «antes» podia ser substituído; confirmação final incompleta | baixa | **corrigida** |

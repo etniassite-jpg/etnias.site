@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
 import { createHash } from 'node:crypto';
 import { readState, transact, saveMedia as storeSaveMedia, readMedia, mediaFile, localDataDir, deleteMedia, archiveAvatar } from './store.mjs';
+import * as store from './store.mjs';
 import { scheduleTranscode, transcoding, transcodeAudioToMp4, ffmpegAvailable } from './transcode.mjs';
 import { claimUploadedMedia, mediaProcessingState, DEFAULT_CHUNK_BYTES } from './uploads.mjs';
 import { readVideoMetrics } from './video-worker.mjs';
@@ -481,9 +482,20 @@ function postsPage(state, me, params, ctx = feedContext(state, me)) {
     .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
   return { posts: list.slice(0, limit).map(p => projectPost(p, me, state, ctx)), hasMore: list.length > limit };
 }
-function socialCounts(state, me) {
+// UTAC 042: seguidores por pessoa, iguais para quem quer que veja, guardados até à próxima escrita. Só valem para a mesma
+// versão E o mesmo objeto `follows` (o estado pode ser recarregado do disco). Versão 0 (Blob) ou ausente: conta sempre.
+let seguidoresGuardados = { versao: 0, follows: null, followers: null };
+function followerCounts(state) {
+  const versao = store.getStateVersion?.() || 0, follows = state.follows;
+  if (versao && follows && seguidoresGuardados.versao === versao && seguidoresGuardados.follows === follows) return seguidoresGuardados.followers;
   const followers = new Map();
-  for (const list of Object.values(state.follows || {})) if (Array.isArray(list)) for (const k of list) followers.set(k, (followers.get(k) || 0) + 1);
+  for (const list of Object.values(follows || {})) if (Array.isArray(list)) for (const k of list) followers.set(k, (followers.get(k) || 0) + 1);
+  if (versao && follows) seguidoresGuardados = { versao, follows, followers };
+  return followers;
+}
+function socialCounts(state, me) {
+  const followers = followerCounts(state);
+  // Os posts contam-se sempre por quem vê: bloqueios, perfis só para amizades e comunidades privadas mudam o número.
   const posts = new Map();
   for (const p of state.posts) if (visible(p, me, state)) { const k = authorKeyOf(p); posts.set(k, (posts.get(k) || 0) + 1); }
   return { followers, posts };

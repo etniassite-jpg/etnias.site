@@ -36,7 +36,7 @@ const anaKey = 'id:' + conta('ana.inicio').id, biaKey = 'id:' + conta('bia.inici
 const uid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const extra = (n, campos = {}) => ({ id: uid(n), username: 'p' + n, name: 'Pessoa ' + n, avatarUrl: `/assets/p${n}.jpg`, createdAt: n, ...campos });
 const base = [...state.accounts];
-const monta = campos => { state = { ...state, accounts: [...base], posts: [], follows: {}, friends: {}, friendRequests: {}, dms: [], ...campos }; versao++; };
+const monta = campos => { state = { ...state, accounts: [...base], posts: [], follows: {}, friends: {}, friendRequests: {}, chatBlocks: {}, dms: [], ...campos }; versao++; };
 
 test('sugestões: destaque, depois motivo, depois seguidores; empates ficam na ordem das contas', async () => {
   const plano = { id: 'star', since: 1, until: Date.now() + 1e9 };
@@ -73,4 +73,38 @@ test('chat: conta que sai da rede some logo, mesmo trocada por outro objeto; a e
     state.accounts[i] = extra(1); versao++;
     assert.match(await chat(), /segredo-grupo/, 'de volta à rede, volta a aparecer');
   }
+});
+
+test('contagens: seguidores renovam-se a cada escrita e os posts continuam a contar por quem vê', async () => {
+  const p1 = 'id:' + uid(1), p2 = 'id:' + uid(2);
+  const post = (n, audience) => ({ id: uid(800 + n), authorId: uid(1), author: 'Pessoa 1', text: 'post ' + n, audience, createdAt: n, comments: [], reactions: {}, saves: [] });
+  monta({ accounts: [...base, extra(1), extra(2)], posts: [post(1, 'public'), post(2, 'public'), post(3, 'friends')], friends: { [biaKey]: [p1], [p1]: [biaKey] }, follows: { [uid(2)]: [p1] } });
+  const ve = async (quem, key = p1) => { const { data } = await api({ query: '?view=profile&key=' + encodeURIComponent(key) }, quem); return [data.person.followersCount, data.person.postsCount]; };
+  // Pedidos seguidos na mesma versão: a segunda pessoa recebe os seguidores guardados, mas nunca os posts da primeira.
+  assert.deepEqual(await ve(bia), [1, 3], 'a amiga conta também o post só para amizades');
+  assert.deepEqual(await ve(ana), [1, 2], 'quem não é amizade não recebe a contagem da amiga');
+  assert.deepEqual(await ve(bia), [1, 3]);
+  const segue = async following => assert.equal((await api({ body: { action: 'follow', authorKey: p1, following } }, ana)).status, 200);
+  await segue(true);
+  assert.deepEqual(await ve(bia), [2, 3], 'seguir aparece logo, para toda a gente');
+  await segue(false);
+  assert.deepEqual(await ve(bia), [1, 3], 'deixar de seguir também');
+  await segue(true);
+  assert.equal((await api({ body: { action: 'block_set', key: p1, blocked: true } }, ana)).status, 200);
+  assert.deepEqual(await ve(bia), [1, 3], 'bloquear desfaz o seguir e a contagem acompanha');
+  // Estado recarregado do disco: outro objeto, mesmo que a versão coincida.
+  state = { ...state, follows: { x1: [p1], x2: [p1], x3: [p1], x4: [p2] } };
+  assert.deepEqual([await ve(bia), await ve(bia, p2)], [[3, 3], [1, 0]]);
+});
+
+test('contagens: sem versão do estado (Blob) nada fica guardado', async () => {
+  const p1 = 'id:' + uid(1), guardada = versao;
+  monta({ accounts: [...base, extra(1)], follows: { x1: [p1] } });
+  versao = 0;
+  try {
+    const seguidores = async () => (await api({ query: '?view=profile&key=' + encodeURIComponent(p1) }, ana)).data.person.followersCount;
+    assert.equal(await seguidores(), 1);
+    state.follows.x2 = [p1];
+    assert.equal(await seguidores(), 2);
+  } finally { versao = guardada + 100; }
 });

@@ -16,6 +16,7 @@ on:
         options:
           - 1-donos
           - 2-portao
+          - 3-limpeza
       acao:
         description: 'ver = só leitura'
         required: true
@@ -44,6 +45,7 @@ jobs:
         mudanca:
           - 1-donos
           - 2-portao
+          - 3-limpeza
     steps:
       - uses: actions/checkout@v4
         with:

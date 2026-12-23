@@ -1,0 +1,87 @@
+# UTAC 046.1 — Guarda do guardião: scripts/guardiao-ci.mjs ou guardiao-*.yml alterados sem o operador.
+# pull_request_target: corre o workflow da main, não o do PR. Só lê objetos do git; nunca executa código do PR.
+# Num PR reprova o check. Num push (main, ou ramo de simulação) reverte o push inteiro e abre uma issue.
+# A lógica está em scripts/guardiao-ci.mjs e corre-se a versão ANTERIOR à mudança, para que ela não possa afrouxar o guardião.
+name: guardiao-guarda
+
+on:
+  pull_request_target:
+    branches: [main]
+  push:
+    branches: [main, 'test/simulacao-**']
+
+permissions: {}
+
+jobs:
+  guardiao-guarda:
+    name: guardiao-guarda
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      violacao: ${{ steps.verificar.outputs.violacao }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verificar
+        id: verificar
+        env:
+          EVENTO: ${{ github.event_name }}
+          ATOR: ${{ github.actor }}
+          ANTES: ${{ github.event.before }}
+          PR: ${{ github.event.number }}
+        run: |
+          set -euo pipefail
+          depois="$(git rev-parse HEAD)"
+          if [ "$EVENTO" != push ]; then
+            git fetch -q origin "refs/pull/$PR/head"
+            depois="$(git rev-parse FETCH_HEAD)"
+            ANTES="$(git merge-base HEAD "$depois")"
+          fi
+          g="$RUNNER_TEMP/guardiao-ci.mjs"
+          git show "$ANTES:scripts/guardiao-ci.mjs" > "$g" 2>/dev/null || cp scripts/guardiao-ci.mjs "$g"
+          node "$g" verificar guarda "$ANTES" "$depois"
+
+  # Só com violação confirmada: um erro de rede ou do próprio guardião reprova o check, mas nunca reverte.
+  reverter:
+    name: reverter (guarda)
+    needs: guardiao-guarda
+    if: always() && github.event_name == 'push' && needs.guardiao-guarda.outputs.violacao == 'sim'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # O segredo só existe neste ambiente, limitado à main.
+    environment: ${{ github.ref_name == 'main' && 'guardiao' || '' }}
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      # O GITHUB_TOKEN não pode escrever em .github/workflows/. Com GUARDIAO_TOKEN (âmbito workflow) esses pushes também se revertem.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GUARDIAO_TOKEN || github.token }}
+      - name: Reverter o push
+        id: reverter
+        env:
+          ANTES: ${{ github.event.before }}
+          RAMO: ${{ github.ref_name }}
+          EVENTO: ${{ github.event_name }}
+          ATOR: ${{ github.actor }}
+          RELATORIO: ${{ runner.temp }}/guardiao.md
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          g="$RUNNER_TEMP/guardiao-ci.mjs"
+          git show "$ANTES:scripts/guardiao-ci.mjs" > "$g" 2>/dev/null || cp scripts/guardiao-ci.mjs "$g"
+          node "$g" reverter guarda "$ANTES" "$GITHUB_SHA" "$RAMO"
+      - name: Abrir issue
+        if: always() && steps.reverter.outputs.titulo != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITULO: ${{ steps.reverter.outputs.titulo }}
+          RELATORIO: ${{ runner.temp }}/guardiao.md
+        run: gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITULO" --body-file "$RELATORIO"

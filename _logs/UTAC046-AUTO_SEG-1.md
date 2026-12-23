@@ -17,13 +17,19 @@ Decisão do operador: bloqueio total com reversão automática. Lógica em `scri
 - **Num push à main (ou a `test/simulacao-**`):** o push inteiro é revertido num commit novo e abre-se uma issue. Merges revertem-se com `-m 1`. Com conflito, force-push ou push recusado, não se reverte: a issue diz «POR REVERTER».
 - Só uma violação confirmada reverte. Um erro do guardião ou da rede reprova o check e mais nada.
 - Corre-se a versão do script anterior à mudança.
+- **Para publicar a reversão: Run workflow em deploy.yml (main, DEPLOY).** A mesma linha vai no corpo da issue.
 
 ## Limites conhecidos
 - O commit de reversão é feito com o `GITHUB_TOKEN`, que não dispara outros workflows: não há CI nem deploy automático sobre ele. O deploy do commit revertido é recusado, porque deixa de ser a ponta da main; para publicar a reversão usa-se `Run workflow`.
-- O `GITHUB_TOKEN` não pode alterar `.github/workflows/`: um push que os mude fica «POR REVERTER».
-- Um PR pode alterar o próprio workflow do guardião. Rever à mão qualquer PR que toque em `.github/workflows/guardiao-*.yml` ou em `scripts/guardiao-ci.mjs`.
 - Não há exceção por PR: uma remoção legítima exige decisão do operador.
 - Trocar um assert forte por um fraco não é detetado.
 
 ## Medição na história (48 merges)
 `criticos` reprovaria 9, `testes` 3, `palavras` 1 (#82).
+
+## UTAC 046.1 — correções pedidas pelo operador
+- **Detetor:** só conta código. O conteúdo de strings, templates, regex e comentários não conta; o código dentro de `${…}` conta; `{ 'skip': … }` e `test['skip'](…)` contam. Não há exceção por ficheiro. Nenhum caso de teste foi retirado (24 → 36).
+- **`guardiao-guarda` (4.º check):** reprova qualquer PR que toque em `scripts/guardiao-ci.mjs` ou `.github/workflows/guardiao-*.yml`, com `pull_request_target`, ou seja, com o workflow da main. A aprovação do operador é ser ele a fazer o merge: num push só passa se o ator for `RamonBaretec`; senão reverte. Só começa a proteger depois de estar na main.
+- **Calibração:** #79, #89 e #91 passam nos 4 guardiões.
+- **`GITHUB_TOKEN` e workflows:** a reversão usa o secret `GUARDIAO_TOKEN` (âmbito `workflow`), no ambiente `guardiao` limitado à main. Enquanto o secret não existir, um push que mexa em workflows fica «POR REVERTER». A restrição de caminhos em rulesets só está documentada para repositórios privados ou internos; este é público.
+- **O que nenhum workflow resolve:** num push direto corre o workflow que vem no próprio push, por isso quem puder escrever na main sem PR pode apagar os guardiões no mesmo push. Só o ruleset (PR obrigatório, sem bypass para mais ninguém) o impede, e um administrador pode mudar o ruleset.

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
 import { createHash } from 'node:crypto';
 import { readState, transact, saveMedia as storeSaveMedia, readMedia, mediaFile, localDataDir, deleteMedia, archiveAvatar } from './store.mjs';
+import * as store from './store.mjs';
 import { scheduleTranscode, transcoding, transcodeAudioToMp4, ffmpegAvailable } from './transcode.mjs';
 import { claimUploadedMedia, mediaProcessingState, DEFAULT_CHUNK_BYTES } from './uploads.mjs';
 import { readVideoMetrics } from './video-worker.mjs';
@@ -481,9 +482,20 @@ function postsPage(state, me, params, ctx = feedContext(state, me)) {
     .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
   return { posts: list.slice(0, limit).map(p => projectPost(p, me, state, ctx)), hasMore: list.length > limit };
 }
-function socialCounts(state, me) {
+// UTAC 042: seguidores por pessoa, iguais para quem quer que veja, guardados até à próxima escrita. Só valem para a mesma
+// versão E o mesmo objeto `follows` (o estado pode ser recarregado do disco). Versão 0 (Blob) ou ausente: conta sempre.
+let seguidoresGuardados = { versao: 0, follows: null, followers: null };
+function followerCounts(state) {
+  const versao = store.getStateVersion?.() || 0, follows = state.follows;
+  if (versao && follows && seguidoresGuardados.versao === versao && seguidoresGuardados.follows === follows) return seguidoresGuardados.followers;
   const followers = new Map();
-  for (const list of Object.values(state.follows || {})) if (Array.isArray(list)) for (const k of list) followers.set(k, (followers.get(k) || 0) + 1);
+  for (const list of Object.values(follows || {})) if (Array.isArray(list)) for (const k of list) followers.set(k, (followers.get(k) || 0) + 1);
+  if (versao && follows) seguidoresGuardados = { versao, follows, followers };
+  return followers;
+}
+function socialCounts(state, me) {
+  const followers = followerCounts(state);
+  // Os posts contam-se sempre por quem vê: bloqueios, perfis só para amizades e comunidades privadas mudam o número.
   const posts = new Map();
   for (const p of state.posts) if (visible(p, me, state)) { const k = authorKeyOf(p); posts.set(k, (posts.get(k) || 0) + 1); }
   return { followers, posts };
@@ -544,11 +556,13 @@ function peopleFor(state, me, ctx, pagePosts, counts) {
   // podem ser contas em exclusão/desativadas. Sem isto o nome dela voltava ao diretório por uma frase.
   for (const f of ctx.friends) { if (ctx.hiddenKeys?.has(f)) continue; const friend = ctx.accountsById.get(f.slice(3)); if (friend) for (const k of state.friends?.[f] || []) if (!reasons.has(k) && !ctx.hiddenKeys?.has(k)) reasons.set(k, `Amizade de ${friend.name}`); }
   const followers = a => counts.followers.get(`id:${a.id}`) || 0;
-  const featured = a => planOf(a).destaque;
-  for (const a of state.accounts || []) if (featured(a) && !reasons.has(`id:${a.id}`)) reasons.set(`id:${a.id}`, 'Membro em destaque');
+  const featured = new Set((state.accounts || []).filter(a => planOf(a).destaque));
+  for (const a of featured) if (!reasons.has(`id:${a.id}`)) reasons.set(`id:${a.id}`, 'Membro em destaque');
   const dismissed = new Set(state.dismissedSuggestions?.[me.id] || []);
   const suggestions = (state.accounts || []).filter(a => a.id !== me.id && !keys.has(`id:${a.id}`) && !dismissed.has(`id:${a.id}`) && (a.avatarUrl || a.avatarId) && !isSuspended(a) && !isInactive(state, a.id) && !isBlockedPair(state, ctx.myKey, `id:${a.id}`))
-    .sort((a, b) => Number(featured(b)) - Number(featured(a)) || Number(reasons.has(`id:${b.id}`)) - Number(reasons.has(`id:${a.id}`)) || followers(b) - followers(a)).slice(0, 12);
+    // UTAC 042: destaque, motivo e seguidores calculados uma vez por conta, e não em cada comparação da ordenação.
+    .map(a => ({ a, destaque: Number(featured.has(a)), motivo: Number(reasons.has(`id:${a.id}`)), seguidores: followers(a) }))
+    .sort((x, y) => y.destaque - x.destaque || y.motivo - x.motivo || y.seguidores - x.seguidores).slice(0, 12).map(x => x.a);
   const suggested = new Map(suggestions.map(a => [`id:${a.id}`, reasons.get(`id:${a.id}`) || 'Popular na rede']));
   for (const key of suggested.keys()) keys.add(key);
   return [...keys].map(key => { const person = personFor(state, me, ctx, key, counts); if (person && suggested.has(key)) { person.suggested = true; person.reason = suggested.get(key); } return person; }).filter(Boolean);

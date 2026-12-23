@@ -56,6 +56,8 @@ const casos = [
   ['testes', 'mudar para uma subpasta tira o teste do CI', { 'tests/opy/a.mjs': null, 'tests/opy/velhos/a.mjs': T }, 1],
   ['testes', 'código sem testes não é com este guardião', { 'preview/y.js': 'assert.ok(1)\n' }, 0],
   ['criticos', 'crítico sem testes', { 'preview/server/community.mjs': 'b\n' }, 1],
+  ['criticos', 'chat.mjs sem testes', { 'preview/server/chat.mjs': 'b\n' }, 1],
+  ['criticos', 'store.mjs sem testes', { 'preview/server/store.mjs': 'b\n' }, 1],
   ['criticos', 'crítico só com teste apagado', { 'preview/server/community.mjs': 'b\n', 'tests/opy/a.mjs': null }, 1],
   ['criticos', 'crítico novo na lista (publicar.sh)', { 'deploy/opy/publicar.sh': 'x\n' }, 1],
   ['criticos', 'crítico com testes', { 'preview/server/community.mjs': 'b\n', 'tests/opy/a.mjs': T + '// mais\n' }, 0],
@@ -79,6 +81,11 @@ test('verificar', async t => {
     const s = r.corre('verificar', guardiao, r.base, r.commit(ficheiros));
     assert.equal(s.status, esperado, s.out);
   });
+});
+test('ramo novo: compara com o ponto de onde saiu da main', t => {
+  const r = repo(t), mau = r.commit({ 'preview/server/community.mjs': 'mau\n' });
+  assert.equal(r.corre('verificar', 'criticos', '0'.repeat(40), mau).status, 1);
+  assert.equal(r.corre('verificar', 'criticos', '0'.repeat(40), r.base).status, 0);
 });
 test('um erro do guardião sai com 2, nunca com violação', t => {
   const r = repo(t);
@@ -136,6 +143,7 @@ for (const g of ['testes', 'criticos', 'palavras', 'guarda']) test(`workflow gua
   const y = readFileSync(new URL(`../../.github/workflows/guardiao-${g}.yml`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(y, /^ {2}pull_request:\n {4}branches: \[main\]\n {2}push:/m);
   assert.doesNotMatch(y, /^ +pull_request_target:/m, 'o GitHub bloqueia-o em repositórios públicos: o check nunca chega a correr');
+  assert.ok(y.includes(`    name: \${{ github.event_name == 'push' && 'guardiao-${g} (push)' || 'guardiao-${g}' }}\n`), 'num push o check tem outro nome');
   assert.match(y, /if \[ "\$EVENTO" = pull_request \]; then ANTES="\$\(git rev-parse HEAD\^1\)"; fi/);
   assert.match(y, new RegExp(`if: always\\(\\) && github\\.event_name == 'push' && needs\\.guardiao-${g}\\.outputs\\.violacao == 'sim'`));
   assert.match(y, new RegExp(`git show "\\$ANTES:scripts/guardiao-ci\\.mjs"[^\\n]+\\n +node "\\$g" verificar ${g} `));

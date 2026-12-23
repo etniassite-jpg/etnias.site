@@ -451,3 +451,75 @@ body[data-preview-route=admin] .preview-page>h1{display:none}
   .adm-guardiao .adm-actions select,.adm-guardiao .adm-actions .adm-btn{max-width:100%;flex:1 1 auto}
   .adm-guardiao .gf-map-box > div:last-child{height:280px !important}
 }
+
+/* ===== ABA PLANOS & IMPULSIONAMENTO (ESTILO PRO COMPARATIVO — WEB + MOBILE) ===== */
+.adm-planos-wrap{display:flex;flex-direction:column;gap:16px}
+.adm-pro-hero{background:linear-gradient(135deg,#d98a1c 0%,#b8621b 100%);color:#fff;border-radius:16px;padding:20px 22px;box-shadow:0 8px 24px rgba(184,98,27,.22)}
+.adm-pro-hero h2{margin:8px 0 6px;font-size:21px;line-height:1.25;color:#fff}
+.adm-pro-hero p{margin:0;color:rgba(255,255,255,.94);font-size:13.5px;line-height:1.45}
+.adm-pro-badge-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.adm-pro-badge-row strong{font-size:18px;letter-spacing:-.01em}
+
+/* Matriz Desktop (colunas uniformes, botões alinhados com mesma altura e largura) */
+.adm-pro-matrix-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:12px;border:1px solid var(--color-border-subtle,#e5e7eb)}
+.adm-pro-matrix{width:100%;table-layout:fixed;border-collapse:collapse;min-width:680px;font-size:13.5px}
+.adm-pro-matrix th,.adm-pro-matrix td{padding:12px 10px;border-bottom:1px solid var(--color-border-subtle,#e5e7eb);text-align:center;vertical-align:middle}
+.adm-pro-matrix tbody tr:nth-child(even){background:rgba(128,128,128,.04)}
+.adm-pro-matrix tbody tr:last-child td{border-bottom:0;padding-top:14px;padding-bottom:14px}
+.adm-pro-feat-col,.adm-pro-feat-lbl{width:28%;text-align:left!important;font-weight:700;color:var(--color-text-primary);padding-left:14px!important}
+.adm-pro-plan-col{width:18%;vertical-align:bottom;padding-top:16px!important}
+.adm-pro-plan-col.is-off{opacity:.52}
+.adm-pro-plan-col strong{display:block;font-size:15px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-pro-icon{width:42px;height:42px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:20px;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.18);flex-shrink:0}
+.adm-pro-yes{color:#16a34a;font-weight:900;font-size:16px}
+.adm-pro-no{color:#9ca3af;font-weight:800;font-size:15px}
+
+/* Botões 100% uniformes (mesma altura, alinhamento e largura tanto no PC quanto no celular) */
+.adm-planos-wrap .adm-btn,.adm-planos-wrap button.is-primary,.adm-planos-wrap .adm-pro-edit-btn{display:inline-flex!important;align-items:center;justify-content:center;gap:6px;height:42px!important;min-height:42px!important;max-height:42px!important;padding:0 16px!important;margin:0;border-radius:11px!important;font-size:13px!important;font-weight:800!important;line-height:1!important;white-space:nowrap;box-sizing:border-box}
+.adm-pro-matrix .adm-pro-edit-btn{width:100%;max-width:138px;margin:0 auto!important;border-radius:999px!important}
+.adm-planos-wrap .adm-actions{display:grid;grid-template-columns:repeat(2,minmax(140px,220px));gap:10px;margin-top:14px;align-items:stretch}
+.adm-planos-wrap .adm-actions > button{width:100%!important}
+.adm-planos-wrap .adm-form > button[type="submit"]{width:100%;max-width:340px;margin-top:12px}
+
+/* Cards empilhados exclusivos para Smartphone (< 760px) */
+.adm-pro-mobile-cards{display:none;flex-direction:column;gap:12px}
+.adm-pro-mcard{border:1px solid var(--color-border-subtle,#e5e7eb);border-top:4px solid #c97a2b;border-radius:14px;padding:14px;background:var(--color-surface,#fff);box-shadow:0 4px 14px rgba(0,0,0,.05);display:flex;flex-direction:column;gap:12px}
+.adm-pro-mcard.is-off{opacity:.58}
+.adm-pro-mcard-head{display:flex;align-items:center;gap:10px}
+.adm-pro-mcard-title{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.adm-pro-mcard-title strong{font-size:16px;line-height:1.2}
+.adm-pro-mcard-price{font-size:13px;font-weight:800;color:#b8621b}
+.adm-pro-mcard-feats{list-style:none;margin:0;padding:10px 0;border-top:1px solid var(--color-border-subtle,#e5e7eb);border-bottom:1px solid var(--color-border-subtle,#e5e7eb);display:grid;grid-template-columns:1fr;gap:7px;font-size:13px}
+.adm-pro-mcard-feats li{display:flex;align-items:center;gap:8px;font-weight:600}
+.adm-pro-mcard-feats li.is-no{opacity:.62}
+.adm-pro-mcard .adm-pro-edit-btn{width:100%!important;height:44px!important;min-height:44px!important;max-height:44px!important}
+
+/* Editor e Checkboxes organizados em grade limpa */
+.adm-plan-editor{margin-top:16px;padding:16px;border-radius:14px;border:1.5px solid rgba(201,122,43,.42);background:rgba(201,122,43,.06)}
+.adm-plan-edit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}
+.adm-plan-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:12px 0}
+.adm-check{display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:10px;border:1px solid var(--color-border-subtle,#e5e7eb);background:var(--color-surface,#fff);font-size:13px;font-weight:600;cursor:pointer;line-height:1.25}
+.adm-check input{width:18px;height:18px;flex-shrink:0;margin:0}
+.adm-gam-sub{margin:14px 0 8px;font-size:13.5px;font-weight:800;color:var(--color-text-primary)}
+.adm-gam-missions{display:flex;flex-direction:column;gap:8px}
+.adm-gam-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:12px;border:1px solid var(--color-border-subtle,#e5e7eb);background:var(--color-surface,#fff)}
+.adm-gam-lbl{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;cursor:pointer;flex:1;min-width:0}
+.adm-gam-lbl input{width:18px;height:18px;flex-shrink:0;margin:0}
+.adm-gam-nums{display:grid;grid-template-columns:repeat(2,96px);gap:8px;flex-shrink:0}
+.adm-gam-nums .adm-field{margin:0}
+.adm-gam-nums input{width:100%;box-sizing:border-box}
+
+@media (max-width:760px){
+  .adm-gam-row{flex-direction:column;align-items:stretch}
+  .adm-gam-nums{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .adm-pro-matrix-wrap{display:none}
+  .adm-pro-mobile-cards{display:flex}
+  .adm-pro-hero{padding:16px}
+  .adm-pro-hero h2{font-size:18px}
+  .adm-plan-edit-grid{grid-template-columns:1fr}
+  .adm-plan-checks{grid-template-columns:1fr}
+  .adm-planos-wrap .adm-actions{grid-template-columns:1fr}
+  .adm-planos-wrap .adm-form > button[type="submit"]{max-width:none}
+  .adm-planos-wrap .adm-item{flex-direction:column;align-items:stretch;gap:10px}
+  .adm-planos-wrap .adm-item > button{width:100%!important}
+}

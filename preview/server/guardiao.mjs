@@ -1292,8 +1292,11 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       if (!p) fail(404, 'Ponto de interesse não encontrado.');
       p.comentarios ||= [];
       if (p.comentarios.length >= 200) p.comentarios.shift();
-      p.comentarios.push({ id: randomUUID(), authorId: account.id, autor_nome: account.name || 'Membro', texto, createdAt: now });
+      const cmt = { id: randomUUID(), authorId: account.id, autor_nome: account.name || 'Membro', texto, createdAt: now };
+      p.comentarios.push(cmt);
       p.updatedAt = now;
+      const fp = (state.posts || []).find(x => x.guardiaoCard?.kind === 'ponto' && x.guardiaoCard?.itemId === p.id);
+      if (fp) { fp.comments ||= []; if (!fp.comments.some(c => c.id === cmt.id)) fp.comments.push({ id: cmt.id, author: cmt.autor_nome, authorKey: `id:${account.id}`, text: texto, createdAt: now }); }
       return { guardiao: guardiaoView(state, account, env) };
     }
 
@@ -1424,8 +1427,11 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       if (!tr) fail(404, 'Trilha não encontrada.');
       tr.comentarios ||= [];
       if (tr.comentarios.length >= 200) tr.comentarios.shift();
-      tr.comentarios.push({ id: randomUUID(), authorId: account.id, autor_nome: account.name || 'Membro', texto, createdAt: now });
+      const cmt = { id: randomUUID(), authorId: account.id, autor_nome: account.name || 'Membro', texto, createdAt: now };
+      tr.comentarios.push(cmt);
       tr.updatedAt = now;
+      const fp = (state.posts || []).find(x => x.guardiaoCard?.kind === 'trilha' && x.guardiaoCard?.itemId === tr.id);
+      if (fp) { fp.comments ||= []; if (!fp.comments.some(c => c.id === cmt.id)) fp.comments.push({ id: cmt.id, author: cmt.autor_nome, authorKey: `id:${account.id}`, text: texto, createdAt: now }); }
       return { guardiao: guardiaoView(state, account, env) };
     }
 
@@ -1541,6 +1547,8 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       }
       const cmt = { id: randomUUID(), authorId: account.id, autor_nome: account.name || 'Membro', texto, createdAt: now };
       veg.comentarios.push(cmt);
+      const fp = (state.posts || []).find(x => x.guardiaoCard?.kind === 'vegetacao' && x.guardiaoCard?.itemId === veg.id);
+      if (fp) { fp.comments ||= []; if (!fp.comments.some(c => c.id === cmt.id)) fp.comments.push({ id: cmt.id, author: cmt.autor_nome, authorKey: `id:${account.id}`, text: texto, createdAt: now }); }
       return { commentId: cmt.id, guardiao: guardiaoView(state, account, env) };
     }
 

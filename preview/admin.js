@@ -9,10 +9,11 @@ const fmtDay = t => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2
 const rel = t => { if (!t) return 'sem atividade'; const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`; };
 let data = null, tab = location.hash.replace('#', '') || 'visao', query = '', busy = false;
 let dashRange = '7d', dashMetric = 'members', drawerOpen = false, pendingCat = 'todas';
-const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['pagamentos', 'Etnias Pagamentos'], ['entregas', 'Etnias Entregas'], ['organizacao', 'Organização Etnias'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['coleta', 'OPY Coleta'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['guardiao', 'Guardião da Floresta'], ['fotografos', 'Fotógrafos Indígenas'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['sons', 'Sons e Áudios'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
+const tabs = [['visao', 'Visão geral'], ['pendencias', 'Pendências'], ['planos', 'Planos & Impulsos'], ['pagamentos', 'Etnias Pagamentos'], ['entregas', 'Etnias Entregas'], ['organizacao', 'Organização Etnias'], ['opy-paginas', 'OPY Páginas'], ['opy-blogs', 'OPY Blogs'], ['comunidades', 'OPY Comunidades'], ['eventos', 'OPY Eventos'], ['empregos', 'OPY Empregos'], ['coleta', 'OPY Coleta'], ['mercado', 'Mercado'], ['momentos', 'MOMENTOS'], ['guardiao', 'Guardião da Floresta'], ['fotografos', 'Fotógrafos Indígenas'], ['decisoes', 'Decisões'], ['alertas', 'Alertas'], ['pessoas', 'Pessoas'], ['conteudo', 'Conteúdo'], ['comunicados', 'Comunicados'], ['registro', 'Registro'], ['midia', 'Reações e figurinhas'], ['sons', 'Sons e Áudios'], ['branding', 'Cadastro e login'], ['traducoes', 'Traduções'], ['desenvolvimento', 'Desenvolvimento']];
 const tabMeta = {
   visao: { icon: '📊', label: 'Visão geral' },
   pendencias: { icon: '🔔', label: 'Central de pendências' },
+  planos: { icon: '🚀', label: 'Planos & Impulsos' },
   pagamentos: { icon: '💳', label: 'Etnias Pagamentos' },
   entregas: { icon: '🚚', label: 'Etnias Entregas' },
   organizacao: { icon: '👥', label: 'Organização Etnias' },
@@ -39,7 +40,7 @@ const tabMeta = {
   desenvolvimento: { icon: '🛠️', label: 'Desenvolvimento' }
 };
 const navGroups = [
-  { id: 'principal', title: 'Principal', items: ['visao', 'pendencias', 'pagamentos', 'entregas', 'organizacao'] },
+  { id: 'principal', title: 'Principal', items: ['visao', 'pendencias', 'planos', 'pagamentos', 'entregas', 'organizacao'] },
   { id: 'ecossistema', title: 'Ecossistema Opy', items: ['opy-paginas', 'opy-blogs', 'comunidades', 'eventos', 'empregos', 'coleta', 'mercado', 'momentos', 'guardiao', 'fotografos'] },
   { id: 'moderacao', title: 'Moderação & Pessoas', items: ['decisoes', 'alertas', 'pessoas', 'conteudo', 'comunicados', 'registro'] },
   { id: 'sistema', title: 'Identidade & Sistema', items: ['midia', 'sons', 'branding', 'traducoes', 'desenvolvimento'] }
@@ -1211,6 +1212,10 @@ views.organizacao = function () {
 views.sons = function () {
   if (typeof window.OpyAdminSoundsView !== 'function') return el('p', 'Carregando Gerenciador de Sons…', 'adm-muted');
   return window.OpyAdminSoundsView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
+};
+views.planos = function () {
+  if (typeof window.OpyAdminPlanosView !== 'function') return el('p', 'Carregando Planos & Impulsos…', 'adm-muted');
+  return window.OpyAdminPlanosView({ data, el, btn, pill, table, fmtDate, fmtDay, personLink, ask, act, toast, render });
 };
 views.pagamentos = function () {
   if (typeof window.OpyAdminPaymentsView !== 'function') return el('p', 'Carregando Etnias Pagamentos…', 'adm-muted');

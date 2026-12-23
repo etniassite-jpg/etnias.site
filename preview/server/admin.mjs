@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { loadavg, totalmem, freemem, cpus } from 'node:os';
 import { ownMediaIds, orphanMediaIds } from './post-media.mjs';
 import { hashPassword } from './session.mjs';
-import { decidePlanRequest, decideVerification, adminQueues, plansOpen, testPayments } from './planos.mjs';
+import { decidePlanRequest, decideVerification, adminQueues, plansOpen, testPayments, planAdminActions, adminPlansView, adminPlansAction } from './planos.mjs';
 import { decideBoost, boostQueue } from './impulsos.mjs';
 import { brandingActions, adminBrandingView, brandingAction } from './auth-branding.mjs';
 import { rbacActions, rbacAction, activeTeamEntry, effectiveLevel, effectivePerms, touchAdminAccess, isEnvAdmin, teamView } from './rbac.mjs';
@@ -28,7 +28,7 @@ import development from './desenvolvimento.json' with { type: 'json' };
 
 // Centro de gestão do Etnias: indicadores, alertas de moderação, pessoas, conteúdo, comunidades,
 // OPY Páginas, OPY Blogs, Comunidades v1.2, Mercado v1.1, MOMENTOS, OPY Eventos, OPY Empregos, Etnias Pagamentos 2.0, equipe/RBAC, comunicados e registro de transparência.
-export const adminActions = ['admin_suspend_space', 'admin_reactivate_space', 'admin_resolve_alert', 'admin_remove_post', 'admin_suspend', 'admin_reactivate', 'admin_role', 'admin_reset_password', 'admin_announce', 'admin_announce_end', 'admin_feed_campaign_config', 'admin_feed_campaign_save', 'admin_feed_campaign_toggle', 'admin_verify', 'admin_verification_decide', 'admin_plan_decide', 'admin_boost_decide', ...brandingActions, ...rbacActions, ...opyPagesAdminActions, ...opyBlogsAdminActions, ...opyCommunitiesAdminActions, ...marketAdminActions, ...momentosAdminActions, ...eventsAdminActions, ...jobsAdminActions, ...coletaAdminActions, ...orgActions, ...soundActions, ...paymentAdminActions, ...guardiaoAdminActions];
+export const adminActions = ['admin_suspend_space', 'admin_reactivate_space', 'admin_resolve_alert', 'admin_remove_post', 'admin_suspend', 'admin_reactivate', 'admin_role', 'admin_reset_password', 'admin_announce', 'admin_announce_end', 'admin_feed_campaign_config', 'admin_feed_campaign_save', 'admin_feed_campaign_toggle', 'admin_verify', 'admin_verification_decide', 'admin_plan_decide', 'admin_boost_decide', ...planAdminActions, ...brandingActions, ...rbacActions, ...opyPagesAdminActions, ...opyBlogsAdminActions, ...opyCommunitiesAdminActions, ...marketAdminActions, ...momentosAdminActions, ...eventsAdminActions, ...jobsAdminActions, ...coletaAdminActions, ...orgActions, ...soundActions, ...paymentAdminActions, ...guardiaoAdminActions];
 const DAY = 864e5;
 // Senha provisória fácil de ditar por telefone (sem 0/O/1/I); a pessoa é obrigada a trocá-la na primeira entrada.
 function temporaryPassword() {
@@ -349,6 +349,7 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
     salesCents: marketAdmin?.kpis?.salesCents ?? 0
   });
   const filas = { ...adminQueues(state), campanhas: boostQueue(state), contratacaoAberta: plansOpen(env), pagamentoTeste: testPayments(env) };
+  const planosAdmin = adminPlansView(state, env);
   const openAlertsCount = alerts.filter(a => a.status === 'aberto').length;
   const verifCount = (filas.verificacoes || []).length;
   const plansCount = (filas.planos || []).length;
@@ -428,6 +429,7 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
       shippingAdmin,
       guardiaoAdmin,
       ...(reqTab === 'pendencias' ? { filas } : {}),
+      ...(reqTab === 'planos' ? { planosAdmin, filas } : {}),
       ...(reqTab === 'alertas' ? { alerts } : {}),
       ...(reqTab === 'pessoas' ? { people } : {}),
       ...(reqTab === 'conteudo' ? { content } : {}),
@@ -435,7 +437,7 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
       ...(reqTab === 'registro' ? { log: (state.adminLog || []).slice(-150).reverse() } : {})
     };
   }
-  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, jobsAdmin, coletaAdmin, organization, soundsAdmin, paymentsAdmin, shippingAdmin, guardiaoAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas };
+  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, jobsAdmin, coletaAdmin, organization, soundsAdmin, paymentsAdmin, shippingAdmin, guardiaoAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas, planosAdmin };
 }
 
 export function adminAction(state, actor, body, env = process.env, now = Date.now(), upload = null) {
@@ -527,6 +529,7 @@ export function adminAction(state, actor, body, env = process.env, now = Date.no
   if (body.action === 'admin_verification_decide') { const r = decideVerification(state, body, actor, now); log(state, actor, r.label, r.target.name, reason || body.reason || ''); return {}; }
   if (body.action === 'admin_plan_decide') { adminOnly(); const r = decidePlanRequest(state, body, actor, env, now); log(state, actor, r.label, r.target.name, reason); return {}; }
   if (body.action === 'admin_boost_decide') { adminOnly(); const r = decideBoost(state, body, actor, env, now); log(state, actor, r.label, '', reason); return {}; }
+  if (planAdminActions.includes(body.action)) { adminOnly(); const r = adminPlansAction(state, body, actor, now); log(state, actor, r.label, String(body.nome || body.boostId || ''), reason); return {}; }
   if (body.action === 'admin_verify') {
     adminOnly();
     if (!target) fail(404, 'Pessoa não encontrada.');

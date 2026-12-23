@@ -51,7 +51,7 @@ import { sanitizeBody } from './sanitize.mjs';
 import { mp4Seconds, MAX_VIDEO_SECONDS } from './video-meta.mjs';
 import { linkPreview, linkImage } from './link-preview.mjs';
 import { postMediaIds, orphanMediaIds, findPostMedia } from './post-media.mjs';
-import { planActions, planAction, plansView, planOf, planBadge, decidePlanRequest, decideVerification } from './planos.mjs';
+import { planActions, planAction, plansView, planOf, planBadge, decidePlanRequest, decideVerification, userGamificationView, awardMissionPoints } from './planos.mjs';
 import { boostActions, boostAction, sponsoredFor, financeView, settleBoosts } from './impulsos.mjs';
 import { areaView } from './areas.mjs';
 import { saberesActions, saberesAction, saberesView, saberMedia } from './saberes.mjs';
@@ -449,7 +449,7 @@ function postMatches(p, params, me, ctx) {
   const isFollowing = ctx.followed.has(aKey) || ctx.friends.has(aKey);
   const feed = params.get('feed') || 'news';
   if (feed === 'following' && !isFollowing) return false;
-  if (feed === 'discover' && (p.authorId === me.id || isFollowing)) return false;
+  if (feed === 'discover' && !(p.locationOnly || p.guardiaoOrigin) && (p.authorId === me.id || isFollowing)) return false;
   if (feed === 'saved' && !(p.saves || []).includes(me.id)) return false;
   if (feed === 'archive' && p.origin !== 'legacy') return false;
   const id = params.get('id'); if (id && p.id !== id) return false;
@@ -461,10 +461,10 @@ function postMatches(p, params, me, ctx) {
   if (!community && (p.communityVisibility === 'private' || p.communityApproval === 'pending' || p.communityHidden)) return false;
   const origin = params.get('origin'); if (origin && origin !== 'all' && (p.origin || 'preview') !== origin) return false;
   const kind = params.get('kind'); if (kind && !matchesKind(p, kind)) return false;
-  // Publicações originadas do Guardião aparecem apenas em Explorar (feed=news sem filtro de tipo/autor) e Local (location),
-  // ou por link direto/salvos — a menos que alguém compartilhe/reposte no próprio feed.
+  // Publicações originadas do Guardião aparecem em Explorar (feed=news padrão ou feed=discover) e Localização (location),
+  // ou por link direto/salvos — nunca em Seguindo ou filtros específicos, a menos que alguém reposte no próprio feed.
   if (p.locationOnly || p.guardiaoOrigin) {
-    const isExplorar = feed === 'news' && !kind && !author && !page && !community && !params.has('location');
+    const isExplorar = (feed === 'news' || feed === 'discover') && !kind && !author && !page && !community && !params.has('location');
     if (!isExplorar && !params.has('location') && !id && feed !== 'saved') return false;
   }
   if (params.has('location')) { const q = plain(params.get('location')); if (!p.location || (q && !plain(p.location).includes(q))) return false; }
@@ -741,7 +741,8 @@ function profileView(state, me, params) {
   const blog = !person.locked && key.startsWith('id:') ? authorBlogForProfile(state, me.id, key.slice(3)) : null;
   const targetAcc = !person.locked && key.startsWith('id:') ? ctx.accountsById.get(key.slice(3)) : null;
   const professional = targetAcc ? professionalProfileFor(state, ctx.accountsById.get(me.id), targetAcc) : null;
-  return { person, posts: page.posts, hasMore: page.hasMore, communities, blog, professional };
+  const gamificacao = targetAcc ? userGamificationView(state, targetAcc, targetAcc.id === me.id) : null;
+  return { person, posts: page.posts, hasMore: page.hasMore, communities, blog, professional, gamificacao };
 }
 function snapshot(state, me) {
   const myKey = `id:${me.id}`;
@@ -2058,6 +2059,7 @@ export default async function handler(req, res) {
           state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: body.text.trim(), origin: 'preview', createdAt: Date.now(), audience: targetCommunity || asPage ? 'public' : body.audience, ...(asPage ? { pageId: asPage.id, ...(visitorPagePost ? { visitorPost: true } : {}) } : {}), communityId: targetCommunity?.id || '', communityName: targetCommunity?.name || '', ...(targetCommunity ? { communityVisibility: commVisibility, ...(commPending ? { communityApproval: 'pending' } : {}) } : {}), feeling: body.feeling || '', ...(body._bgColor ? { bgColor: body._bgColor } : {}), location: body.location || '', reactions: {}, comments: [], saves: [], shares: 0, ...(typeof body.alt === 'string' && body.alt.trim() && ((upload && upload.kind === 'image') || photoUploads.length) ? { alt: body.alt.trim().slice(0, 300) } : {}), ...(upload ? { media: { id: upload.id, kind: upload.kind, name: upload.name, ...(upload.width ? { width: upload.width } : {}), ...(upload.height ? { height: upload.height } : {}), ...(upload.orientation ? { orientation: upload.orientation } : {}), ...(upload.kind === 'video' ? { bytes: upload.bytes.length } : {}), ...(posterUpload ? { posterId: posterUpload.id } : {}) } } : {}), ...(upload?.kind === 'video' && body._parsedSubtitles?.length ? { subtitles: body._parsedSubtitles } : {}), ...(photoUploads.length > 1 ? { photos: photoUploads.map(u => ({ id: u.id, kind: u.kind, name: u.name })) } : {}), ...(fileUpload ? { file: { id: fileUpload.id, kind: fileUpload.kind, name: fileUpload.name } } : {}), ...(audioUpload ? { audio: { id: audioUpload.id, kind: 'audio', name: audioUpload.name } } : {}), ...(body.poll ? { poll: { options: body.poll.map(v => v.trim()), votes: {} } } : {}) });
           { const created = state.posts[0]; const ids = mentionsIn(state, created.text, me.id).filter(id => visible(created, { id }, state));
             if (ids.length) { created.mentions = ids; mentionNotice = { to: ids, payload: { title: `${me.name} mencionou você`, body: created.text.slice(0, 120), href: `/#post-${created.id}`, tag: `mention-${created.id}` } }; } }
+          try { awardMissionPoints(state, me.id, 'publicar_foto'); } catch {}
           break;
         }
         case 'tupan_announce': {
@@ -2133,6 +2135,7 @@ export default async function handler(req, res) {
             if (root && root !== post) root.shares = (root.shares || 0) + 1;
           }
           state.posts.unshift({ id: randomUUID(), authorId: me.id, author: me.name, text: note, origin: 'preview', createdAt: Date.now(), audience: 'public', feeling: '', location: '', reactions: {}, comments: [], saves: [], shares: 0, repostOf: source });
+          try { awardMissionPoints(state, me.id, 'compartilhar'); } catch {}
           break;
         }
         case 'react': {
@@ -2143,6 +2146,7 @@ export default async function handler(req, res) {
           if (typeof nextReaction !== 'string' || !reactionAllowed(state, nextReaction, post.reactions[me.id])) fail(400, 'Reação inválida.');
           const prevReaction = post.reactions[me.id] || '';
           post.reactions[me.id] = nextReaction;
+          if (nextReaction && nextReaction !== prevReaction) { try { awardMissionPoints(state, me.id, 'curtir'); } catch {} }
           if (nextReaction && post.authorId && post.authorId !== me.id) {
             post.reactedAt = Date.now();
             if (nextReaction !== prevReaction) {
@@ -2233,6 +2237,23 @@ export default async function handler(req, res) {
             if (body.stickerId && !sticker) fail(404, 'Figurinha não encontrada.');
              const comment = { id: randomUUID(), author: me.name, authorKey: `id:${me.id}`, text: (sticker || photoUploads.length) && !String(body.text || '').trim() ? '' : text(plainText(body.text), 500), createdAt: Date.now(), ...(photoUploads.length ? { media: photoUploads.map(p => ({ id: p.id, kind: 'image', type: p.type || '', name: p.name || '' })) } : {}), ...(sticker ? { sticker: { id: sticker.id, ...(sticker.mediaId ? { mediaId: sticker.mediaId } : {}), ...(sticker.assetUrl ? { assetUrl: sticker.assetUrl } : {}), name: sticker.name } } : {}), ...(parentId ? { parentId } : {}) };
             post.comments.push(comment);
+            // Espelha o comentário feito no Feed dentro do item correspondente do Guardião (ponto, trilha ou vegetação).
+            if (post.guardiaoCard?.kind && post.guardiaoCard?.itemId && comment.text) {
+              const g = state.guardiao;
+              const col = post.guardiaoCard.kind === 'ponto' ? g?.pontos
+                : post.guardiaoCard.kind === 'trilha' ? g?.trilhas
+                : post.guardiaoCard.kind === 'vegetacao' ? g?.vegetacao : null;
+              const item = Array.isArray(col) ? col.find(x => x.id === post.guardiaoCard.itemId) : null;
+              if (item) {
+                item.comentarios ||= [];
+                if (!item.comentarios.some(c => c.id === comment.id)) {
+                  if (item.comentarios.length >= 200) item.comentarios.shift();
+                  item.comentarios.push({ id: comment.id, authorId: me.id, autor_nome: me.name || 'Membro', texto: comment.text, createdAt: comment.createdAt });
+                  item.updatedAt = comment.createdAt;
+                }
+              }
+            }
+            try { awardMissionPoints(state, me.id, 'comentar'); } catch {}
             const to = [post.authorId, idOf(post.comments.find(c => c.id === parentId)?.authorKey)].filter(id => id && id !== me.id);
             if (to.length) pushNotice = { to, payload: { title: `${me.name} comentou`, body: (comment.text || 'Foto').slice(0, 120), href: `/#post-${post.id}`, tag: `post-${post.id}` } };
             const tagged = mentionsIn(state, comment.text, me.id).filter(id => visible(post, { id }, state));

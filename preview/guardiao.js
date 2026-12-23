@@ -151,6 +151,100 @@ async function readImageFiles(fileList, maxCount = 5) {
   return out;
 }
 
+// Câmera ao vivo para tirar foto na hora (PC e celular) com fallback nativo seguro (capture sem multiple).
+async function openGuardiaoCamera(onPhoto) {
+  const fallbackNative = () => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.setAttribute('capture', 'environment');
+    inp.style.display = 'none';
+    document.body.append(inp);
+    inp.onchange = async () => {
+      try {
+        const added = await readImageFiles(inp.files, 1);
+        if (added.length) onPhoto(added[0]);
+      } finally {
+        inp.remove();
+      }
+    };
+    inp.click();
+  };
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    fallbackNative();
+    return;
+  }
+
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+  } catch {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    } catch {
+      fallbackNative();
+      return;
+    }
+  }
+
+  const old = document.getElementById('gf-cam-dialog');
+  if (old) old.remove();
+  const dlg = el('dialog', undefined, 'gf-cam-dialog');
+  dlg.id = 'gf-cam-dialog';
+  const box = el('div', undefined, 'gf-cam-box');
+  const hd = el('div', undefined, 'gf-cam-head');
+  hd.append(el('strong', '📷 Câmera do Guardião'));
+  const closeBtn = el('button', '✕', 'gf-cam-close');
+  closeBtn.type = 'button';
+  closeBtn.setAttribute('aria-label', 'Fechar câmera');
+
+  const video = el('video', undefined, 'gf-cam-video');
+  video.autoplay = true;
+  video.playsInline = true;
+  video.muted = true;
+  video.srcObject = stream;
+
+  const stopAll = () => {
+    try { stream?.getTracks().forEach(t => t.stop()); } catch {}
+    stream = null;
+    if (dlg.open) dlg.close();
+    dlg.remove();
+  };
+  closeBtn.onclick = stopAll;
+  dlg.addEventListener('cancel', stopAll);
+
+  const foot = el('div', undefined, 'gf-cam-foot');
+  const snapBtn = el('button', '📸 Tirar Foto', 'gf-cam-snap');
+  snapBtn.type = 'button';
+  snapBtn.onclick = () => {
+    const w = video.videoWidth || 1280;
+    const h = video.videoHeight || 720;
+    const cv = document.createElement('canvas');
+    const maxDim = 1400;
+    const k = Math.min(1, maxDim / Math.max(w, h));
+    cv.width = Math.max(1, Math.round(w * k));
+    cv.height = Math.max(1, Math.round(h * k));
+    cv.getContext('2d').drawImage(video, 0, 0, cv.width, cv.height);
+    const data = cv.toDataURL('image/jpeg', 0.85);
+    stopAll();
+    onPhoto({ name: `camera-${Date.now()}.jpg`, data });
+  };
+  const cancelBtn = el('button', 'Cancelar', 'gf-cam-cancel');
+  cancelBtn.type = 'button';
+  cancelBtn.onclick = stopAll;
+  foot.append(cancelBtn, snapBtn);
+
+  hd.append(closeBtn);
+  box.append(hd, video, foot);
+  dlg.append(box);
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
 let goPedido = 0; // UTAC 044: uma navegação mais recente anula a que ainda espera pela pintura do toque
 function go(nextTab) {
   goPedido++;
@@ -707,22 +801,34 @@ function renderDenunciarTab(host) {
   const audioSub = el('span', 'Toque para falar', 'gf-den-audio-foot');
   audioBtn.append(audioHead, gfSvg(GF_DEN_ICONS.wave, 'gf-den-wave'), audioSub);
 
-  // Botão Tirar Foto / Vídeo
+  // Botão Foto / Galeria (arquivos) + botão Câmera na hora
   const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
   const photoBtn = el('button', undefined, 'gf-den-photo-btn');
   photoBtn.type = 'button';
-  const photoSub = el('span', '+ Adicionar imagem', 'gf-den-photo-foot');
+  const photoSub = el('span', '+ Galeria / arquivos', 'gf-den-photo-foot');
+  const photoCamBtn = el('span', '📷 Abrir câmera', 'gf-den-cam-quick');
+  photoCamBtn.setAttribute('role', 'button');
+  photoCamBtn.tabIndex = 0;
+  photoCamBtn.onclick = e => {
+    e.stopPropagation();
+    openGuardiaoCamera(imObj => {
+      images = [...images, imObj].slice(0, 5);
+      paintPreviews();
+      toast('Foto capturada!');
+    });
+  };
   photoBtn.append(
     gfSvg(GF_DEN_ICONS.cam, 'gf-den-cam-ic'),
-    el('strong', 'TIRAR FOTO / VÍDEO'),
-    photoSub
+    el('strong', 'GALERIA / FOTO'),
+    photoSub,
+    photoCamBtn
   );
   photoBtn.onclick = () => fInp.click();
 
   const fPrev = el('div', undefined, 'gf-thumbs gf-den-thumbs');
   const paintPreviews = () => {
     fPrev.replaceChildren();
-    photoSub.textContent = images.length ? `${images.length}/5 foto(s) adicionada(s)` : '+ Adicionar imagem';
+    photoSub.textContent = images.length ? `${images.length}/5 foto(s) adicionada(s)` : '+ Galeria / arquivos';
     images.forEach((imObj, idx) => {
       const box = el('div', undefined, 'gf-thumb-edit');
       const im = el('img'); im.src = imObj.data; im.alt = imObj.name;
@@ -1147,13 +1253,24 @@ function renderColetaPonto(host) {
   };
   nomeRow.append(iNome, micNomeBtn);
 
-  // Botões TIRAR FOTO + GRAVAR ÁUDIO
+  // Botões GALERIA / ARQUIVOS + CÂMERA + GRAVAR ÁUDIO
   const mediaGrid = el('div', undefined, 'gf-col-media-grid');
   const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
   const photoBtn = el('button', undefined, 'gf-col-media-btn');
   photoBtn.type = 'button';
-  const photoSub = el('small', '(Opcional)');
-  photoBtn.append(gfSvg(GF_COL_ICONS.camBrown, 'gf-col-media-ic'), el('strong', 'TIRAR FOTO'), photoSub);
+  const photoSub = el('small', 'Arquivos do celular');
+  const colCamQuick = el('span', '📷 Câmera agora', 'gf-den-cam-quick');
+  colCamQuick.setAttribute('role', 'button');
+  colCamQuick.tabIndex = 0;
+  colCamQuick.onclick = e => {
+    e.stopPropagation();
+    openGuardiaoCamera(imObj => {
+      imgs = [...imgs, imObj].slice(0, 5);
+      paintImgs();
+      toast('Foto capturada!');
+    });
+  };
+  photoBtn.append(gfSvg(GF_COL_ICONS.camBrown, 'gf-col-media-ic'), el('strong', 'GALERIA / FOTO'), photoSub, colCamQuick);
   photoBtn.onclick = () => fInp.click();
 
   const audioBtn = el('button', undefined, 'gf-col-media-btn');
@@ -1164,7 +1281,7 @@ function renderColetaPonto(host) {
   const fPrev = el('div', undefined, 'gf-thumbs gf-den-thumbs');
   const paintImgs = () => {
     fPrev.replaceChildren();
-    photoSub.textContent = imgs.length ? `${imgs.length}/5 foto(s)` : '(Opcional)';
+    photoSub.textContent = imgs.length ? `${imgs.length}/5 foto(s)` : 'Arquivos do celular';
     imgs.forEach((x, idx) => {
       const box = el('div', undefined, 'gf-thumb-edit');
       const im = el('img'); im.src = x.data; im.alt = x.name;
@@ -1402,6 +1519,7 @@ function renderColetaPonto(host) {
         aud.controls = true; aud.preload = 'none'; aud.src = p.audio;
         card.append(aud);
       }
+      card.dataset.pontoId = p.id;
       card.append(gfCampoChat('ponto', p));
       const pFoot = el('div', undefined, 'gf-tr-foot');
       pFoot.append(btn('🗺️ Ver no Guardião', () => {
@@ -1695,16 +1813,24 @@ function renderColetaTrilha(host) {
     difGrid.append(b);
   });
 
-  // FOTOS DA TRILHA (+ Tirar Foto + miniaturas horizontais)
-  const fotosLbl = el('div', '📷 FOTOS DA TRILHA (Anexar fotos)', 'gf-col-sec-lbl');
+  // FOTOS DA TRILHA (+ Foto / Galeria + miniaturas horizontais)
+  const fotosLbl = el('div', '📷 FOTOS DA TRILHA (Galeria ou câmera)', 'gf-col-sec-lbl');
   const fotosRow = el('div', undefined, 'gf-tr-fotos-row');
   const trFileInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
   const addFotoBtn = el('button', undefined, 'gf-tr-add-foto');
   addFotoBtn.type = 'button';
-  addFotoBtn.append(el('strong', '+'), el('span', 'Tirar Foto'));
+  addFotoBtn.append(el('strong', '🖼️'), el('span', 'Galeria'));
   addFotoBtn.onclick = () => trFileInp.click();
+  const addCamTrBtn = el('button', undefined, 'gf-tr-add-foto');
+  addCamTrBtn.type = 'button';
+  addCamTrBtn.append(el('strong', '📷'), el('span', 'Câmera'));
+  addCamTrBtn.onclick = () => openGuardiaoCamera(imObj => {
+    trImgs = [...trImgs, imObj].slice(0, 6);
+    paintTrFotos();
+    toast('Foto capturada!');
+  });
   const paintTrFotos = () => {
-    fotosRow.replaceChildren(addFotoBtn);
+    fotosRow.replaceChildren(addFotoBtn, addCamTrBtn);
     trImgs.forEach((imObj, idx) => {
       const box = el('div', undefined, 'gf-thumb-edit');
       const im = el('img'); im.src = imObj.data; im.alt = imObj.name;
@@ -1810,6 +1936,7 @@ function renderColetaTrilha(host) {
         tr.imagens.slice(0, 5).forEach(u => { const a = el('a'); a.href = u; a.target = '_blank'; const im = el('img'); im.src = u; im.alt = tr.nome; a.append(im); gal.append(a); });
         card.append(gal);
       }
+      card.dataset.trilhaId = tr.id;
       card.append(gfCampoChat('trilha', tr));
       const foot = el('div', undefined, 'gf-tr-foot');
       if ((tr.pontos || []).length >= 2) {
@@ -1939,8 +2066,8 @@ function renderVegetacaoTab(host) {
   const topActs = el('div', undefined, 'gf-veg-top-acts');
   const gpsBtn = el('button', '📍 MARCAR ONDE ESTOU (GPS)', 'gf-veg-gps-btn');
   gpsBtn.type = 'button';
-  const quickCamInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', capture: 'environment', multiple: true, hidden: true });
-  const quickCamBtn = el('button', '📷 CÂMERA / FOTO', 'gf-veg-gps-btn is-cam');
+  const quickCamInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const quickCamBtn = el('button', '🖼️ FOTO / GALERIA', 'gf-veg-gps-btn is-cam');
   quickCamBtn.type = 'button';
   quickCamBtn.onclick = () => quickCamInp.click();
   quickCamInp.onchange = async () => {
@@ -2019,13 +2146,20 @@ function renderVegetacaoTab(host) {
       const iEsp = Object.assign(el('input'), { maxLength: 200, className: 'gf-col-input gf-col-input-box', placeholder: 'Espécie / nome na língua (opcional)' });
       const tDesc = Object.assign(el('textarea'), { rows: 3, maxLength: 2000, className: 'gf-den-msg', placeholder: 'Saberes tradicionais, uso medicinal, época de colheita ou observação…' });
 
-      // FOTO E SABERES DA ÁRVORE / PLANTA (Câmera + Áudio lado a lado + miniaturas + botão +)
+      // FOTO E SABERES DA ÁRVORE / PLANTA (Galeria/Arquivos + Câmera ao vivo + Áudio + miniaturas)
       const mediaLbl = el('div', 'FOTO E SABERES DA ÁRVORE / PLANTA', 'gf-col-sec-lbl');
       const mediaRow = el('div', undefined, 'gf-veg-media-row');
-      const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', capture: 'environment', multiple: true, hidden: true });
-      const camBtn = el('button', '📷 TIRAR FOTO (CÂMERA)', 'gf-veg-media-btn');
+      const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+      const galBtn = el('button', '🖼️ GALERIA / ARQUIVOS', 'gf-veg-media-btn');
+      galBtn.type = 'button';
+      galBtn.onclick = () => fInp.click();
+      const camBtn = el('button', '📷 CÂMERA', 'gf-veg-media-btn');
       camBtn.type = 'button';
-      camBtn.onclick = () => fInp.click();
+      camBtn.onclick = () => openGuardiaoCamera(imObj => {
+        newImgs = [...newImgs, imObj].slice(0, 6);
+        paintPrev();
+        toast('Foto capturada!');
+      });
 
       const audBtn = el('button', vegRecActive ? '⏹️ PARAR ÁUDIO' : (vegAudioPayload ? '✓ ÁUDIO GRAVADO' : '🎙️ GRAVAR ÁUDIO'), 'gf-veg-media-btn' + (vegRecActive ? ' is-recording' : ''));
       audBtn.type = 'button';
@@ -2087,12 +2221,12 @@ function renderVegetacaoTab(host) {
           toast('Microfone indisponível: ' + (err?.message || 'permissão negada'), true);
         }
       };
-      mediaRow.append(camBtn, audBtn);
+      mediaRow.append(galBtn, camBtn, audBtn, fInp);
 
       const fRow = el('div', undefined, 'gf-tr-fotos-row');
       const addPlus = el('button', undefined, 'gf-tr-add-foto');
       addPlus.type = 'button';
-      addPlus.append(el('strong', '+'), el('span', 'Foto'));
+      addPlus.append(el('strong', '+'), el('span', 'Galeria'));
       addPlus.onclick = () => fInp.click();
       const paintPrev = () => {
         fRow.replaceChildren();
@@ -2746,47 +2880,58 @@ let pendingDeepFocus = null;
 function applyHashTarget() {
   const raw = location.hash.replace('#', '');
   if (raw.startsWith('ponto=')) {
-    tab = 'mapa';
+    tab = 'coleta';
+    coletaSub = 'ponto';
     pendingDeepFocus = { kind: 'ponto', id: decodeURIComponent(raw.slice(6)) };
     return;
   }
   if (raw.startsWith('trilha=')) {
-    tab = 'mapa';
+    tab = 'coleta';
+    coletaSub = 'trilha';
     pendingDeepFocus = { kind: 'trilha', id: decodeURIComponent(raw.slice(7)) };
     return;
   }
   if (raw.startsWith('vegetacao=')) {
-    tab = 'mapa';
-    pendingDeepFocus = { kind: 'vegetacao', id: decodeURIComponent(raw.slice(10)) };
+    tab = 'vegetacao';
+    const vid = decodeURIComponent(raw.slice(10));
+    selectedVegId = vid;
+    pendingDeepFocus = { kind: 'vegetacao', id: vid };
     return;
   }
   if (raw) tab = raw;
 }
 function runPendingDeepFocus() {
-  if (!pendingDeepFocus || !data || !mapApi) return;
+  if (!pendingDeepFocus || !data) return;
   const f = pendingDeepFocus;
   pendingDeepFocus = null;
   if (f.kind === 'ponto') {
-    const p = (data.pontos || []).find(x => x.id === f.id);
-    if (p) setTimeout(() => {
-      document.querySelector('.gf-stage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (mapApi?.focusPoint) mapApi.focusPoint(p); else mapApi?.flyTo(p.latitude, p.longitude, 9);
+    setTimeout(() => {
+      const card = document.querySelector(`[data-ponto-id="${CSS.escape(f.id)}"]`);
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.style.outline = '2.5px solid #c97a2b';
+        const det = card.querySelector('details.gf-tr-chat');
+        if (det) det.open = true;
+      }
     }, 180);
   } else if (f.kind === 'trilha') {
-    const tr = (data.trilhas || []).find(x => x.id === f.id);
-    if (tr && (tr.pontos || []).length >= 2) {
-      setTimeout(() => {
-        document.querySelector('.gf-stage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        if (mapApi?.focusTrail) mapApi.focusTrail(tr);
-        else mapApi?.fitCoords(tr.pontos.map(p => [Number(p.lat), Number(p.lng)]), 1.8);
-      }, 180);
-    }
+    setTimeout(() => {
+      const card = document.querySelector(`[data-trilha-id="${CSS.escape(f.id)}"]`);
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.style.outline = '2.5px solid #1f6f52';
+        const det = card.querySelector('details.gf-tr-chat');
+        if (det) det.open = true;
+      }
+    }, 180);
   } else if (f.kind === 'vegetacao') {
     const v = (data.vegetacao || []).find(x => x.id === f.id);
-    if (v) setTimeout(() => {
-      document.querySelector('.gf-stage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (mapApi?.focusVegetacao) mapApi.focusVegetacao(v); else mapApi?.flyTo(v.latitude, v.longitude, 9);
-    }, 180);
+    if (v) {
+      selectedVegId = v.id;
+      setTimeout(() => {
+        document.querySelector('.gf-veg-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 180);
+    }
   }
 }
 window.addEventListener('hashchange', () => {

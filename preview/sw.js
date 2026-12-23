@@ -96,8 +96,7 @@ self.addEventListener('push', (event) => {
     body: data.body || '', tag: data.tag || undefined, renotify: !!data.tag, silent: false,
     data: { href: data.href || '/', kind: data.kind || '' },
     icon: '/assets/opy/icon-192.png', badge: '/assets/opy/icon-192.png',
-    vibrate: isCall ? [350, 180, 350, 180, 350, 180, 350] : [180, 90, 180],
-    ...(isCall ? { requireInteraction: true, actions: [{ action: 'answer', title: 'Atender' }] } : {})
+    ...(isCall ? { requireInteraction: true, vibrate: [350, 180, 350, 180, 350, 180, 350], actions: [{ action: 'answer', title: 'Atender' }] } : {})
   })];
   if (Number.isFinite(data.unread) && self.navigator && typeof self.navigator.setAppBadge === 'function') {
     tasks.push((data.unread > 0 ? self.navigator.setAppBadge(data.unread) : self.navigator.clearAppBadge()).catch(() => {}));

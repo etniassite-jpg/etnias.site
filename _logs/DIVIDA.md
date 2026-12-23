@@ -73,6 +73,13 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 | D-041-3 | 7 mutantes vivos nos testes do 041: par aceite no fim da lista do outro, destinatário e envio do aviso «Amizade aceita», `--amostra 0` no `medir-vps.yml`, `readOnly`, `query_only`, fallback `kv_root` | 041 SEG-4 §2 | baixa | aberta |
 | D-041-4 | `capFriends` (`preview/server/caps.mjs`) com duplicados na lista pode deixar a amizade pela metade; anterior ao 041. Em produção há 0 duplicados (22/12) | 041 SEG-4 §3 | baixa | aberta |
 
+## UTAC 042 — dívida declarada no fecho (22/12/2026)
+
+| ID | Descrição | Origem | Severidade | Estado |
+|---|---|---|---|---|
+| D-042-1 | **`readCore` implementado, testado e com paridade confirmada, mas não ativado nas rotas**: é mais lento do que a memória nos volumes atuais (listas completas, medição local p50: contas 0,1 → 21 ms; posts 0,1 → 35 ms). Reavaliar apenas se o volume de dados crescer 10 vezes | 042 Fase 2, medição | baixa | aberta — não ativar (decisão do operador) |
+| D-042-2 | **Ganho parcial na página inicial** (PR #89, merge `5e9b6419`): 36% em conta nova, mas 26–28% em conta muito ativa, abaixo da meta de 30%. p50 em PC local com dados sintéticos; não medido na VPS. A otimização está aplicada; o pior cenário requer reavaliação de arquitetura | 042 PR #89 | baixa | aberta |
+
 ## Auditoria pré-existente
 
 - `tests/opy/lgpd.mjs` › «páginas legais são públicas…» falha em `origin/main` sem `preview/dist` exportado.

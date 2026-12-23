@@ -176,19 +176,29 @@ async function openGuardiaoCamera(onPhoto) {
     return;
   }
 
+  let facing = 'environment';
   let stream = null;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false
-    });
-  } catch {
+  const startStream = async mode => {
+    try { stream?.getTracks().forEach(t => t.stop()); } catch {}
+    stream = null;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+      return true;
     } catch {
-      fallbackNative();
-      return;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        return true;
+      } catch {
+        return false;
+      }
     }
+  };
+  if (!(await startStream(facing))) {
+    fallbackNative();
+    return;
   }
 
   const old = document.getElementById('gf-cam-dialog');
@@ -198,6 +208,16 @@ async function openGuardiaoCamera(onPhoto) {
   const box = el('div', undefined, 'gf-cam-box');
   const hd = el('div', undefined, 'gf-cam-head');
   hd.append(el('strong', '📷 Câmera do Guardião'));
+  const flipBtn = el('button', '🔄 Virar câmera', 'gf-cam-flip');
+  flipBtn.type = 'button';
+  flipBtn.onclick = async () => {
+    facing = facing === 'environment' ? 'user' : 'environment';
+    flipBtn.disabled = true;
+    const ok = await startStream(facing);
+    if (ok && stream) video.srcObject = stream;
+    else toast('Apenas uma câmera disponível neste aparelho.');
+    flipBtn.disabled = false;
+  };
   const closeBtn = el('button', '✕', 'gf-cam-close');
   closeBtn.type = 'button';
   closeBtn.setAttribute('aria-label', 'Fechar câmera');
@@ -238,7 +258,9 @@ async function openGuardiaoCamera(onPhoto) {
   cancelBtn.onclick = stopAll;
   foot.append(cancelBtn, snapBtn);
 
-  hd.append(closeBtn);
+  const hdRight = el('div', undefined, 'gf-cam-head-acts');
+  hdRight.append(flipBtn, closeBtn);
+  hd.append(hdRight);
   box.append(hd, video, foot);
   dlg.append(box);
   document.body.append(dlg);
@@ -801,34 +823,36 @@ function renderDenunciarTab(host) {
   const audioSub = el('span', 'Toque para falar', 'gf-den-audio-foot');
   audioBtn.append(audioHead, gfSvg(GF_DEN_ICONS.wave, 'gf-den-wave'), audioSub);
 
-  // Botão Foto / Galeria (arquivos) + botão Câmera na hora
+  // Botões separados e alinhados: Galeria / Arquivos + Câmera na hora
   const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
   const photoBtn = el('button', undefined, 'gf-den-photo-btn');
   photoBtn.type = 'button';
-  const photoSub = el('span', '+ Galeria / arquivos', 'gf-den-photo-foot');
-  const photoCamBtn = el('span', '📷 Abrir câmera', 'gf-den-cam-quick');
-  photoCamBtn.setAttribute('role', 'button');
-  photoCamBtn.tabIndex = 0;
-  photoCamBtn.onclick = e => {
-    e.stopPropagation();
-    openGuardiaoCamera(imObj => {
-      images = [...images, imObj].slice(0, 5);
-      paintPreviews();
-      toast('Foto capturada!');
-    });
-  };
+  const photoSub = el('span', 'Fotos do celular', 'gf-den-photo-foot');
   photoBtn.append(
-    gfSvg(GF_DEN_ICONS.cam, 'gf-den-cam-ic'),
-    el('strong', 'GALERIA / FOTO'),
-    photoSub,
-    photoCamBtn
+    el('span', '🖼️', 'gf-den-em-ic'),
+    el('strong', 'GALERIA / ARQUIVOS'),
+    photoSub
   );
   photoBtn.onclick = () => fInp.click();
+
+  const camBtnDen = el('button', undefined, 'gf-den-photo-btn is-cam');
+  camBtnDen.type = 'button';
+  const camSubDen = el('span', 'Tirar foto agora', 'gf-den-photo-foot');
+  camBtnDen.append(
+    gfSvg(GF_DEN_ICONS.cam, 'gf-den-cam-ic'),
+    el('strong', 'CÂMERA'),
+    camSubDen
+  );
+  camBtnDen.onclick = () => openGuardiaoCamera(imObj => {
+    images = [...images, imObj].slice(0, 5);
+    paintPreviews();
+    toast('Foto capturada!');
+  });
 
   const fPrev = el('div', undefined, 'gf-thumbs gf-den-thumbs');
   const paintPreviews = () => {
     fPrev.replaceChildren();
-    photoSub.textContent = images.length ? `${images.length}/5 foto(s) adicionada(s)` : '+ Galeria / arquivos';
+    photoSub.textContent = images.length ? `${images.length}/5 foto(s)` : 'Fotos do celular';
     images.forEach((imObj, idx) => {
       const box = el('div', undefined, 'gf-thumb-edit');
       const im = el('img'); im.src = imObj.data; im.alt = imObj.name;
@@ -964,7 +988,7 @@ function renderDenunciarTab(host) {
     tDesc.focus();
   };
 
-  mediaRow.append(audioBtn, photoBtn, fInp);
+  mediaRow.append(camBtnDen, photoBtn, audioBtn, fInp);
   sec2.append(sec2Title, mediaRow, audioPrev, fPrev, msgWrap);
 
   // 3. ONDE VOCÊ ESTÁ? (Localização + Mapa)
@@ -1253,24 +1277,22 @@ function renderColetaPonto(host) {
   };
   nomeRow.append(iNome, micNomeBtn);
 
-  // Botões GALERIA / ARQUIVOS + CÂMERA + GRAVAR ÁUDIO
+  // Botões separados e alinhados: CÂMERA + GALERIA / ARQUIVOS + GRAVAR ÁUDIO
   const mediaGrid = el('div', undefined, 'gf-col-media-grid');
   const fInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const camColBtn = el('button', undefined, 'gf-col-media-btn is-cam');
+  camColBtn.type = 'button';
+  camColBtn.append(gfSvg(GF_COL_ICONS.camBrown, 'gf-col-media-ic'), el('strong', 'CÂMERA'), el('small', 'Tirar foto agora'));
+  camColBtn.onclick = () => openGuardiaoCamera(imObj => {
+    imgs = [...imgs, imObj].slice(0, 5);
+    paintImgs();
+    toast('Foto capturada!');
+  });
+
   const photoBtn = el('button', undefined, 'gf-col-media-btn');
   photoBtn.type = 'button';
-  const photoSub = el('small', 'Arquivos do celular');
-  const colCamQuick = el('span', '📷 Câmera agora', 'gf-den-cam-quick');
-  colCamQuick.setAttribute('role', 'button');
-  colCamQuick.tabIndex = 0;
-  colCamQuick.onclick = e => {
-    e.stopPropagation();
-    openGuardiaoCamera(imObj => {
-      imgs = [...imgs, imObj].slice(0, 5);
-      paintImgs();
-      toast('Foto capturada!');
-    });
-  };
-  photoBtn.append(gfSvg(GF_COL_ICONS.camBrown, 'gf-col-media-ic'), el('strong', 'GALERIA / FOTO'), photoSub, colCamQuick);
+  const photoSub = el('small', 'Fotos do celular');
+  photoBtn.append(el('span', '🖼️', 'gf-col-em-ic'), el('strong', 'GALERIA / ARQUIVOS'), photoSub);
   photoBtn.onclick = () => fInp.click();
 
   const audioBtn = el('button', undefined, 'gf-col-media-btn');
@@ -1281,7 +1303,7 @@ function renderColetaPonto(host) {
   const fPrev = el('div', undefined, 'gf-thumbs gf-den-thumbs');
   const paintImgs = () => {
     fPrev.replaceChildren();
-    photoSub.textContent = imgs.length ? `${imgs.length}/5 foto(s)` : 'Arquivos do celular';
+    photoSub.textContent = imgs.length ? `${imgs.length}/5 foto(s)` : 'Fotos do celular';
     imgs.forEach((x, idx) => {
       const box = el('div', undefined, 'gf-thumb-edit');
       const im = el('img'); im.src = x.data; im.alt = x.name;
@@ -1364,7 +1386,7 @@ function renderColetaPonto(host) {
     }
   };
 
-  mediaGrid.append(photoBtn, audioBtn, fInp);
+  mediaGrid.append(camColBtn, photoBtn, audioBtn, fInp);
   secNome.append(nomeHint, nomeRow, mediaGrid, audioPrev, fPrev);
 
   // 4. DETALHES OPCIONAIS (Povo, Terra Indígena, Descrição e Mapa para marcação manual)
@@ -2062,12 +2084,19 @@ function renderVegetacaoTab(host) {
 
   const body = el('div', undefined, 'gf-veg-body');
 
-  // Ações rápidas no topo: GPS + Câmera/Foto direto (igual ao mockup)
+  // Ações rápidas no topo: GPS + Câmera ao vivo + Galeria / Arquivos (alinhados PC e celular)
   const topActs = el('div', undefined, 'gf-veg-top-acts');
   const gpsBtn = el('button', '📍 MARCAR ONDE ESTOU (GPS)', 'gf-veg-gps-btn');
   gpsBtn.type = 'button';
+  const quickLiveCamBtn = el('button', '📷 CÂMERA', 'gf-veg-gps-btn is-cam');
+  quickLiveCamBtn.type = 'button';
+  quickLiveCamBtn.onclick = () => openGuardiaoCamera(imObj => {
+    newImgs = [...newImgs, imObj].slice(0, 6);
+    if (!newCoord) toast('Foto capturada! Agora toque no mapa ou clique em GPS para marcar o local.');
+    paintAside();
+  });
   const quickCamInp = Object.assign(el('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true });
-  const quickCamBtn = el('button', '🖼️ FOTO / GALERIA', 'gf-veg-gps-btn is-cam');
+  const quickCamBtn = el('button', '🖼️ GALERIA', 'gf-veg-gps-btn is-gal');
   quickCamBtn.type = 'button';
   quickCamBtn.onclick = () => quickCamInp.click();
   quickCamInp.onchange = async () => {
@@ -2079,7 +2108,7 @@ function renderVegetacaoTab(host) {
     }
     paintAside();
   };
-  topActs.append(gpsBtn, quickCamBtn, quickCamInp);
+  topActs.append(gpsBtn, quickLiveCamBtn, quickCamBtn, quickCamInp);
 
   const mapCard = el('div', undefined, 'gf-den-map-card');
   const mapBox = el('div', undefined, 'gf-picker-stage gf-den-picker');

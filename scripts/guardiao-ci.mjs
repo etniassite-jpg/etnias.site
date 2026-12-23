@@ -12,16 +12,48 @@ export const CRITICOS = ['preview/server/community.mjs', 'preview/server/chat.mj
 export const PALAVRAS = [['ODbL', /\bODbL\b/g], ['193', /(?<![\d.])193(?![\d.]*\d)/g], ['Bombeiros', /Bombeiros/g], ['Convide só pessoas', /Convide só pessoas/g]];
 export const ONDE_PALAVRAS = ['preview', 'public_html/assets/opy'];
 export const FORA_PALAVRAS = ['preview/guardiao-br-geo.js', 'preview/server/desenvolvimento.json'];
+// UTAC 046.1: mudar o próprio guardião exige o operador. Num PR reprova sempre; num push só passa se foi o operador a fazê-lo.
+export const GUARDA = /^(scripts\/guardiao-ci\.mjs|\.github\/workflows\/guardiao-[^/]*\.ya?ml)$/;
+export const OPERADORES = ['RamonBaretec'];
 const TRAILER = 'Guardiao-Reverte';
 
 const git = (...a) => spawnSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 29 });
 const ok = (...a) => { const r = git(...a); if (r.status !== 0) throw new Error(`git ${a[0]}: ${r.stderr.trim()}`); return r.stdout; };
 const ler = (ref, f) => { const r = git('show', `${ref}:${f}`); return r.status === 0 ? r.stdout : ''; };
 const conta = (s, re) => (s.match(re) || []).length;
-// Um assert comentado não conta como assert.
-const semComentarios = s => s.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-export const contaAsserts = s => conta(semComentarios(s), /\b(?:assert(?:\.\w+)*|expect)\s*\(/g);
-export const contaDesligados = s => conta(semComentarios(s), /\.(?:skip|todo|only)\s*\(|[{,]\s*(?:skip|todo|only)\s*[:,}]|\bx(?:it|test|describe)\s*\(/g);
+// Só o código conta: comentários, regex e o conteúdo de strings e templates saem (um exemplo de teste escrito numa string não é
+// um teste); o código dentro de ${…} fica. Chaves entre aspas (`{ 'skip': 1 }`, `test['skip'](`) voltam a ser código.
+export function soCodigo(s) {
+  const pilha = []; let out = '', i = 0;
+  const fimLinha = k => { const n = s.indexOf('\n', k); return n < 0 ? s.length : n; };
+  const template = () => { // i está depois do ` ou do } que fecha ${…}
+    while (i < s.length) { if (s[i] === '\\') i += 2; else if (s[i] === '`') { i++; out += '`'; return; } else if (s[i] === '$' && s[i + 1] === '{') { i += 2; out += '(' ; pilha.push('$'); return; } else i++; }
+  };
+  while (i < s.length) {
+    const c = s[i], d = s[i + 1];
+    if (c === '/' && d === '/') i = fimLinha(i);
+    else if (c === '/' && d === '*') { const f = s.indexOf('*/', i + 2); i = f < 0 ? s.length : f + 2; out += ' '; }
+    else if (c === '"' || c === "'") {
+      let k = i + 1; while (k < s.length && s[k] !== c && s[k] !== '\n') k += s[k] === '\\' ? 2 : 1;
+      const lit = s.slice(i + 1, k), resto = s.slice(k + 1, k + 40); i = k + 1;
+      if (/^(skip|todo|only)$/.test(lit) && /^\s*:/.test(resto)) out += lit;
+      else if (/^(skip|todo|only)$/.test(lit) && /[\w)\]]\s*(\?\.)?\[\s*$/.test(out.slice(-20)) && /^\s*\]\s*\(/.test(resto)) out = out.replace(/(\?\.)?\[\s*$/, '.') + lit, i = s.indexOf(']', i) + 1;
+      else out += '""';
+    } else if (c === '`') { i++; out += '`'; template(); }
+    else if (c === '/' && /(^|[(,=:[!&|?{};+\-*%~^<>\n]|\b(return|typeof|case|in|of|delete|void|await|yield))\s*$/.test(out.slice(-30))) {
+      let k = i + 1, classe = false; const fim = fimLinha(i);
+      while (k < fim && (classe || s[k] !== '/')) { if (s[k] === '\\') k++; else if (s[k] === '[') classe = true; else if (s[k] === ']') classe = false; k++; }
+      if (k < fim) { i = k + 1; out += '""'; } else { out += c; i++; }
+    } else {
+      i++;
+      if (c === '{') pilha.push('{');
+      if (c === '}' && pilha.pop() === '$') { out += ')'; template(); } else out += c;
+    }
+  }
+  return out;
+}
+export const contaAsserts = s => conta(soCodigo(s), /\b(?:assert(?:\.\w+)*|expect)\s*\(/g);
+export const contaDesligados = s => conta(soCodigo(s), /\.\s*(?:skip|todo|only)\s*\(|[{,]\s*(?:skip|todo|only)\s*[:,}]|\bx(?:it|test|describe)\s*\(/g);
 
 function mudancas(base, head, ...onde) { // [estado, antes, depois]
   const p = ok('diff', '--name-status', '-M', '-z', base, head, '--', ...onde).split('\0'), out = [];
@@ -51,6 +83,11 @@ export function verificar(guardiao, base, head) {
       const a = antes.reduce((n, s) => n + conta(s, re), 0), d = depois.reduce((n, s) => n + conta(s, re), 0);
       if (d < a) v.push(`«${nome}»: ${a - d} ocorrência(s) a menos nos ficheiros alterados (${a} → ${d})`);
     }
+  } else if (guardiao === 'guarda') {
+    const tocados = new Set(mudancas(base, head).flatMap(m => [m[1], m[2]]).filter(f => GUARDA.test(f)));
+    const aprovado = process.env.EVENTO === 'push' && OPERADORES.includes(process.env.ATOR);
+    if (tocados.size && aprovado) console.log(`guarda: ${[...tocados].join(', ')} alterado pelo operador (${process.env.ATOR})`);
+    else for (const f of tocados) v.push(`${f}: só o operador (${OPERADORES.join(', ')}) pode aprovar mudanças ao guardião`);
   } else throw new Error(`guardião desconhecido: ${guardiao}`);
   return v;
 }
@@ -75,7 +112,7 @@ export function reverter(antes, depois, ramo, { tentativas = 5, espera = 3000 } 
       if (r.status !== 0) { git('revert', '--quit'); ok('reset', '-q', '--hard'); return { feito: false, motivo: `conflito ao reverter ${c.slice(0, 8)}` }; }
     }
     if (git('diff', '--cached', '--quiet').status === 0) return { feito: true, motivo: 'as alterações já não estavam no ramo' };
-    ok('commit', '-q', '-m', `revert(guardião): desfaz o push ${depois.slice(0, 8)}`, '-m', `${TRAILER}: ${depois}`);
+    ok('commit', '-q', '-m', `revert(guardião): desfaz o push ${depois.slice(0, 8)} [skip actions]`, '-m', `${TRAILER}: ${depois}`);
     const p = git('push', 'origin', `HEAD:refs/heads/${ramo}`);
     if (p.status === 0) return { feito: true, motivo: `revertido em ${ok('rev-parse', 'HEAD').trim()}` };
     motivo = `push recusado: ${p.stderr.trim().split('\n').filter(l => /reject|error|GH0|denied/i.test(l)).join(' ').slice(0, 400)}`;
@@ -97,6 +134,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const r = reverter(a, b, ramo);
       writeFileSync(process.env.RELATORIO || 'guardiao.md', [`O guardião **${guardiao}** encontrou uma violação no push \`${b}\` ao ramo \`${ramo}\`.`, '', ...v.map(l => `- ${l}`), '',
         r.feito ? `**Reversão automática:** ${r.motivo}.` : `**NÃO foi revertido** (${r.motivo}). É preciso reverter à mão.`, '',
+        'Para publicar a reversão: Run workflow em deploy.yml (main, DEPLOY).', '',
         'Regras: `_logs/UTAC046-AUTO_SEG-1.md`.', ''].join('\n'));
       console.log(r.feito ? r.motivo : `::error::não revertido: ${r.motivo}`);
       if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `titulo=[guardião ${guardiao}] ${b.slice(0, 8)} ${r.feito ? 'revertido' : 'POR REVERTER'} em ${ramo}\n`);

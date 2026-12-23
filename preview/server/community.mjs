@@ -1858,32 +1858,7 @@ export default async function handler(req, res) {
         return;
       }
       if (body.action === 'turiawara_announce') {
-        const dedupKey = String(body.dedupKey || '').trim().slice(0, 64);
-        state.turiawaraSeenMatches ||= {};
-        if (dedupKey && state.turiawaraSeenMatches[dedupKey]) return;
-        if (dedupKey) state.turiawaraSeenMatches[dedupKey] = Date.now();
-        const rec = (state.turiawaraRecords || {})[me.id] || { score: 0, distance: 0, coins: 0 };
-        const sorted = Object.values(state.turiawaraRecords || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
-        const rankPos = sorted.findIndex(r => r.id === me.id) + 1;
-        state.posts ||= [];
-        state.posts.unshift({
-          id: randomUUID(),
-          authorId: me.id,
-          author: me.name || me.handle || 'Guerreiro(a)',
-          text: `🏹 ${me.name || me.handle || 'Alguém'} começou a jogar TURIWARA online agora!${rec.score > 0 ? ` Recorde atual: ${rec.score} pts (${rec.distance} m).` : ''} Jogue em /jogos/?jogo=turiawara`,
-          origin: 'preview',
-          createdAt: Date.now(),
-          audience: 'public',
-          communityId: '',
-          communityName: '',
-          feeling: '',
-          location: '',
-          reactions: {},
-          comments: [],
-          saves: [],
-          shares: 0,
-          turiawaraMatch: { status: 'playing', score: rec.score || 0, distance: rec.distance || 0, coins: rec.coins || 0, bestScore: rec.score || 0, bestDistance: rec.distance || 0, rankPos }
-        });
+        // Sem postagem automática ao iniciar partida — o usuário compartilha manualmente dentro do jogo se quiser.
         return;
       }
       if (body.action === 'turiawara_score_save') {
@@ -1916,14 +1891,9 @@ export default async function handler(req, res) {
         state.turiawaraRecords[me.id] = nextRec;
         const sortedRanking = Object.values(state.turiawaraRecords).sort((a, b) => (b.score || 0) - (a.score || 0));
         const rankPos = sortedRanking.findIndex(r => r.id === me.id) + 1;
-        if (distance > 0 || score > 0 || manualShare) {
-          const isNewBest = score > (prev.score || 0);
+        if (manualShare) {
           const rankTag = rankPos > 0 ? ` · Ranking Etnias: #${rankPos}º` : '';
-          const feedText = manualShare
-            ? `🏆 Meu recorde no TURIWARA: ${nextRec.score} pts e ${nextRec.distance} m percorridos${rankTag}! Venha jogar em /jogos/?jogo=turiawara`
-            : (isNewBest
-              ? `🏹 Novo recorde no TURIWARA! Corri ${distance} m, fiz ${score} pts e coletei ${coins} moedas. Recorde pessoal: ${nextRec.score} pts (${nextRec.distance} m)${rankTag}! Jogue em /jogos/?jogo=turiawara`
-              : `🏃 Corrida no TURIWARA: percorri ${distance} m e fiz ${score} pts (${coins} moedas). Recorde pessoal: ${nextRec.score} pts (${nextRec.distance} m)${rankTag}. Jogue em /jogos/?jogo=turiawara`);
+          const feedText = `🏆 Meu recorde no TURIWARA: ${nextRec.score} pts e ${nextRec.distance} m percorridos${rankTag}! Venha jogar em /jogos/?jogo=turiawara`;
           state.posts ||= [];
           state.posts.unshift({
             id: randomUUID(),
@@ -2076,6 +2046,8 @@ export default async function handler(req, res) {
           break;
         }
         case 'tupan_announce': {
+          // Sem postagem automática de início/fim de partida no feed geral; somente se o usuário compartilhar manualmente dentro do jogo.
+          if (!body.manualShare) break;
           const dedupKey = String(body.dedupKey || '').slice(0, 80);
           if (!Array.isArray(state.tupanNotifications)) state.tupanNotifications = [];
           if (dedupKey && state.tupanNotifications.some(n => n.id === dedupKey)) break;

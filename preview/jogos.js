@@ -229,53 +229,8 @@
     }
    }else if(msg.type==='etnias:tupan-turn'&&msg.code){
     toast(msg.message||`🎯 ${msg.opponentName||'Seu oponente'} jogou na sala #${msg.code} — é a sua vez!`);
-   }else if(msg.type==='etnias:tupan-started'&&msg.code){
-    const key=`tupan:started:${msg.code}`;
-    if(sessionStorage.getItem(key))return;
-    sessionStorage.setItem(key,'1');
-    const hostSide=msg.hostSide==='cachorros'?'cachorros':'onca';
-    const guestSide=hostSide==='onca'?'cachorros':'onca';
-    const startText=`🦜 Partida ao vivo de Tupan, Papagaio, Canindé!\n${msg.hostName||'Jogador 1'} vs ${msg.guestName||'Jogador 2'} estão jogando agora na sala #${msg.code}!`;
-    try{
-     await change({
-      action:'tupan_announce',
-      dedupKey:`start-${msg.code}`,
-      text:startText,
-      notifText:`🦜 ${msg.hostName||'Jogador 1'} e ${msg.guestName||'Jogador 2'} estão jogando Tupan, Papagaio, Canindé agora!`,
-      scoreboard:{
-       code:msg.code,
-       status:'playing',
-       reason:'Em andamento',
-       left:{name:msg.hostName||'Jogador 1',side:hostSide,userId:msg.hostUserId||'',avatar:msg.hostAvatar||'',isWinner:false},
-       right:{name:msg.guestName||'Jogador 2',side:guestSide,userId:msg.guestUserId||'',avatar:msg.guestAvatar||'',isWinner:false}
-      }
-     });
-    }catch(_){}
-   }else if(msg.type==='etnias:tupan-result'&&msg.code&&msg.winnerName){
-    const key=`tupan:announced:${msg.code}`;
-    if(sessionStorage.getItem(key))return;
-    sessionStorage.setItem(key,'1');
-    const reason=msg.forfeitBy?'por desistência':(msg.winnerSide==='onca'?`capturando ${msg.captured||5} macacos`:'encurralando o Papagaio-Canindé');
-    const hostSide=msg.hostSide==='cachorros'?'cachorros':'onca';
-    const guestSide=hostSide==='onca'?'cachorros':'onca';
-    const resultText=`🏆 Competição de Tupan, Papagaio, Canindé (Sala #${msg.code}):\n${msg.winnerName} venceu ${msg.loserName} (${reason})!`;
-    try{
-     await change({
-      action:'tupan_announce',
-      dedupKey:`end-${msg.code}`,
-      text:resultText,
-      notifText:`🏆 ${msg.winnerName} venceu ${msg.loserName} no Tupan, Papagaio, Canindé!`,
-      scoreboard:{
-       code:msg.code,
-       status:'finished',
-       reason:msg.forfeitBy?'Desistência':(msg.winnerSide==='onca'?`${msg.captured||5} capturas`:'Encurralado'),
-       left:{name:msg.hostName||msg.winnerName,side:hostSide,userId:msg.hostUserId||'',avatar:msg.hostAvatar||'',isWinner:msg.winnerSide===hostSide},
-       right:{name:msg.guestName||msg.loserName,side:guestSide,userId:msg.guestUserId||'',avatar:msg.guestAvatar||'',isWinner:msg.winnerSide===guestSide}
-      }
-     });
-     toast('Placar da partida publicado no feed!');
-    }catch(_){}
    }
+   // Sem publicação automática de início/placar no feed geral: o jogador compartilha manualmente pelo botão dentro do próprio jogo se desejar.
   });
  })();
  (()=>{

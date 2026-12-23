@@ -84,9 +84,16 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 
 | ID | Descrição | Origem | Severidade | Estado |
 |---|---|---|---|---|
-| D-046-1 | Falta o secret `GUARDIAO_TOKEN` (ambiente `guardiao`, só main): sem ele, um push que mexa em `.github/workflows/` não é revertido e a issue diz «POR REVERTER» | 046.1 | alta | aberta — decisão do operador |
-| D-046-2 | Os checks `guardiao-*` ainda não são obrigatórios no ruleset 29784472 (exige conta admin) | 046 | alta | aberta — operador |
-| D-046-3 | Quem escreve na main sem PR pode apagar os guardiões no mesmo push; só o ruleset o impede | 046.1 | alta | aberta |
+| D-046-1 | Um push que mexa em `.github/workflows/` não é revertido: o `GITHUB_TOKEN` não tem esse âmbito e a issue diz «POR REVERTER» (provado, issue #110). Token dedicado (`GUARDIAO_TOKEN`) adiado por decisão do operador | 046 SEG-2 | média | aberta |
+| D-046-2 | Governança de contas: a restrição por identidade não é viável neste repositório. Mitigação em duas camadas: assinatura do operador fixada em caminhos privilegiados, e governança fora do alcance do admin do repositório. Detalhe fora do repositório, por ser público | 045 · 046 | alta | aberta — operador |
+| D-046-3 | O `guardiao-testes` conta asserts e marcas; não avalia o que valem. Trocar um assert forte por um fraco, ou alterar a condição de um `skip` que já existia, não é detetado. Trava o descuido e o atalho comum; não substitui a revisão | 046 SEG-1/SEG-3 | baixa | aberta |
+| D-046-4 | A assinatura obrigatória (D-046-2) só protege quando existir a camada de governança. Até lá assume-se uma janela de exposição | 046, correção de rota | alta | aberta |
+| D-046-5 | Uma chave pública fixada dentro do repositório tem a proteção que o repositório tiver. Depende de D-046-4 | 046, correção de rota | média | aberta |
+| D-046-6 | Sem plano de recuperação, perder a chave de assinatura bloqueia a escrita em caminhos privilegiados. Plano escrito (duas chaves, uma offline); não ativar antes de testar a de reserva | 046, correção de rota | média | aberta |
+| D-046-7 | Os checks `guardiao-*` ainda não são obrigatórios no ruleset 29784472. Script pronto e testado a seco; aplicar **só depois** do merge do PR #102 | 046 SEG-4 | alta | aberta — operador |
+| D-046-8 | **Na `main` a reversão automática não acontece:** o ruleset recusa o push do GitHub Actions (GH013, issue #100). Na `main` o guardião só avisa. Dar-lhe bypass foi recusado pelo operador | 046 SEG-2 | média | aberta |
+| D-046-9 | O PR #95 (`a5af0af8`) mudou `preview/server/community.mjs` sem testes e está na `main`, por publicar. Decidir: reverter ou acrescentar testes. A issue #100 fica aberta até lá | 046 SEG-2 | média | aberta — operador |
+| D-046-10 | O `guardiao-guarda` só cobre os ficheiros dos guardiões, não os outros workflows de CI, e em PRs os workflows correm na versão do próprio PR. Mudanças em `.github/workflows/` pedem revisão do operador | 046 SEG-3 | média | aberta |
 
 ## Auditoria pré-existente
 

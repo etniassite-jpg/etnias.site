@@ -116,6 +116,16 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 |---|---|---|---|---|
 | D-046-17 | Camada 2 completa (repositório numa organização cujo único dono é o operador) adiada por decisão do operador. A proteção atual é o ruleset com 10 checks, assinatura incluída, e o deploy passa por dois aprovadores no ambiente `production` — `RamonBaretec` (353929779) e `etniassite-jpg` (245704256), `prevent_self_review: false`, sem bypass de admin; a conta `etniassite-jpg` continua admin. O gate de deploy é humano por decisão, não barreira contra a conta dona do repositório; o controlo dirigido à IA é o `guardiao-assinatura`. Correção de 23/12/2026 (049 · 048): retirar `etniassite-jpg` dos aprovadores travava o humano e não a IA. Retomar se a relação de confiança mudar ou se as definições forem alteradas sem aviso | 049 SEG-1 · 048 | alta | aberta — adiada pelo operador |
 
+## UTAC 050 — dívida declarada (23/12/2026, frente A: baseline)
+
+| ID | Descrição | Origem | Severidade | Estado |
+|---|---|---|---|---|
+| D-050-1 | **LCP autenticado ~5,5 s** no local (Slow 4G 1,6 Mbps, CPU 4x, cache fria, 390×844) em `/`, `/guardiao/` e `/chat/`, contra meta de 2,5 s. O elemento LCP é sempre um `<p>` de texto: o custo está no CSS/JS de bloqueio e na espera de `/api/community`, não em imagem. Produção pública está bem (LCP 1,05 s em `/`, 1,06 s em `/entrar/`) | 050 SEG-1 §3 e §4 | alta | aberta — pede frente própria |
+| D-050-2 | Pior resposta ao toque na home autenticada 648 ms (local); `/guardiao/` 40 ms. D-044-1 (controlos do mapa, 344 ms) segue aberta | 050 SEG-1 §3 | média | aberta |
+| D-050-3 | Lighthouse não fecha `/`, `/sobre/` nem o desktop em local autenticado (`NO_NAVSTART`, 8 tentativas); só `/guardiao/` fechou (perf 34, LCP 7,96 s, TBT 4 182 ms). Sem isso, a comparação antes/depois fica pelo harness de vitals | 050 SEG-1 §3 | baixa | aberta — método |
+| D-050-4 | Um `404` de consola em `/sobre/` numa medição; não reproduzido numa visita isolada, URL não capturado | 050 SEG-1 §3 | baixa | aberta |
+| D-050-5 | D-044-2 (tamanho da página inicial com sessão, alvo 1 MiB) continua sem medição em produção; a ronda 050 mediu só local | 050 SEG-1 §5 | baixa | aberta |
+
 ## Auditoria pré-existente
 
 - `tests/opy/lgpd.mjs` › «páginas legais são públicas…» falha em `origin/main` sem `preview/dist` exportado.

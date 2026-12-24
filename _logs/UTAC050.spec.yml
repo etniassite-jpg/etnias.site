@@ -1,0 +1,21 @@
+schema: utac/1
+name: UTAC050
+title: "Performance do site: baseline de Core Web Vitals (producao e local autenticado)"
+type: diagnostico
+baseline: 998ce75e   # git rev-parse origin/main, 23/12/2026; producao = 998ce75e (PR #130)
+motivo: >-
+  O operador pediu o UTAC 044 (otimizacao de performance do site). O 044 ja esta fechado desde
+  esta manha (merge 6aca3e54, PR #119) e o numero esta ocupado: GATE 15, nao se reescreve UTAC
+  fechado. Executa-se o pedido como UTAC 050, com o mesmo objeto (medir e documentar Core Web
+  Vitals) na frente A. As frentes de correcao (B-F) so abrem depois de o operador ver os numeros.
+frentes:
+  - {id: A, nome: "Baseline de Core Web Vitals (producao publica + local autenticado)", entrega: [_logs/]}
+proibe:
+  - "git add -A; mexer em codigo nesta frente; conta sintetica em producao; declarar medido o que nao foi"
+dependencias: [040, 041, 042, 043, 044, 046-AUTO fechados]
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]
+desvios:
+  - "Numero: o pedido diz UTAC 044; o 044 esta fechado (PR #119, 23/12/2026) e este e o UTAC 050."
+  - "Paginas: o pedido nomeia /, /guardiao/ e /sobre/ como publicas; /guardiao/ e /sobre/ respondem 307 para /entrar/ a visitante, entao em producao mediu-se o publico: / e /entrar/."
+  - "Servidor: o pedido diz Nginx/Apache; a producao e o app Node atras de Caddy em Docker, e o Caddyfile vive fora do repo, em /srv/etnias/deploy/Caddyfile. Os headers de cache saem do app."
+  - "Frentes B a H: nao executadas nesta ronda; dependem dos numeros da frente A e de decisao do operador, porque o LCP/INP autenticados sao mudanca de carregamento, nao rodape."

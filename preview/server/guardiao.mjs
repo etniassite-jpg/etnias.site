@@ -357,6 +357,28 @@ export function pointInPolygon(point, vs) {
   return inside;
 }
 
+function scopedTerrasFor(g, roleInfo) {
+  if (roleInfo.isGeneralAdmin) return g.terras || [];
+  if (!roleInfo.isActive || !roleInfo.gestor?.povoId) return [];
+  const tids = Array.isArray(roleInfo.gestor.territoriosIds) ? roleInfo.gestor.territoriosIds : [];
+  return (g.terras || []).filter(t => t.povo_id === roleInfo.gestor.povoId && (!tids.length || tids.includes(t.id)));
+}
+
+function canAccessCampoItem(roleInfo, scopedTerras, kind, item) {
+  if (!roleInfo?.isActive || !item) return false;
+  if (roleInfo.isGeneralAdmin) return true;
+  if (!Array.isArray(scopedTerras) || scopedTerras.length === 0) return false;
+  const terraIds = new Set(scopedTerras.map(t => t.id));
+  if (item.terra_id && terraIds.has(item.terra_id)) return true;
+  if (kind === 'trilha') {
+    const pts = Array.isArray(item.pontos) ? item.pontos : [];
+    return pts.some(pt => scopedTerras.some(t => pointInPolygon([Number(pt.lat), Number(pt.lng)], t.coordenadas)));
+  }
+  const lat = Number(item.latitude), lng = Number(item.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return scopedTerras.some(t => pointInPolygon([lat, lng], t.coordenadas));
+}
+
 function resolveDenunciaRouting(g, lat, lng) {
   const matched = (g.terras || []).filter(t => pointInPolygon([lat, lng], t.coordenadas));
   if (matched.length === 0) {
@@ -1079,6 +1101,15 @@ export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
   const scopedTerras = roleInfo.isGeneralAdmin
     ? base.terras
     : base.terras.filter(t => t.povo_id === roleInfo.gestor?.povoId && (!roleInfo.gestor?.territoriosIds?.length || roleInfo.gestor.territoriosIds.includes(t.id)));
+  const scopedPontos = roleInfo.isGeneralAdmin
+    ? (base.pontos || [])
+    : (base.pontos || []).filter(p => canAccessCampoItem(roleInfo, scopedTerras, 'ponto', p));
+  const scopedTrilhas = roleInfo.isGeneralAdmin
+    ? (base.trilhas || [])
+    : (base.trilhas || []).filter(tr => canAccessCampoItem(roleInfo, scopedTerras, 'trilha', tr));
+  const scopedVegetacao = roleInfo.isGeneralAdmin
+    ? (base.vegetacao || [])
+    : (base.vegetacao || []).filter(v => canAccessCampoItem(roleInfo, scopedTerras, 'vegetacao', v));
   const scopedPovos = roleInfo.isGeneralAdmin
     ? base.povos
     : base.povos.filter(p => p.id === roleInfo.gestor?.povoId);
@@ -1106,21 +1137,21 @@ export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
       denunciasPendentes: base.stats.denunciasPendentesAcessiveis ?? (base.allDenuncias || []).filter(d => ['pendente', 'em_analise', 'info_solicitada'].includes(d.status)).length
     },
     denuncias: base.allDenuncias || [],
-    pontos: base.pontos || [],
-    trilhas: base.trilhas || [],
-    vegetacao: base.vegetacao || [],
+    pontos: scopedPontos,
+    trilhas: scopedTrilhas,
+    vegetacao: scopedVegetacao,
     statusCounts: base.allDenunciasStatusCounts || null,
     terras: scopedTerras,
-    allTerras: base.terras,
+    allTerras: roleInfo.isGeneralAdmin ? base.terras : scopedTerras,
     povos: scopedPovos,
-    allPovos: base.povos,
+    allPovos: roleInfo.isGeneralAdmin ? base.povos : scopedPovos,
     gestores: scopedGestores.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     candidateAccounts,
     paginacao: base.paginacao,
     denunciasTotal: base.paginacao.allDenuncias.total,
-    pontosCount: base.stats.pontosTotal,
-    trilhasCount: base.stats.trilhasTotal,
-    vegetacaoCount: base.stats.vegetacaoTotal,
+    pontosCount: scopedPontos.length,
+    trilhasCount: scopedTrilhas.length,
+    vegetacaoCount: scopedVegetacao.length,
     audit: scopedAudit.slice(-120).reverse()
   };
 }
@@ -1681,6 +1712,10 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
       if (!list) fail(400, 'Tipo de registro de campo inválido.');
       const item = list.find(x => x.id === id);
       if (!item) fail(404, 'Registro de campo não encontrado.');
+      const allowedTerras = scopedTerrasFor(g, roleInfo);
+      if (!canAccessCampoItem(roleInfo, allowedTerras, kind, item)) {
+        fail(403, 'Você só pode moderar coletas e vegetação registradas dentro do território demarcado do seu povo.');
+      }
       const prev = item.status || 'pendente';
       item.status = status;
       item.moderacaoNota = clean(body.nota || '', 300, false);

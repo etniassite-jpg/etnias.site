@@ -9,8 +9,7 @@ window.OpyVerifiedBadge=verifiedBadge;
 const button=(label, fn, root)=>{const b=make('button',label,'preview-secondary');b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await fn();}catch(e){showError(e.message);}finally{b.disabled=false;}});root.append(b);return b;};
 // Emojis do Etnias antigo (1.570 em 8 categorias), carregados uma vez de /assets/emojis.json (gerado por scripts/opy-emojis.mjs).
 // shortcut: a busca usa as palavras-chave da base, em inglês; traduzir as palavras-chave quando houver pedido da comunidade.
-let emojiData=null,emojiRecent=[];try{emojiRecent=JSON.parse(localStorage.getItem('opy-emoji-recentes')||'[]');}catch{emojiRecent=[];}
-async function loadEmojis(){if(emojiData)return emojiData;const response=await fetch('/assets/emojis.json',{credentials:'same-origin'});if(!response.ok)throw Error('Não foi possível carregar os emojis.');emojiData=await response.json();return emojiData;}
+let emojiRecent=[];try{emojiRecent=JSON.parse(localStorage.getItem('opy-emoji-recentes')||'[]');}catch{emojiRecent=[];}
 function insertEmoji(target,symbol){const start=target.selectionStart??target.value.length;target.setRangeText(symbol,start,target.selectionEnd??start,'end');target.dispatchEvent(new Event('input',{bubbles:true}));target.focus();emojiRecent=[symbol,...emojiRecent.filter(s=>s!==symbol)].slice(0,24);try{localStorage.setItem('opy-emoji-recentes',JSON.stringify(emojiRecent));}catch{}}
 const reactions0=[['like','👍','Maracá'],['heart','❤️','Amei'],['laugh','😂','Haha'],['wow','😮','Surpresa'],['sad','😢','Triste']];
 const EMOJI_TABS=[['etnias','Etnias'],['pessoas','Pessoas'],['natureza','Natureza'],['comida','Comida'],['atividades','Atividades'],['viagens','Viagens'],['objetos','Objetos'],['simbolos','Símbolos'],['bandeiras','Bandeiras']];
@@ -2376,8 +2375,6 @@ function renderArea(root){
  if(type==='coletas'&&!id&&!q&&!cat&&!params.get('legacy')&&window.OpyColeta?.renderColetaPage){window.OpyColeta.renderColetaPage(root);return;}
  apiGet({view:'area',type,...(target?{id:target}:{}),...(q?{q}:{}),...(cat?{category:cat}:{})}).then(d=>{if(root.dataset.key!==key)return;root.replaceChildren(sell?marketForm(d,sell!=='novo'):id?areaDetail(type,meta,d):areaList(type,meta,d,q,cat));if(id)document.title=d.item.title+' · Etnias';}).catch(e=>{root.replaceChildren(emptyState('Não foi possível abrir',e.message,[['Voltar para '+meta.titulo,location.pathname]]));});
 }
-// A busca sem resultado volta com categories vazio: as tags e a barra continuam (última lista boa desta área).
-function areaCategories(type,fresh,cat){const k='opy-area-cats-'+type;const list=Array.isArray(fresh)?fresh:[];let keep=[];try{keep=JSON.parse(sessionStorage.getItem(k)||'[]');}catch{}if(list.length>1){try{sessionStorage.setItem(k,JSON.stringify(list));}catch{}return list;}const out=keep.length>1?keep.slice():list.slice();if(cat&&!out.includes(cat))out.push(cat);return out;}
 function areaList(type,meta,d,q,cat){
  const box=make('div',undefined,'area-list');
  const head=make('header',undefined,'area-head');head.append(make('p',meta.sub+' · '+plural(d.total,'item','itens')+' recuperados do Etnias 1.0','area-sub'));
@@ -2593,7 +2590,7 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
   }
   if(!state.stories.length)stories.append(make('p','Compartilhe o primeiro story da comunidade.','story-empty'));
  }
- const feedEl=$('#preview-feed');if(feedEl){const fs=feedState();
+ const feedEl=$('#preview-feed');if(feedEl){feedEl._resto?.(1e3);const fs=feedState();
   const saved=rota==='saved-posts';
   const params=feedParams(saved);const key=new URLSearchParams(params).toString();
   if(fs.key!==key){
@@ -2682,7 +2679,7 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
   const feed=feedEl;
   // Aba Vídeos: grade no formato rápido (preview/videos.js); o toque abre um vídeo por tela.
   const vgrid=view==='videos'&&!saved&&posts.length&&window.OpyVideos;
-  const cards=vgrid?[window.OpyVideos.grid(posts)]:posts.map(p=>renderPost(p));
+  const cards=vgrid?[window.OpyVideos.grid(posts)]:posts.map((p,i)=>i<4||drafts.size||fs.restoreY||location.hash?renderPost(p):()=>renderPost(p));
   const fc=state.feedCampaigns;
   const fcItems=!vgrid&&!saved&&fc?.enabled!==false&&Array.isArray(fc?.items)?fc.items:[];
   const fcPos=fc?.position||'feed_only';
@@ -2700,7 +2697,8 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
    cards.unshift(topBanner);
   }
   if(fs.pinned&&!posts.some(p=>p.id===fs.pinned.id)){const wrap=make('section',undefined,'opy-pinned');wrap.setAttribute('aria-label','Publicação aberta pelo link');const bar=make('div',undefined,'opy-pinned-bar');bar.append(make('strong','Publicação'));const back=button('Ver feed',()=>{fs.pinned=null;history.replaceState(null,'',location.pathname+location.search);render();},bar);back.className='pf-link';wrap.append(bar,renderPost(fs.pinned));cards.unshift(wrap);}
-  feed.replaceChildren(...cards);
+  // UTAC 053: no 1.º desenho entram já os cartões da primeira tela; os outros vêm 3 a 3, com uma pintura entre cada grupo.
+  const poe=n=>feed.append(...cards.splice(0,n).map(c=>c.call?c():c));feed.replaceChildren();poe(cards.findIndex(c=>c.call)+1||1e3);
   if(fs.loading&&!posts.length)feed.append(make('div',undefined,'opy-skeleton'),make('div',undefined,'opy-skeleton'));
   all('.community-post',feed).forEach(card=>{const draft=drafts.get(card.id);if(draft){card.style.setProperty('--card-height',draft.h+'px');const di=$('.preview-comment-form input',card);if(!di)return;di.value=draft.text;di.dispatchEvent(new Event('input'));const form=$('.preview-comment-form',card);if(form)form.hidden=!draft.open;const toggle=card.querySelector('[aria-controls="'+form?.id+'"]');if(toggle)toggle.setAttribute('aria-expanded',String(!!draft.open));}});
   if(!posts.length&&!fs.loading){
@@ -2717,7 +2715,9 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
    // Alinha a publicação âncora e repete enquanto fotos e vídeos acima ganham altura; para se a pessoa já rolou.
    let placed=null;const align=()=>{if(placed!==null&&Math.abs(window.scrollY-placed)>2)return;const card=anchor&&document.getElementById(anchor.id);const target=card?Math.max(0,card.getBoundingClientRect().top+window.scrollY-anchor.top):y;window.scrollTo(0,target);placed=window.scrollY;};
    requestAnimationFrame(align);[400,1200,2500].forEach(ms=>setTimeout(align,ms));}
-  if(posts.length&&fs.hasMore){const more=button('Ver publicações anteriores',loadMoreFeed,feed);more.className='feed-more';more.id='feed-more';if('IntersectionObserver' in window){new IntersectionObserver((entries,obs)=>{if(entries[0].isIntersecting){obs.disconnect();more.click();}},{rootMargin:'600px 0px'}).observe(more);}}
+  const resto=feedEl._resto=n=>{if(feedEl._resto!==resto)return;poe(n);if(cards.length)return depois();feedEl._resto=null;watchSponsored();
+   if(posts.length&&fs.hasMore){const more=button('Ver publicações anteriores',loadMoreFeed,feed);more.className='feed-more';more.id='feed-more';if('IntersectionObserver' in window){new IntersectionObserver((entries,obs)=>{if(entries[0].isIntersecting){obs.disconnect();more.click();}},{rootMargin:'600px 0px'}).observe(more);}}
+  },depois=()=>requestAnimationFrame(()=>setTimeout(resto,0,3));cards.length?depois():resto(0);
   }
  }
  renderProfile();
@@ -3450,7 +3450,6 @@ const MAX_VIDEO_MB=2048;
 const MAX_VIDEO_SECONDS=240;
 const maxVideoMbNow=()=>Number(state?.mediaLimits?.maxVideoMb)||MAX_VIDEO_MB;
 const maxVideoSecNow=()=>Number(state?.mediaLimits?.maxVideoSeconds)||MAX_VIDEO_SECONDS;
-const maxImageMbNow=()=>Number(state?.mediaLimits?.maxImageMb)||30;
 // Duração e capa (um quadro perto do começo) lidas no aparelho antes de enviar. Se o navegador não decodifica o arquivo, segue sem capa
 // e a duração fica por conta da checagem do servidor.
 function inspectVideo(file){return new Promise(resolve=>{
@@ -3513,7 +3512,6 @@ if(publisher){
  if(composeDialog&&!publisher.dataset.v2Layout){
   publisher.dataset.v2Layout='1';
   const head=$('.compose-modal-head',composeDialog);
-  const bodyEl=$('.compose-modal-body',composeDialog);
   const footEl=$('.compose-modal-foot',composeDialog);
   const titleEl=$('#opy-compose-dialog-title',composeDialog);
   const closeBtn=$('#compose-modal-close',composeDialog);

@@ -1,4 +1,4 @@
-/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=05d6218c4d973e2f preview/preview.css=2eaf3ac11b0cd7ba public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=ca5cabff8d7677cb scripts/gerar-entrar-bundle.mjs=bd6b802a55f81220 scripts/gerar-entrar-bundle/package-lock.json=b7890696aa7bd26d corpo=7fb8bf0670a3fa84 */
+/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=44e46064f0f51f02 preview/preview.css=2c06539bafb6170c public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=ca5cabff8d7677cb scripts/gerar-entrar-bundle.mjs=bd6b802a55f81220 scripts/gerar-entrar-bundle/package-lock.json=b7890696aa7bd26d corpo=5d2ec37afded3e44 */
 (() => {
 'use strict';
 const $ = (s, root=document) => root.querySelector(s);
@@ -39,11 +39,8 @@ function openingVariantFor(v){
  if(/\b(ele|dele|homem|homen|masculino)\b/.test(s))return 'homem';
  return 'default';
 }
-let openingLaunched=false,openingPending=null;
 function syncOpeningVariant(pronouns){
- const v=openingVariantFor(pronouns);
- try{localStorage.setItem('opy-opening-variant',v);}catch{}
- if(openingPending){const fn=openingPending;openingPending=null;fn(v);}
+ try{localStorage.setItem('opy-opening-variant',openingVariantFor(pronouns));}catch{}
 }
 function safeNext(value){if(typeof value!=='string'||!value.startsWith('/')||value.startsWith('//')||value.includes('\\')||value.includes('://'))return '/';return value;}
 function showWelcomeError(message){const el=$('#welcome-error');if(!el)return;el.hidden=false;el.textContent=message;el.focus();}
@@ -432,24 +429,13 @@ labelBottomBar();
   if(!force){const dia='opy-opening-dia',hoje=new Date().toDateString();if(disabled||localStorage.getItem(dia)===hoje)return;localStorage.setItem(dia,hoje);}
  }catch{if(!force)return;}
  const launch=(chosen)=>{
-  if(openingLaunched)return;
-  openingLaunched=true;
-  openingPending=null;
-  let variant=chosen||'default';
-  if(state?.me?.pronouns!==undefined)variant=openingVariantFor(state.me.pronouns);
-  const wrap=make('div',undefined,'opy-opening-splash');wrap.id='opy-opening-splash';wrap.setAttribute('role','dialog');wrap.setAttribute('aria-label','Abertura do Etnias');
-  // UTAC 042.2 — on-tap (R18-1/R18-2): antes do toque não há <video> no DOM nem bytes de mp4.
-  const stage=make('div',undefined,'opy-opening-stage');
-  stage.append(make('p','Abertura Etnias','opy-opening-title'));
-  const cta=button('Ver a abertura',()=>start(),stage);cta.className='opy-opening-cta';
+  // UTAC 053 (R18-1): o <video> só nasce com o toque.
+  const wrap=make('div',undefined,'opy-opening-splash is-convite');wrap.id='opy-opening-splash';wrap.setAttribute('role','region');wrap.setAttribute('aria-label','Abertura do Etnias');
+  button('Ver a abertura',()=>injetarVideo(),wrap).className='opy-opening-cta';
   const bar=make('div',undefined,'opy-opening-bar');
-  let vid=null;
-  const soundBtn=button('🔊 Ativar som',()=>{
-   if(!vid)return;
-   vid.muted=false;vid.defaultMuted=false;vid.removeAttribute('muted');vid.volume=1;
-   soundBtn.hidden=true;
-   try{const rp=vid.play();if(rp&&typeof rp.catch==='function')rp.catch(()=>{});}catch{}
-  },bar);soundBtn.className='opy-opening-btn';soundBtn.hidden=true;
+  let vid,closed,inviteTimer;
+  const comSom=()=>{vid.muted=vid.defaultMuted=false;soundBtn.hidden=true;};
+  const soundBtn=button('🔊 Ativar som',()=>{comSom();vid.play()?.catch(()=>{});},bar);soundBtn.className='opy-opening-btn';soundBtn.hidden=true;
   const rotulo=()=>disabled?'Ativar abertura':'Não mostrar novamente';
   const prefBtn=button(rotulo(),()=>{
    disabled=!disabled;
@@ -458,42 +444,39 @@ labelBottomBar();
    toast(disabled?'Animação de abertura desativada. Reative em Configurações > Aparência.':'Animação de abertura ativada.');
    if(disabled)close();
   },bar);prefBtn.className='opy-opening-btn';
-  const skipBtn=button('Pular ✕',()=>close(),bar);skipBtn.className='opy-opening-btn';
-  let closed=false,timer=0;
-  const close=()=>{if(closed)return;closed=true;clearTimeout(timer);document.removeEventListener('keydown',onEsc);document.body.classList.add('opy-opening-reveal');wrap.classList.add('is-closing');setTimeout(()=>{try{if(vid)vid.pause();}catch{}wrap.remove();document.body.classList.remove('opy-opening-reveal');},880);};
+  const skipBtn=button('✕',()=>close(),bar);skipBtn.className='opy-opening-btn';skipBtn.setAttribute('aria-label','Fechar');
+  const close=()=>{if(closed)return;closed=true;clearTimeout(inviteTimer);document.removeEventListener('keydown',onEsc);removeEventListener('scroll',onScroll);if(vid)document.body.classList.add('opy-opening-reveal');wrap.classList.add('is-closing');setTimeout(()=>{vid?.pause();wrap.remove();document.body.classList.remove('opy-opening-reveal');},880);};
   const onEsc=e=>{if(e.key==='Escape')close();};
   document.addEventListener('keydown',onEsc);
-  wrap.addEventListener('click',e=>{if(e.target===wrap)close();});
-  function start(){
+  // O rato pode sair e o foco ficar.
+  const startInviteTimer=()=>{if(vid||closed)return;clearTimeout(inviteTimer);inviteTimer=setTimeout(()=>wrap.matches(':hover,:focus-within')?startInviteTimer():close(),5000);};
+  const pauseInviteTimer=()=>{if(!vid)clearTimeout(inviteTimer);};
+  for(const t of ['mouseenter','focusin'])wrap.addEventListener(t,pauseInviteTimer);
+  for(const t of ['mouseleave','focusout'])wrap.addEventListener(t,startInviteTimer);
+  const onScroll=()=>{if(!vid&&!wrap.matches(':focus-within'))close();};
+  addEventListener('scroll',onScroll,{passive:true});
+  function injetarVideo(){
    if(closed||vid)return;
-   clearTimeout(timer);
-   const v=document.createElement('video');
-   v.muted=false;v.volume=1;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';
-   v.addEventListener('click',()=>{if(v.muted){v.muted=false;v.defaultMuted=false;v.removeAttribute('muted');soundBtn.hidden=true;}});
-   v.addEventListener('ended',close);
-   v.addEventListener('error',close);
-   vid=v;
-   v.src=variant==='mulher'?'/assets/opy/opening-etnias-mulher.mp4?v=20261201a':'/assets/opy/opening-etnias.mp4?v=20261201a';
-   wrap.replaceChildren(v,bar);  // vídeo a ecrã inteiro, como antes (a barra é position:fixed)
-   timer=setTimeout(close,14000);
-   const p=v.play();
-   if(p&&typeof p.catch==='function'){
-    p.catch(()=>{
-     v.muted=true;v.defaultMuted=true;v.setAttribute('muted','');
-     soundBtn.hidden=false;
-     const p2=v.play();if(p2&&typeof p2.catch==='function')p2.catch(()=>{});
-    });
-   }
+   clearTimeout(inviteTimer);
+   vid=make('video');vid.playsInline=true;vid.preload='auto';
+   vid.onclick=()=>{if(vid.muted)comSom();};
+   vid.onended=vid.onerror=close;
+   vid.src=(state?.me?.pronouns!==undefined?openingVariantFor(state.me.pronouns):chosen)==='mulher'?'/assets/opy/opening-etnias-mulher.mp4?v=20261201a':'/assets/opy/opening-etnias.mp4?v=20261201a';
+   wrap.classList.remove('is-convite');wrap.setAttribute('role','dialog');
+   wrap.replaceChildren(vid,bar);
+   skipBtn.focus();
+   inviteTimer=setTimeout(close,14000);
+   vid.play()?.catch(()=>{
+    vid.muted=vid.defaultMuted=true;
+    soundBtn.hidden=false;
+    vid.play()?.catch(()=>{});
+   });
   }
-  timer=setTimeout(close,8000);
-  wrap.append(stage,bar);document.body.append(wrap);
+  wrap.append(bar);document.querySelector('.preview-skip').after(wrap);
+  startInviteTimer();
  };
- let saved='';
- try{saved=localStorage.getItem('opy-opening-variant')||'';}catch{}
- if(force||saved||state?.me?.pronouns!==undefined)launch(saved);
- else{
-  openingPending=v=>launch(v);
-  setTimeout(()=>{if(!openingLaunched)launch('default');},1200);
- }
+ let saved;
+ try{saved=localStorage.getItem('opy-opening-variant');}catch{}
+ launch(saved);
 })();
 })();

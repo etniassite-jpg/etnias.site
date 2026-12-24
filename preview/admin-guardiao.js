@@ -578,7 +578,8 @@
       const pInfo = mkCheck('Pode solicitar informações', cp.solicitarInfo !== false);
       const pAna = mkCheck('Pode colocar em análise', cp.analisarDenuncia !== false);
       const pEnc = mkCheck('Pode encaminhar ocorrências', cp.encaminharDenuncia !== false);
-      permRow.append(pVer.lbl, pRej.lbl, pInfo.lbl, pAna.lbl, pEnc.lbl);
+      const pDem = mkCheck('🗺️ Pode demarcar e editar territórios do seu povo', cp.demarcacaoPropria === true || (cur.funcao === 'lideranca' && cp.demarcacaoPropria !== false));
+      permRow.append(pVer.lbl, pRej.lbl, pInfo.lbl, pAna.lbl, pEnc.lbl, pDem.lbl);
       permBox.append(permRow);
       form.append(permBox);
 
@@ -602,7 +603,8 @@
             rejeitarDenuncia: pRej.cb.checked,
             solicitarInfo: pInfo.cb.checked,
             analisarDenuncia: pAna.cb.checked,
-            encaminharDenuncia: pEnc.cb.checked
+            encaminharDenuncia: pEnc.cb.checked,
+            demarcacaoPropria: pDem.cb.checked
           }
         };
         editingGestor = null;
@@ -722,18 +724,20 @@
       const polyBox = el('div', undefined, 'gf-map-box');
       const polyInfo = el('p', `Clique no mapa para marcar os vértices do polígono (${coords.length} pontos; mínimo 3).`, 'adm-muted');
       const polyBar = el('div', undefined, 'adm-actions');
-      const mapEl = el('div');
-      mapEl.style.height = '380px';
+      const mapEl = el('div', undefined, 'gf-picker-stage');
+      mapEl.style.height = 'min(64vh, 560px)';
+      mapEl.style.minHeight = '460px';
 
       let polyMap = null;
       const syncInfo = () => {
-        polyInfo.textContent = `Polígono atual: ${coords.length} vértice(s) (mínimo 3). Clique no mapa para adicionar pontos.`;
+        polyInfo.textContent = `Polígono atual: ${coords.length} vértice(s) (mínimo 3). Clique no mapa ou abra em tela cheia para demarcar.`;
       };
       sSt.onchange = () => {
         const dm = DEMARC_META[sSt.value] || DEMARC_META.demarcada;
         polyMap?.setPolygon(coords, dm.color, dm.dashed);
       };
       polyBar.append(
+        btn('⛶ Tela cheia para demarcar', () => polyMap?.toggleFullscreen?.(), 'is-primary'),
         btn('Desfazer último vértice', () => {
           if (polyMap) polyMap.undoPolygonPoint();
           else if (coords.length) { coords.pop(); syncInfo(); }

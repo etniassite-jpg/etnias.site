@@ -431,25 +431,36 @@ body[data-preview-route=admin] .preview-page>h1{display:none}
 .pay-adm-body{display:flex;flex-direction:column;gap:14px}
 .pay-inline-form{margin-top:10px}
 
-/* Guardião da Floresta — responsividade mobile e contenção de largura no Painel Admin */
+/* Guardião da Floresta e Formulários do Painel Admin — alinhamento uniforme PC + celular */
 .adm-main,.adm-body,.adm-guardiao,.adm-guardiao .adm-card,.adm-guardiao .adm-alert,.adm-guardiao .gf-form,.adm-guardiao .gf-form-grid,.adm-guardiao .gf-map-box{min-width:0;max-width:100%;box-sizing:border-box}
+.adm-guardiao{display:flex;flex-direction:column;gap:14px}
 .adm-guardiao p,.adm-guardiao small,.adm-guardiao strong,.adm-guardiao blockquote,.adm-guardiao label{overflow-wrap:anywhere;word-break:break-word}
-.adm-guardiao .gf-form label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}
-.adm-guardiao .gf-form input,.adm-guardiao .gf-form select,.adm-guardiao .gf-form textarea{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
-.adm-guardiao .adm-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500}
-.adm-guardiao .adm-check input{width:auto;min-width:0}
-.adm-guardiao .gf-form-section{display:grid;gap:8px;min-width:0}
+.adm-guardiao .gf-form,.adm-form{display:grid;gap:14px}
+.adm-guardiao .gf-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.adm-guardiao .gf-form label:not(.adm-check),.adm-form label:not(.adm-check){display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--color-text-primary);min-width:0;margin:0}
+.adm-guardiao .gf-form input:not([type=checkbox]):not([type=radio]),.adm-guardiao .gf-form select,.adm-guardiao .gf-form textarea,.adm-form input:not([type=checkbox]):not([type=radio]),.adm-form select,.adm-form textarea{width:100%;max-width:100%;min-width:0;min-height:42px;padding:9px 12px;border:1.5px solid var(--color-border-strong,#d6c8b4);border-radius:10px;background:var(--color-surface,#fff);color:var(--color-text-primary);font:inherit;font-size:14px;line-height:1.35;box-sizing:border-box}
+.adm-guardiao .gf-form textarea,.adm-form textarea{min-height:84px;resize:vertical}
+.adm-guardiao .gf-form input:focus,.adm-guardiao .gf-form select:focus,.adm-guardiao .gf-form textarea:focus,.adm-form input:focus,.adm-form select:focus,.adm-form textarea:focus{outline:2px solid rgba(31,111,82,.35);border-color:#1f6f52}
+.adm-guardiao .gf-form-section{display:grid;gap:10px;padding:12px 14px;border-radius:12px;background:var(--color-surface-subtle,#f8f4ee);border:1px solid var(--color-border-subtle,#e5ddd2);min-width:0}
+.adm-guardiao .gf-form-section > strong{font-size:13.5px;color:var(--color-text-primary)}
+.adm-guardiao .gf-form-section .adm-filter-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.adm-guardiao .adm-check{display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:10px;border:1px solid var(--color-border-subtle,#e5ddd2);background:var(--color-surface,#fff);font-size:13px;font-weight:600;cursor:pointer;line-height:1.25;min-height:40px;box-sizing:border-box}
+.adm-guardiao .adm-check input{width:18px;height:18px;flex-shrink:0;margin:0}
+.adm-guardiao .gf-form > button[type=submit]{justify-self:start;min-height:44px;padding:10px 22px;font-size:14px}
+.adm-guardiao .adm-btn{min-height:40px;padding:8px 14px;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box}
 .adm-guardiao .adm-table-wrap{width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
 @media (max-width:720px){
+  .adm-guardiao .adm-card{padding:14px}
   .adm-guardiao .adm-card-head{flex-direction:column;align-items:stretch;gap:10px}
   .adm-guardiao .adm-card-head .adm-btn{width:100%;text-align:center}
   .adm-guardiao .adm-kpi-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .adm-guardiao .adm-filter-bar{display:flex;flex-wrap:wrap;gap:6px}
-  .adm-guardiao .adm-filter-bar .adm-btn{flex:1 1 auto;min-height:36px;font-size:12.5px;padding:6px 10px}
-  .adm-guardiao .gf-form-grid{grid-template-columns:1fr;gap:10px}
-  .adm-guardiao .adm-actions{flex-wrap:wrap;gap:6px}
-  .adm-guardiao .adm-actions select,.adm-guardiao .adm-actions .adm-btn{max-width:100%;flex:1 1 auto}
-  .adm-guardiao .gf-map-box > div:last-child{height:280px !important}
+  .adm-guardiao .adm-filter-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .adm-guardiao .adm-filter-bar .adm-btn{width:100%;min-height:40px;font-size:12.5px;padding:6px 10px}
+  .adm-guardiao .gf-form-grid,.adm-guardiao .gf-form-section .adm-filter-bar{grid-template-columns:1fr;gap:10px}
+  .adm-guardiao .gf-form > button[type=submit]{width:100%;justify-self:stretch}
+  .adm-guardiao .adm-actions{display:grid;grid-template-columns:1fr;gap:8px}
+  .adm-guardiao .adm-actions select,.adm-guardiao .adm-actions .adm-btn{width:100%;max-width:100%}
+  .adm-guardiao .gf-map-box > div:last-child:not(.is-gm-full){height:420px !important;min-height:420px !important}
 }
 
 /* ===== ABA PLANOS & IMPULSIONAMENTO (ESTILO PRO COMPARATIVO — WEB + MOBILE) ===== */

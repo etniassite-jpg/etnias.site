@@ -268,11 +268,11 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 .gf-den-gps-dot::after{content:"";width:10px;height:10px;border-radius:50%;background:#9ca3af}
 .gf-den-gps-btn.is-ready .gf-den-gps-dot::after{background:#2f7d49}
 .gf-den-map-card{width:100%;max-width:100%;min-width:0;box-sizing:border-box;border-radius:13px;overflow:hidden;border:1.5px solid var(--color-border-subtle,#ddd2c2);background:var(--color-surface,#fff)}
-.gf-den-picker{width:100%!important;max-width:100%!important;min-width:0!important;min-height:440px!important;height:440px!important;display:flex;flex-direction:column;overflow:hidden}
+.gf-den-picker{width:100%!important;max-width:100%!important;min-width:0!important;min-height:480px!important;height:min(62vh,560px)!important;display:flex;flex-direction:column;overflow:hidden}
 .gf-den-picker .opy-geomap-wrap{width:100%!important;max-width:100%!important;min-width:0!important;height:100%!important;display:flex;flex-direction:column}
 .gf-den-picker .opy-gm-stage{width:100%!important;max-width:100%!important;min-width:0!important;flex:1 1 auto!important;min-height:0!important;height:auto!important}
 @media (max-width:860px){
-  .gf-den-picker{min-height:360px!important;height:360px!important}
+  .gf-den-picker{min-height:420px!important;height:min(58vh,460px)!important}
 }
 .gf-den-map-foot{padding:8px 12px;font-size:12px;font-weight:600;color:var(--color-text-secondary,#5d5248);text-align:center;background:var(--color-surface-subtle,#f7f3ec);border-top:1px solid var(--color-border-subtle,#e7dfd3)}
 .gf-den-anon{margin:0 16px;padding:11px 14px;border-radius:12px;border:1.5px solid var(--color-border-subtle,#ddd2c2);background:var(--color-surface-subtle,#f8f4ee);display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer}
@@ -607,6 +607,15 @@ h1 .opy-verified.opy-cocar{width:24px;height:24px;font-size:24px;vertical-align:
 .gf-cam-cancel,.gf-cam-snap{min-height:44px;border-radius:12px;border:none;font-weight:800;font-size:.9rem;cursor:pointer}
 .gf-cam-cancel{background:rgba(255,255,255,.14);color:#fff}
 .gf-cam-snap{background:#1f6f52;color:#fff}
+.is-gm-full,.gf-den-picker.is-gm-full,.gf-picker-stage.is-gm-full,.gf-map-stage.is-gm-full{position:fixed!important;inset:0!important;width:100vw!important;max-width:100vw!important;height:100dvh!important;min-height:100dvh!important;max-height:100dvh!important;z-index:9999!important;border-radius:0!important;margin:0!important;border:none!important}
+.opy-gm-fs-bar{position:absolute;left:12px;right:12px;bottom:42px;z-index:25;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:14px;background:rgba(15,24,19,.92);color:#fff;backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.opy-gm-fs-bar[hidden]{display:none!important}
+.opy-gm-fs-status{font-size:.82rem;font-weight:700}
+.opy-gm-fs-acts{display:flex;flex-wrap:wrap;gap:6px}
+.opy-gm-fs-btn{min-height:38px;padding:6px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.12);color:#fff;font-size:.8rem;font-weight:800;cursor:pointer}
+.opy-gm-fs-btn.is-primary{background:#1f6f52;border-color:#2b956f}
+.opy-gm-fs-btn.is-danger{background:rgba(220,38,38,.25);border-color:rgba(248,113,113,.5)}
+@media (max-width:560px){.opy-gm-fs-bar{left:8px;right:8px;bottom:38px;padding:8px 10px}.opy-gm-fs-acts{width:100%}.opy-gm-fs-btn{flex:1 1 auto;text-align:center}}
 .post-boost-sub{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:800;color:#9a4e10;background:rgba(201,122,43,.13);border:1px solid rgba(201,122,43,.32);border-radius:999px;padding:1px 9px;margin:2px 0 3px;width:fit-content;line-height:1.45}
 :root[data-theme=dark] .community-post.is-boosted{border:2px solid #c97a2b!important;box-shadow:0 4px 20px rgba(201,122,43,.22)!important;background:linear-gradient(180deg,rgba(201,122,43,.12) 0%,var(--color-surface,#181f1b) 72px)}
 :root[data-theme=dark] .post-boost-sub{color:#f5bd7a;background:rgba(201,122,43,.22);border-color:rgba(201,122,43,.5)}

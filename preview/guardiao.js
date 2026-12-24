@@ -2478,8 +2478,8 @@ function renderCuradoriaTab(host) {
   if (!data.isAdmin) { host.append(el('p', 'Acesso restrito à curadoria autorizada.', 'pf-empty')); return; }
   const gr = data.guardiaoRole || { role: 'admin_geral', isGeneralAdmin: true, permissoes: {} };
   const isGeneral = !!gr.isGeneralAdmin;
-  const canTerras = isGeneral || gr.role === 'lideranca';
   const perms = gr.permissoes || {};
+  const canTerras = isGeneral || gr.role === 'lideranca' || perms.demarcacaoPropria === true;
 
   const subBar = el('div', undefined, 'gf-subtabs');
   const subItems = [

@@ -1073,12 +1073,59 @@ function create(container, opts = {}) {
     fsBtn.title = t; fsBtn.setAttribute('aria-label', t);
     fsBtn.setAttribute('aria-pressed', String(fsOn));
   };
+  const fsBar = el('div', undefined, 'opy-gm-fs-bar');
+  fsBar.hidden = true;
+  const fsStatus = el('span', '', 'opy-gm-fs-status');
+  const fsActs = el('div', undefined, 'opy-gm-fs-acts');
+  const mkFsBtn = (txt, cls, fn) => {
+    const b = el('button', txt, 'opy-gm-fs-btn' + (cls ? ' ' + cls : ''));
+    b.type = 'button';
+    b.onclick = e => { e.stopPropagation(); fn(); };
+    return b;
+  };
+  const syncFsBar = () => {
+    fsBar.hidden = !fsOn;
+    if (!fsOn) return;
+    fsActs.replaceChildren();
+    if (baseMode === 'polygon') {
+      fsStatus.textContent = `📐 ${polygonPts.length} vértice(s) (mín. 3) · Toque no mapa para demarcar`;
+      fsActs.append(
+        mkFsBtn('↩ Desfazer', '', () => {
+          if (!polygonPts.length) return;
+          polygonPts = polygonPts.slice(0, -1);
+          drawAuthorLayer();
+          opts.onPolygonChange?.(polygonPts.slice());
+        }),
+        mkFsBtn('🧹 Limpar', 'is-danger', () => {
+          polygonPts = [];
+          drawAuthorLayer();
+          opts.onPolygonChange?.([]);
+        }),
+        mkFsBtn('✓ Concluir demarcação', 'is-primary', () => setFullscreen(false))
+      );
+    } else if (activeMode() === 'pick') {
+      fsStatus.textContent = picked
+        ? `🚩 Marcado: ${picked.lat.toFixed(4)}°, ${picked.lng.toFixed(4)}°`
+        : '🚩 Toque no mapa para marcar com a bandeirinha';
+      fsActs.append(
+        mkFsBtn('📍 Meu GPS', '', () => locateUser()),
+        ...(picked ? [mkFsBtn('🧹 Limpar', 'is-danger', () => { picked = null; drawAuthorLayer(); })] : []),
+        mkFsBtn('✓ Confirmar local', 'is-primary', () => setFullscreen(false))
+      );
+    } else {
+      fsStatus.textContent = '🗺️ Mapa em tela cheia · Use a busca ou toque nos marcadores';
+      fsActs.append(mkFsBtn('✕ Sair da tela cheia', 'is-primary', () => setFullscreen(false)));
+    }
+  };
+  fsBar.append(fsStatus, fsActs);
+
   function setFullscreen(on) {
     if (on === fsOn) return;
     fsOn = on;
     fsTarget.classList.toggle('is-gm-full', on);
     document.documentElement.classList.toggle('gm-full-lock', on);
     paintFsBtn();
+    syncFsBar();
     opts.onFullscreenChange?.(on);
     if (on) {
       // Tela inteira nativa quando o aparelho permite (Android/computador); no iPhone fica a tela inteira por CSS
@@ -1121,7 +1168,7 @@ function create(container, opts = {}) {
 
   const viewport = el('div', undefined, 'opy-gm-viewport');
   stageBox.append(bgCanvas, svg);
-  viewport.append(stageBox, ...(container._resBox ? [container._resBox] : []), pickBanner, worldWaitPill, hoverPill, controls, popup, footBar);
+  viewport.append(stageBox, ...(container._resBox ? [container._resBox] : []), pickBanner, worldWaitPill, hoverPill, controls, popup, fsBar, footBar);
   container.append(topBar, viewport);
 
   function scheduleRedraw(fast = false) {
@@ -1743,6 +1790,7 @@ function create(container, opts = {}) {
         gAuthor.append(grp);
       });
     }
+    syncFsBar();
   }
 
   function drawGps() {

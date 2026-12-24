@@ -306,6 +306,13 @@ export function getGuardiaoRole(state, account, env = process.env) {
   };
 }
 
+function canDemarcateTerritorio(roleInfo) {
+  if (!roleInfo?.isActive) return false;
+  if (roleInfo.isGeneralAdmin) return true;
+  if (roleInfo.role === 'lideranca') return roleInfo.gestor?.permissoes?.demarcacaoPropria !== false;
+  return roleInfo.gestor?.permissoes?.demarcacaoPropria === true;
+}
+
 function isGuardiaoAdmin(state, account, env = process.env) {
   const info = getGuardiaoRole(state, account, env);
   return info.isGeneralAdmin || (info.isActive && (info.role === 'lideranca' || info.role === 'moderador'));
@@ -1093,7 +1100,7 @@ export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
     roleInfo: base.guardiaoRole,
     canManageLiderancas: roleInfo.isGeneralAdmin,
     canManageModeradores: roleInfo.isGeneralAdmin || (roleInfo.role === 'lideranca' && roleInfo.isActive),
-    canManageTerras: roleInfo.isGeneralAdmin || (roleInfo.role === 'lideranca' && roleInfo.isActive),
+    canManageTerras: canDemarcateTerritorio(roleInfo),
     stats: {
       ...base.stats,
       denunciasPendentes: base.stats.denunciasPendentesAcessiveis ?? (base.allDenuncias || []).filter(d => ['pendente', 'em_analise', 'info_solicitada'].includes(d.status)).length
@@ -1754,8 +1761,8 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
     }
 
     case 'guardiao_admin_terra_save': {
-      if (!roleInfo.isGeneralAdmin && roleInfo.role !== 'lideranca') {
-        fail(403, 'Somente a administração central ou lideranças territoriais podem demarcar ou alterar territórios.');
+      if (!canDemarcateTerritorio(roleInfo)) {
+        fail(403, 'Somente a administração central, lideranças ou gestores autorizados para demarcação podem demarcar ou alterar territórios.');
       }
       const nome = clean(body.nome, 140, true, 'o nome da terra indígena');
       let povo_id = clean(body.povo_id || '', 80, false);
@@ -1970,7 +1977,7 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         solicitarInfo: rawPerms.solicitarInfo !== false,
         analisarDenuncia: rawPerms.analisarDenuncia !== false,
         encaminharDenuncia: rawPerms.encaminharDenuncia !== false,
-        demarcacaoPropria: funcao === 'lideranca'
+        demarcacaoPropria: funcao === 'lideranca' ? (rawPerms.demarcacaoPropria !== false) : rawPerms.demarcacaoPropria === true
       };
 
       const existing = g.gestores.find(m => m.userId === targetAccount.id);

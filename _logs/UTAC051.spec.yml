@@ -28,4 +28,4 @@ desvios:
   - "A autopsia (frente A) era dada como feita e nao existia: escrita nesta sessao."
   - "Os servidores locais davam 502 (app em baixo): religados antes de medir."
   - "«Producao autenticada real» era medicao local com gzip."
-  - "INP 1,2-2,3 s e «LCP = banner RUM» nao se confirmam com feed realista."
+  - "INP 1,2-2,3 s nao se confirma com feed realista; «LCP = banner RUM» so se confirma em ecra pequeno (360x640)."

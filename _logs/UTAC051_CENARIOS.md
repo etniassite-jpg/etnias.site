@@ -11,8 +11,9 @@ Medição **local**, base `1f76178b`. Nada foi medido em produção nem em apare
 - Três cargas por caso, intercaladas, cache vazia, conta nova. Tabela: mediana e, entre parênteses, extremos.
 - **Ruído (A/A):** o mesmo caso medido duas vezes deu 3 984 e 3 912 ms, com cargas de 3 384 a 4 192.
   Diferenças abaixo de 300 ms com três cargas não contam como ganho.
-- **Conteúdo** = instante em que a primeira publicação está pintada. É a métrica principal: o LCP sozinho
-  pode apontar para um aviso.
+- **Conteúdo** = instante em que a primeira publicação está na página e o navegador volta a ficar livre. Vem até 0,5 s
+  depois da pintura e não prova que ela esteja à vista: a abertura pode tapá-la. É a métrica principal, porque o LCP
+  sozinho pode apontar para um aviso.
 
 ## 2. Resultados na home
 
@@ -28,13 +29,15 @@ Medição **local**, base `1f76178b`. Nada foi medido em produção nem em apare
 | Escritório com proxy (HTTP/1.1, gzip) | 10 Mbps/80 ms | 1x | 1 044 (1 028–1 488) | 1 468 | 0 | **2/3** |
 | 3G rural ou satélite | 1 Mbps/300 ms | 4x | 4 672 (4 552–5 292) | 5 352 | 220 | **2/3** |
 
-CLS: 0 em todos, menos 0,018 (escritório) e 0,055 (3G), nas cargas em que apareceu a mensagem de erro.
-Peso da home: 575 KB no telemóvel e 665 KB no desktop, com imagens e fontes.
+CLS (mediana): 0 em todos, menos 0,018 (escritório) e 0,055 (3G), nas cargas com a mensagem de erro. Três cargas com
+feed tiveram 0,027 a 0,029. Peso da home: 575 KiB no telemóvel e 665 KiB no desktop, com imagens e fontes.
+Fonte: `out/b1.json`, trinta cargas.
 
 **Leitura:**
 
-1. **O LCP é o texto da primeira publicação**, não o banner RUM. O banner só vencia com o feed quase vazio
-   (23 publicações) e a abertura por cima. Otimizar o banner não mexe no LCP de quem tem feed.
+1. **Em 390×844, tablet e desktop o LCP é o texto da primeira publicação.** Em 360×640 é o banner RUM enquanto não há
+   resposta (4 de 4 na validação) e o texto de boas-vindas depois (3 de 3). Otimizar o banner baixava o LCP nesses ecrãs,
+   mas não a espera: o banner pinta sempre antes do feed.
 2. **4G urbano, fibra, tablet e escritório já cumprem 2,5 s**, quando o feed desenha.
 3. Falham a meta: Slow 4G (peso), telemóvel antigo (CPU) e 3G (peso e latência).
 4. **O pior problema não é tempo, é ausência:** em 5 de 30 cargas o feed nunca apareceu
@@ -47,8 +50,9 @@ Peso da home: 575 KB no telemóvel e 665 KB no desktop, com imagens e fontes.
 | Abrir pesquisa | 112 ms | 192 ms |
 | Abrir menu | **216 ms** | **496 ms** |
 
-Os 1,2–2,3 s da sessão 1 vinham de tocar num botão tapado pela abertura. No menu, quase todo o tempo é
-layout forçado dentro do `opy.js` (270 de 278 ms no caso CPU 8x), não execução de script.
+Os 1,2–2,3 s da sessão 1 vinham de tocar num botão tapado pela abertura. No menu, mais de metade do
+toque é layout forçado dentro do `opy.js` (317 de 496 ms no caso CPU 8x), não execução de script. **Ruído:** a mesma base
+deu, noutra série com CPU 8x, 416 ms na pesquisa e 608 ms no menu. Fontes: `out/b1.json` e `out/b4.json`.
 O zoom do mapa do `/guardiao/` mantém os 344 ms de p95 do UTAC 044 (D-044-1). Toque numa publicação: **não
 medido** (o seletor do arnês não encontrou o botão visível).
 
@@ -58,7 +62,8 @@ Ver a tabela em `UTAC051_PROJECAO.md` §3 (segunda visita, service worker e nave
 
 ## 5. Metas por cenário
 
-Uma fase só conta como bem-sucedida se cumprir a meta do cenário **e** tiver zero cargas sem feed.
+Cada fase conta se tiver zero cargas sem feed **e** cumprir a sua saída no `UTAC051_PLANO.md` §4. As metas abaixo são o
+alvo do conjunto, com a Fase 4.
 
 | Cenário | Conteúdo visível | Toque (p75) | CLS | Porquê |
 |---|---|---|---|---|
@@ -71,6 +76,7 @@ Uma fase só conta como bem-sucedida se cumprir a meta do cenário **e** tiver z
 
 ## 6. Limites
 
-Conta nova, com feed geral e sem histórico próprio. `requestIdleCallback` e Safari não foram testados (o
-«iPad» é Chrome com ecrã de tablet). Proxy corporativo que inspeciona TLS não foi simulado. Os números servem
+Conta nova, com feed geral e sem histórico próprio. As publicações sintéticas não têm fotos nem vídeos: em produção o LCP
+pode ser uma imagem. O service worker esteve bloqueado nas cargas frias; em produção está ligado. `requestIdleCallback` e
+Safari não foram testados (o «iPad» é Chrome com ecrã de tablet). Proxy corporativo que inspeciona TLS não foi simulado. Os números servem
 para comparar variantes entre si, não para prever o valor exato em produção.

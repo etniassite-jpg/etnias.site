@@ -1,0 +1,25 @@
+schema: utac/1
+name: UTAC053
+title: "Fricção zero: a abertura vira convite, o toque responde e a página visitada abre da cópia"
+type: produto
+baseline: 46b0e791   # origin/main e produção em 24/12/2026
+motivo: >-
+  Na primeira visita do dia a abertura tapa o feed até 8 s; no telemóvel, abrir o menu, curtir e sair da home
+  bloqueiam a tela porque o navegador recalcula as 30 publicações, também as que estão fora da vista.
+frentes:
+  - {id: A, nome: "Linha de base e causas", entrega: [tests/opy/utac053-velocidade.cjs, tests/opy/utac053-sw.mjs, _logs/UTAC053_A_BENCHMARK.md]}
+  - {id: B, nome: "Abertura vira convite; publicações fora da tela não custam", entrega: [_logs/UTAC053_B_ABERTURA.md]}
+  - {id: C, nome: "Resposta ao toque", entrega: [_logs/UTAC053_C_INP.md]}
+  - {id: D, nome: "Trocar de página", entrega: [_logs/UTAC053_D_NAVEGACAO.md]}
+  - {id: E, nome: "Página visitada abre da cópia", entrega: [_logs/UTAC053_E_CACHE.md]}
+  - {id: F, nome: "Validação adversarial", entrega: [_logs/UTAC053_F_VALIDACAO.md]}
+  - {id: G, nome: "Medição final", entrega: [_logs/UTAC053_G_MEDICAO.md]}
+decisoes_r18:   # decididas pelo operador antes da execução
+  R18-1: "a abertura vira convite pequeno, uma vez por dia; o vídeo só abre em tela cheia com toque"
+  R18-2: "HTML guardado no aparelho com stale-while-revalidate"
+  R18-3: "buscar páginas adiantado só em Wi-Fi"
+  R18-4: "worktree apagado depois do merge"
+  R18-5: "content-visibility: auto nos cartões de publicação, testado com os menus abertos"
+autoriza: [alterar preview.js, preview.css, opy.js, sw.js e page.php, PR e merge com CI verde]
+proibe: [dividir o preview.js, mexer no RUM ou na LGPD, tocar na VPS, conta sintética em produção, aprovar deploy]
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]

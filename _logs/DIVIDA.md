@@ -120,11 +120,12 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 
 | ID | Descrição | Origem | Severidade | Estado |
 |---|---|---|---|---|
-| D-050-1 | **LCP autenticado ~5,5 s** no local (Slow 4G 1,6 Mbps, CPU 4x, cache fria, 390×844) em `/`, `/guardiao/` e `/chat/`, contra meta de 2,5 s. O elemento LCP é sempre um `<p>` de texto: o custo está no CSS/JS de bloqueio e na espera de `/api/community`, não em imagem. Produção pública está bem (LCP 1,05 s em `/`, 1,06 s em `/entrar/`) | 050 SEG-1 §3 e §4 | alta | aberta — pede frente própria |
-| D-050-2 | Pior resposta ao toque na home autenticada 648 ms (local); `/guardiao/` 40 ms. D-044-1 (controlos do mapa, 344 ms) segue aberta | 050 SEG-1 §3 | média | aberta |
-| D-050-3 | Lighthouse não fecha `/`, `/sobre/` nem o desktop em local autenticado (`NO_NAVSTART`, 8 tentativas); só `/guardiao/` fechou (perf 34, LCP 7,96 s, TBT 4 182 ms). Sem isso, a comparação antes/depois fica pelo harness de vitals | 050 SEG-1 §3 | baixa | aberta — método |
-| D-050-4 | Um `404` de consola em `/sobre/` numa medição; não reproduzido numa visita isolada, URL não capturado | 050 SEG-1 §3 | baixa | aberta |
-| D-050-5 | D-044-2 (tamanho da página inicial com sessão, alvo 1 MiB) continua sem medição em produção; a ronda 050 mediu só local | 050 SEG-1 §5 | baixa | aberta |
+| D-050-1 | **LCP autenticado acima de 2,5 s no local**: 5,5–6,4 s em `/` e `/guardiao/`, 5,8 s em `/chat/` (Slow 4G 1,6 Mbps, CPU 4x, cache fria, 390×844, duas corridas). 521 KiB são o `/assets/preview.css` (533 362 B) que o servidor local não comprime e a produção serve em 20 819 B com zstd; sem ele sobram ~364 KiB e ~4,6 s estimados (página sem CSS, só peso). Produção não medida (exige sessão; conta sintética em produção é proibida) — confirmar com RUM ou sessão autorizada | 050 SEG-1 §3 | alta | aberta |
+| D-050-2 | **Proxy de INP da home 648–1 008 ms** (local, CPU 4x), contra 40–48 ms no `/guardiao/` e 144–152 ms no `/chat/`. É máximo de `event.duration` de um toque, não INP. D-044-1 (controlos do mapa, 344 ms) segue aberta | 050 SEG-1 §3b | média | aberta |
+| D-050-3 | Lighthouse não fecha `/`, `/sobre/` nem o desktop em local autenticado (`NO_NAVSTART`; 4 artefactos falhados guardados, número de tentativas não verificável); só `/guardiao/` fechou (perf 34, LCP 7,96 s, TBT 4 182 ms, em máquina ~1,8× mais lenta que o baseline de produção) | 050 SEG-1 §3a | baixa | aberta — método |
+| D-050-4 | `/sobre/` local: 1 erro de consola `404` numa das corridas, não reproduzido, URL não capturado; a linha tem 0 KB e LCP 580 ms, incoerentes entre si | 050 SEG-1 §3b | baixa | aberta |
+| D-050-5 | D-044-2 (tamanho da página inicial com sessão, alvo 1 MiB) continua sem medição em produção; esta ronda mediu só local (961 KiB com o CSS não comprimido, 364 KiB sem ele) | 050 SEG-1 §5 | baixa | aberta |
+| D-050-6 | O servidor local não comprime estáticos acima de 512 KiB (caminho `createReadStream` em `preview/server/files.mjs`), ao contrário do proxy de produção. Medição local que inclua `preview.css` fica inflada em ~500 KiB | 050 SEG-1 §3c | baixa | aberta — ambiente de medição |
 
 ## Auditoria pré-existente
 

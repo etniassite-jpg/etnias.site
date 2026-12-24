@@ -9,8 +9,7 @@ window.OpyVerifiedBadge=verifiedBadge;
 const button=(label, fn, root)=>{const b=make('button',label,'preview-secondary');b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await fn();}catch(e){showError(e.message);}finally{b.disabled=false;}});root.append(b);return b;};
 // Emojis do Etnias antigo (1.570 em 8 categorias), carregados uma vez de /assets/emojis.json (gerado por scripts/opy-emojis.mjs).
 // shortcut: a busca usa as palavras-chave da base, em inglês; traduzir as palavras-chave quando houver pedido da comunidade.
-let emojiData=null,emojiRecent=[];try{emojiRecent=JSON.parse(localStorage.getItem('opy-emoji-recentes')||'[]');}catch{emojiRecent=[];}
-async function loadEmojis(){if(emojiData)return emojiData;const response=await fetch('/assets/emojis.json',{credentials:'same-origin'});if(!response.ok)throw Error('Não foi possível carregar os emojis.');emojiData=await response.json();return emojiData;}
+let emojiRecent=[];try{emojiRecent=JSON.parse(localStorage.getItem('opy-emoji-recentes')||'[]');}catch{emojiRecent=[];}
 function insertEmoji(target,symbol){const start=target.selectionStart??target.value.length;target.setRangeText(symbol,start,target.selectionEnd??start,'end');target.dispatchEvent(new Event('input',{bubbles:true}));target.focus();emojiRecent=[symbol,...emojiRecent.filter(s=>s!==symbol)].slice(0,24);try{localStorage.setItem('opy-emoji-recentes',JSON.stringify(emojiRecent));}catch{}}
 const reactions0=[['like','👍','Maracá'],['heart','❤️','Amei'],['laugh','😂','Haha'],['wow','😮','Surpresa'],['sad','😢','Triste']];
 const EMOJI_TABS=[['etnias','Etnias'],['pessoas','Pessoas'],['natureza','Natureza'],['comida','Comida'],['atividades','Atividades'],['viagens','Viagens'],['objetos','Objetos'],['simbolos','Símbolos'],['bandeiras','Bandeiras']];
@@ -97,7 +96,9 @@ function toastFor(body){
 }
 // Denúncia de publicação ou comentário: vai para os alertas do Centro de gestão.
 async function reportContent(post,comment){const reason=prompt('O que há de errado '+(comment?'neste comentário':'nesta publicação')+'? (opcional)','');if(reason===null)return;try{await change({action:'post_report',postId:post.id,...(comment?{commentId:comment.id}:{}),reason:reason||'Conteúdo impróprio'});toast('Denúncia enviada. A equipe vai analisar.');}catch(e){showError(e.message);}}
-function closePostMenus(){all('.post-menu').forEach(m=>{m.hidden=true;m.previousElementSibling?.setAttribute('aria-expanded','false');});}
+// UTAC 053: cartão com menu ou bandeja abertos.
+const solta=c=>c.classList.toggle('menu-aberto',!!c.querySelector('.post-react.is-open,.post-more-btn[aria-expanded=true]'));
+function closePostMenus(){all('.post-menu').forEach(m=>{m.hidden=true;m.previousElementSibling?.setAttribute('aria-expanded','false');});all('.menu-aberto').forEach(solta);}
 document.addEventListener('click',closePostMenus);document.addEventListener('keydown',e=>{if(e.key==='Escape')closePostMenus();});
 // Uma atualização periódica que começou antes de uma ação não pode sobrescrever o resultado dela.
 let feedGen=0;
@@ -847,7 +848,7 @@ function tagged(text,mentions,solo=false){
  addEventListener('resize',()=>{if(box)paint();},{passive:true});
 })();
 // Bandeja de reações aberta (toque longo) fecha ao tocar fora dela.
-document.addEventListener('pointerdown',e=>{for(const w of document.querySelectorAll('.post-react.is-open'))if(!w.contains(e.target))w.classList.remove('is-open');},true);
+document.addEventListener('pointerdown',e=>{for(const w of document.querySelectorAll('.post-react.is-open'))if(!w.contains(e.target)){w.classList.remove('is-open');solta(w.closest('.community-post'));}},true);
 // Textos antigos ou colados de outro editor chegam com <div>, <br>…: aparecem como texto, nunca como código na tela.
 const MARKUP_TAG=/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/i;
 function stripMarkup(t){t=String(t==null?'':t);if(!MARKUP_TAG.test(t))return t;return t.replace(/<\s*(?:br|\/p|\/div|\/li|\/h[1-6])\b[^<>]*>/gi,'\n').replace(/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/gi,'').replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/\n{3,}/g,'\n\n').trim();}
@@ -1075,7 +1076,7 @@ function renderPost(post, communityContext=null){
  let openTimer=0,closeTimer=0,holdTimer=0,touchStart=null;
  const clearReactTimers=()=>{clearTimeout(openTimer);clearTimeout(closeTimer);clearTimeout(holdTimer);};
  const triggerReact=next=>{
-  clearReactTimers();reactWrap.classList.remove('is-open');
+  clearReactTimers();reactWrap.classList.remove('is-open');solta(card);
   reactSuppressTray.set(post.id,Date.now()+900);
   if(next)window.OpySounds?.play('feed_like');
   return optimistic(post,reactPatch(post,next),{action:'react',postId:post.id,reaction:next});
@@ -1097,7 +1098,7 @@ function renderPost(post, communityContext=null){
   like.dataset.held='';clearTimeout(holdTimer);
   if(e.pointerType!=='touch')return;
   touchStart={x:e.clientX,y:e.clientY};
-  holdTimer=setTimeout(()=>{ensureTray();like.dataset.held='1';reactWrap.classList.add('is-open');navigator.vibrate?.(10);},400);
+  holdTimer=setTimeout(()=>{ensureTray();like.dataset.held='1';reactWrap.classList.add('is-open');solta(card);navigator.vibrate?.(10);},400);
  });
  like.addEventListener('pointermove',e=>{if(!touchStart)return;if(Math.hypot(e.clientX-touchStart.x,e.clientY-touchStart.y)>10){clearTimeout(holdTimer);touchStart=null;}});
  const endHold=()=>{clearTimeout(holdTimer);touchStart=null;};
@@ -1106,13 +1107,13 @@ function renderPost(post, communityContext=null){
   clearTimeout(closeTimer);
   if((reactSuppressTray.get(post.id)||0)>Date.now())return;
   clearTimeout(openTimer);
-  openTimer=setTimeout(()=>{ensureTray();reactWrap.classList.add('is-open');},380);
+  openTimer=setTimeout(()=>{ensureTray();reactWrap.classList.add('is-open');solta(card);},380);
  });
  reactWrap.addEventListener('focusin',()=>ensureTray());
  reactWrap.addEventListener('mouseleave',()=>{
   clearTimeout(openTimer);reactSuppressTray.delete(post.id);
   clearTimeout(closeTimer);
-  closeTimer=setTimeout(()=>reactWrap.classList.remove('is-open'),260);
+  closeTimer=setTimeout(()=>{reactWrap.classList.remove('is-open');solta(card);},260);
  });
  reactWrap.append(like,tray);
  const commentBtn=postAction('comment',post.comments.length>0?fmtAct(post.comments.length):'',()=>openCommentsSheet(post,communityContext),post.comments.length>0);
@@ -1159,7 +1160,7 @@ function renderPost(post, communityContext=null){
   mb.onclick=e=>{
    e.stopPropagation();
    if(!menuBuilt){menuBuilt=true;for(const [label,fn] of menuItems){const it=make('button',label,'post-menu-item'+(/^(Excluir|Remover)/.test(label)?' is-danger':''));it.type='button';it.setAttribute('role','menuitem');it.onclick=()=>{closePostMenus();fn();};menu.append(it);}}
-   const open=menu.hidden;closePostMenus();menu.hidden=!open;mb.setAttribute('aria-expanded',String(open));
+   const open=menu.hidden;closePostMenus();menu.hidden=!open;mb.setAttribute('aria-expanded',String(open));solta(card);
   };
   more.append(mb,menu);head.append(more);
  }
@@ -2374,8 +2375,6 @@ function renderArea(root){
  if(type==='coletas'&&!id&&!q&&!cat&&!params.get('legacy')&&window.OpyColeta?.renderColetaPage){window.OpyColeta.renderColetaPage(root);return;}
  apiGet({view:'area',type,...(target?{id:target}:{}),...(q?{q}:{}),...(cat?{category:cat}:{})}).then(d=>{if(root.dataset.key!==key)return;root.replaceChildren(sell?marketForm(d,sell!=='novo'):id?areaDetail(type,meta,d):areaList(type,meta,d,q,cat));if(id)document.title=d.item.title+' · Etnias';}).catch(e=>{root.replaceChildren(emptyState('Não foi possível abrir',e.message,[['Voltar para '+meta.titulo,location.pathname]]));});
 }
-// A busca sem resultado volta com categories vazio: as tags e a barra continuam (última lista boa desta área).
-function areaCategories(type,fresh,cat){const k='opy-area-cats-'+type;const list=Array.isArray(fresh)?fresh:[];let keep=[];try{keep=JSON.parse(sessionStorage.getItem(k)||'[]');}catch{}if(list.length>1){try{sessionStorage.setItem(k,JSON.stringify(list));}catch{}return list;}const out=keep.length>1?keep.slice():list.slice();if(cat&&!out.includes(cat))out.push(cat);return out;}
 function areaList(type,meta,d,q,cat){
  const box=make('div',undefined,'area-list');
  const head=make('header',undefined,'area-head');head.append(make('p',meta.sub+' · '+plural(d.total,'item','itens')+' recuperados do Etnias 1.0','area-sub'));
@@ -2489,11 +2488,8 @@ function openingVariantFor(v){
  if(/\b(ele|dele|homem|homen|masculino)\b/.test(s))return 'homem';
  return 'default';
 }
-let openingLaunched=false,openingPending=null;
 function syncOpeningVariant(pronouns){
- const v=openingVariantFor(pronouns);
- try{localStorage.setItem('opy-opening-variant',v);}catch{}
- if(openingPending){const fn=openingPending;openingPending=null;fn(v);}
+ try{localStorage.setItem('opy-opening-variant',openingVariantFor(pronouns));}catch{}
 }
 function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncReactionSet();setTimeout(watchSponsored,0);const areaApp=$('#area-app');if(areaApp)renderArea(areaApp);window.OpyI18n?.sync(state.i18n);window.OpyLive?.liveUi(liveMode);rememberAccount(state.me);window.OpyConexao?.mount?.();
  all('[data-community-name]').forEach(el=>el.textContent=state.me.name);all('[data-community-username]').forEach(el=>el.textContent='@'+state.me.username);all('[data-community-avatar]').forEach(el=>{const avSrc=state.me.avatar?mediaVariantUrl(state.me.avatar,128):defaultAvatarUrl(state.me.name);if(el.querySelector('img')?.getAttribute('src')!==avSrc){const im=make('img');im.src=avSrc;im.alt='';im.width=36;im.height=36;im.decoding='async';el.replaceChildren(im);}el.title=state.me.name;});all('[data-community-contact]').forEach(el=>{const digits=state.me.phone||'';const phone=digits.length>=10?digits.replace(/(\d{2})(\d{4,5})(\d{4})/,'($1) $2-$3'):'não informado nesta conta';el.textContent='Chave Google: '+(state.me.googleKey||'não informada nesta conta')+' · Telefone: '+phone;});
@@ -2594,7 +2590,7 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
   }
   if(!state.stories.length)stories.append(make('p','Compartilhe o primeiro story da comunidade.','story-empty'));
  }
- const feedEl=$('#preview-feed');if(feedEl){const fs=feedState();
+ const feedEl=$('#preview-feed');if(feedEl){feedEl._resto?.(1e3);const fs=feedState();
   const saved=rota==='saved-posts';
   const params=feedParams(saved);const key=new URLSearchParams(params).toString();
   if(fs.key!==key){
@@ -2679,11 +2675,11 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
    feedEl.dataset.sig=feedSig;
   }
   if(feedEl.dataset.sig!==feedSig){feedEl.dataset.sig=feedSig;feedEl.dataset.frame=frameSig;feedEl.dataset.sug=sugSig;feedEl._sigs=new Map(posts.map(p=>[p.id,postSig(p)]));
-  const drafts=new Map(all('.community-post',feedEl).map(card=>[card.id,{text:$('.preview-comment-form input',card)?.value||'',open:!$('.preview-comment-form',card)?.hidden}]));
+  const drafts=new Map(all('.community-post',feedEl).map(card=>[card.id,{text:$('.preview-comment-form input',card)?.value||'',open:!$('.preview-comment-form',card)?.hidden,h:card.getBoundingClientRect().height}]));
   const feed=feedEl;
   // Aba Vídeos: grade no formato rápido (preview/videos.js); o toque abre um vídeo por tela.
   const vgrid=view==='videos'&&!saved&&posts.length&&window.OpyVideos;
-  const cards=vgrid?[window.OpyVideos.grid(posts)]:posts.map(p=>renderPost(p));
+  const cards=vgrid?[window.OpyVideos.grid(posts)]:posts.map((p,i)=>i<4||drafts.size||fs.restoreY||location.hash?renderPost(p):()=>renderPost(p));
   const fc=state.feedCampaigns;
   const fcItems=!vgrid&&!saved&&fc?.enabled!==false&&Array.isArray(fc?.items)?fc.items:[];
   const fcPos=fc?.position||'feed_only';
@@ -2701,9 +2697,10 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
    cards.unshift(topBanner);
   }
   if(fs.pinned&&!posts.some(p=>p.id===fs.pinned.id)){const wrap=make('section',undefined,'opy-pinned');wrap.setAttribute('aria-label','Publicação aberta pelo link');const bar=make('div',undefined,'opy-pinned-bar');bar.append(make('strong','Publicação'));const back=button('Ver feed',()=>{fs.pinned=null;history.replaceState(null,'',location.pathname+location.search);render();},bar);back.className='pf-link';wrap.append(bar,renderPost(fs.pinned));cards.unshift(wrap);}
-  feed.replaceChildren(...cards);
+  // UTAC 053: no 1.º desenho entram já os cartões da primeira tela; os outros vêm 3 a 3, com uma pintura entre cada grupo.
+  const poe=n=>feed.append(...cards.splice(0,n).map(c=>c.call?c():c));feed.replaceChildren();poe(cards.findIndex(c=>c.call)+1||1e3);
   if(fs.loading&&!posts.length)feed.append(make('div',undefined,'opy-skeleton'),make('div',undefined,'opy-skeleton'));
-  all('.community-post',feed).forEach(card=>{const draft=drafts.get(card.id);if(draft){const di=$('.preview-comment-form input',card);if(!di)return;di.value=draft.text;di.dispatchEvent(new Event('input'));const form=$('.preview-comment-form',card);if(form)form.hidden=!draft.open;const toggle=card.querySelector('[aria-controls="'+form?.id+'"]');if(toggle)toggle.setAttribute('aria-expanded',String(!!draft.open));}});
+  all('.community-post',feed).forEach(card=>{const draft=drafts.get(card.id);if(draft){card.style.setProperty('--card-height',draft.h+'px');const di=$('.preview-comment-form input',card);if(!di)return;di.value=draft.text;di.dispatchEvent(new Event('input'));const form=$('.preview-comment-form',card);if(form)form.hidden=!draft.open;const toggle=card.querySelector('[aria-controls="'+form?.id+'"]');if(toggle)toggle.setAttribute('aria-expanded',String(!!draft.open));}});
   if(!posts.length&&!fs.loading){
    const showView=v=>$(`[data-feed-view="${v}"]`)?.click();
    feed.append(saved?emptyState('Nada salvo ainda','Toque no marcador de uma publicação para guardá-la aqui e ler depois.',[['Ir para o feed','/']])
@@ -2718,7 +2715,9 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
    // Alinha a publicação âncora e repete enquanto fotos e vídeos acima ganham altura; para se a pessoa já rolou.
    let placed=null;const align=()=>{if(placed!==null&&Math.abs(window.scrollY-placed)>2)return;const card=anchor&&document.getElementById(anchor.id);const target=card?Math.max(0,card.getBoundingClientRect().top+window.scrollY-anchor.top):y;window.scrollTo(0,target);placed=window.scrollY;};
    requestAnimationFrame(align);[400,1200,2500].forEach(ms=>setTimeout(align,ms));}
-  if(posts.length&&fs.hasMore){const more=button('Ver publicações anteriores',loadMoreFeed,feed);more.className='feed-more';more.id='feed-more';if('IntersectionObserver' in window){new IntersectionObserver((entries,obs)=>{if(entries[0].isIntersecting){obs.disconnect();more.click();}},{rootMargin:'600px 0px'}).observe(more);}}
+  const resto=feedEl._resto=n=>{if(feedEl._resto!==resto)return;poe(n);if(cards.length)return depois();feedEl._resto=null;watchSponsored();
+   if(posts.length&&fs.hasMore){const more=button('Ver publicações anteriores',loadMoreFeed,feed);more.className='feed-more';more.id='feed-more';if('IntersectionObserver' in window){new IntersectionObserver((entries,obs)=>{if(entries[0].isIntersecting){obs.disconnect();more.click();}},{rootMargin:'600px 0px'}).observe(more);}}
+  },depois=()=>requestAnimationFrame(()=>setTimeout(resto,0,3));cards.length?depois():resto(0);
   }
  }
  renderProfile();
@@ -3451,7 +3450,6 @@ const MAX_VIDEO_MB=2048;
 const MAX_VIDEO_SECONDS=240;
 const maxVideoMbNow=()=>Number(state?.mediaLimits?.maxVideoMb)||MAX_VIDEO_MB;
 const maxVideoSecNow=()=>Number(state?.mediaLimits?.maxVideoSeconds)||MAX_VIDEO_SECONDS;
-const maxImageMbNow=()=>Number(state?.mediaLimits?.maxImageMb)||30;
 // Duração e capa (um quadro perto do começo) lidas no aparelho antes de enviar. Se o navegador não decodifica o arquivo, segue sem capa
 // e a duração fica por conta da checagem do servidor.
 function inspectVideo(file){return new Promise(resolve=>{
@@ -3514,7 +3512,6 @@ if(publisher){
  if(composeDialog&&!publisher.dataset.v2Layout){
   publisher.dataset.v2Layout='1';
   const head=$('.compose-modal-head',composeDialog);
-  const bodyEl=$('.compose-modal-body',composeDialog);
   const footEl=$('.compose-modal-foot',composeDialog);
   const titleEl=$('#opy-compose-dialog-title',composeDialog);
   const closeBtn=$('#compose-modal-close',composeDialog);
@@ -4110,24 +4107,13 @@ labelBottomBar();
   if(!force){const dia='opy-opening-dia',hoje=new Date().toDateString();if(disabled||localStorage.getItem(dia)===hoje)return;localStorage.setItem(dia,hoje);}
  }catch{if(!force)return;}
  const launch=(chosen)=>{
-  if(openingLaunched)return;
-  openingLaunched=true;
-  openingPending=null;
-  let variant=chosen||'default';
-  if(state?.me?.pronouns!==undefined)variant=openingVariantFor(state.me.pronouns);
-  const wrap=make('div',undefined,'opy-opening-splash');wrap.id='opy-opening-splash';wrap.setAttribute('role','dialog');wrap.setAttribute('aria-label','Abertura do Etnias');
-  // UTAC 042.2 — on-tap (R18-1/R18-2): antes do toque não há <video> no DOM nem bytes de mp4.
-  const stage=make('div',undefined,'opy-opening-stage');
-  stage.append(make('p','Abertura Etnias','opy-opening-title'));
-  const cta=button('Ver a abertura',()=>start(),stage);cta.className='opy-opening-cta';
+  // UTAC 053 (R18-1): o <video> só nasce com o toque.
+  const wrap=make('div',undefined,'opy-opening-splash is-convite');wrap.id='opy-opening-splash';wrap.setAttribute('role','region');wrap.setAttribute('aria-label','Abertura do Etnias');
+  button('Ver a abertura',()=>injetarVideo(),wrap).className='opy-opening-cta';
   const bar=make('div',undefined,'opy-opening-bar');
-  let vid=null;
-  const soundBtn=button('🔊 Ativar som',()=>{
-   if(!vid)return;
-   vid.muted=false;vid.defaultMuted=false;vid.removeAttribute('muted');vid.volume=1;
-   soundBtn.hidden=true;
-   try{const rp=vid.play();if(rp&&typeof rp.catch==='function')rp.catch(()=>{});}catch{}
-  },bar);soundBtn.className='opy-opening-btn';soundBtn.hidden=true;
+  let vid,closed,inviteTimer;
+  const comSom=()=>{vid.muted=vid.defaultMuted=false;soundBtn.hidden=true;};
+  const soundBtn=button('🔊 Ativar som',()=>{comSom();vid.play()?.catch(()=>{});},bar);soundBtn.className='opy-opening-btn';soundBtn.hidden=true;
   const rotulo=()=>disabled?'Ativar abertura':'Não mostrar novamente';
   const prefBtn=button(rotulo(),()=>{
    disabled=!disabled;
@@ -4136,43 +4122,40 @@ labelBottomBar();
    toast(disabled?'Animação de abertura desativada. Reative em Configurações > Aparência.':'Animação de abertura ativada.');
    if(disabled)close();
   },bar);prefBtn.className='opy-opening-btn';
-  const skipBtn=button('Pular ✕',()=>close(),bar);skipBtn.className='opy-opening-btn';
-  let closed=false,timer=0;
-  const close=()=>{if(closed)return;closed=true;clearTimeout(timer);document.removeEventListener('keydown',onEsc);document.body.classList.add('opy-opening-reveal');wrap.classList.add('is-closing');setTimeout(()=>{try{if(vid)vid.pause();}catch{}wrap.remove();document.body.classList.remove('opy-opening-reveal');},880);};
+  const skipBtn=button('✕',()=>close(),bar);skipBtn.className='opy-opening-btn';skipBtn.setAttribute('aria-label','Fechar');
+  const close=()=>{if(closed)return;closed=true;clearTimeout(inviteTimer);document.removeEventListener('keydown',onEsc);removeEventListener('scroll',onScroll);if(vid)document.body.classList.add('opy-opening-reveal');wrap.classList.add('is-closing');setTimeout(()=>{vid?.pause();wrap.remove();document.body.classList.remove('opy-opening-reveal');},880);};
   const onEsc=e=>{if(e.key==='Escape')close();};
   document.addEventListener('keydown',onEsc);
-  wrap.addEventListener('click',e=>{if(e.target===wrap)close();});
-  function start(){
+  // O rato pode sair e o foco ficar.
+  const startInviteTimer=()=>{if(vid||closed)return;clearTimeout(inviteTimer);inviteTimer=setTimeout(()=>wrap.matches(':hover,:focus-within')?startInviteTimer():close(),5000);};
+  const pauseInviteTimer=()=>{if(!vid)clearTimeout(inviteTimer);};
+  for(const t of ['mouseenter','focusin'])wrap.addEventListener(t,pauseInviteTimer);
+  for(const t of ['mouseleave','focusout'])wrap.addEventListener(t,startInviteTimer);
+  const onScroll=()=>{if(!vid&&!wrap.matches(':focus-within'))close();};
+  addEventListener('scroll',onScroll,{passive:true});
+  function injetarVideo(){
    if(closed||vid)return;
-   clearTimeout(timer);
-   const v=document.createElement('video');
-   v.muted=false;v.volume=1;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';
-   v.addEventListener('click',()=>{if(v.muted){v.muted=false;v.defaultMuted=false;v.removeAttribute('muted');soundBtn.hidden=true;}});
-   v.addEventListener('ended',close);
-   v.addEventListener('error',close);
-   vid=v;
-   v.src=variant==='mulher'?'/assets/opy/opening-etnias-mulher.mp4?v=20261201a':'/assets/opy/opening-etnias.mp4?v=20261201a';
-   wrap.replaceChildren(v,bar);  // vídeo a ecrã inteiro, como antes (a barra é position:fixed)
-   timer=setTimeout(close,14000);
-   const p=v.play();
-   if(p&&typeof p.catch==='function'){
-    p.catch(()=>{
-     v.muted=true;v.defaultMuted=true;v.setAttribute('muted','');
-     soundBtn.hidden=false;
-     const p2=v.play();if(p2&&typeof p2.catch==='function')p2.catch(()=>{});
-    });
-   }
+   clearTimeout(inviteTimer);
+   vid=make('video');vid.playsInline=true;vid.preload='auto';
+   vid.onclick=()=>{if(vid.muted)comSom();};
+   vid.onended=vid.onerror=close;
+   vid.src=(state?.me?.pronouns!==undefined?openingVariantFor(state.me.pronouns):chosen)==='mulher'?'/assets/opy/opening-etnias-mulher.mp4?v=20261201a':'/assets/opy/opening-etnias.mp4?v=20261201a';
+   wrap.classList.remove('is-convite');wrap.setAttribute('role','dialog');
+   wrap.replaceChildren(vid,bar);
+   skipBtn.focus();
+   inviteTimer=setTimeout(close,14000);
+   vid.play()?.catch(()=>{
+    vid.muted=vid.defaultMuted=true;
+    soundBtn.hidden=false;
+    vid.play()?.catch(()=>{});
+   });
   }
-  timer=setTimeout(close,8000);
-  wrap.append(stage,bar);document.body.append(wrap);
+  wrap.append(bar);document.querySelector('.preview-skip').after(wrap);
+  startInviteTimer();
  };
- let saved='';
- try{saved=localStorage.getItem('opy-opening-variant')||'';}catch{}
- if(force||saved||state?.me?.pronouns!==undefined)launch(saved);
- else{
-  openingPending=v=>launch(v);
-  setTimeout(()=>{if(!openingLaunched)launch('default');},1200);
- }
+ let saved;
+ try{saved=localStorage.getItem('opy-opening-variant');}catch{}
+ launch(saved);
 })();
 (()=>{
  const swapRecursosIcon=()=>{

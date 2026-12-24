@@ -3005,6 +3005,14 @@ body.opy-preview .story-list .story-card{background:transparent;border:0;box-sha
 
 /* TELA 3: Card de Post com mídia limpa, 4 pílulas de ação horizontais e legenda abaixo */
 body.opy-preview .community-post{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:18px;padding:16px 18px;margin-bottom:18px}
+/* UTAC 053: o que está fora da tela não é calculado. «auto» guarda a altura real de cada cartão já visto; 500px só vale para os
+   que ainda não apareceram. Fora do @supports (Safari) a rolagem saltava. Com menu ou bandeja abertos o cartão deixa de os cortar. */
+@supports (overflow-anchor:auto){body.opy-preview .community-post{content-visibility:auto;contain-intrinsic-size:0 auto 500px}}
+/* Ao carregar mais, o feed troca todos os cartões e o navegador esquece as alturas (a tela saltava): o preview.js passa-as aos novos. */
+body.opy-preview .community-post[style*="--card-height"]{contain-intrinsic-size:0 auto calc(var(--card-height) - var(--card-frame,34px))}
+@media(max-width:560px){body.opy-preview{--card-frame:30px}}
+body.opy-preview .community-post:has(.post-more-btn[aria-expanded=true],.post-react.is-open,.post-react :focus-visible){content-visibility:visible}
+body.opy-preview .community-post.menu-aberto{content-visibility:visible!important}
 body.opy-preview .community-post .preview-author{margin-bottom:12px}
 body.opy-preview .community-post .post-media{margin:0;border-radius:14px;overflow:hidden}
 body.opy-preview .community-post .preview-post-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px;padding-top:0;border-top:0}
@@ -3580,9 +3588,12 @@ body.opy-preview .preview-post-actions .post-react-main .react-img{width:32px;he
 .opy-thread-send:disabled{opacity:.55;cursor:not-allowed}
 .opy-send-arrow{width:38px;height:38px;object-fit:contain;display:block}
 .opy-opening-splash{position:fixed;inset:0;z-index:2000;background:#0e0a07;background-image:radial-gradient(120% 90% at 50% 36%,rgba(184,74,39,.5) 0%,rgba(14,10,7,0) 62%),linear-gradient(180deg,#1c130c 0%,#0e0a07 72%);display:grid;place-items:center;opacity:1;transition:opacity .85s cubic-bezier(.22,1,.36,1)}
-/* UTAC 042.2 — splash on-tap: gradiente da marca em CSS (0 bytes de imagem) + botão «Ver a abertura». */
-.opy-opening-stage{display:grid;place-items:center;gap:20px;padding:24px;max-width:min(92vw,420px);text-align:center}
-.opy-opening-title{margin:0;font-size:clamp(22px,6vw,30px);font-weight:800;letter-spacing:.02em;color:#fff;opacity:.92}
+/* UTAC 053: a abertura é uma faixa pequena sob o cabeçalho; só enche a tela com o toque. */
+.opy-opening-splash.is-convite{inset:auto;top:calc(var(--opy-head,0px) + 8px);left:50%;transform:translateX(-50%);z-index:30;display:flex;flex-wrap:wrap;justify-content:center;gap:4px;width:max-content;max-width:calc(100vw - 16px);padding:6px;border-radius:28px;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+.is-convite .opy-opening-cta{min-height:44px;padding:0 14px;font-size:14px;box-shadow:none}
+.is-convite .opy-opening-cta::before{content:"";display:inline-block;width:9px;height:11px;margin-right:8px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
+.is-convite .opy-opening-bar{position:static;gap:0}
+.is-convite .opy-opening-btn{min-width:44px;min-height:44px;padding:0 8px;border-color:transparent;background:none;backdrop-filter:none}
 .opy-opening-cta{padding:14px 30px;border-radius:999px;border:1px solid rgba(255,255,255,.34);background:rgba(184,74,39,.94);color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer;box-shadow:0 12px 32px rgba(0,0,0,.45)}
 .opy-opening-cta:hover{background:#c95a33}
 .opy-opening-cta:disabled{opacity:.7;cursor:default}

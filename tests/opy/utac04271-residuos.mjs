@@ -153,7 +153,7 @@ test('UTAC0427.1 A-1: erro de código no render() não é reportado como «Conex
   const chamadas = { erro: [], consola: [] };
   const conexao = { textContent: '' };
   const base = (extra) => vm.createContext({
-    feedGen: 1, notModified: new Set(), api: async () => ({ me: {} }),
+    feedGen: 1, rota: 'home', notModified: new Set(), api: async () => ({ me: {} }),
     restoreFeedFromSession: () => {}, all: () => [], openPasswordDialog: () => {},
     showError: (m) => chamadas.erro.push(m),
     console: { error: (...a) => chamadas.consola.push(a.map(String).join(' ')) },

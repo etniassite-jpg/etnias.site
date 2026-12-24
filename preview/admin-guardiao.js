@@ -786,23 +786,40 @@
           coordenadas: coords
         };
         editingTerra = null;
-        await act(payload, cur.id ? 'Território atualizado.' : 'Território cadastrado.');
+        await act(payload, isGeneral
+          ? (cur.id ? 'Território atualizado e publicado.' : 'Território cadastrado e publicado.')
+          : 'Demarcação enviada! Aguardando aprovação do Admin do Etnias para publicar no mapa.');
       };
 
       formCard.append(form);
       box.append(formCard);
 
       const listCard = el('section', undefined, 'adm-card');
-      listCard.append(el('h3', `Territórios cadastrados (${terras.length})`));
+      const pendTerras = terras.filter(t => t.aprovacao_status === 'pendente').length;
+      listCard.append(el('h3', `Territórios cadastrados (${terras.length})${pendTerras ? ` · ⏳ ${pendTerras} aguardando aprovação` : ''}`));
       if (!terras.length) {
         listCard.append(el('p', 'Nenhum território cadastrado no seu escopo.', 'adm-empty'));
       } else {
         listCard.append(table(
-          ['Nome', 'Povo', 'Status / Tipo', 'Responsável', 'Vértices', 'Ações'],
+          ['Nome', 'Povo', 'Status / Aprovação', 'Responsável', 'Vértices', 'Ações'],
           terras.map(t => {
             const stKey = t.status_demarcacao || (t.demarcada ? 'demarcada' : 'nao_demarcada');
             const dm = DEMARC_META[stKey] || { label: stKey, cls: '' };
+            const apStatus = t.aprovacao_status || 'aprovada';
             const acts = el('div', undefined, 'adm-actions');
+            if (isGeneral && apStatus !== 'aprovada') {
+              acts.append(
+                btn('✓ Aprovar', () => act({ action: 'guardiao_admin_terra_aprovar', id: t.id, status: 'aprovada' }, `Demarcação "${t.nome}" aprovada e publicada no mapa!`), 'is-primary')
+              );
+            }
+            if (isGeneral && apStatus === 'pendente') {
+              acts.append(
+                btn('✕ Rejeitar', async () => {
+                  const r = await ask({ title: `Rejeitar demarcação de ${t.nome}`, help: 'Informe o motivo para a liderança ajustar:', confirm: 'Rejeitar', danger: true });
+                  if (r) act({ action: 'guardiao_admin_terra_aprovar', id: t.id, status: 'rejeitada', nota: r.reason || '' }, `Demarcação "${t.nome}" rejeitada.`);
+                }, 'is-danger-ghost')
+              );
+            }
             acts.append(
               btn('Editar', () => { editingTerra = t; render(); }),
               btn('Excluir', async () => {
@@ -815,6 +832,9 @@
             );
             const stCell = el('div');
             stCell.append(pill(dm.label, dm.cls));
+            if (apStatus === 'pendente') stCell.append(el('span', ' '), pill('⏳ Aguardando Admin', 'is-warn'));
+            else if (apStatus === 'rejeitada') stCell.append(el('span', ' '), pill('✕ Rejeitada', 'is-danger'));
+            else stCell.append(el('span', ' '), pill('✓ Aprovada', 'is-ok'));
             if (t.declaracao_comunitaria) stCell.append(el('small', ' · Declaração comunitária', 'adm-muted'));
             return [
               el('strong', t.nome),

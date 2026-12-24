@@ -95,6 +95,7 @@ export const guardiaoAdminActions = [
   'guardiao_admin_reveal',
   'guardiao_admin_campo_status',
   'guardiao_admin_terra_save',
+  'guardiao_admin_terra_aprovar',
   'guardiao_admin_terra_delete',
   'guardiao_admin_povo_save',
   'guardiao_admin_povo_delete',
@@ -1005,7 +1006,9 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
     denuncias: publicDenuncias,
     myPending,
     ...(admin ? { allDenuncias, allDenunciasStatusCounts } : {}),
-    terras: g.terras.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    terras: g.terras
+      .filter(t => (!t.aprovacao_status || t.aprovacao_status === 'aprovada') || roleInfo.isGeneralAdmin || (roleInfo.isActive && roleInfo.gestor?.povoId && t.povo_id === roleInfo.gestor.povoId))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     povos: g.povos.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
     pontos,
     trilhas,
@@ -1142,6 +1145,7 @@ export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
     vegetacao: scopedVegetacao,
     statusCounts: base.allDenunciasStatusCounts || null,
     terras: scopedTerras,
+    terrasPendentes: scopedTerras.filter(t => t.aprovacao_status === 'pendente').length,
     allTerras: roleInfo.isGeneralAdmin ? base.terras : scopedTerras,
     povos: scopedPovos,
     allPovos: roleInfo.isGeneralAdmin ? base.povos : scopedPovos,
@@ -1831,6 +1835,7 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         fail(403, 'Você não tem permissão para alterar a demarcação de outro povo.');
       }
       const declaracaoComunitaria = !roleInfo.isGeneralAdmin || body.declaracao_comunitaria !== false;
+      const aprovacaoStatus = roleInfo.isGeneralAdmin ? 'aprovada' : 'pendente';
       if (terra) {
         const prevSnap = `${terra.nome} · ${terra.povo} · ${terra.status_demarcacao} (${(terra.coordenadas || []).length} vértices)`;
         terra.nome = nome;
@@ -1839,20 +1844,21 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         terra.status_demarcacao = status_demarcacao;
         terra.demarcada = status_demarcacao !== 'nao_demarcada';
         terra.declaracao_comunitaria = declaracaoComunitaria;
+        terra.aprovacao_status = aprovacaoStatus;
         terra.observacoes = observacoes;
         terra.coordenadas = coordenadas;
         terra.responsavelId = actor.id;
         terra.responsavelNome = actor.name || 'Equipe';
         terra.updatedAt = now;
         terra.historico ||= [];
-        terra.historico.push({ at: now, byId: actor.id, byName: actor.name || 'Equipe', acao: 'atualizada', resumo: `${nome} (${coordenadas.length} vértices)` });
-        appendAudit(state, actor, 'Terra indígena atualizada', nome, `${povo} · ${DEMARCACAO_STATUSES[status_demarcacao].label}`, now, {
+        terra.historico.push({ at: now, byId: actor.id, byName: actor.name || 'Equipe', acao: aprovacaoStatus === 'pendente' ? 'enviada_aprovacao' : 'atualizada', resumo: `${nome} (${coordenadas.length} vértices)` });
+        appendAudit(state, actor, aprovacaoStatus === 'pendente' ? 'Demarcação enviada para aprovação do Admin' : 'Terra indígena atualizada', nome, `${povo} · ${DEMARCACAO_STATUSES[status_demarcacao].label}`, now, {
           povoId: povo_id,
           povoNome: povo,
           terraId: terra.id,
           terraNome: nome,
           estadoAnterior: prevSnap,
-          estadoPosterior: `${nome} · ${povo} · ${status_demarcacao} (${coordenadas.length} vértices)`
+          estadoPosterior: `${nome} · ${povo} · ${status_demarcacao} · ${aprovacaoStatus} (${coordenadas.length} vértices)`
         });
       } else {
         terra = {
@@ -1863,6 +1869,7 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
           status_demarcacao,
           demarcada: status_demarcacao !== 'nao_demarcada',
           declaracao_comunitaria: declaracaoComunitaria,
+          aprovacao_status: aprovacaoStatus,
           observacoes,
           coordenadas,
           responsavelId: actor.id,
@@ -1885,6 +1892,35 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
           estadoPosterior: `${nome} · ${povo} · declaracao_comunitaria=${declaracaoComunitaria}`
         });
       }
+      return { terra, guardiao: guardiaoView(state, actor, env) };
+    }
+
+    case 'guardiao_admin_terra_aprovar': {
+      if (!roleInfo.isGeneralAdmin) {
+        fail(403, 'Somente o Administrador Geral do Etnias pode aprovar ou rejeitar demarcações territoriais.');
+      }
+      const id = String(body.id || '').trim();
+      const terra = g.terras.find(t => t.id === id);
+      if (!terra) fail(404, 'Terra indígena não encontrada.');
+      const nextStatus = body.status === 'rejeitada' ? 'rejeitada' : 'aprovada';
+      const nota = clean(body.nota || body.reason || '', 400, false);
+      const prevStatus = terra.aprovacao_status || 'aprovada';
+      terra.aprovacao_status = nextStatus;
+      terra.aprovacao_nota = nota;
+      terra.aprovadoPorId = actor.id;
+      terra.aprovadoPorNome = actor.name || 'Admin Etnias';
+      terra.aprovadoEm = now;
+      terra.updatedAt = now;
+      terra.historico ||= [];
+      terra.historico.push({ at: now, byId: actor.id, byName: actor.name || 'Admin Etnias', acao: nextStatus, resumo: nota || `Demarcação ${nextStatus} pelo Admin Etnias` });
+      appendAudit(state, actor, nextStatus === 'aprovada' ? 'Demarcação aprovada pelo Admin' : 'Demarcação rejeitada pelo Admin', terra.nome, nota || terra.povo, now, {
+        povoId: terra.povo_id || '',
+        povoNome: terra.povo || '',
+        terraId: terra.id,
+        terraNome: terra.nome,
+        estadoAnterior: prevStatus,
+        estadoPosterior: nextStatus
+      });
       return { terra, guardiao: guardiaoView(state, actor, env) };
     }
 

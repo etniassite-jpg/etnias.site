@@ -1,0 +1,24 @@
+schema: utac/1
+name: UTAC052
+title: "O feed desenha sempre e a abertura aparece uma vez por dia"
+type: produto
+baseline: f3d4dfe0   # origin/main em 24/12/2026
+motivo: >-
+  Na primeira visita em rede lenta a home ficava sem feed (D-051-1), e a tela de abertura tapava o feed
+  até 8 s em cada carregamento (D-051-2).
+frentes:
+  - {id: A, nome: "Corrida do feed", entrega: [preview/preview.js, tests/opy/utac052-feed.mjs]}
+  - {id: B, nome: "Abertura uma vez por dia", entrega: [preview/preview.js, tests/opy/utac052-abertura.mjs]}
+  - {id: C, nome: "Validação adversarial", entrega: [_logs/UTAC052_VALIDACAO.md]}
+  - {id: D, nome: "Medição antes e depois", entrega: [_logs/UTAC052_MEDICAO.md]}
+decisoes_r18:   # o operador deixou recomendação em cada uma; foram essas as seguidas
+  R18-1: "abertura uma vez por dia"
+  R18-2: "botão «Não mostrar novamente»: sim (o botão «Desativar abertura» já fazia isso; mudou o texto)"
+  R18-3: "worktree apagado depois do merge"
+autoriza: [alterar preview.js e a lógica da abertura, PR e merge com CI verde]
+proibe: [dividir o preview.js, otimizar outros scripts, mexer no RUM, tocar na VPS, conta sintética em produção]
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]
+desvios:
+  - "O live.js não mudou: a correção coube toda no preview.js."
+  - "Mudaram também o gerador do /entrar/ e o bundle dele (o gate-baseline obriga) e uma linha de contexto em utac04271-residuos.mjs."
+  - "LCP < 3,5 s na primeira visita em 3G não se atinge: ver UTAC052_MEDICAO.md §3."

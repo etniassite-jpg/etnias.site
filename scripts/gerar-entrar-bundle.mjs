@@ -67,7 +67,7 @@ const STMT_FORA = [
   "$('#opy-switch-account')?.addEventListener('clic",
   "document.addEventListener('click',e=>{constlink=",
   "(function(){constinput=$('#opy-search-query'),bo",
-  "if(document.body.dataset.previewRoute==='home'){",
+  "if(rota==='home'){",
   'window.OpyFeedView=switchFeedView;',
   "all('[data-community-refresh]').forEach(b=>b.onc",
   "all('[data-feed-filter]').forEach(b=>b.onclick=(",
@@ -99,15 +99,15 @@ const STMT_FORA = [
   "if(etniaForm){constfield=$('#etnia-text');constl",
   "$('#preview-password')?.addEventListener('click'",
   "all('#preview-logout,#opy-account-logout,[data-o",
-  "if(document.body.dataset.previewRoute==='entrar'", // a app inteira; o bindWelcome() deste if entra por CHAMADAS
-  'if(window.OpyRealtime&&document.body.dataset.pre',
-  "if(!['entrar','messages','admin'].includes(docum",
+  "if(rota==='entrar'", // a app inteira; o bindWelcome() deste if entra por CHAMADAS
+  'if(window.OpyRealtime&&rota!==',
+  "if(!['entrar','messages','admin'].includes(rota)",
   '(()=>{constswapRecursosIcon=()=>{document.queryS',
   'window.OpyShared={renderPost,$,all,make,button,a',
 ];
 // Declarações de topo cujo valor inicial corre código (chamada, new, atribuição) e que ficam de fora quando nada do /entrar/
 // as referencia. Pelo 1.º nome declarado. Uma nova faz o script parar, pelo mesmo motivo dos statements.
-const DECL_FORA_COM_EFEITO = ['reactions', 'suggestionsClosed', 'lastRead', 'profilePrefetch', 'expandedComments',
+const DECL_FORA_COM_EFEITO = ['pronto', 'reactions', 'suggestionsClosed', 'lastRead', 'profilePrefetch', 'expandedComments',
   'seenStories', 'reactBusy', 'followPending', 'linkPreviews', 'communityCategory', 'inviteToken', 'requestFeedback',
   'boostSeen', 'boostObserver', 'commWs', 'composeDialog', 'publisher', 'etniaForm'];
 

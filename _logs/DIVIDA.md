@@ -116,6 +116,35 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 |---|---|---|---|---|
 | D-046-17 | Camada 2 completa (repositório numa organização cujo único dono é o operador) adiada por decisão do operador. A proteção atual é o ruleset com 10 checks, assinatura incluída, e o deploy passa por dois aprovadores no ambiente `production` — `RamonBaretec` (353929779) e `etniassite-jpg` (245704256), `prevent_self_review: false`, sem bypass de admin; a conta `etniassite-jpg` continua admin. O gate de deploy é humano por decisão, não barreira contra a conta dona do repositório; o controlo dirigido à IA é o `guardiao-assinatura`. Correção de 23/12/2026 (049 · 048): retirar `etniassite-jpg` dos aprovadores travava o humano e não a IA. Retomar se a relação de confiança mudar ou se as definições forem alteradas sem aviso | 049 SEG-1 · 048 | alta | aberta — adiada pelo operador |
 
+## UTAC 050 — dívida declarada (23/12/2026, frente A: baseline)
+
+| ID | Descrição | Origem | Severidade | Estado |
+|---|---|---|---|---|
+| D-050-1 | **LCP autenticado acima de 2,5 s no local**: 5,7–6,4 s em `/`, 5,8–6,1 s em `/guardiao/`, 5,8–6,0 s em `/chat/` (Slow 4G 1,6 Mbps, CPU 4x, cache fria, 390×844, 3 séries). 521 KiB são o `/assets/preview.css` (533 362 B) que o servidor local não comprime e a produção serve em 111 923 B (zstd, 109,3 KiB). Com o CSS fora (peso ~364–473 KiB, layout quebrado) a home fica em 3,6–3,7 s e o `/guardiao/` em 1,3–1,4 s. Produção não medida (exige sessão; conta sintética em produção é proibida) | 050 SEG-1 §3 e §4 | alta | aberta — exige RUM ou sessão autorizada |
+| D-050-2 | **Proxy de INP da home 600–1 008 ms** (local, CPU 4x, 3 séries), contra 48–80 ms no `/guardiao/` e 144–184 ms no `/chat/`. É máximo de `event.duration` de um toque, não INP. D-044-1 (controlos do mapa, 344 ms) segue aberta | 050 SEG-1 §3b | média | aberta |
+| D-050-3 | Lighthouse não fecha `/`, `/sobre/` nem o desktop em local autenticado (`NO_NAVSTART`; 4 artefactos falhados guardados, número de tentativas não verificável); só `/guardiao/` fechou (perf 34, LCP 7,96 s, TBT 4 182 ms, em máquina ~1,8× mais lenta que o baseline de produção) | 050 SEG-1 §3a | baixa | aberta — método |
+| D-050-4 | `/sobre/` local: 1 erro de consola `404` nas três séries, não reproduzido numa visita isolada, URL não capturado; a linha tem 0 KB e 632–888 ms de LCP (CLS 0 a 0,002), incoerentes entre si | 050 SEG-1 §3b | baixa | aberta |
+| D-050-5 | D-044-2 (tamanho da página inicial com sessão, alvo 1 MiB) continua sem medição em produção; esta ronda mediu só local (961 KiB com o CSS não comprimido, 364 KiB sem ele) | 050 SEG-1 §5 | baixa | aberta |
+| D-050-6 | O servidor local não comprime estáticos acima de 512 KiB (`STATIC_CACHE_MAX_FILE_BYTES` em `scripts/opy-preview-server.mjs:25`; saída por `createReadStream` em `preview/server/files.mjs`), ao contrário do proxy de produção. Medição local que inclua `preview.css` fica inflada em ~412 KiB | 050 SEG-1 §3c | baixa | aberta — ambiente de medição |
+
+## UTAC 051 — dívida declarada (24/12/2026, só análise)
+
+| ID | Descrição | Origem | Severidade | Estado |
+|---|---|---|---|---|
+| D-051-1 | **O feed da home não desenha em rede lenta**: `ReferenceError: liveUi is not defined` em `render()` (`preview.js:2498`), porque o `live.js` carrega depois. Acontece na primeira visita (cache vazia) em rede lenta ou de escritório. Medido em local: 3G com CPU 1x 11/11, com CPU 4x 2/3 numa série e 0/3 noutra; escritório (HTTP/1.1) 3/5. Não recupera sozinho; com a cache feita, recarregar resolve (6/6 em 3G). No código desde 08/11/2026 (`502f737e`) | 051 AUTOPSIA §3 · PROJECAO §3 | **alta** | **resolvida no UTAC 052** (24/12/2026): 10 de 10 cargas com feed em 3G e em rede de escritório |
+| D-051-2 | A tela de abertura cobre o feed até 8 s em cada carregamento da home, até a pessoa a desativar | 051 AUTOPSIA §4 | média | **resolvida no UTAC 052** (24/12/2026): uma vez por dia, com «Não mostrar novamente» |
+| D-051-3 | As fases 1 a 3 não levam o Slow 4G a 2,5 s nem ajudam o telemóvel antigo: falta partir o `preview.js` | 051 PROJECAO §2 | média | aberta — UTAC de arquitetura |
+| D-051-4 | O RUM não regista cargas em que o feed não aparece, e o LCP delas parece bom | 051 TRADEOFFS §1 | média | aberta — muda a recolha de dados (LGPD) |
+| D-051-5 | Abrir o menu custa 216 ms (CPU 4x) e 496 ms (CPU 8x), mais de metade layout forçado no `opy.js` | 051 CENARIOS §3 | baixa | aberta |
+| D-051-6 | Corrige D-050-2: os 600–1 008 ms da home vinham de tocar num botão tapado pela abertura | 051 CENARIOS §3 | baixa | aberta — substituir pela medição do 051 |
+
+## UTAC 052 — dívida declarada (24/12/2026)
+
+| ID | Descrição | Origem | Severidade | Estado |
+|---|---|---|---|---|
+| D-052-1 | O `preview.js` está a 18 B do limite de 400 000 B do `gate-baseline`: a próxima mudança tem de libertar bytes ou partir o ficheiro (D-051-3) | 052 SEG-0 | média | aberta |
+| D-052-2 | Primeira visita em 3G com LCP de 5,0 s: o feed aparece sempre, mas não mais depressa | 052 MEDICAO §3 | média | aberta — depende da D-051-3 |
+
 ## Auditoria pré-existente
 
 - `tests/opy/lgpd.mjs` › «páginas legais são públicas…» falha em `origin/main` sem `preview/dist` exportado.

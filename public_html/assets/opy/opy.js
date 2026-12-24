@@ -24,15 +24,58 @@
         document.body.style.top = '';
         window.scrollTo(0, scrollY);
     }
+    // UTAC 053: corre depois de o quadro atual ser pintado. Só requestAnimationFrame não chega: corre antes dessa pintura.
+    function afterPaint(task) {
+        if (document.hidden) { window.setTimeout(task, 0); return; }
+        window.requestAnimationFrame(function () { window.setTimeout(task, 0); });
+    }
+    // UTAC 053: showModal() torna a página inerte e recalcula o estilo dela toda dentro do toque. O painel aparece primeiro,
+    // no mesmo lugar, e só depois de pintado passa a modal (inércia, fundo, foco e trava da página).
+    var opening = null;
+    function finishOpening() {
+        var dialog = opening;
+        opening = null;
+        if (!dialog) return;
+        dialog.style.top = dialog.style.bottom = dialog.style.zIndex = '';
+        if (!dialog.open) return;
+        lockPage();
+        document.body.classList.add('opy-dialog-open');
+        dialog.removeAttribute('open');
+        dialog.showModal();
+    }
+    // Tecla ou toque antes disso: passa a modal já, para Escape, Tab e o toque fora valerem como sempre.
+    document.addEventListener('keydown', finishOpening, true);
+    document.addEventListener('pointerdown', finishOpening, { capture: true, passive: true });
+    // UTAC 053: fechar também recalcula a página toda (deixa de ser inerte). O painel e o fundo somem já; fecha depois de pintado.
+    var closing = null;
+    function finishClosing() {
+        var dialog = closing;
+        closing = null;
+        if (!dialog) return;
+        dialog.style.visibility = '';
+        if (dialog.open) dialog.close();
+    }
+    function closeDialog(dialog) {
+        if (closing === dialog) return;
+        finishClosing();
+        closing = dialog;
+        dialog.style.visibility = 'hidden';
+        afterPaint(function () { if (closing === dialog) finishClosing(); });
+    }
     function openDialog(id, trigger) {
         var dialog = document.getElementById(id);
         if (!dialog || typeof dialog.showModal !== 'function') return;
+        finishClosing();
+        finishOpening();
         lastTrigger.set(dialog, trigger);
-        lockPage();
-        if (!dialog.open) dialog.showModal();
         backdropArmedAt = Date.now() + 450;
-        document.body.classList.add('opy-dialog-open');
         if (trigger) trigger.setAttribute('aria-expanded', 'true');
+        if (dialog.open) return;
+        opening = dialog;
+        dialog.style.top = dialog.style.bottom = '0';
+        dialog.style.zIndex = '2147483647';
+        dialog.setAttribute('open', '');
+        afterPaint(function () { if (opening === dialog) finishOpening(); });
     }
     document.querySelectorAll('.opy-dialog').forEach(function (dialog) {
         dialog.addEventListener('close', function () {
@@ -49,7 +92,7 @@
         dialog.addEventListener('click', function (event) {
             if (event.target !== dialog || Date.now() < backdropArmedAt) return;
             var bounds = dialog.getBoundingClientRect();
-            if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+            if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeDialog(dialog);
         });
     });
 
@@ -94,11 +137,31 @@
         }
     });
 
+    // UTAC 053: curtir redesenha o feed. O botão muda já; o clique só segue para quem o trata depois de essa mudança ser pintada.
+    var likeWaiting = false;
+    var likeReplay = false;
+    document.addEventListener('click', function (event) {
+        var like = event.target.closest && event.target.closest('.post-react-main');
+        if (!like || likeReplay || like.disabled || like.dataset.held === '1') return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (likeWaiting) return;
+        likeWaiting = true;
+        var pressed = like.getAttribute('aria-pressed');
+        like.setAttribute('aria-pressed', String(pressed !== 'true'));
+        afterPaint(function () {
+            likeWaiting = false;
+            like.setAttribute('aria-pressed', String(pressed === 'true'));
+            likeReplay = true;
+            try { like.click(); } finally { likeReplay = false; }
+        });
+    }, true);
+
     document.addEventListener('click', function (event) {
         var open = event.target.closest('[data-opy-open]');
         if (open) { event.preventDefault(); if (window.etniasOpyClosePopovers) window.etniasOpyClosePopovers(null); openDialog(open.getAttribute('data-opy-open'), open); return; }
         var close = event.target.closest('[data-opy-close]');
-        if (close) { close.closest('dialog').close(); return; }
+        if (close) { closeDialog(close.closest('dialog')); return; }
         var info = event.target.closest('[data-opy-info]');
         if (info) {
             document.getElementById('opy-info-title').textContent = info.getAttribute('data-opy-info');
@@ -241,12 +304,14 @@
     }
     var baseHeight = 0, baseWidth = 0;
     function viewportChange() {
+        // UTAC 053: sem campo de texto em foco não há teclado; medir a janela aqui obrigava a refazer o layout em cada toque.
+        if (!typingField(document.activeElement)) { document.body.classList.remove('opy-keyboard-open'); return; }
         var viewport = window.visualViewport;
         // O WebView do Android encolhe a própria janela com o teclado: compara com a maior altura já vista nesta largura.
         if (window.innerWidth !== baseWidth) { baseWidth = window.innerWidth; baseHeight = 0; }
         baseHeight = Math.max(baseHeight, window.innerHeight);
         var visible = viewport ? Math.min(viewport.height, window.innerHeight) : window.innerHeight;
-        document.body.classList.toggle('opy-keyboard-open', typingField(document.activeElement) && baseHeight - visible > 160);
+        document.body.classList.toggle('opy-keyboard-open', baseHeight - visible > 160);
     }
     if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', viewportChange);
@@ -255,6 +320,21 @@
     document.addEventListener('focusin', viewportChange);
     window.addEventListener('resize', viewportChange);
     document.addEventListener('focusout', function () { window.setTimeout(viewportChange, 80); });
+
+    // UTAC 053: 4 s depois de a página carregar, o service worker guarda as páginas do menu, para abrirem da cópia já na primeira visita.
+    // Não gasta o plano de dados: fica de fora com economia de dados, rede móvel ou rede lenta.
+    function warmMenu() {
+        var network = navigator.connection || {};
+        if (document.documentElement.dataset.saver === 'on' || network.type === 'cellular' || /2g|3g/.test(network.effectiveType || '')) return;
+        var paths = [];
+        document.querySelectorAll('#opy-menu a[href^="/"]:not([hidden])').forEach(function (link) {
+            if (paths.indexOf(link.pathname) < 0) paths.push(link.pathname);
+        });
+        navigator.serviceWorker.ready.then(function (registration) {
+            if (paths.length && registration.active) registration.active.postMessage({ aquecer: paths });
+        }).catch(function () {});
+    }
+    if ('serviceWorker' in navigator) window.addEventListener('load', function () { window.setTimeout(warmMenu, 4000); });
 
     var activeAudio = null;
     document.addEventListener('click', function (event) {

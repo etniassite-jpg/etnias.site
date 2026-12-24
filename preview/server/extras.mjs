@@ -9,6 +9,7 @@ export const extrasActions = ['suggestion_dismiss', 'username_change', 'location
 export const extrasUploadActions = ['reaction_save', 'sticker_add'];
 const DAY = 864e5;
 export const USERNAME_COOLDOWN_DAYS = 15;
+export const USERNAME_MAX_CHANGES = 2;
 export const USERNAME_HOLD_DAYS = 90;
 export const EMOJI_CATEGORIES = ['Etnias', 'Pessoas', 'Natureza', 'Comida', 'Atividades', 'Viagens', 'Objetos', 'Símbolos', 'Bandeiras'];
 export const MAX_ACTIVE_REACTIONS = 500;
@@ -141,9 +142,18 @@ export function usernameCheckAllowed(accountId) {
   if (checkHits.size > 5000) for (const [k, v] of checkHits) if (!v.some(t => t > now - 60000)) checkHits.delete(k);
   return true;
 }
+function recentUsernameChanges(account, now = Date.now()) {
+  const raw = Array.isArray(account?.usernameChanges)
+    ? account.usernameChanges
+    : (account?.usernameChangedAt ? [account.usernameChangedAt] : []);
+  return raw.map(Number).filter(t => Number.isFinite(t) && t + USERNAME_COOLDOWN_DAYS * DAY > now).sort((a, b) => a - b);
+}
 export function usernameInfo(account, state) {
-  const next = (account.usernameChangedAt || 0) + USERNAME_COOLDOWN_DAYS * DAY;
-  return { username: account.username, canChange: next <= Date.now(), nextChangeAt: next > Date.now() ? next : 0, cooldownDays: USERNAME_COOLDOWN_DAYS, history: (state.usernameHistory || []).filter(h => h.accountId === account.id).slice(-10).map(h => ({ username: h.username, changedAt: h.changedAt })) };
+  const now = Date.now();
+  const recent = recentUsernameChanges(account, now);
+  const canChange = recent.length < USERNAME_MAX_CHANGES;
+  const next = canChange ? 0 : (recent[0] + USERNAME_COOLDOWN_DAYS * DAY);
+  return { username: account.username, canChange, nextChangeAt: next, cooldownDays: USERNAME_COOLDOWN_DAYS, maxChanges: USERNAME_MAX_CHANGES, remainingChanges: Math.max(0, USERNAME_MAX_CHANGES - recent.length), history: (state.usernameHistory || []).filter(h => h.accountId === account.id).slice(-10).map(h => ({ username: h.username, changedAt: h.changedAt })) };
 }
 export function usernameReservedFor(state, username) { return (state.usernameHistory || []).some(h => h.username === username && h.changedAt + USERNAME_HOLD_DAYS * DAY > Date.now()); }
 
@@ -160,15 +170,18 @@ export function extrasAction(state, account, body, upload) {
       return {};
     }
     case 'username_change': {
-      const next = (account.usernameChangedAt || 0) + USERNAME_COOLDOWN_DAYS * DAY;
-      if (next > now) fail(429, `Você já trocou o @ há pouco. A próxima troca é possível em ${new Date(next).toLocaleDateString('pt-BR')}.`);
+      const recent = recentUsernameChanges(account, now);
+      if (recent.length >= USERNAME_MAX_CHANGES) {
+        const next = recent[0] + USERNAME_COOLDOWN_DAYS * DAY;
+        fail(429, `Você já trocou o @ ${USERNAME_MAX_CHANGES} vezes recentemente. A próxima troca é possível em ${new Date(next).toLocaleDateString('pt-BR')}.`);
+      }
       const check = usernameCheck(state, account, body.username);
       if (!check.ok) fail(409, check.reason);
       markStaffUsername(state, account.username); markStaffUsername(state, check.username);
       state.usernameHistory ||= [];
       state.usernameHistory.push({ username: account.username, accountId: account.id, changedAt: now });
       state.usernameHistory = state.usernameHistory.filter(h => h.changedAt + USERNAME_HOLD_DAYS * DAY > now).slice(-5000);
-      account.username = check.username; account.usernameChangedAt = now;
+      account.username = check.username; account.usernameChangedAt = now; account.usernameChanges = [...recent, now];
       return {};
     }
     case 'location_set': {

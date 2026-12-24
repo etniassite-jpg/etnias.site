@@ -110,7 +110,7 @@ copy($root.'/preview/middleware.js', $project.'/middleware.js');
 // APK oficial de produção assinado (apps/mobile/scripts/build-android.sh). Nunca empacota app-debug.apk (versão de testes).
 $apk=$root.'/apps/mobile/android/app/build/outputs/apk/release/app-release.apk'; if (is_file($apk)) { $folder=$destination.'/assets/app'; if (!is_dir($folder)) mkdir($folder,0755,true); copy($apk,$folder.'/etnias-android.apk'); }
 // Busca: robots e sitemap só expõem a apresentação pública e páginas institucionais; a imagem de compartilhamento acompanha a página.
-file_put_contents($destination . '/robots.txt', "User-agent: *\nAllow: /$\nAllow: /entrar/$\nAllow: /termos/\nAllow: /privacidade/\nAllow: /assets/\nAllow: /p/\nAllow: /api/share-image\nAllow: /manifest.webmanifest\nDisallow: /\n\nSitemap: https://etnias.site/sitemap.xml\n");
+file_put_contents($destination . '/robots.txt', "User-agent: *\nAllow: /$\nAllow: /entrar/$\nAllow: /sitemap.xml\nAllow: /robots.txt\nAllow: /termos/\nAllow: /privacidade/\nAllow: /assets/\nAllow: /p/\nAllow: /api/share-image\nAllow: /manifest.webmanifest\nDisallow: /\n\nSitemap: https://etnias.site/sitemap.xml\n");
 $today = gmdate('Y-m-d');
 file_put_contents($destination . '/sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
     . '<url><loc>https://etnias.site/</loc><lastmod>' . $today . '</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>'

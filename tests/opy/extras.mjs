@@ -27,11 +27,16 @@ test('trocar o @: formato, reservados, disponibilidade, limite de 15 dias, hist√
   assert.equal(usernameCheck(state, ana, 'ana_nova').ok, true);
   extrasAction(state, ana, { action: 'username_change', username: '@Ana_Nova' });
   assert.equal(ana.username, 'ana_nova');
+  assert.equal(usernameInfo(ana, state).canChange, true);
+  assert.equal(usernameInfo(ana, state).remainingChanges, 1);
+  extrasAction(state, ana, { action: 'username_change', username: 'ana_segunda' });
+  assert.equal(ana.username, 'ana_segunda');
   rejects(() => extrasAction(state, ana, { action: 'username_change', username: 'ana_outra' }), 429);
   assert.equal(usernameInfo(ana, state).canChange, false);
   assert.equal(usernameInfo(ana, state).history[0].username, 'ana');
   assert.equal(usernameCheck(state, beto, 'ana').ok, false, 'o @ antigo fica reservado por um per√≠odo');
   ana.usernameChangedAt = Date.now() - 16 * 864e5;
+  ana.usernameChanges = [Date.now() - 16 * 864e5, Date.now() - 16 * 864e5];
   assert.equal(usernameInfo(ana, state).canChange, true);
   extrasAction(state, ana, { action: 'username_change', username: 'ana_2' });
   assert.equal(ana.username, 'ana_2');

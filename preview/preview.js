@@ -752,13 +752,13 @@ function autoplayWhenVisible(video){
 // "tocar automaticamente" nas configurações da conta (ou a gravação de uma live) mantém o player direto no cartão.
 function videoBlock(item){
  const initOrient=item.media?.orientation||'';
- if(!item.live&&(state.me?.videoAutoplay!=='on'||document.documentElement.dataset.saver==='on')&&window.OpyVideos?.openClip){
+ if(!item.live&&(state.me?.videoAutoplay!=='on'||document.documentElement.dataset.saver==='on')&&(window.OpyVideos?.openClip||!completo)){
   const box=make('div',undefined,'post-media post-media-video post-media-momentos');box.dataset.count='1';
   if(initOrient)box.dataset.orient=initOrient;
   const b=make('button',undefined,'momentos-play');b.type='button';b.setAttribute('aria-label','Assistir ao vídeo de '+item.author+' em tela cheia');
   if(item.media.poster){const img=make('img');img.src=item.media.poster;img.alt='';img.loading='lazy';img.decoding='async';img.addEventListener('load',()=>{if(!box.dataset.orient&&img.naturalWidth&&img.naturalHeight)box.dataset.orient=img.naturalHeight>img.naturalWidth?'portrait':'landscape';});b.append(img);}
   b.append(make('span','▶','momentos-icon'));
-  b.onclick=()=>window.OpyVideos.openClip(item,state.posts||[]);
+  b.onclick=()=>window.OpyVideos?.openClip(item,state.posts||[]);
   box.append(b);return box;
  }
  const box=make('div',undefined,'post-media post-media-video');box.dataset.count='1';
@@ -933,7 +933,7 @@ function appendPostBody(item, parent, opts={}){
  if(urls.length)parent.append(mediaBlock(item,urls));
  else if(!item.media&&!item.live){const yt=youtubeId(item.text);if(yt)parent.append(youtubeCard(yt,item.author));else if(!item.file&&!item.link)appendLinkPreview(item.text,parent);}
  if(item.link&&item.link.url){if(item.link.kind==='event'){const a=make('a',undefined,'post-link-card post-event-card');a.href=item.link.url;if(item.link.image){const img=make('img');img.src=item.link.image;img.alt=item.link.title||'Evento';img.loading='lazy';img.decoding='async';img.addEventListener('error',()=>img.remove(),{once:true});a.append(img);}const body=make('span',undefined,'post-link-body');const meta=['📅 EVENTO',item.link.when,item.link.place?'📍 '+item.link.place:''].filter(Boolean).join(' · ');body.append(make('small',meta),make('strong',item.link.title||'Evento'));if(item.link.description)body.append(make('em',item.link.description));body.append(make('span','Ver evento e participar →','post-event-cta'));a.append(body);parent.append(a);}else{const a=make('a',undefined,'post-link');a.href=item.link.url;a.target='_blank';a.rel='noopener noreferrer';let host='';try{host=new URL(item.link.url).hostname.replace(/^www\./,'');}catch{}a.append(make('strong',item.link.title||host||item.link.url),make('small',host));parent.append(a);}}
- if(item.live?.active)parent.append(liveBlock(item));
+ if(item.live?.active)window.OpyLive&&parent.append(liveBlock(item));
  else if(item.live&&!item.media)parent.append(make('small',item.live.recording==='none'?'A live terminou e a gravação não ficou disponível.':'A live terminou. A gravação está sendo preparada.','post-live-note'));
  if(item.media&&item.media.kind==='audio')mountAudio(item.media,parent);
  else if(item.media&&item.media.kind==='file')appendFile(item.media,parent);
@@ -2220,7 +2220,7 @@ $('#opy-switch-account')?.addEventListener('click',openSwitchAccount);
 // Barra do rodapé ("Postagem" / "+ Criar") abre o compositor em modal/bottom-sheet organizado.
 document.addEventListener('click',e=>{const link=e.target.closest('[data-opy-compose]');if(!link||document.body.dataset.previewRoute!=='home'||!window.OpyComposer)return;e.preventDefault();e.stopImmediatePropagation();window.OpyComposer.open('text');},true);
 function handleHashActions(){
- const h=location.hash,route=document.body.dataset.previewRoute;let done=true;
+ const h=location.hash,route=rota;let done=true;
  if(route==='home'&&(h==='#criar'||h==='#opy-compose'))window.OpyComposer?.open('text');
  else if(route==='home'&&h==='#criar-story')window.OpyCreator?window.OpyCreator.open('story'):$('#compose-story-open')?.click();
  else if(route==='home'&&h==='#criar-live')window.OpyCreator?window.OpyCreator.open('live'):$('[data-compose-tool="live"]')?.click();
@@ -2495,7 +2495,7 @@ function syncOpeningVariant(pronouns){
  try{localStorage.setItem('opy-opening-variant',v);}catch{}
  if(openingPending){const fn=openingPending;openingPending=null;fn(v);}
 }
-function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncReactionSet();setTimeout(watchSponsored,0);const areaApp=$('#area-app');if(areaApp)renderArea(areaApp);window.OpyI18n?.sync(state.i18n);liveUi(liveMode);rememberAccount(state.me);window.OpyConexao?.mount?.();
+function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncReactionSet();setTimeout(watchSponsored,0);const areaApp=$('#area-app');if(areaApp)renderArea(areaApp);window.OpyI18n?.sync(state.i18n);window.OpyLive?.liveUi(liveMode);rememberAccount(state.me);window.OpyConexao?.mount?.();
  all('[data-community-name]').forEach(el=>el.textContent=state.me.name);all('[data-community-username]').forEach(el=>el.textContent='@'+state.me.username);all('[data-community-avatar]').forEach(el=>{const avSrc=state.me.avatar?mediaVariantUrl(state.me.avatar,128):defaultAvatarUrl(state.me.name);if(el.querySelector('img')?.getAttribute('src')!==avSrc){const im=make('img');im.src=avSrc;im.alt='';im.width=36;im.height=36;im.decoding='async';el.replaceChildren(im);}el.title=state.me.name;});all('[data-community-contact]').forEach(el=>{const digits=state.me.phone||'';const phone=digits.length>=10?digits.replace(/(\d{2})(\d{4,5})(\d{4})/,'($1) $2-$3'):'não informado nesta conta';el.textContent='Chave Google: '+(state.me.googleKey||'não informada nesta conta')+' · Telefone: '+phone;});
  const pForm=$('#profile-edit-form');
  if(pForm&&!pForm.contains(document.activeElement)){
@@ -2595,7 +2595,7 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
   if(!state.stories.length)stories.append(make('p','Compartilhe o primeiro story da comunidade.','story-empty'));
  }
  const feedEl=$('#preview-feed');if(feedEl){const fs=feedState();
-  const saved=document.body.dataset.previewRoute==='saved-posts';
+  const saved=rota==='saved-posts';
   const params=feedParams(saved);const key=new URLSearchParams(params).toString();
   if(fs.key!==key){
    fs.key=key;fs.hasMore=false;fs.pending=[];
@@ -3138,26 +3138,30 @@ function bindWelcome(){
 }
 // Ao voltar de um perfil ou publicação, o feed reaparece como estava (mesmas publicações, mesma posição), sem recarregar do zero.
 const FEED_RESTORE='opy_feed_restore';
-if(document.body.dataset.previewRoute==='home'){
+const rota=document.body.dataset.previewRoute;
+if(rota==='home'){
  try{history.scrollRestoration='manual';}catch{}
  // Guarda a publicação que estava no alto da tela (e não só os pixels): as imagens carregam em outra ordem na volta.
  window.addEventListener('pagehide',()=>{try{if(!feed.posts.length)return;const card=all('.community-post').find(c=>c.getBoundingClientRect().bottom>220)||null;sessionStorage.setItem(FEED_RESTORE,JSON.stringify({posts:feed.posts.slice(0,90),hasMore:feed.hasMore,y:window.scrollY,anchor:card?.id||'',anchorTop:card?card.getBoundingClientRect().top:0,view,at:Date.now()}));}catch{}});
 }
 function restoreFeedFromSession(){
- if(document.body.dataset.previewRoute!=='home'||feed.posts.length)return;
+ if(rota!=='home'||feed.posts.length)return;
  try{const saved=JSON.parse(sessionStorage.getItem(FEED_RESTORE)||'null');sessionStorage.removeItem(FEED_RESTORE);
   if(!saved||Date.now()-saved.at>15*60*1000||performance.getEntriesByType('navigation')[0]?.type!=='back_forward')return;
   if(saved.view&&saved.view!==view){view=saved.view;all('[data-feed-view]').forEach(v=>v.setAttribute('aria-pressed',String(v.dataset.feedView===view)));}
   feed.posts=saved.posts;feed.hasMore=saved.hasMore;feed.restoreY=saved.y||1;feed.restoreAnchor=saved.anchor?{id:saved.anchor,top:saved.anchorTop}:null;}catch{}
 }
+// UTAC 052: os scripts seguintes podem chegar depois dos dados. A home desenha já e refaz-se com eles; as outras rotas esperam.
+let completo=false;
+const pronto=new Promise(r=>addEventListener('DOMContentLoaded',()=>{r();completo=true;const f=$('#preview-feed');if(f)f.dataset.sig=f.dataset.frame='';render();},{once:true}));
 async function refresh(){
  let next;
  // 1.º try: só a ida à API (rede/HTTP). Aqui «Conexão indisponível» é a verdade.
- try{const g=feedGen;next=await api();if(g!==feedGen||notModified.has(next))return;}
- catch(e){if(e.status===401&&document.body.dataset.previewRoute!=='entrar'){location.replace('/entrar/?next='+encodeURIComponent(location.pathname+location.search));return;}if(document.body.dataset.previewRoute==='entrar')return;showError(e.message);if($('#community-connection'))$('#community-connection').textContent='Conexão indisponível · tente atualizar';return;}
+ try{const g=feedGen;next=await api();if(rota!=='home')await pronto;if(g!==feedGen||notModified.has(next))return;}
+ catch(e){if(e.status===401&&rota!=='entrar'){location.replace('/entrar/?next='+encodeURIComponent(location.pathname+location.search));return;}if(rota==='entrar')return;showError(e.message);if($('#community-connection'))$('#community-connection').textContent='Conexão indisponível · tente atualizar';return;}
  // 2.º try: estado e desenho. Um erro aqui é do código, não da rede: dizer «Conexão indisponível» enganava
  // quem estava a ver e escondia o stack (UTAC042.7.1 A-1/A-8).
- try{state=next;restoreFeedFromSession();if(document.body.dataset.previewRoute==='entrar'){location.replace(safeNext(new URLSearchParams(location.search).get('next')));return;}if(state.me?.mustChangePassword)openPasswordDialog(true);if(!all('#preview-feed input, #preview-feed textarea').some(el=>el.value))render();}
+ try{state=next;restoreFeedFromSession();if(rota==='entrar'){location.replace(safeNext(new URLSearchParams(location.search).get('next')));return;}if(state.me?.mustChangePassword)openPasswordDialog(true);if(!all('#preview-feed input, #preview-feed textarea').some(el=>el.value))render();}
  catch(e){console.error('[Opy] falha ao desenhar a tela:',e);showError('Falha ao desenhar a tela · recarregue a página');}
 }
 const switchFeedView=v=>{if(v==='videos'){openVideosPlayer();return;}view=v;all('[data-feed-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.feedView===view)));render();};
@@ -3910,10 +3914,10 @@ if(etniaForm){
 }
 $('#preview-password')?.addEventListener('click',()=>openPasswordDialog(false));
 all('#preview-logout,#opy-account-logout,[data-opy-logout]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{window.OpyRealtime?.disconnectAll();await api({action:'logout'});location.replace('/entrar/');}catch(e){showError(e.message);button.disabled=false;}}));
-if(document.body.dataset.previewRoute==='entrar'){bindWelcome();}else if(document.body.dataset.previewRoute==='admin'){setTimeout(()=>{refresh().catch(()=>{});},600);}else{refresh().then(()=>{openHashPost();handleHashActions();const sid=new URLSearchParams(location.search).get('story');if(sid&&window.OpyStories)window.OpyStories.open(sid,{fromLink:true});});window.addEventListener('hashchange',handleHashActions);window.addEventListener('hashchange',openHashPost);bindPullToRefresh();}
+if(rota==='entrar'){bindWelcome();}else if(rota==='admin'){setTimeout(()=>{refresh().catch(()=>{});},600);}else{refresh().then(()=>pronto).then(()=>{openHashPost();handleHashActions();const sid=new URLSearchParams(location.search).get('story');if(sid&&window.OpyStories)window.OpyStories.open(sid,{fromLink:true});});window.addEventListener('hashchange',handleHashActions);window.addEventListener('hashchange',openHashPost);bindPullToRefresh();}
 // Tempo real (WebSockets/Pusher): atualiza Maracá, contadores de chat, presença e EtnIA sem polling contínuo.
 // O intervalo abaixo atua apenas como fallback degradado quando o WebSocket não está conectado.
-if(window.OpyRealtime&&document.body.dataset.previewRoute!=='entrar'){
+if(window.OpyRealtime&&rota!=='entrar'){
  let rtRefreshTimer=0;
  const scheduleRtRefresh=()=>{if(rtRefreshTimer)return;rtRefreshTimer=setTimeout(()=>{rtRefreshTimer=0;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},350);};
  window.OpyRealtime.on('notification.created',()=>{notifData.loaded=false;if(state){state.unreadNotifications=(state.unreadNotifications||0)+1;render();}window.OpySounds?.play('maraca_new');scheduleRtRefresh();});
@@ -3929,7 +3933,7 @@ if(window.OpyRealtime&&document.body.dataset.previewRoute!=='entrar'){
  window.addEventListener('opy:rt-resync',()=>{notifData.loaded=false;scheduleRtRefresh();});
 }
 // Com o visualizador de stories ou a live abertos, a atualização periódica espera: redesenhar a página atrás deles só trava a animação.
-if(!['entrar','messages','admin'].includes(document.body.dataset.previewRoute))setInterval(()=>{if(window.OpyRealtime?.isConnected())return;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},document.body.dataset.previewRoute==='messages'?4000:30000);
+if(!['entrar','messages','admin'].includes(rota))setInterval(()=>{if(window.OpyRealtime?.isConnected())return;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},document.body.dataset.previewRoute==='messages'?4000:30000);
 function offerInstall(){
   const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});

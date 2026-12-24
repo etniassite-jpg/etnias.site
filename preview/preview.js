@@ -3154,10 +3154,10 @@ function restoreFeedFromSession(){
 // UTAC 052: os dados podem chegar antes dos scripts seguintes. A home desenha já e refaz os cartões que usam esses scripts;
 // as outras rotas esperam.
 let completo=false;
-const pronto=new Promise(r=>addEventListener('DOMContentLoaded',()=>{r();completo=true;const f=$('#preview-feed'),s=f?._sigs;if(!s)return;window.OpyLive?.liveUi(liveMode);
+const pronto=new Promise(r=>{setTimeout(r,5e3);addEventListener('DOMContentLoaded',()=>{r();completo=true;const f=$('#preview-feed'),s=f?._sigs;if(!s)return;window.OpyLive?.liveUi(liveMode);
  for(const p of [...feed.posts,feed.sponsored||{}]){const jogo=make('div');window.OpyJogos?.renderFeedCard(p,jogo,make);
-  if(jogo.firstChild||p.live?.active||p.repostOf?.live?.active){f.dataset.sig='';if(!s.delete(p.id))f.dataset.frame='';}}
- if(!f.dataset.sig)render();},{once:true}));
+  if(jogo.firstChild||p.live?.active||p.repostOf?.live?.active||!window.OpyVideos&&p.media?.kind==='video'){f.dataset.sig='';if(!s.delete(p.id))f.dataset.frame='';}}
+ if(!f.dataset.sig)render();},{once:true});});
 async function refresh(){
  let next;
  // 1.º try: só a ida à API (rede/HTTP). Aqui «Conexão indisponível» é a verdade.

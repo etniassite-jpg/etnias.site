@@ -18,16 +18,16 @@ const passo = () => new Promise(r => setImmediate(r));
 const POSTS = () => [{ id: 1 }, { id: 2, jogo: true }, { id: 3, live: { active: true } }, { id: 4, repostOf: { live: { active: true } } }];
 function arranque(rota, { rebenta = false, posts = POSTS(), sponsored } = {}) {
   const codigo = entre('let completo=false;', 'const switchFeedView=');
-  const feed = { dataset: {} }, ouvintes = [], desenhos = [], erros = [];
+  const feed = { dataset: {} }, prazos = [], ouvintes = [], desenhos = [], erros = [];
   let chega; const dados = new Promise(r => { chega = r; });
   const ctx = vm.createContext({
-    rota, feed: { posts, sponsored }, liveMode: 'idle', make: () => ({}), window: {}, feedGen: 0, notModified: new Set(), state: null, URLSearchParams, encodeURIComponent, location: { search: '', pathname: '/' }, console: { error() {} },
+    rota, setTimeout: (f, ms) => { assert.ok(ms >= 3000 && ms <= 10_000); prazos.push(f); }, feed: { posts, sponsored }, liveMode: 'idle', make: () => ({}), window: {}, feedGen: 0, notModified: new Set(), state: null, URLSearchParams, encodeURIComponent, location: { search: '', pathname: '/' }, console: { error() {} },
     addEventListener: (t, f) => { assert.equal(t, 'DOMContentLoaded'); ouvintes.push(f); },
     $: s => (s === '#preview-feed' && rota === 'home' ? feed : null), all: () => [], api: () => dados, restoreFeedFromSession() {}, showError: m => erros.push(m), safeNext: x => x, openPasswordDialog() {},
     render() { if (!ctx.state) return; const f = feed._sigs; desenhos.push(f ? { trocados: posts.map(p => p.id).filter(id => !f.has(id)), inteiro: feed.dataset.frame === '' } : 'inicial'); if (rebenta && desenhos.length === 2) throw new Error('desenho'); feed.dataset.sig = 'a'; feed.dataset.frame = 'b'; feed._sigs = new Map(posts.map(p => [p.id, 's'])); },
   });
   vm.runInContext(codigo, ctx);
-  return { ctx, desenhos, erros, chega: () => chega({ me: {} }), estudio: [], scripts() { ctx.window = { OpyLive: { liveUi: m => this.estudio.push(m) }, OpyJogos: { renderFeedCard: (p, c) => { if (p.jogo) c.firstChild = {}; } } }; ouvintes.forEach(f => f()); }, refresh: () => vm.runInContext('refresh()', ctx) };
+  return { ctx, desenhos, erros, prazo: () => prazos.forEach(f => f()), completo: () => vm.runInContext('completo', ctx), chega: () => chega({ me: {} }), estudio: [], scripts(videos = true) { ctx.window = { OpyVideos: videos ? {} : undefined, OpyLive: { liveUi: m => this.estudio.push(m) }, OpyJogos: { renderFeedCard: (p, c) => { if (p.jogo) c.firstChild = {}; } } }; ouvintes.forEach(f => f()); }, refresh: () => vm.runInContext('refresh()', ctx) };
 }
 
 test('UTAC052: na home, os dados antes dos scripts desenham já, e depois só se refazem os cartões que usam esses scripts', { timeout: 10_000 }, async () => {
@@ -87,4 +87,30 @@ test('UTAC052: o preview.js não usa sem guarda nenhum símbolo declarado por um
   // Seguros: a guarda window.OpyLive, um clique, ou o modo «preview», a que só se chega pelo próprio live.js.
   const soltos = usos.filter(([, l]) => !/window\.OpyLive&&parent\.append\($|\(\)=>$|liveMode==='preview'\)(\{stopCamera\(\);)?$/.test(l));
   assert.deepEqual(soltos.map(([n, l]) => n + ' ← ' + l.slice(-60)), []);
+});
+
+// ---- achados do validador ----
+test('UTAC052: um script pendurado não deixa as outras páginas em branco: desenham ao fim do prazo', { timeout: 10_000 }, async () => {
+  const a = arranque('perfil'); const p = a.refresh(); a.chega(); await passo(); assert.equal(a.desenhos.length, 0);
+  a.prazo(); await p; assert.equal(a.desenhos.length, 1);
+});
+
+test('UTAC052: o vídeo tem capa enquanto o videos.js não chega, e leitor nativo se ele falhar', { timeout: 10_000 }, async () => {
+  const video = { id: 5, media: { kind: 'video' } };
+  for (const [veio, desenhos] of [[true, 1], [false, 2]]) {
+    const a = arranque('home', { posts: [{ id: 1 }, video] }); const p = a.refresh(); a.chega(); await p;
+    assert.equal(a.completo(), false); a.scripts(veio); assert.equal(a.completo(), true, 'ninguém marcou os scripts como completos');
+    assert.equal(a.desenhos.length, desenhos, `videos.js ${veio ? 'chegou' : 'falhou'}`);
+    if (!veio) assert.deepEqual(a.desenhos[1].trocados, [5]);
+  }
+  const cond = /function videoBlock\(item\)\{\n.*\n if\((.*)\)\{\n/.exec(js)[1];
+  const capa = (completo, OpyVideos) => !!vm.runInNewContext(cond, { item: {}, state: { me: {} }, document: { documentElement: { dataset: {} } }, window: { OpyVideos }, completo });
+  assert.deepEqual([capa(false), capa(true, { openClip() {} }), capa(true)], [true, true, false]);
+});
+
+test('UTAC052: as ligações para stories e para criar só se abrem depois de os scripts chegarem', { timeout: 10_000 }, async () => {
+  const cadeia = /\{(refresh\(\)\.then\(.*?\}\);)window\.addEventListener\('hashchange'/.exec(js)[1], feito = [];
+  let vem; const ctx = vm.createContext({ refresh: async () => {}, pronto: new Promise(r => { vem = r; }), openHashPost: () => feito.push('hash'), handleHashActions: () => feito.push('acao'), URLSearchParams, location: { search: '?story=s1' }, window: { OpyStories: { open: id => feito.push(id) } } });
+  vm.runInContext(cadeia, ctx); await passo(); assert.deepEqual(feito, []);
+  vem(); await passo(); assert.deepEqual(feito, ['hash', 'acao', 's1']);
 });

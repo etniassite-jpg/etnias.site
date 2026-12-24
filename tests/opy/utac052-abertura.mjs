@@ -38,3 +38,11 @@ test('UTAC052: ?opening=1 mostra sempre e não gasta a vez do dia; sem armazenam
   const cheio = { getItem: () => null, setItem() { throw new Error('QuotaExceededError'); } };
   assert.equal(abertura({ armazem: cheio }), false, 'sem conseguir guardar o dia, abriria em todas as visitas');
 });
+
+test('UTAC052: «Não mostrar novamente» guarda a escolha e fecha a abertura; «Ativar abertura» volta a ligá-la', () => {
+  const cods = entre("  const rotulo=()=>", "prefBtn.className='opy-opening-btn';"), guardado = {}; let fechos = 0, toque;
+  const ctx = vm.createContext({ disabled: false, bar: {}, toast() {}, close: () => { fechos++; }, localStorage: { setItem: (k, v) => { guardado[k] = v; } }, button: (t, f) => { toque = f; return ctx.botao = { textContent: t }; } });
+  vm.runInContext(cods, ctx); assert.equal(ctx.botao.textContent, 'Não mostrar novamente');
+  toque(); assert.deepEqual([guardado['opy-opening'], fechos, ctx.botao.textContent], ['off', 1, 'Ativar abertura']);
+  toque(); assert.deepEqual([guardado['opy-opening'], fechos, ctx.botao.textContent], ['on', 1, 'Não mostrar novamente']);
+});

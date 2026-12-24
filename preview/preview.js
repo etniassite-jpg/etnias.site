@@ -1591,7 +1591,7 @@ function renderSettings(){
  const look=card('Aparência','Preferência deste aparelho. Identidade oficial Pantone Black 4 C & 729 C nos modos Dia e Noite.','aparencia');
  look.append(radioGroup('set-nav','Barra inferior (celular)',[['labels','Ícones com nome'],['icons','Só ícones']],prefGet('opy-nav','labels'),v=>{try{localStorage.setItem('opy-nav',v);}catch{}applyA11y();}));
  look.append(radioGroup('set-theme','Tema',[['light','Dia (modo claro)'],['dark','Noite (modo escuro)']],document.documentElement.dataset.theme==='dark'?'dark':'light',v=>applyTheme(v)));
- look.append(radioGroup('set-opening','Vídeo de abertura ao abrir o Etnias',[['on','Ativado · tocar ao abrir'],['off','Desativado']],prefGet('opy-opening','on'),v=>{try{localStorage.setItem('opy-opening',v);}catch{}toast(v==='on'?'Animação de abertura ativada.':'Animação de abertura desativada.');}));
+ look.append(radioGroup('set-opening','Vídeo de abertura ao abrir o Etnias',[['on','Ativado · uma vez por dia'],['off','Desativado']],prefGet('opy-opening','on'),v=>{try{localStorage.setItem('opy-opening',v);}catch{}toast(v==='on'?'Animação de abertura ativada.':'Animação de abertura desativada.');}));
  const vids=card('MOMENTOS','Salvo na sua conta, vale em qualquer aparelho.');
  vids.append(
   radioGroup('set-autoplay','Reprodução automática no feed',[['off','Não ativar · tocar só quando eu clicar (recomendado)'],['on','Ativar · tocar automaticamente, sem som']],state.me.videoAutoplay==='on'?'on':'off',v=>{change({action:'video_prefs',autoplay:v}).then(()=>toast('Preferência do MOMENTOS salva.')).catch(e=>showError(e.message));}),
@@ -4099,12 +4099,13 @@ if(!window.__opyPressBound){
 // Ponte para preview/live.js (estúdio, convidado e visualizador da live), que vive fora deste escopo.
 labelBottomBar();
 (function initOpeningVideo(){
- const r=document.body.dataset.previewRoute||'';
  const force=new URLSearchParams(location.search).get('opening')==='1';
- if(!force&&!['home','feed',''].includes(r))return;
+ if(!force&&rota&&!['home','feed'].includes(rota))return;
+ // UTAC 052: uma vez por dia. Sem localStorage não há como lembrar: não abre.
  let disabled=false;
- try{disabled=localStorage.getItem('opy-opening')==='off';}catch{}
- if(!force&&disabled)return;
+ try{disabled=localStorage.getItem('opy-opening')==='off';
+  if(!force){const dia='opy-opening-dia',hoje=new Date().toDateString();if(disabled||localStorage.getItem(dia)===hoje)return;localStorage.setItem(dia,hoje);}
+ }catch{if(!force)return;}
  const launch=(chosen)=>{
   if(openingLaunched)return;
   openingLaunched=true;
@@ -4124,13 +4125,13 @@ labelBottomBar();
    soundBtn.hidden=true;
    try{const rp=vid.play();if(rp&&typeof rp.catch==='function')rp.catch(()=>{});}catch{}
   },bar);soundBtn.className='opy-opening-btn';soundBtn.hidden=true;
-  const prefBtn=button(disabled?'Ativar abertura':'Desativar abertura',()=>{
-   const nextOff=!disabled;
-   disabled=nextOff;
-   try{localStorage.setItem('opy-opening',nextOff?'off':'on');}catch{}
-   prefBtn.textContent=nextOff?'Ativar abertura':'Desativar abertura';
-   toast(nextOff?'Animação de abertura desativada. Reative em Configurações > Aparência.':'Animação de abertura ativada.');
-   if(nextOff)close();
+  const rotulo=()=>disabled?'Ativar abertura':'Não mostrar novamente';
+  const prefBtn=button(rotulo(),()=>{
+   disabled=!disabled;
+   try{localStorage.setItem('opy-opening',disabled?'off':'on');}catch{}
+   prefBtn.textContent=rotulo();
+   toast(disabled?'Animação de abertura desativada. Reative em Configurações > Aparência.':'Animação de abertura ativada.');
+   if(disabled)close();
   },bar);prefBtn.className='opy-opening-btn';
   const skipBtn=button('Pular ✕',()=>close(),bar);skipBtn.className='opy-opening-btn';
   let closed=false,timer=0;

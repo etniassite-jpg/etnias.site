@@ -116,6 +116,17 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 |---|---|---|---|---|
 | D-046-17 | Camada 2 completa (repositório numa organização cujo único dono é o operador) adiada por decisão do operador. A proteção atual é o ruleset com 10 checks, assinatura incluída, e o deploy passa por dois aprovadores no ambiente `production` — `RamonBaretec` (353929779) e `etniassite-jpg` (245704256), `prevent_self_review: false`, sem bypass de admin; a conta `etniassite-jpg` continua admin. O gate de deploy é humano por decisão, não barreira contra a conta dona do repositório; o controlo dirigido à IA é o `guardiao-assinatura`. Correção de 23/12/2026 (049 · 048): retirar `etniassite-jpg` dos aprovadores travava o humano e não a IA. Retomar se a relação de confiança mudar ou se as definições forem alteradas sem aviso | 049 SEG-1 · 048 | alta | aberta — adiada pelo operador |
 
+## UTAC 050 — dívida declarada (23/12/2026, frente A: baseline)
+
+| ID | Descrição | Origem | Severidade | Estado |
+|---|---|---|---|---|
+| D-050-1 | **LCP autenticado acima de 2,5 s no local**: 5,7–6,4 s em `/`, 5,8–6,1 s em `/guardiao/`, 5,8–6,0 s em `/chat/` (Slow 4G 1,6 Mbps, CPU 4x, cache fria, 390×844, 3 séries). 521 KiB são o `/assets/preview.css` (533 362 B) que o servidor local não comprime e a produção serve em 111 923 B (zstd, 109,3 KiB). Com o CSS fora (peso ~364–473 KiB, layout quebrado) a home fica em 3,6–3,7 s e o `/guardiao/` em 1,3–1,4 s. Produção não medida (exige sessão; conta sintética em produção é proibida) | 050 SEG-1 §3 e §4 | alta | aberta — exige RUM ou sessão autorizada |
+| D-050-2 | **Proxy de INP da home 600–1 008 ms** (local, CPU 4x, 3 séries), contra 48–80 ms no `/guardiao/` e 144–184 ms no `/chat/`. É máximo de `event.duration` de um toque, não INP. D-044-1 (controlos do mapa, 344 ms) segue aberta | 050 SEG-1 §3b | média | aberta |
+| D-050-3 | Lighthouse não fecha `/`, `/sobre/` nem o desktop em local autenticado (`NO_NAVSTART`; 4 artefactos falhados guardados, número de tentativas não verificável); só `/guardiao/` fechou (perf 34, LCP 7,96 s, TBT 4 182 ms, em máquina ~1,8× mais lenta que o baseline de produção) | 050 SEG-1 §3a | baixa | aberta — método |
+| D-050-4 | `/sobre/` local: 1 erro de consola `404` nas três séries, não reproduzido numa visita isolada, URL não capturado; a linha tem 0 KB e 632–888 ms de LCP (CLS 0 a 0,002), incoerentes entre si | 050 SEG-1 §3b | baixa | aberta |
+| D-050-5 | D-044-2 (tamanho da página inicial com sessão, alvo 1 MiB) continua sem medição em produção; esta ronda mediu só local (961 KiB com o CSS não comprimido, 364 KiB sem ele) | 050 SEG-1 §5 | baixa | aberta |
+| D-050-6 | O servidor local não comprime estáticos acima de 512 KiB (`STATIC_CACHE_MAX_FILE_BYTES` em `scripts/opy-preview-server.mjs:25`; saída por `createReadStream` em `preview/server/files.mjs`), ao contrário do proxy de produção. Medição local que inclua `preview.css` fica inflada em ~412 KiB | 050 SEG-1 §3c | baixa | aberta — ambiente de medição |
+
 ## Auditoria pré-existente
 
 - `tests/opy/lgpd.mjs` › «páginas legais são públicas…» falha em `origin/main` sem `preview/dist` exportado.

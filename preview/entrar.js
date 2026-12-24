@@ -1,4 +1,4 @@
-/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=7a12eb5e36772810 preview/preview.css=2eaf3ac11b0cd7ba public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=ca5cabff8d7677cb scripts/gerar-entrar-bundle.mjs=7d8069ca763d9350 scripts/gerar-entrar-bundle/package-lock.json=b7890696aa7bd26d corpo=992022476946dac3 */
+/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=05d6218c4d973e2f preview/preview.css=2eaf3ac11b0cd7ba public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=ca5cabff8d7677cb scripts/gerar-entrar-bundle.mjs=bd6b802a55f81220 scripts/gerar-entrar-bundle/package-lock.json=b7890696aa7bd26d corpo=7fb8bf0670a3fa84 */
 (() => {
 'use strict';
 const $ = (s, root=document) => root.querySelector(s);
@@ -258,6 +258,7 @@ function bindWelcome(){
  login.onsubmit=event=>{event.preventDefault();submit(login,'login');};
  register.onsubmit=event=>{event.preventDefault();submit(register,'register');};
 }
+const rota=document.body.dataset.previewRoute;
 function offerInstall(){
   const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
@@ -423,12 +424,13 @@ if(!window.__opyPressBound){
 }
 labelBottomBar();
 (function initOpeningVideo(){
- const r=document.body.dataset.previewRoute||'';
  const force=new URLSearchParams(location.search).get('opening')==='1';
- if(!force&&!['home','feed',''].includes(r))return;
+ if(!force&&rota&&!['home','feed'].includes(rota))return;
+ // UTAC 052: uma vez por dia. Sem localStorage não há como lembrar: não abre.
  let disabled=false;
- try{disabled=localStorage.getItem('opy-opening')==='off';}catch{}
- if(!force&&disabled)return;
+ try{disabled=localStorage.getItem('opy-opening')==='off';
+  if(!force){const dia='opy-opening-dia',hoje=new Date().toDateString();if(disabled||localStorage.getItem(dia)===hoje)return;localStorage.setItem(dia,hoje);}
+ }catch{if(!force)return;}
  const launch=(chosen)=>{
   if(openingLaunched)return;
   openingLaunched=true;
@@ -448,13 +450,13 @@ labelBottomBar();
    soundBtn.hidden=true;
    try{const rp=vid.play();if(rp&&typeof rp.catch==='function')rp.catch(()=>{});}catch{}
   },bar);soundBtn.className='opy-opening-btn';soundBtn.hidden=true;
-  const prefBtn=button(disabled?'Ativar abertura':'Desativar abertura',()=>{
-   const nextOff=!disabled;
-   disabled=nextOff;
-   try{localStorage.setItem('opy-opening',nextOff?'off':'on');}catch{}
-   prefBtn.textContent=nextOff?'Ativar abertura':'Desativar abertura';
-   toast(nextOff?'Animação de abertura desativada. Reative em Configurações > Aparência.':'Animação de abertura ativada.');
-   if(nextOff)close();
+  const rotulo=()=>disabled?'Ativar abertura':'Não mostrar novamente';
+  const prefBtn=button(rotulo(),()=>{
+   disabled=!disabled;
+   try{localStorage.setItem('opy-opening',disabled?'off':'on');}catch{}
+   prefBtn.textContent=rotulo();
+   toast(disabled?'Animação de abertura desativada. Reative em Configurações > Aparência.':'Animação de abertura ativada.');
+   if(disabled)close();
   },bar);prefBtn.className='opy-opening-btn';
   const skipBtn=button('Pular ✕',()=>close(),bar);skipBtn.className='opy-opening-btn';
   let closed=false,timer=0;
@@ -488,11 +490,8 @@ labelBottomBar();
  };
  let saved='';
  try{saved=localStorage.getItem('opy-opening-variant')||'';}catch{}
- if(force||state?.me?.pronouns!==undefined){
-  launch(state?.me?.pronouns!==undefined?openingVariantFor(state.me.pronouns):(saved||'default'));
- }else if(saved==='mulher'||saved==='homem'||saved==='default'){
-  launch(saved);
- }else{
+ if(force||saved||state?.me?.pronouns!==undefined)launch(saved);
+ else{
   openingPending=v=>launch(v);
   setTimeout(()=>{if(!openingLaunched)launch('default');},1200);
  }

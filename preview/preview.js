@@ -654,7 +654,7 @@ document.querySelectorAll('[data-opy-destination="grupos"] span:not(.opy-pending
 function postAction(name, label, fn, isCount=false){const b=document.createElement('button');b.type='button';b.className='post-action';b.innerHTML=svg(name);if(label){const span=document.createElement('span');span.className=isCount?'post-act-num':'post-act-lbl';span.textContent=label;b.append(span);}b.addEventListener('click',async event=>{b.disabled=true;try{await fn(event);}catch(e){showError(e.message);}finally{b.disabled=false;}});return b;}
 // Atalho do chat no cabeçalho (telas largas): painel com as conversas recentes, como o Messenger no Facebook. No celular o ícone abre /chat/.
 async function openInboxPopover(event){
- if(window.innerWidth<1024||document.body.dataset.previewRoute==='messages')return;
+ if(window.innerWidth<1024||rota==='messages')return;
  event.preventDefault();
  let pop=$('#opy-inbox');
  if(pop){pop.remove();return;}
@@ -752,13 +752,13 @@ function autoplayWhenVisible(video){
 // "tocar automaticamente" nas configurações da conta (ou a gravação de uma live) mantém o player direto no cartão.
 function videoBlock(item){
  const initOrient=item.media?.orientation||'';
- if(!item.live&&(state.me?.videoAutoplay!=='on'||document.documentElement.dataset.saver==='on')&&window.OpyVideos?.openClip){
+ if(!item.live&&(state.me?.videoAutoplay!=='on'||document.documentElement.dataset.saver==='on')&&(window.OpyVideos?.openClip||!completo)){
   const box=make('div',undefined,'post-media post-media-video post-media-momentos');box.dataset.count='1';
   if(initOrient)box.dataset.orient=initOrient;
   const b=make('button',undefined,'momentos-play');b.type='button';b.setAttribute('aria-label','Assistir ao vídeo de '+item.author+' em tela cheia');
   if(item.media.poster){const img=make('img');img.src=item.media.poster;img.alt='';img.loading='lazy';img.decoding='async';img.addEventListener('load',()=>{if(!box.dataset.orient&&img.naturalWidth&&img.naturalHeight)box.dataset.orient=img.naturalHeight>img.naturalWidth?'portrait':'landscape';});b.append(img);}
   b.append(make('span','▶','momentos-icon'));
-  b.onclick=()=>window.OpyVideos.openClip(item,state.posts||[]);
+  b.onclick=()=>window.OpyVideos?.openClip(item,state.posts||[]);
   box.append(b);return box;
  }
  const box=make('div',undefined,'post-media post-media-video');box.dataset.count='1';
@@ -933,7 +933,7 @@ function appendPostBody(item, parent, opts={}){
  if(urls.length)parent.append(mediaBlock(item,urls));
  else if(!item.media&&!item.live){const yt=youtubeId(item.text);if(yt)parent.append(youtubeCard(yt,item.author));else if(!item.file&&!item.link)appendLinkPreview(item.text,parent);}
  if(item.link&&item.link.url){if(item.link.kind==='event'){const a=make('a',undefined,'post-link-card post-event-card');a.href=item.link.url;if(item.link.image){const img=make('img');img.src=item.link.image;img.alt=item.link.title||'Evento';img.loading='lazy';img.decoding='async';img.addEventListener('error',()=>img.remove(),{once:true});a.append(img);}const body=make('span',undefined,'post-link-body');const meta=['📅 EVENTO',item.link.when,item.link.place?'📍 '+item.link.place:''].filter(Boolean).join(' · ');body.append(make('small',meta),make('strong',item.link.title||'Evento'));if(item.link.description)body.append(make('em',item.link.description));body.append(make('span','Ver evento e participar →','post-event-cta'));a.append(body);parent.append(a);}else{const a=make('a',undefined,'post-link');a.href=item.link.url;a.target='_blank';a.rel='noopener noreferrer';let host='';try{host=new URL(item.link.url).hostname.replace(/^www\./,'');}catch{}a.append(make('strong',item.link.title||host||item.link.url),make('small',host));parent.append(a);}}
- if(item.live?.active)parent.append(liveBlock(item));
+ if(item.live?.active)window.OpyLive&&parent.append(liveBlock(item));
  else if(item.live&&!item.media)parent.append(make('small',item.live.recording==='none'?'A live terminou e a gravação não ficou disponível.':'A live terminou. A gravação está sendo preparada.','post-live-note'));
  if(item.media&&item.media.kind==='audio')mountAudio(item.media,parent);
  else if(item.media&&item.media.kind==='file')appendFile(item.media,parent);
@@ -1281,7 +1281,7 @@ function feedParams(saved){
 }
 async function loadMoreFeed(){
  const f=feedState();if(f.loading||!f.posts.length)return;f.loading=true;const key=f.key;const last=f.posts.at(-1);
- try{const d=await apiGet({view:'posts',...feedParams(document.body.dataset.previewRoute==='saved-posts'),before:last.createdAt,beforeId:last.id});if(f.key!==key)return;f.posts=mergePage(f.posts,d.posts);f.hasMore=d.hasMore;}
+ try{const d=await apiGet({view:'posts',...feedParams(rota==='saved-posts'),before:last.createdAt,beforeId:last.id});if(f.key!==key)return;f.posts=mergePage(f.posts,d.posts);f.hasMore=d.hasMore;}
  finally{f.loading=false;}
  render();
 }
@@ -1323,7 +1323,7 @@ function paintAnnouncements(){
  box.replaceChildren(...(state.announcements||[]).map(a=>{const card=make('aside',undefined,'opy-announcement');card.setAttribute('aria-label','Comunicado');const body=make('div');body.append(make('strong',a.title),make('p',a.text));if(a.link){const l=make('a','Saiba mais');l.href=a.link;body.append(l);}const close=make('button','✕');close.type='button';close.setAttribute('aria-label','Fechar comunicado');close.onclick=()=>change({action:'announcement_dismiss',id:a.id}).catch(e=>showError(e.message));card.append(body,close);return card;}));
 }
 function profileKey(){
- if(document.body.dataset.previewRoute==='profile'){const u=new URLSearchParams(location.search).get('u');if(u)return u;}
+ if(rota==='profile'){const u=new URLSearchParams(location.search).get('u');if(u)return u;}
  return state?.me?'id:'+state.me.id:'';
 }
 // Grade de fotos do perfil: tocar amplia (visualizador com navegação); a própria pessoa pode excluir cada foto, com confirmação.
@@ -1591,7 +1591,7 @@ function renderSettings(){
  const look=card('Aparência','Preferência deste aparelho. Identidade oficial Pantone Black 4 C & 729 C nos modos Dia e Noite.','aparencia');
  look.append(radioGroup('set-nav','Barra inferior (celular)',[['labels','Ícones com nome'],['icons','Só ícones']],prefGet('opy-nav','labels'),v=>{try{localStorage.setItem('opy-nav',v);}catch{}applyA11y();}));
  look.append(radioGroup('set-theme','Tema',[['light','Dia (modo claro)'],['dark','Noite (modo escuro)']],document.documentElement.dataset.theme==='dark'?'dark':'light',v=>applyTheme(v)));
- look.append(radioGroup('set-opening','Vídeo de abertura ao abrir o Etnias',[['on','Ativado · tocar ao abrir'],['off','Desativado']],prefGet('opy-opening','on'),v=>{try{localStorage.setItem('opy-opening',v);}catch{}toast(v==='on'?'Animação de abertura ativada.':'Animação de abertura desativada.');}));
+ look.append(radioGroup('set-opening','Vídeo de abertura ao abrir o Etnias',[['on','Ativado · uma vez por dia'],['off','Desativado']],prefGet('opy-opening','on'),v=>{try{localStorage.setItem('opy-opening',v);}catch{}toast(v==='on'?'Animação de abertura ativada.':'Animação de abertura desativada.');}));
  const vids=card('MOMENTOS','Salvo na sua conta, vale em qualquer aparelho.');
  vids.append(
   radioGroup('set-autoplay','Reprodução automática no feed',[['off','Não ativar · tocar só quando eu clicar (recomendado)'],['on','Ativar · tocar automaticamente, sem som']],state.me.videoAutoplay==='on'?'on':'off',v=>{change({action:'video_prefs',autoplay:v}).then(()=>toast('Preferência do MOMENTOS salva.')).catch(e=>showError(e.message));}),
@@ -1663,7 +1663,7 @@ function renderSettings(){
  const target=location.hash.slice(1);if(target&&!renderSettings.scrolled){const el=document.getElementById(target);if(el){renderSettings.scrolled=true;el.scrollIntoView({block:'start'});el.querySelector('input,button')?.focus({preventScroll:true});}}
 }
 function renderProfile(){
- if(document.body.dataset.previewRoute==='setting')return renderSettings();
+ if(rota==='setting')return renderSettings();
  const root=$('#profile-page');if(!root||!state)return;
  const key=profileKey();if(!key)return;
  const own=key==='id:'+state.me.id;
@@ -2218,9 +2218,9 @@ function openSwitchAccount(){
 $('#opy-switch-account')?.addEventListener('click',openSwitchAccount);
 // Atalhos que o cabeçalho abre por endereço (Recursos e menu pessoal): uma vez, depois da primeira carga; o # sai do endereço.
 // Barra do rodapé ("Postagem" / "+ Criar") abre o compositor em modal/bottom-sheet organizado.
-document.addEventListener('click',e=>{const link=e.target.closest('[data-opy-compose]');if(!link||document.body.dataset.previewRoute!=='home'||!window.OpyComposer)return;e.preventDefault();e.stopImmediatePropagation();window.OpyComposer.open('text');},true);
+document.addEventListener('click',e=>{const link=e.target.closest('[data-opy-compose]');if(!link||rota!=='home'||!window.OpyComposer)return;e.preventDefault();e.stopImmediatePropagation();window.OpyComposer.open('text');},true);
 function handleHashActions(){
- const h=location.hash,route=document.body.dataset.previewRoute;let done=true;
+ const h=location.hash,route=rota;let done=true;
  if(route==='home'&&(h==='#criar'||h==='#opy-compose'))window.OpyComposer?.open('text');
  else if(route==='home'&&h==='#criar-story')window.OpyCreator?window.OpyCreator.open('story'):$('#compose-story-open')?.click();
  else if(route==='home'&&h==='#criar-live')window.OpyCreator?window.OpyCreator.open('live'):$('[data-compose-tool="live"]')?.click();
@@ -2495,7 +2495,7 @@ function syncOpeningVariant(pronouns){
  try{localStorage.setItem('opy-opening-variant',v);}catch{}
  if(openingPending){const fn=openingPending;openingPending=null;fn(v);}
 }
-function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncReactionSet();setTimeout(watchSponsored,0);const areaApp=$('#area-app');if(areaApp)renderArea(areaApp);window.OpyI18n?.sync(state.i18n);liveUi(liveMode);rememberAccount(state.me);window.OpyConexao?.mount?.();
+function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncReactionSet();setTimeout(watchSponsored,0);const areaApp=$('#area-app');if(areaApp)renderArea(areaApp);window.OpyI18n?.sync(state.i18n);window.OpyLive?.liveUi(liveMode);rememberAccount(state.me);window.OpyConexao?.mount?.();
  all('[data-community-name]').forEach(el=>el.textContent=state.me.name);all('[data-community-username]').forEach(el=>el.textContent='@'+state.me.username);all('[data-community-avatar]').forEach(el=>{const avSrc=state.me.avatar?mediaVariantUrl(state.me.avatar,128):defaultAvatarUrl(state.me.name);if(el.querySelector('img')?.getAttribute('src')!==avSrc){const im=make('img');im.src=avSrc;im.alt='';im.width=36;im.height=36;im.decoding='async';el.replaceChildren(im);}el.title=state.me.name;});all('[data-community-contact]').forEach(el=>{const digits=state.me.phone||'';const phone=digits.length>=10?digits.replace(/(\d{2})(\d{4,5})(\d{4})/,'($1) $2-$3'):'não informado nesta conta';el.textContent='Chave Google: '+(state.me.googleKey||'não informada nesta conta')+' · Telefone: '+phone;});
  const pForm=$('#profile-edit-form');
  if(pForm&&!pForm.contains(document.activeElement)){
@@ -2595,7 +2595,7 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
   if(!state.stories.length)stories.append(make('p','Compartilhe o primeiro story da comunidade.','story-empty'));
  }
  const feedEl=$('#preview-feed');if(feedEl){const fs=feedState();
-  const saved=document.body.dataset.previewRoute==='saved-posts';
+  const saved=rota==='saved-posts';
   const params=feedParams(saved);const key=new URLSearchParams(params).toString();
   if(fs.key!==key){
    fs.key=key;fs.hasMore=false;fs.pending=[];
@@ -3138,26 +3138,34 @@ function bindWelcome(){
 }
 // Ao voltar de um perfil ou publicação, o feed reaparece como estava (mesmas publicações, mesma posição), sem recarregar do zero.
 const FEED_RESTORE='opy_feed_restore';
-if(document.body.dataset.previewRoute==='home'){
+const rota=document.body.dataset.previewRoute;
+if(rota==='home'){
  try{history.scrollRestoration='manual';}catch{}
  // Guarda a publicação que estava no alto da tela (e não só os pixels): as imagens carregam em outra ordem na volta.
  window.addEventListener('pagehide',()=>{try{if(!feed.posts.length)return;const card=all('.community-post').find(c=>c.getBoundingClientRect().bottom>220)||null;sessionStorage.setItem(FEED_RESTORE,JSON.stringify({posts:feed.posts.slice(0,90),hasMore:feed.hasMore,y:window.scrollY,anchor:card?.id||'',anchorTop:card?card.getBoundingClientRect().top:0,view,at:Date.now()}));}catch{}});
 }
 function restoreFeedFromSession(){
- if(document.body.dataset.previewRoute!=='home'||feed.posts.length)return;
+ if(rota!=='home'||feed.posts.length)return;
  try{const saved=JSON.parse(sessionStorage.getItem(FEED_RESTORE)||'null');sessionStorage.removeItem(FEED_RESTORE);
   if(!saved||Date.now()-saved.at>15*60*1000||performance.getEntriesByType('navigation')[0]?.type!=='back_forward')return;
   if(saved.view&&saved.view!==view){view=saved.view;all('[data-feed-view]').forEach(v=>v.setAttribute('aria-pressed',String(v.dataset.feedView===view)));}
   feed.posts=saved.posts;feed.hasMore=saved.hasMore;feed.restoreY=saved.y||1;feed.restoreAnchor=saved.anchor?{id:saved.anchor,top:saved.anchorTop}:null;}catch{}
 }
+// UTAC 052: os dados podem chegar antes dos scripts seguintes. A home desenha já e refaz os cartões que usam esses scripts;
+// as outras rotas esperam.
+let completo=false;
+const pronto=new Promise(r=>{setTimeout(r,5e3);addEventListener('DOMContentLoaded',()=>{r();completo=true;const f=$('#preview-feed'),s=f?._sigs;if(!s)return;window.OpyLive?.liveUi(liveMode);
+ for(const p of [...feed.posts,feed.sponsored||{}]){const jogo=make('div');window.OpyJogos?.renderFeedCard(p,jogo,make);
+  if(jogo.firstChild||p.live?.active||p.repostOf?.live?.active||!window.OpyVideos&&p.media?.kind==='video'){f.dataset.sig='';if(!s.delete(p.id))f.dataset.frame='';}}
+ if(!f.dataset.sig)render();},{once:true});});
 async function refresh(){
  let next;
  // 1.º try: só a ida à API (rede/HTTP). Aqui «Conexão indisponível» é a verdade.
- try{const g=feedGen;next=await api();if(g!==feedGen||notModified.has(next))return;}
- catch(e){if(e.status===401&&document.body.dataset.previewRoute!=='entrar'){location.replace('/entrar/?next='+encodeURIComponent(location.pathname+location.search));return;}if(document.body.dataset.previewRoute==='entrar')return;showError(e.message);if($('#community-connection'))$('#community-connection').textContent='Conexão indisponível · tente atualizar';return;}
+ try{const g=feedGen;next=await api();if(rota!=='home')await pronto;if(g!==feedGen||notModified.has(next))return;}
+ catch(e){if(e.status===401&&rota!=='entrar'){location.replace('/entrar/?next='+encodeURIComponent(location.pathname+location.search));return;}if(rota==='entrar')return;showError(e.message);if($('#community-connection'))$('#community-connection').textContent='Conexão indisponível · tente atualizar';return;}
  // 2.º try: estado e desenho. Um erro aqui é do código, não da rede: dizer «Conexão indisponível» enganava
  // quem estava a ver e escondia o stack (UTAC042.7.1 A-1/A-8).
- try{state=next;restoreFeedFromSession();if(document.body.dataset.previewRoute==='entrar'){location.replace(safeNext(new URLSearchParams(location.search).get('next')));return;}if(state.me?.mustChangePassword)openPasswordDialog(true);if(!all('#preview-feed input, #preview-feed textarea').some(el=>el.value))render();}
+ try{state=next;restoreFeedFromSession();if(rota==='entrar'){location.replace(safeNext(new URLSearchParams(location.search).get('next')));return;}if(state.me?.mustChangePassword)openPasswordDialog(true);if(!all('#preview-feed input, #preview-feed textarea').some(el=>el.value))render();}
  catch(e){console.error('[Opy] falha ao desenhar a tela:',e);showError('Falha ao desenhar a tela · recarregue a página');}
 }
 const switchFeedView=v=>{if(v==='videos'){openVideosPlayer();return;}view=v;all('[data-feed-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.feedView===view)));render();};
@@ -3910,10 +3918,10 @@ if(etniaForm){
 }
 $('#preview-password')?.addEventListener('click',()=>openPasswordDialog(false));
 all('#preview-logout,#opy-account-logout,[data-opy-logout]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{window.OpyRealtime?.disconnectAll();await api({action:'logout'});location.replace('/entrar/');}catch(e){showError(e.message);button.disabled=false;}}));
-if(document.body.dataset.previewRoute==='entrar'){bindWelcome();}else if(document.body.dataset.previewRoute==='admin'){setTimeout(()=>{refresh().catch(()=>{});},600);}else{refresh().then(()=>{openHashPost();handleHashActions();const sid=new URLSearchParams(location.search).get('story');if(sid&&window.OpyStories)window.OpyStories.open(sid,{fromLink:true});});window.addEventListener('hashchange',handleHashActions);window.addEventListener('hashchange',openHashPost);bindPullToRefresh();}
+if(rota==='entrar'){bindWelcome();}else if(rota==='admin'){setTimeout(()=>{refresh().catch(()=>{});},600);}else{refresh().then(()=>pronto).then(()=>{openHashPost();handleHashActions();const sid=new URLSearchParams(location.search).get('story');if(sid&&window.OpyStories)window.OpyStories.open(sid,{fromLink:true});});window.addEventListener('hashchange',handleHashActions);window.addEventListener('hashchange',openHashPost);bindPullToRefresh();}
 // Tempo real (WebSockets/Pusher): atualiza Maracá, contadores de chat, presença e EtnIA sem polling contínuo.
 // O intervalo abaixo atua apenas como fallback degradado quando o WebSocket não está conectado.
-if(window.OpyRealtime&&document.body.dataset.previewRoute!=='entrar'){
+if(window.OpyRealtime&&rota!=='entrar'){
  let rtRefreshTimer=0;
  const scheduleRtRefresh=()=>{if(rtRefreshTimer)return;rtRefreshTimer=setTimeout(()=>{rtRefreshTimer=0;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},350);};
  window.OpyRealtime.on('notification.created',()=>{notifData.loaded=false;if(state){state.unreadNotifications=(state.unreadNotifications||0)+1;render();}window.OpySounds?.play('maraca_new');scheduleRtRefresh();});
@@ -3929,7 +3937,7 @@ if(window.OpyRealtime&&document.body.dataset.previewRoute!=='entrar'){
  window.addEventListener('opy:rt-resync',()=>{notifData.loaded=false;scheduleRtRefresh();});
 }
 // Com o visualizador de stories ou a live abertos, a atualização periódica espera: redesenhar a página atrás deles só trava a animação.
-if(!['entrar','messages','admin'].includes(document.body.dataset.previewRoute))setInterval(()=>{if(window.OpyRealtime?.isConnected())return;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},document.body.dataset.previewRoute==='messages'?4000:30000);
+if(!['entrar','messages','admin'].includes(rota))setInterval(()=>{if(window.OpyRealtime?.isConnected())return;if(!document.hidden&&!busy&&!$('#story-viewer')?.open&&!$('#live-viewer')?.open)refresh();},document.body.dataset.previewRoute==='messages'?4000:30000);
 function offerInstall(){
   const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
@@ -4092,15 +4100,15 @@ if(!window.__opyPressBound){
   document.addEventListener('pointerup',release,{passive:true});
   document.addEventListener('pointercancel',release,{passive:true});
 }
-// Ponte para preview/live.js (estúdio, convidado e visualizador da live), que vive fora deste escopo.
 labelBottomBar();
 (function initOpeningVideo(){
- const r=document.body.dataset.previewRoute||'';
  const force=new URLSearchParams(location.search).get('opening')==='1';
- if(!force&&!['home','feed',''].includes(r))return;
+ if(!force&&rota&&!['home','feed'].includes(rota))return;
+ // UTAC 052: uma vez por dia. Sem localStorage não há como lembrar: não abre.
  let disabled=false;
- try{disabled=localStorage.getItem('opy-opening')==='off';}catch{}
- if(!force&&disabled)return;
+ try{disabled=localStorage.getItem('opy-opening')==='off';
+  if(!force){const dia='opy-opening-dia',hoje=new Date().toDateString();if(disabled||localStorage.getItem(dia)===hoje)return;localStorage.setItem(dia,hoje);}
+ }catch{if(!force)return;}
  const launch=(chosen)=>{
   if(openingLaunched)return;
   openingLaunched=true;
@@ -4120,13 +4128,13 @@ labelBottomBar();
    soundBtn.hidden=true;
    try{const rp=vid.play();if(rp&&typeof rp.catch==='function')rp.catch(()=>{});}catch{}
   },bar);soundBtn.className='opy-opening-btn';soundBtn.hidden=true;
-  const prefBtn=button(disabled?'Ativar abertura':'Desativar abertura',()=>{
-   const nextOff=!disabled;
-   disabled=nextOff;
-   try{localStorage.setItem('opy-opening',nextOff?'off':'on');}catch{}
-   prefBtn.textContent=nextOff?'Ativar abertura':'Desativar abertura';
-   toast(nextOff?'Animação de abertura desativada. Reative em Configurações > Aparência.':'Animação de abertura ativada.');
-   if(nextOff)close();
+  const rotulo=()=>disabled?'Ativar abertura':'Não mostrar novamente';
+  const prefBtn=button(rotulo(),()=>{
+   disabled=!disabled;
+   try{localStorage.setItem('opy-opening',disabled?'off':'on');}catch{}
+   prefBtn.textContent=rotulo();
+   toast(disabled?'Animação de abertura desativada. Reative em Configurações > Aparência.':'Animação de abertura ativada.');
+   if(disabled)close();
   },bar);prefBtn.className='opy-opening-btn';
   const skipBtn=button('Pular ✕',()=>close(),bar);skipBtn.className='opy-opening-btn';
   let closed=false,timer=0;
@@ -4160,11 +4168,8 @@ labelBottomBar();
  };
  let saved='';
  try{saved=localStorage.getItem('opy-opening-variant')||'';}catch{}
- if(force||state?.me?.pronouns!==undefined){
-  launch(state?.me?.pronouns!==undefined?openingVariantFor(state.me.pronouns):(saved||'default'));
- }else if(saved==='mulher'||saved==='homem'||saved==='default'){
-  launch(saved);
- }else{
+ if(force||saved||state?.me?.pronouns!==undefined)launch(saved);
+ else{
   openingPending=v=>launch(v);
   setTimeout(()=>{if(!openingLaunched)launch('default');},1200);
  }
@@ -4197,6 +4202,7 @@ labelBottomBar();
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',swapRecursosIcon,{once:true});
  else swapRecursosIcon();
 })();
+// Ponte para os scripts seguintes.
 window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError,emptyState,youtubeCard,linkified,openLightbox,avatarNode,openProfile,plural,startCamera,stopCamera,getCameraZoomInfo,setCameraZoom,render:()=>render(),refresh:()=>refresh(),isSeen:id=>seenStories.has(id),markSeen:id=>markStorySeen(id),snapPhoto,shrinkPhoto,recorderMime,createVideoRecorder,isVideoFile,inspectVideo,clipClock,maxVideoMbNow,maxVideoSecNow,readSlot,verifiedBadge,
  get state(){return state;},get cameraStream(){return cameraStream;},get cameraFacing(){return cameraFacing;},set cameraFacing(v){cameraFacing=v;},
  get liveSession(){return liveSession;},set liveSession(v){liveSession=v;},get liveMode(){return liveMode;},set liveMode(v){liveMode=v;},get liveViewer(){return liveViewer;},set liveViewer(v){liveViewer=v;}};

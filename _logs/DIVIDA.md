@@ -131,12 +131,19 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 
 | ID | Descrição | Origem | Severidade | Estado |
 |---|---|---|---|---|
-| D-051-1 | **O feed da home não desenha em rede lenta**: `ReferenceError: liveUi is not defined` em `render()` (`preview.js:2498`), porque o `live.js` carrega depois. Acontece na primeira visita (cache vazia) em rede lenta ou de escritório. Medido em local: 3G com CPU 1x 11/11, com CPU 4x 2/3 numa série e 0/3 noutra; escritório (HTTP/1.1) 3/5. Não recupera sozinho; com a cache feita, recarregar resolve (6/6 em 3G). No código desde 08/11/2026 (`502f737e`) | 051 AUTOPSIA §3 · PROJECAO §3 | **alta** | aberta — Fase 0 do plano |
-| D-051-2 | A tela de abertura cobre o feed até 8 s em cada carregamento da home, até a pessoa a desativar | 051 AUTOPSIA §4 | média | aberta — decisão de produto do operador |
+| D-051-1 | **O feed da home não desenha em rede lenta**: `ReferenceError: liveUi is not defined` em `render()` (`preview.js:2498`), porque o `live.js` carrega depois. Acontece na primeira visita (cache vazia) em rede lenta ou de escritório. Medido em local: 3G com CPU 1x 11/11, com CPU 4x 2/3 numa série e 0/3 noutra; escritório (HTTP/1.1) 3/5. Não recupera sozinho; com a cache feita, recarregar resolve (6/6 em 3G). No código desde 08/11/2026 (`502f737e`) | 051 AUTOPSIA §3 · PROJECAO §3 | **alta** | **resolvida no UTAC 052** (24/12/2026): 10 de 10 cargas com feed em 3G e em rede de escritório |
+| D-051-2 | A tela de abertura cobre o feed até 8 s em cada carregamento da home, até a pessoa a desativar | 051 AUTOPSIA §4 | média | **resolvida no UTAC 052** (24/12/2026): uma vez por dia, com «Não mostrar novamente» |
 | D-051-3 | As fases 1 a 3 não levam o Slow 4G a 2,5 s nem ajudam o telemóvel antigo: falta partir o `preview.js` | 051 PROJECAO §2 | média | aberta — UTAC de arquitetura |
 | D-051-4 | O RUM não regista cargas em que o feed não aparece, e o LCP delas parece bom | 051 TRADEOFFS §1 | média | aberta — muda a recolha de dados (LGPD) |
 | D-051-5 | Abrir o menu custa 216 ms (CPU 4x) e 496 ms (CPU 8x), mais de metade layout forçado no `opy.js` | 051 CENARIOS §3 | baixa | aberta |
 | D-051-6 | Corrige D-050-2: os 600–1 008 ms da home vinham de tocar num botão tapado pela abertura | 051 CENARIOS §3 | baixa | aberta — substituir pela medição do 051 |
+
+## UTAC 052 — dívida declarada (24/12/2026)
+
+| ID | Descrição | Origem | Severidade | Estado |
+|---|---|---|---|---|
+| D-052-1 | O `preview.js` está a 18 B do limite de 400 000 B do `gate-baseline`: a próxima mudança tem de libertar bytes ou partir o ficheiro (D-051-3) | 052 SEG-0 | média | aberta |
+| D-052-2 | Primeira visita em 3G com LCP de 5,0 s: o feed aparece sempre, mas não mais depressa | 052 MEDICAO §3 | média | aberta — depende da D-051-3 |
 
 ## Auditoria pré-existente
 

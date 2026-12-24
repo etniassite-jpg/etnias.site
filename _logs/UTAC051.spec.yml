@@ -1,0 +1,31 @@
+schema: utac/1
+name: UTAC051
+title: "Arquitetura, cenarios e plano sistemico de performance"
+type: diagnostico
+baseline: 1f76178b   # origin/main em 24/12/2026; codigo igual ao de producao (998ce75e)
+motivo: >-
+  A area autenticada carrega devagar em redes lentas. Antes de otimizar, e preciso um plano assente
+  em medicao, com trade-offs, rollback e validacao adversarial.
+frentes:
+  - {id: A, nome: "Autopsia", entrega: [_logs/UTAC051_AUTOPSIA.md]}
+  - {id: B, nome: "Cenarios reais e metas", entrega: [_logs/UTAC051_CENARIOS.md]}
+  - {id: C, nome: "Trade-offs", entrega: [_logs/UTAC051_TRADEOFFS.md]}
+  - {id: D, nome: "Plano de execucao", entrega: [_logs/UTAC051_PLANO.md]}
+  - {id: E, nome: "Validacao adversarial", entrega: [_logs/UTAC051_VALIDACAO.md]}
+  - {id: F, nome: "Projecao por cenario", entrega: [_logs/UTAC051_PROJECAO.md]}
+# Reforco pedido pelo operador em 24/12: cada etapa tem portao de entrada e de saida.
+portoes:
+  entrada_medicao: "app responde 200 (nao 502), tunel calibrado, dados com volume de producao"
+  controlo: "caso A/A em cada serie; ganho so conta acima do ruido medido"
+  ecra_certo: "registar o elemento LCP e se a primeira publicacao apareceu; carga sem feed e falha"
+  saida: "documento escrito com o ficheiro que produziu cada numero"
+autoriza: [ler codigo e historico, medir em local, escrever em _logs/, PR so de documentos]
+proibe:
+  - "codigo de otimizacao no repo; medir em producao; tocar na VPS; conta sintetica em producao; git add -A"
+dependencias: [UTAC050 fechado]
+regras_activas: [E, T, G, L, S, A, P, AU, ST, HI]
+desvios:
+  - "A autopsia (frente A) era dada como feita e nao existia: escrita nesta sessao."
+  - "Os servidores locais davam 502 (app em baixo): religados antes de medir."
+  - "«Producao autenticada real» era medicao local com gzip."
+  - "INP 1,2-2,3 s e «LCP = banner RUM» nao se confirmam com feed realista."

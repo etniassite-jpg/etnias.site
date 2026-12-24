@@ -14,27 +14,35 @@ const entre = (a, b) => { const i = js.indexOf(a); assert.ok(i >= 0, `não encon
 const passo = () => new Promise(r => setImmediate(r));
 
 // ---- a corrida ----
-function arranque(rota, { rebenta = false } = {}) {
+// Posts: 1 normal, 2 com cartão de jogo, 3 com live no ar, 4 partilha de uma live no ar.
+const POSTS = () => [{ id: 1 }, { id: 2, jogo: true }, { id: 3, live: { active: true } }, { id: 4, repostOf: { live: { active: true } } }];
+function arranque(rota, { rebenta = false, posts = POSTS(), sponsored } = {}) {
   const codigo = entre('let completo=false;', 'const switchFeedView=');
-  const feed = { dataset: { sig: 'a', frame: 'b' } }, ouvintes = [], desenhos = [], erros = [];
+  const feed = { dataset: {} }, ouvintes = [], desenhos = [], erros = [];
   let chega; const dados = new Promise(r => { chega = r; });
   const ctx = vm.createContext({
-    rota, feedGen: 0, notModified: new Set(), state: null, URLSearchParams, encodeURIComponent, location: { search: '', pathname: '/' }, console: { error() {} },
+    rota, feed: { posts, sponsored }, liveMode: 'idle', make: () => ({}), window: {}, feedGen: 0, notModified: new Set(), state: null, URLSearchParams, encodeURIComponent, location: { search: '', pathname: '/' }, console: { error() {} },
     addEventListener: (t, f) => { assert.equal(t, 'DOMContentLoaded'); ouvintes.push(f); },
     $: s => (s === '#preview-feed' && rota === 'home' ? feed : null), all: () => [], api: () => dados, restoreFeedFromSession() {}, showError: m => erros.push(m), safeNext: x => x, openPasswordDialog() {},
-    render() { if (!ctx.state) return; desenhos.push({ ...feed.dataset }); if (rebenta && desenhos.length === 2) throw new Error('desenho'); feed.dataset.sig = 'a'; feed.dataset.frame = 'b'; },
+    render() { if (!ctx.state) return; const f = feed._sigs; desenhos.push(f ? { trocados: posts.map(p => p.id).filter(id => !f.has(id)), inteiro: feed.dataset.frame === '' } : 'inicial'); if (rebenta && desenhos.length === 2) throw new Error('desenho'); feed.dataset.sig = 'a'; feed.dataset.frame = 'b'; feed._sigs = new Map(posts.map(p => [p.id, 's'])); },
   });
   vm.runInContext(codigo, ctx);
-  return { ctx, desenhos, erros, chega: () => chega({ me: {} }), scripts: () => ouvintes.forEach(f => f()), refresh: () => vm.runInContext('refresh()', ctx) };
+  return { ctx, desenhos, erros, chega: () => chega({ me: {} }), estudio: [], scripts() { ctx.window = { OpyLive: { liveUi: m => this.estudio.push(m) }, OpyJogos: { renderFeedCard: (p, c) => { if (p.jogo) c.firstChild = {}; } } }; ouvintes.forEach(f => f()); }, refresh: () => vm.runInContext('refresh()', ctx) };
 }
 
-test('UTAC052: na home, os dados antes dos scripts desenham já, e o feed refaz-se inteiro quando os scripts chegam', { timeout: 10_000 }, async () => {
+test('UTAC052: na home, os dados antes dos scripts desenham já, e depois só se refazem os cartões que usam esses scripts', { timeout: 10_000 }, async () => {
   const a = arranque('home'); const p = a.refresh(); a.chega(); await p;
-  assert.equal(a.desenhos.length, 1, 'a home ficou à espera dos scripts');
+  assert.deepEqual(a.desenhos, ['inicial'], 'a home ficou à espera dos scripts');
   a.scripts(); await passo();
-  assert.equal(a.desenhos.length, 2, 'ninguém voltou a desenhar: cartão de jogo, live e vídeo ficavam de fora');
-  assert.deepEqual(a.desenhos[1], { sig: '', frame: '' }, 'sem limpar as assinaturas, o 2.º desenho não troca nenhum cartão');
-  assert.deepEqual(a.erros, []);
+  assert.deepEqual(a.desenhos[1], { trocados: [2, 3, 4], inteiro: false }, 'jogo, live e partilha de live ficavam de fora, ou o feed inteiro foi refeito');
+  assert.deepEqual(a.estudio, ['idle'], 'o estúdio da live não foi iniciado'); assert.deepEqual(a.erros, []);
+});
+
+test('UTAC052: sem cartões dependentes o feed não se refaz; um patrocinado dependente obriga a refazê-lo inteiro', { timeout: 10_000 }, async () => {
+  const a = arranque('home', { posts: [{ id: 1 }] }); const p = a.refresh(); a.chega(); await p; a.scripts();
+  assert.equal(a.desenhos.length, 1, 'trabalho repetido sem necessidade'); assert.deepEqual(a.estudio, ['idle']);
+  const b = arranque('home', { posts: [{ id: 1 }], sponsored: { id: 9, jogo: true } }); const q = b.refresh(); b.chega(); await q; b.scripts();
+  assert.equal(b.desenhos[1].inteiro, true, 'o patrocinado não está em _sigs: sem refazer o feed perdia o cartão de jogo');
 });
 
 test('UTAC052: com os scripts já cá, a home desenha uma vez só', { timeout: 10_000 }, async () => {

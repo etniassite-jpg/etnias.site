@@ -654,7 +654,7 @@ document.querySelectorAll('[data-opy-destination="grupos"] span:not(.opy-pending
 function postAction(name, label, fn, isCount=false){const b=document.createElement('button');b.type='button';b.className='post-action';b.innerHTML=svg(name);if(label){const span=document.createElement('span');span.className=isCount?'post-act-num':'post-act-lbl';span.textContent=label;b.append(span);}b.addEventListener('click',async event=>{b.disabled=true;try{await fn(event);}catch(e){showError(e.message);}finally{b.disabled=false;}});return b;}
 // Atalho do chat no cabeçalho (telas largas): painel com as conversas recentes, como o Messenger no Facebook. No celular o ícone abre /chat/.
 async function openInboxPopover(event){
- if(window.innerWidth<1024||document.body.dataset.previewRoute==='messages')return;
+ if(window.innerWidth<1024||rota==='messages')return;
  event.preventDefault();
  let pop=$('#opy-inbox');
  if(pop){pop.remove();return;}
@@ -1281,7 +1281,7 @@ function feedParams(saved){
 }
 async function loadMoreFeed(){
  const f=feedState();if(f.loading||!f.posts.length)return;f.loading=true;const key=f.key;const last=f.posts.at(-1);
- try{const d=await apiGet({view:'posts',...feedParams(document.body.dataset.previewRoute==='saved-posts'),before:last.createdAt,beforeId:last.id});if(f.key!==key)return;f.posts=mergePage(f.posts,d.posts);f.hasMore=d.hasMore;}
+ try{const d=await apiGet({view:'posts',...feedParams(rota==='saved-posts'),before:last.createdAt,beforeId:last.id});if(f.key!==key)return;f.posts=mergePage(f.posts,d.posts);f.hasMore=d.hasMore;}
  finally{f.loading=false;}
  render();
 }
@@ -1323,7 +1323,7 @@ function paintAnnouncements(){
  box.replaceChildren(...(state.announcements||[]).map(a=>{const card=make('aside',undefined,'opy-announcement');card.setAttribute('aria-label','Comunicado');const body=make('div');body.append(make('strong',a.title),make('p',a.text));if(a.link){const l=make('a','Saiba mais');l.href=a.link;body.append(l);}const close=make('button','✕');close.type='button';close.setAttribute('aria-label','Fechar comunicado');close.onclick=()=>change({action:'announcement_dismiss',id:a.id}).catch(e=>showError(e.message));card.append(body,close);return card;}));
 }
 function profileKey(){
- if(document.body.dataset.previewRoute==='profile'){const u=new URLSearchParams(location.search).get('u');if(u)return u;}
+ if(rota==='profile'){const u=new URLSearchParams(location.search).get('u');if(u)return u;}
  return state?.me?'id:'+state.me.id:'';
 }
 // Grade de fotos do perfil: tocar amplia (visualizador com navegação); a própria pessoa pode excluir cada foto, com confirmação.
@@ -1663,7 +1663,7 @@ function renderSettings(){
  const target=location.hash.slice(1);if(target&&!renderSettings.scrolled){const el=document.getElementById(target);if(el){renderSettings.scrolled=true;el.scrollIntoView({block:'start'});el.querySelector('input,button')?.focus({preventScroll:true});}}
 }
 function renderProfile(){
- if(document.body.dataset.previewRoute==='setting')return renderSettings();
+ if(rota==='setting')return renderSettings();
  const root=$('#profile-page');if(!root||!state)return;
  const key=profileKey();if(!key)return;
  const own=key==='id:'+state.me.id;
@@ -2218,7 +2218,7 @@ function openSwitchAccount(){
 $('#opy-switch-account')?.addEventListener('click',openSwitchAccount);
 // Atalhos que o cabeçalho abre por endereço (Recursos e menu pessoal): uma vez, depois da primeira carga; o # sai do endereço.
 // Barra do rodapé ("Postagem" / "+ Criar") abre o compositor em modal/bottom-sheet organizado.
-document.addEventListener('click',e=>{const link=e.target.closest('[data-opy-compose]');if(!link||document.body.dataset.previewRoute!=='home'||!window.OpyComposer)return;e.preventDefault();e.stopImmediatePropagation();window.OpyComposer.open('text');},true);
+document.addEventListener('click',e=>{const link=e.target.closest('[data-opy-compose]');if(!link||rota!=='home'||!window.OpyComposer)return;e.preventDefault();e.stopImmediatePropagation();window.OpyComposer.open('text');},true);
 function handleHashActions(){
  const h=location.hash,route=rota;let done=true;
  if(route==='home'&&(h==='#criar'||h==='#opy-compose'))window.OpyComposer?.open('text');
@@ -3151,9 +3151,13 @@ function restoreFeedFromSession(){
   if(saved.view&&saved.view!==view){view=saved.view;all('[data-feed-view]').forEach(v=>v.setAttribute('aria-pressed',String(v.dataset.feedView===view)));}
   feed.posts=saved.posts;feed.hasMore=saved.hasMore;feed.restoreY=saved.y||1;feed.restoreAnchor=saved.anchor?{id:saved.anchor,top:saved.anchorTop}:null;}catch{}
 }
-// UTAC 052: os scripts seguintes podem chegar depois dos dados. A home desenha já e refaz-se com eles; as outras rotas esperam.
+// UTAC 052: os dados podem chegar antes dos scripts seguintes. A home desenha já e refaz os cartões que usam esses scripts;
+// as outras rotas esperam.
 let completo=false;
-const pronto=new Promise(r=>addEventListener('DOMContentLoaded',()=>{r();completo=true;const f=$('#preview-feed');if(f)f.dataset.sig=f.dataset.frame='';render();},{once:true}));
+const pronto=new Promise(r=>addEventListener('DOMContentLoaded',()=>{r();completo=true;const f=$('#preview-feed'),s=f?._sigs;if(!s)return;window.OpyLive?.liveUi(liveMode);
+ for(const p of [...feed.posts,feed.sponsored||{}]){const jogo=make('div');window.OpyJogos?.renderFeedCard(p,jogo,make);
+  if(jogo.firstChild||p.live?.active||p.repostOf?.live?.active){f.dataset.sig='';if(!s.delete(p.id))f.dataset.frame='';}}
+ if(!f.dataset.sig)render();},{once:true}));
 async function refresh(){
  let next;
  // 1.º try: só a ida à API (rede/HTTP). Aqui «Conexão indisponível» é a verdade.
@@ -4096,7 +4100,6 @@ if(!window.__opyPressBound){
   document.addEventListener('pointerup',release,{passive:true});
   document.addEventListener('pointercancel',release,{passive:true});
 }
-// Ponte para preview/live.js (estúdio, convidado e visualizador da live), que vive fora deste escopo.
 labelBottomBar();
 (function initOpeningVideo(){
  const force=new URLSearchParams(location.search).get('opening')==='1';
@@ -4165,11 +4168,8 @@ labelBottomBar();
  };
  let saved='';
  try{saved=localStorage.getItem('opy-opening-variant')||'';}catch{}
- if(force||state?.me?.pronouns!==undefined){
-  launch(state?.me?.pronouns!==undefined?openingVariantFor(state.me.pronouns):(saved||'default'));
- }else if(saved==='mulher'||saved==='homem'||saved==='default'){
-  launch(saved);
- }else{
+ if(force||saved||state?.me?.pronouns!==undefined)launch(saved);
+ else{
   openingPending=v=>launch(v);
   setTimeout(()=>{if(!openingLaunched)launch('default');},1200);
  }
@@ -4202,6 +4202,7 @@ labelBottomBar();
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',swapRecursosIcon,{once:true});
  else swapRecursosIcon();
 })();
+// Ponte para os scripts seguintes.
 window.OpyShared={renderPost,$,all,make,button,api,apiGet,change,toast,showError,emptyState,youtubeCard,linkified,openLightbox,avatarNode,openProfile,plural,startCamera,stopCamera,getCameraZoomInfo,setCameraZoom,render:()=>render(),refresh:()=>refresh(),isSeen:id=>seenStories.has(id),markSeen:id=>markStorySeen(id),snapPhoto,shrinkPhoto,recorderMime,createVideoRecorder,isVideoFile,inspectVideo,clipClock,maxVideoMbNow,maxVideoSecNow,readSlot,verifiedBadge,
  get state(){return state;},get cameraStream(){return cameraStream;},get cameraFacing(){return cameraFacing;},set cameraFacing(v){cameraFacing=v;},
  get liveSession(){return liveSession;},set liveSession(v){liveSession=v;},get liveMode(){return liveMode;},set liveMode(v){liveMode=v;},get liveViewer(){return liveViewer;},set liveViewer(v){liveViewer=v;}};

@@ -1,4 +1,4 @@
-/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=c6f89bd0c43096bf preview/preview.css=2eaf3ac11b0cd7ba public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=ca5cabff8d7677cb scripts/gerar-entrar-bundle.mjs=bd6b802a55f81220 scripts/gerar-entrar-bundle/package-lock.json=b7890696aa7bd26d corpo=10c5c2360e26511b */
+/* entrar-bundle: GERADO por scripts/gerar-entrar-bundle.mjs (UTAC 042.1); não editar à mão | preview/preview.js=b8f9d57698772b0d preview/preview.css=2eaf3ac11b0cd7ba public_html/assets/opy/opy.css=32ce3e8e73499a89 preview/i18n.js=3eefde77f42910b7 preview/theme.js=f2a86f17473d3d9b preview/page.php#entrar=ca5cabff8d7677cb scripts/gerar-entrar-bundle.mjs=bd6b802a55f81220 scripts/gerar-entrar-bundle/package-lock.json=b7890696aa7bd26d corpo=7fb8bf0670a3fa84 */
 (() => {
 'use strict';
 const $ = (s, root=document) => root.querySelector(s);
@@ -490,11 +490,8 @@ labelBottomBar();
  };
  let saved='';
  try{saved=localStorage.getItem('opy-opening-variant')||'';}catch{}
- if(force||state?.me?.pronouns!==undefined){
-  launch(state?.me?.pronouns!==undefined?openingVariantFor(state.me.pronouns):(saved||'default'));
- }else if(saved==='mulher'||saved==='homem'||saved==='default'){
-  launch(saved);
- }else{
+ if(force||saved||state?.me?.pronouns!==undefined)launch(saved);
+ else{
   openingPending=v=>launch(v);
   setTimeout(()=>{if(!openingLaunched)launch('default');},1200);
  }

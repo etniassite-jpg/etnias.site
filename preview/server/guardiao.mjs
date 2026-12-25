@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { capAdminLog } from './caps.mjs';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { activeTeamEntry, isEnvAdmin } from './rbac.mjs';
+import { activeTeamEntry, isEnvAdmin, registrosParaLeitor } from './rbac.mjs';
 
 export const DENUNCIA_TIPOS = {
   invasao: { label: 'Invasão de território', emoji: '⚔', color: '#c43e22' },
@@ -745,6 +745,12 @@ const truncarCampo = (v, max) => {
   return s.length > max ? { texto: `${s.slice(0, max)}…`, truncado: true } : { texto: s, truncado: false };
 };
 
+// UTAC 058: projeção do histórico servido ao cliente.
+function historicoServido(d, full) {
+  const itens = Array.isArray(d.historico) ? (full ? d.historico : d.historico.slice(-10)) : [];
+  return itens.map(({ byId, ...h }) => (d.anonimo && h.acao === 'registro' ? { ...h, byName: 'Relato anônimo' } : h));
+}
+
 function projectDenuncia(d, includePrivate = false, full = false, accountsById = null) {
   const desc = full ? { texto: d.descricao || '', truncado: false } : truncarCampo(d.descricao, 1200);
   const cosm = full ? { texto: d.cosmovisao || '', truncado: false } : truncarCampo(d.cosmovisao || '', 600);
@@ -782,7 +788,7 @@ function projectDenuncia(d, includePrivate = false, full = false, accountsById =
     roteamentoStatus: d.roteamentoStatus || '',
     roteamentoMotivo: d.roteamentoMotivo || '',
     conflitoTerritorios: d.conflitoTerritorios || [],
-    historico: Array.isArray(d.historico) ? (full ? d.historico : d.historico.slice(-10)) : [],
+    historico: historicoServido(d, full),
     historicoTotal: Array.isArray(d.historico) ? d.historico.length : 0,
     createdAt: d.createdAt,
     updatedAt: d.updatedAt || d.createdAt,
@@ -1156,7 +1162,7 @@ export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
     pontosCount: scopedPontos.length,
     trilhasCount: scopedTrilhas.length,
     vegetacaoCount: scopedVegetacao.length,
-    audit: scopedAudit.slice(-120).reverse()
+    audit: registrosParaLeitor(state, scopedAudit.slice(-120).reverse(), viewer, env)
   };
 }
 

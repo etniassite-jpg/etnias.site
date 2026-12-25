@@ -268,8 +268,15 @@ window.OpyAdminPlanosView = function ({ data, el, btn, pill, act }) {
   const gAtivo = mkC(`Sistema de pontos ativo (${gam.participantesPontos || 0} participante(s) · ${gam.totalEmitidos || 0} ${gam.nomeMoeda || 'Sementes'} emitidas)`, gam.ativo !== false);
   const gNome = Object.assign(el('input'), { value: gam.nomeMoeda || 'Sementes', maxLength: 30, required: true, placeholder: 'Ex.: Sementes, Tokens Etnias, Pontos' });
   const gLim = Object.assign(el('input'), { type: 'number', min: '10', max: '5000', value: String(gam.limiteDiario ?? 150) });
+  const gImpCusto = Object.assign(el('input'), { type: 'number', min: '0', max: '100000', value: String(gam.custoImpulsoSementes ?? 100) });
+  const gImpDias = Object.assign(el('input'), { type: 'number', min: '1', max: '30', value: String(gam.duracaoImpulsoDias ?? 7) });
   const gTopGrid = el('div', undefined, 'adm-plan-edit-grid');
-  gTopGrid.append(mkF('Nome do token / pontuação', gNome), mkF('Teto diário por usuário (anti-spam)', gLim));
+  gTopGrid.append(
+    mkF('Nome do token / pontuação', gNome),
+    mkF('Teto diário por usuário (anti-spam)', gLim),
+    mkF(`Custo para impulsionar publicação (${gam.nomeMoeda || 'Sementes'})`, gImpCusto),
+    mkF('Duração do impulsionamento (dias)', gImpDias)
+  );
 
   const mList = el('div', undefined, 'adm-gam-missions');
   const mInputs = [];
@@ -314,15 +321,19 @@ window.OpyAdminPlanosView = function ({ data, el, btn, pill, act }) {
       ativo: gAtivo.c.checked,
       nomeMoeda: gNome.value.trim() || 'Sementes',
       limiteDiario: Number(gLim.value) || 150,
+      custoImpulsoSementes: Math.max(0, Number(gImpCusto.value) || 0),
+      duracaoImpulsoDias: Math.max(1, Number(gImpDias.value) || 7),
       missoes: mInputs.map(x => ({
         id: x.id, label: x.label, pontos: Number(x.iPts.value) || 0, limiteDia: Number(x.iMax.value) || 1, ativo: x.cOn.checked
       })),
       resgatePlanos
-    }, 'Sistema de pontos e missões salvo!');
+    }, 'Sistema de pontos, missões e custo de impulsionamento salvos!');
   };
   root.append(card('🎯 Gamificação — Sistema de Pontos, Missões e Resgate de Planos', el('p', 'Quem não pode pagar um plano acumula pontos cumprindo missões diárias (jogar, curtir, comentar, compartilhar, registrar no Guardião) e troca pelo plano escolhido.', 'adm-muted'), gamForm));
 
-  // 5. Impulsionamentos Ativos no Feed (Selo Cocar + Planos + Campanhas)
+  // 5. Impulsionamentos Ativos no Feed (Cocar + Sementes + Planos + Campanhas)
+  const fmtDt = ts => ts ? new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—';
+  const kindLabelOf = b => b.kind === 'cocar' ? '🪶 Cocar' : b.kind === 'sementes' ? `🌱 Sementes (${b.sementesGastas || 0})` : b.kind === 'plano' ? '⭐ Plano' : '📢 Campanha';
   const boostList = el('div', undefined, 'adm-list');
   if (!ativos.length) {
     boostList.append(el('p', 'Nenhuma postagem impulsionada ativa no feed neste momento.', 'adm-empty'));
@@ -330,17 +341,36 @@ window.OpyAdminPlanosView = function ({ data, el, btn, pill, act }) {
     ativos.forEach(b => {
       const row = el('div', undefined, 'adm-item');
       const info = el('div');
-      const kindLbl = b.kind === 'cocar' ? '🪶 Selo Cocar' : (b.kind === 'plano' ? '⭐ Plano' : '📢 Campanha');
       info.append(
-        el('strong', `${b.authorName} · ${kindLbl}`),
+        el('strong', `${b.authorName} · ${kindLabelOf(b)}`),
         el('p', b.excerpt),
-        el('small', `Alcance: ${b.alcance} pessoa(s) · Visualizações: ${b.visualizacoes}`, 'adm-muted')
+        el('small', `Post: ${String(b.postId || '').slice(0, 8)} · Ativo em ${fmtDt(b.startAt)} · Expira em ${fmtDt(b.endAt)} · Alcance: ${b.alcance} · Visualizações: ${b.visualizacoes}`, 'adm-muted')
       );
       row.append(info, btn('Encerrar impulso', () => act({ action: 'admin_boost_stop', boostId: b.id, reason: 'Encerrado pelo painel de Planos & Impulsos' }, 'Impulsionamento encerrado.'), 'is-danger-ghost'));
       boostList.append(row);
     });
   }
-  root.append(card(`Impulsionamentos Ativos no Feed (${ativos.length})`, el('p', 'Todas as postagens com borda destacada e selo "Postagem impulsionada" rodando no feed agora.', 'adm-muted'), boostList));
+  root.append(card(`Impulsionamentos Ativos no Feed (${ativos.length})`, el('p', 'Algoritmo Reverso: distribuição aleatória e rotativa no feed. Regras Cocar: 1/semana, 4/mês, R$ 15,00/mês (não acumulativos).', 'adm-muted'), boostList));
+
+  // 6. Histórico de Impulsionamentos (encerrados / expirados / cancelados)
+  const hist = pa.impulsosHistorico || [];
+  const histList = el('div', undefined, 'adm-list');
+  if (!hist.length) {
+    histList.append(el('p', 'Nenhum impulsionamento encerrado no histórico ainda.', 'adm-empty'));
+  } else {
+    hist.slice(0, 30).forEach(b => {
+      const row = el('div', undefined, 'adm-item');
+      const info = el('div');
+      info.append(
+        el('strong', `${b.authorName} · ${kindLabelOf(b)} · ${b.status}`),
+        el('p', b.excerpt),
+        el('small', `Post: ${String(b.postId || '').slice(0, 8)} · Início: ${fmtDt(b.startAt)} · Fim: ${fmtDt(b.endedAt || b.endAt)} · Alcance: ${b.alcance} · Visualizações: ${b.visualizacoes}${b.endReason ? ` · ${b.endReason}` : ''}`, 'adm-muted')
+      );
+      row.append(info);
+      histList.append(row);
+    });
+  }
+  root.append(card(`Histórico de Impulsionamentos (${hist.length})`, el('p', 'Registro de impulsionamentos encerrados, expirados ou cancelados (Cocar, Sementes, Planos e Campanhas).', 'adm-muted'), histList));
 
   // 5. Resumo das filas de aprovação
   const qNote = el('p', `Pedidos de plano aguardando pagamento: ${(filas.planos || []).length} · Campanhas aguardando aprovação: ${(filas.campanhas || []).length}. Use a aba Decisões ou Etnias Pagamentos para aprovar comprovantes.`, 'adm-muted');

@@ -159,10 +159,18 @@ export function effectiveGamification(state) {
     const raw = g.resgatePlanos?.[p.id];
     resgatePlanos[p.id] = Number.isFinite(Number(raw)) ? Math.max(0, Math.min(1000000, Math.floor(Number(raw)))) : (DEFAULT_REDEEM[p.id] ?? 500);
   }
+  const custoImpulsoSementes = Number.isFinite(Number(g.custoImpulsoSementes))
+    ? Math.max(0, Math.min(100000, Math.floor(Number(g.custoImpulsoSementes))))
+    : 100;
+  const duracaoImpulsoDias = Number.isFinite(Number(g.duracaoImpulsoDias))
+    ? Math.max(1, Math.min(30, Math.floor(Number(g.duracaoImpulsoDias))))
+    : 7;
   return {
     ativo: g.ativo !== false,
     nomeMoeda: String(g.nomeMoeda || 'Sementes').slice(0, 30),
     limiteDiario: Number.isFinite(Number(g.limiteDiario)) ? Math.max(10, Math.min(5000, Math.floor(Number(g.limiteDiario)))) : 150,
+    custoImpulsoSementes,
+    duracaoImpulsoDias,
     missoes,
     resgatePlanos
   };
@@ -325,25 +333,39 @@ export function adminPlansView(state, env = process.env) {
   const cfg = effectivePlansConfig(state, env);
   const accById = new Map((state.accounts || []).map(a => [a.id, a]));
   const postById = new Map((state.posts || []).map(p => [p.id, p]));
+  const origemOf = b => b.origem || (b.kind === 'cocar' ? 'Cocar' : b.kind === 'sementes' ? 'Sementes' : b.kind === 'plano' ? 'Plano' : 'Campanha');
+  const mapBoost = b => {
+    const a = accById.get(b.userId);
+    const p = postById.get(b.postId);
+    return {
+      id: b.id,
+      postId: b.postId,
+      userId: b.userId,
+      kind: b.kind,
+      origem: origemOf(b),
+      status: b.status,
+      authorName: a?.name || 'Membro',
+      authorVerified: !!a?.verified,
+      excerpt: p ? ((p.text || '').slice(0, 90) || 'Publicação com mídia') : 'Publicação removida',
+      sementesGastas: Number(b.sementesGastas || 0),
+      alcance: Object.keys(b.views || {}).length,
+      visualizacoes: b.impressions || 0,
+      startAt: b.startAt || b.createdAt || 0,
+      endAt: b.endAt || 0,
+      endedAt: b.endedAt || 0,
+      endReason: b.endReason || ''
+    };
+  };
   const ativos = (state.boosts || [])
     .filter(b => b.status === 'ativo')
     .sort((a, b) => (b.startAt || b.createdAt || 0) - (a.startAt || a.createdAt || 0))
     .slice(0, 50)
-    .map(b => {
-      const a = accById.get(b.userId);
-      const p = postById.get(b.postId);
-      return {
-        id: b.id,
-        postId: b.postId,
-        kind: b.kind,
-        authorName: a?.name || 'Membro',
-        authorVerified: !!a?.verified,
-        excerpt: p ? ((p.text || '').slice(0, 90) || 'Publicação com mídia') : 'Publicação removida',
-        alcance: Object.keys(b.views || {}).length,
-        visualizacoes: b.impressions || 0,
-        startAt: b.startAt || b.createdAt || 0
-      };
-    });
+    .map(mapBoost);
+  const historico = (state.boosts || [])
+    .filter(b => b.status !== 'ativo')
+    .sort((a, b) => (b.endedAt || b.createdAt || 0) - (a.endedAt || a.createdAt || 0))
+    .slice(0, 60)
+    .map(mapBoost);
   const gamificacao = effectiveGamification(state);
   const totalEmitidos = Object.values(state.userPoints || {}).reduce((s, r) => s + Number(r.totalGanho || 0), 0);
   const participantesPontos = Object.keys(state.userPoints || {}).length;
@@ -351,6 +373,7 @@ export function adminPlansView(state, env = process.env) {
     config: cfg,
     planos: effectivePlans(state),
     impulsosAtivos: ativos,
+    impulsosHistorico: historico,
     verificadosCount: (state.accounts || []).filter(a => a.verified).length,
     gamificacao: { ...gamificacao, totalEmitidos, participantesPontos }
   };
@@ -400,6 +423,8 @@ export function adminPlansAction(state, body, actor, now = Date.now()) {
       ativo: !!body.ativo,
       nomeMoeda: String(body.nomeMoeda || 'Sementes').trim().slice(0, 30) || 'Sementes',
       limiteDiario: Math.max(10, Math.min(5000, Math.floor(Number(body.limiteDiario) || 150))),
+      custoImpulsoSementes: Math.max(0, Math.min(100000, Math.floor(Number(body.custoImpulsoSementes ?? 100)))),
+      duracaoImpulsoDias: Math.max(1, Math.min(30, Math.floor(Number(body.duracaoImpulsoDias ?? 7)))),
       missoes: Array.isArray(body.missoes) ? body.missoes.slice(0, 20).map(m => ({
         id: String(m.id || '').slice(0, 40),
         label: String(m.label || '').trim().slice(0, 80),

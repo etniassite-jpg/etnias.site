@@ -354,6 +354,9 @@ const BR_STATES = (GEO?.states?.length ? GEO.states : []).map(st => {
   return { ...st, rings: decodeGeoPathToLatLng(st.d), labelLL: [lbl.lat, lbl.lng] };
 });
 
+// Segunda trava (a primeira é do servidor): registro em curadoria só é desenhado para quem registrou ou modera.
+const campoVisivel = x => !x.status || x.status === 'aprovado' || !!x.canDelete;
+
 function create(container, opts = {}) {
   const baseMode = opts.mode || 'view';
   let quickPickCb = null;
@@ -1164,7 +1167,9 @@ function create(container, opts = {}) {
   const coordOut = el('span', 'Brasil · -14.20°, -53.20°', 'opy-gm-coords');
   const scaleOut = el('span', '', 'opy-gm-scale');
   const zoomOut = el('span', '🔍 1.0×', 'opy-gm-scale');
-  footBar.append(coordOut, scaleOut, zoomOut);
+  // Crédito pedido pela licença ODbL dos mapas: não retirar.
+  const attribOut = el('span', 'Mapa © OpenStreetMap (ODbL)', 'opy-gm-scale');
+  footBar.append(coordOut, scaleOut, zoomOut, attribOut);
 
   const viewport = el('div', undefined, 'opy-gm-viewport');
   stageBox.append(bgCanvas, svg);
@@ -2300,6 +2305,7 @@ function create(container, opts = {}) {
   return {
     setData(next) {
       data = { ...data, ...(next || {}) };
+      for (const k of ['pontos', 'trilhas', 'vegetacao']) data[k] = (data[k] || []).filter(campoVisivel);
       fillJump();
       drawData();
       updateDynamicSizes();

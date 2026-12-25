@@ -126,6 +126,9 @@ test('guardiao: coleta de campo (pontos, trilhas GPS com Haversine) e vegetaçã
     precisao_m: 6
   }, { ids: ['img-pt-1'] });
   assert.ok(pt.pontoId);
+  assert.equal(guardiaoMedia(state, bob, 'img-pt-1'), null); // UTAC 058: em curadoria só quem registrou e quem modera veem
+  const aprovar = (kind, id) => guardiaoAdminAction(state, state.accounts[0], { action: 'guardiao_admin_campo_status', kind, id, status: 'aprovado' });
+  aprovar('ponto', pt.pontoId);
   assert.ok(guardiaoMedia(state, bob, 'img-pt-1'));
   assert.throws(() => guardiaoAction(state, bob, { action: 'guardiao_ponto_delete', id: pt.pontoId }), /autor/i);
   const ptDel = guardiaoAction(state, alice, { action: 'guardiao_ponto_delete', id: pt.pontoId });
@@ -144,6 +147,8 @@ test('guardiao: coleta de campo (pontos, trilhas GPS com Haversine) e vegetaçã
     ]
   });
   assert.ok(tr.trilhaId);
+  assert.equal(guardiaoView(state, bob).trilhas.length, 0);
+  aprovar('trilha', tr.trilhaId);
   const viewTr = guardiaoView(state, bob).trilhas.find(x => x.id === tr.trilhaId);
   assert.ok(viewTr.distancia_m > 1000 && viewTr.distancia_m < 1300);
 

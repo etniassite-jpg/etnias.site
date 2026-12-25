@@ -37,6 +37,11 @@ test('guardião isolamento: liderança vê e modera APENAS coleta/vegetação do
     coordenadas: [[-16.0, -40.0], [-16.0, -39.0], [-15.0, -39.0], [-15.0, -40.0]]
   }, env);
 
+  // UTAC 058: demarcação de liderança só dá alcance de curadoria depois de aprovada pela administração.
+  for (const t of state.guardiao.terras.filter(t => t.aprovacao_status === 'pendente')) {
+    guardiaoAdminAction(state, admin, { action: 'guardiao_admin_terra_aprovar', id: t.id, status: 'aprovada' }, env);
+  }
+
   // 5. Membro registra vegetação + ponto em 3 locais: dentro de TI A, dentro de TI B, e fora de qualquer TI
   guardiaoAction(state, user, { action: 'guardiao_vegetacao_create', nome: 'Castanheira TI A', tipo: 'arvore', latitude: -2.5, longitude: -60.5 }, null, env);
   guardiaoAction(state, user, { action: 'guardiao_vegetacao_create', nome: 'Jatobá TI B', tipo: 'arvore', latitude: -15.5, longitude: -39.5 }, null, env);

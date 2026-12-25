@@ -9,6 +9,7 @@ const UUID = /^[a-f0-9-]{36}$/;
 const withoutId = (list, id) => Array.isArray(list) ? list.filter(x => x !== id) : list;
 
 // ----- Guardião da Floresta (UTAC 038 — C6) -----
+const guardiaoMediaIds = item => [...(item?.imageIds || []), item?.audioId].filter(Boolean);
 function guardiaoExport(state, account) {
   const g = state.guardiao;
   if (!g || typeof g !== 'object') return null;
@@ -18,6 +19,9 @@ function guardiaoExport(state, account) {
     for (const c of v.comentarios || []) {
       if (c.authorId === id) comentarios.push({ vegetacaoId: v.id, id: c.id, texto: c.texto, createdAt: c.createdAt });
     }
+  }
+  for (const [campo, lista] of [['trilhaId', g.trilhas], ['pontoId', g.pontos]]) for (const x of lista || []) for (const c of x.comentarios || []) {
+    if (c.authorId === id) comentarios.push({ [campo]: x.id, id: c.id, texto: c.texto, createdAt: c.createdAt });
   }
   return {
     denuncias: (g.denuncias || []).filter(d => d.authorId === id).map(d => ({
@@ -60,9 +64,7 @@ export function exportAccountData(state, account, now = Date.now()) {
     if (Array.isArray(p.saves) && p.saves.includes(id)) saved.push(p.id);
   }
   const mediaIds = new Set([...mine.flatMap(ownMediaIds), account.avatarId, account.coverId].filter(Boolean));
-  for (const d of state.guardiao?.denuncias || []) if (d.authorId === id) (d.imageIds || []).forEach(x => mediaIds.add(x));
-  for (const p of state.guardiao?.pontos || []) if (p.authorId === id) (p.imageIds || []).forEach(x => mediaIds.add(x));
-  for (const v of state.guardiao?.vegetacao || []) if (v.authorId === id) (v.imageIds || []).forEach(x => mediaIds.add(x));
+  for (const lista of ['denuncias', 'pontos', 'trilhas', 'vegetacao']) for (const x of state.guardiao?.[lista] || []) if (x.authorId === id) guardiaoMediaIds(x).forEach(m => mediaIds.add(m));
   const { password, legacyPassword, sessions, codes, totp, totpPending, ...profile } = account;
   return {
     formato: 'etnias-meus-dados-v1',
@@ -88,7 +90,8 @@ export function exportAccountData(state, account, now = Date.now()) {
     pedidosDeVerificacao: (state.verificationRequests || []).filter(v => v.userId === id),
     avisosNoAparelho: (state.pushSubscriptions?.[id] || []).length,
     arquivosDeMidia: [...mediaIds],
-    guardiao: guardiaoExport(state, account)
+    guardiao: guardiaoExport(state, account),
+    jogos: { turiwara: state.turiawaraRecords?.[id] || null }
   };
 }
 
@@ -328,15 +331,31 @@ export function purgeAccount(state, accountId) {
   // prazo ficam (é o que a pessoa lê); o autor da decisão sai. O texto livre de `reason` NÃO é reescrito por nome —
   // reescrever prosa por nome foi o que apagou o registo de um homónimo no UTAC Coordenação.
   for (const a of state.accounts || []) if (a.suspension && (a.suspension.by === me || a.suspension.by === accountId)) a.suspension.by = '';
+  // Jogos: o recorde sai; no placar publicado fica só o adversário, sem o texto e o aviso que citam o nome.
+  if (state.turiawaraRecords) delete state.turiawaraRecords[accountId];
+  const placares = new Set();
+  for (const p of state.posts || []) for (const lado of [p.tupanScoreboard?.left, p.tupanScoreboard?.right]) {
+    if (lado?.userId !== accountId) continue;
+    Object.assign(lado, { userId: '', name: 'Conta excluída', avatar: '' }); p.text = 'Partida de Tupan'; placares.add(p.id);
+  }
+  if (placares.size) state.tupanNotifications = (state.tupanNotifications || []).filter(n => !placares.has(n.postId));
   // Guardião da Floresta (UTAC 038 — C6): conteúdo da pessoa sai; registos de curadoria ficam sem nome.
   const gg = state.guardiao;
   if (gg && typeof gg === 'object') {
-    const addMedia = item => { for (const m of item?.imageIds || []) media.add(m); };
+    const addMedia = item => { for (const m of guardiaoMediaIds(item)) media.add(m); };
+    const semAutor = (o, ...pares) => { for (const [campo, nome] of pares) if (o[campo] === accountId || o[campo] === me) { o[campo] = ''; o[nome] = 'Conta excluída'; } };
+    const citaGestor = alvo => !!account.username && typeof alvo === 'string' && alvo.includes(`(@${account.username})`);
     for (const d of gg.denuncias || []) if (d.authorId === accountId) addMedia(d);
     gg.denuncias = (gg.denuncias || []).filter(d => d.authorId !== accountId);
     for (const p of gg.pontos || []) if (p.authorId === accountId) addMedia(p);
     gg.pontos = (gg.pontos || []).filter(p => p.authorId !== accountId);
+    for (const t of gg.trilhas || []) if (t.authorId === accountId) addMedia(t);
     gg.trilhas = (gg.trilhas || []).filter(t => t.authorId !== accountId);
+    for (const x of [...gg.pontos, ...gg.trilhas]) if (x.comentarios) x.comentarios = x.comentarios.filter(c => c.authorId !== accountId);
+    for (const t of gg.terras || []) {
+      semAutor(t, ['responsavelId', 'responsavelNome'], ['aprovadoPorId', 'aprovadoPorNome']);
+      for (const h of t.historico || []) semAutor(h, ['byId', 'byName']);
+    }
     for (const v of gg.vegetacao || []) if (v.authorId === accountId) addMedia(v);
     gg.vegetacao = (gg.vegetacao || [])
       .filter(v => v.authorId !== accountId)
@@ -345,15 +364,17 @@ export function purgeAccount(state, accountId) {
       for (const h of d.historico || []) if (h.byId === accountId) { h.byId = ''; h.byName = 'Conta excluída'; }
     }
     gg.gestores = (gg.gestores || []).filter(m => m.userId !== accountId);
+    for (const m of gg.gestores) semAutor(m, ['cadastradoPorId', 'cadastradoPorNome'], ['responsavelAutorizacaoId', 'responsavelAutorizacaoNome']);
     state.guardiaoNotices = (state.guardiaoNotices || []).filter(n => n.userId !== accountId);
     for (const a of gg.audit || []) {
+      semAutor(a, ['actorId', 'actorName']);
       if (a.by === accountId || a.by === me) { a.by = ''; a.byName = 'Conta excluída'; }
-      if (a.target === name) a.target = 'Conta excluída';
+      if (a.target === name || citaGestor(a.target)) a.target = 'Conta excluída';
     }
     for (const a of state.adminLog || []) {
       if (a.scope !== 'guardiao') continue;
       if (a.by === accountId || a.by === me) { a.by = ''; a.byName = 'Conta excluída'; }
-      if (a.target === name) a.target = 'Conta excluída';
+      if (a.target === name || citaGestor(a.target)) a.target = 'Conta excluída';
     }
   }
   const purged = state.accounts.find(a => a.id === accountId);

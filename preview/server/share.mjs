@@ -8,6 +8,7 @@ import { plainText } from './plain-text.mjs';
 import { isSuspended } from './admin.mjs';
 import { isInactive } from './account.mjs';
 import { isEventPublic } from './events-admin.mjs';
+import { guardiaoPostLiberado } from './guardiao.mjs';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ID = /^[A-Za-z0-9_-]{6,64}$/;
@@ -16,7 +17,7 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif
 export function publicPost(state, id) {
   if (!ID.test(id || '')) return null;
   const post = (state.posts || []).find(p => p.id === id);
-  if (!post || post.audience !== 'public' || post.hidden || post.removed) return null;
+  if (!post || post.audience !== 'public' || post.hidden || post.removed || !guardiaoPostLiberado(state, post)) return null;
   if (post.communityId) { const c = (state.communities || []).find(x => x.id === post.communityId); if (!c || c.visibility !== 'public') return null; }
   const author = (state.accounts || []).find(a => a.id === post.authorId);
   if (post.authorId && (!author || isSuspended(author) || isInactive(state, author.id) || author.privacy?.profile === 'friends')) return null;

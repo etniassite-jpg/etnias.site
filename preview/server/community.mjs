@@ -1796,8 +1796,8 @@ export default async function handler(req, res) {
         if (guardiaoAdminResult?.removedIds) removedIds.push(...guardiaoAdminResult.removedIds);
         if (guardiaoAdminResult?.broadcastPush) {
           const bp = guardiaoAdminResult.broadcastPush;
-          const allPushIds = Object.keys(state.pushSubscriptions || {}).filter(uid => uid && uid !== bp.excludeUserId);
-          if (allPushIds.length) pushNotice = { to: allPushIds, payload: { title: bp.title, body: bp.body, url: bp.url, tag: bp.tag } };
+          const allPushIds = Object.keys(state.pushSubscriptions || {}).filter(uid => uid && uid !== bp.excludeUserId && (!bp.to || bp.to.includes(uid)));
+          if (allPushIds.length) pushNotice = { to: allPushIds, payload: { title: bp.title, body: bp.body, href: bp.url, tag: bp.tag } };
         }
         return;
       }
@@ -1813,8 +1813,8 @@ export default async function handler(req, res) {
         if (guardiaoResult?.removedIds) removedIds.push(...guardiaoResult.removedIds);
         if (guardiaoResult?.broadcastPush) {
           const bp = guardiaoResult.broadcastPush;
-          const allPushIds = Object.keys(state.pushSubscriptions || {}).filter(uid => uid && uid !== bp.excludeUserId);
-          if (allPushIds.length) pushNotice = { to: allPushIds, payload: { title: bp.title, body: bp.body, url: bp.url, tag: bp.tag } };
+          const allPushIds = Object.keys(state.pushSubscriptions || {}).filter(uid => uid && uid !== bp.excludeUserId && (!bp.to || bp.to.includes(uid)));
+          if (allPushIds.length) pushNotice = { to: allPushIds, payload: { title: bp.title, body: bp.body, href: bp.url, tag: bp.tag } };
         }
         return;
       }

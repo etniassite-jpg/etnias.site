@@ -7,6 +7,7 @@ function makeState() {
   return {
     accounts: [
       { id: 'adm-1', name: 'Admin Geral', username: 'admin_geral', role: 'admin', createdAt: 1000 },
+      { id: 'adm-2', name: 'Admin Dois', username: 'admin_dois', role: 'admin', createdAt: 1000 },
       { id: 'usr-1', name: 'Denunciante Silva', username: 'denunciante', createdAt: 1000 },
       { id: 'usr-2', name: 'Membro Comunidade', username: 'comunidade', createdAt: 1000 }
     ],
@@ -15,12 +16,12 @@ function makeState() {
   };
 }
 
-test('Denúncia anônima aprovada vai para o Feed geral sem vazar autor e notifica todos no Maracá', () => {
+test('Denúncia anônima aprovada não vaza autor e avisa só a curadoria no Maracá', () => {
   const state = makeState();
   const env = { OPY_ADMIN_USERS: 'admin_geral' };
   const admin = state.accounts[0];
-  const reporter = state.accounts[1];
-  const other = state.accounts[2];
+  const reporter = state.accounts.find(a => a.id === 'usr-1');
+  const other = state.accounts.find(a => a.id === 'usr-2');
   const now = 1_750_000_000_000;
 
   const created = guardiaoAction(state, reporter, {
@@ -50,8 +51,9 @@ test('Denúncia anônima aprovada vai para o Feed geral sem vazar autor e notifi
   assert.equal(post.author, 'Guardião da Floresta');
   assert.ok(approved.broadcastPush, 'Deve retornar payload de broadcastPush');
 
-  const noticesForOther = guardiaoMaracaItems(state, other.id, now + 2000);
-  assert.ok(noticesForOther.some(n => n.title.includes('Desmatamento') && n.href === `/#post-${post.id}`), 'Todos os usuários devem receber notificação global no Maracá');
+  const noticesForCurator = guardiaoMaracaItems(state, 'adm-2', now + 2000, env);
+  assert.ok(noticesForCurator.some(n => n.title === 'Nova ocorrência registrada no Guardião' && n.href === '/guardiao/'), 'A curadoria recebe o aviso no Maracá, sem dados do relato');
+  assert.equal(guardiaoMaracaItems(state, other.id, now + 2000, env).length, 0, 'Quem não é da curadoria não recebe o aviso');
 
   // Atualizar de aprovado para verificado não deve duplicar post nem notificação
   guardiaoAdminAction(state, admin, {
@@ -64,12 +66,12 @@ test('Denúncia anônima aprovada vai para o Feed geral sem vazar autor e notifi
   assert.equal(state.guardiaoGlobalNotices.length, 1, 'Não deve duplicar notificação global');
 });
 
-test('Trilha publicada e vegetação aprovada vão para o Feed e notificam todos sem duplicar', () => {
+test('Trilha e vegetação aprovadas vão para o Feed e notificam todos sem duplicar', () => {
   const state = makeState();
   const env = { OPY_ADMIN_USERS: 'admin_geral' };
   const admin = state.accounts[0];
-  const user1 = state.accounts[1];
-  const user2 = state.accounts[2];
+  const user1 = state.accounts.find(a => a.id === 'usr-1');
+  const user2 = state.accounts.find(a => a.id === 'usr-2');
   const now = 1_750_000_000_000;
 
   const trRes = guardiaoAction(state, user1, {
@@ -84,11 +86,11 @@ test('Trilha publicada e vegetação aprovada vão para o Feed e notificam todos
 
   assert.equal(state.posts.length, 1);
   assert.equal(state.posts[0].guardiaoCard?.kind, 'trilha');
-  assert.ok(trRes.broadcastPush);
-  assert.ok(guardiaoMaracaItems(state, user2.id, now + 500).some(n => n.title.includes('Trilha da Cachoeira')));
+  assert.equal(trRes.broadcastPush, undefined, 'Pendente ainda não avisa');
+  assert.ok(!guardiaoMaracaItems(state, user2.id, now + 500).some(n => n.title.includes('Trilha da Cachoeira')));
 
-  // Aprovar no admin depois não duplica
-  guardiaoAdminAction(state, admin, {
+  // Aprovar no admin avisa todos e não duplica a publicação
+  const trApp = guardiaoAdminAction(state, admin, {
     action: 'guardiao_admin_campo_status',
     kind: 'trilha',
     id: trRes.trilhaId,
@@ -96,6 +98,8 @@ test('Trilha publicada e vegetação aprovada vão para o Feed e notificam todos
   }, env, now + 1000);
   assert.equal(state.posts.length, 1);
   assert.equal(state.guardiaoGlobalNotices.length, 1);
+  assert.ok(trApp.broadcastPush);
+  assert.ok(guardiaoMaracaItems(state, user2.id, now + 1500).some(n => n.title.includes('Trilha da Cachoeira')));
 
   // Vegetação criada sem shareFeed entra no feed ao ser aprovada pelo Admin
   const vegRes = guardiaoAction(state, user1, {
@@ -124,7 +128,7 @@ test('Painel Admin concede e remove Selo Cocar (admin_verify)', () => {
   const state = makeState();
   const env = { OPY_ADMIN_USERS: 'admin_geral' };
   const admin = state.accounts[0];
-  const member = state.accounts[1];
+  const member = state.accounts.find(a => a.id === 'usr-1');
 
   assert.equal(!!member.verified, false);
   adminAction(state, admin, { action: 'admin_verify', userKey: `id:${member.id}`, verified: true, reason: 'Liderança verificada' }, env);

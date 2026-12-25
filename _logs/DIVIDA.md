@@ -166,6 +166,23 @@ Cada linha vale a partir do merge e do deploy do respetivo PR. Detalhe e testes:
 | D-058-4 | Campos servidos no mapa de territórios | 058 | fechada — PR #142 |
 | D-058-5 | Campos servidos na lista de contas da liderança | 058 | fechada — PR #142 |
 
+## UTAC 059 — dívida fechada (25/12/2026)
+
+PR #145 → `628481be`, no ar. Detalhe e testes: `_logs/UTAC059_SEG-1.md`.
+
+| ID | Descrição | Origem | Estado |
+|---|---|---|---|
+| D-059-1 | Aviso geral de registro de campo saía antes da curadoria | 059 | fechada — PR #145 |
+| D-059-2 | Conteúdo e destinatários do aviso de ocorrência aprovada | 059 | fechada — PR #145 |
+| D-059-3 | Aviso continuava visível depois de o registro deixar de estar aprovado | 059 | fechada — PR #145 |
+| P-1 | Vacina: INP de abrir o menu | 053 | ativa no check `performance` — PR #145 |
+| P-2 | Vacina: INP de curtir | 053 | ativa no check `performance` — PR #145 |
+| P-3 | Vacina: tempo de voltar ao Início | 053 | ativa no check `performance` — PR #145 |
+| P-4 | Vacina: tempo de abrir a Conexão | 053 | ativa no check `performance` — PR #145 |
+| P-5 | Vacina: LCP e CLS da primeira visita ao Início | 053 | ativa no check `performance` — PR #145 |
+
+O check `performance` ainda não consta dos obrigatórios da main.
+
 ## Auditoria pré-existente
 
 - `tests/opy/lgpd.mjs` › «páginas legais são públicas…» falha em `origin/main` sem `preview/dist` exportado.

@@ -587,8 +587,27 @@ const views = {
     f.onsubmit = async e => { e.preventDefault(); query = i.value.trim(); try { data = await api(); render(); } catch (err) { toast(err.message, true); } }; box.append(f);
     box.append(table(['Pessoa', 'Papel', 'Situação', 'Atividade', 'Publicações', 'Denúncias', 'Bloqueios', 'Ações'], data.people.map(p => {
       const who = el('div'); who.append(personLink(p.name, p.key), el('small', p.username ? ' @' + p.username : '', 'adm-muted'));
+      if (p.verified) who.append(' ', pill('🪶 Cocar', 'is-ok'));
       const status = p.suspension ? pill(p.suspension.until ? 'Suspensa até ' + fmtDay(p.suspension.until) : 'Suspensa', 'is-danger') : pill('Ativa', 'is-ok');
       const actions = el('div', undefined, 'adm-actions');
+      if (data.role === 'admin') {
+        actions.append(btn(
+          p.verified ? 'Remover Cocar' : '🪶 Dar Cocar',
+          async () => {
+            const next = !p.verified;
+            const r = await ask({
+              title: (next ? 'Conceder Selo Cocar a ' : 'Remover Selo Cocar de ') + p.name,
+              help: next
+                ? 'O selo Cocar aparece ao lado do perfil e libera o impulsionamento de postagens no feed.'
+                : 'A conta deixa de exibir o selo Cocar e perde o botão de impulsionar postagens.',
+              confirm: next ? 'Conceder Cocar' : 'Remover Cocar',
+              danger: !next
+            });
+            if (r) act({ action: 'admin_verify', userKey: p.key, verified: next, reason: r.reason }, next ? 'Selo Cocar concedido a ' + p.name + '.' : 'Selo Cocar removido de ' + p.name + '.');
+          },
+          p.verified ? 'is-danger-ghost' : 'is-primary'
+        ));
+      }
       if (p.key !== data.viewer.key) {
         if (p.suspension) actions.append(btn('Reativar', () => reactivate(p))); else if (!p.envAdmin && !(p.role === 'admin' && data.role !== 'admin')) actions.append(btn('Suspender', () => suspend(p), 'is-danger-ghost'));
         if (data.role === 'admin' && !p.envAdmin) actions.append(btn('Nova senha', () => resetPassword(p)));

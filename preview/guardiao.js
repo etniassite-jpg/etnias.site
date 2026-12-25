@@ -2921,6 +2921,11 @@ window.addEventListener('online', async () => {
 let pendingDeepFocus = null;
 function applyHashTarget() {
   const raw = location.hash.replace('#', '');
+  if (raw.startsWith('denuncia=')) {
+    tab = 'mapa';
+    pendingDeepFocus = { kind: 'denuncia', id: decodeURIComponent(raw.slice(9)) };
+    return;
+  }
   if (raw.startsWith('ponto=')) {
     tab = 'coleta';
     coletaSub = 'ponto';
@@ -2946,7 +2951,18 @@ function runPendingDeepFocus() {
   if (!pendingDeepFocus || !data) return;
   const f = pendingDeepFocus;
   pendingDeepFocus = null;
-  if (f.kind === 'ponto') {
+  if (f.kind === 'denuncia') {
+    const d = (data.denuncias || []).find(x => x.id === f.id);
+    if (d) {
+      setTimeout(() => {
+        const card = document.querySelector(`[data-denuncia-id="${CSS.escape(f.id)}"]`);
+        if (card) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          card.style.outline = '2.5px solid #c43e22';
+        }
+      }, 220);
+    }
+  } else if (f.kind === 'ponto') {
     setTimeout(() => {
       const card = document.querySelector(`[data-ponto-id="${CSS.escape(f.id)}"]`);
       if (card) {

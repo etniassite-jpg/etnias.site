@@ -1790,7 +1790,16 @@ export default async function handler(req, res) {
       if (callActions.includes(body.action)) { callResult = callAction(state, me, body); if (callResult.notify?.length) pushNotice = { to: callResult.notify, payload: callResult.push }; return; }
       if (groupCallActions.includes(body.action)) { gcallResult = groupCallAction(state, me, body); if (gcallResult.notify?.length) pushNotice = { to: gcallResult.notify, payload: gcallResult.push }; return; }
       if (liveActions.includes(body.action)) { liveResult = liveAction(state, me, body); if (liveResult.notify?.length) pushNotice = { to: liveResult.notify, payload: liveResult.push }; return; }
-      if (guardiaoAdminActions.includes(body.action)) { guardiaoAdminResult = guardiaoAdminAction(state, currentAccount, body); if (guardiaoAdminResult?.removedIds) removedIds.push(...guardiaoAdminResult.removedIds); return; }
+      if (guardiaoAdminActions.includes(body.action)) {
+        guardiaoAdminResult = guardiaoAdminAction(state, currentAccount, body);
+        if (guardiaoAdminResult?.removedIds) removedIds.push(...guardiaoAdminResult.removedIds);
+        if (guardiaoAdminResult?.broadcastPush) {
+          const bp = guardiaoAdminResult.broadcastPush;
+          const allPushIds = Object.keys(state.pushSubscriptions || {}).filter(uid => uid && uid !== bp.excludeUserId);
+          if (allPushIds.length) pushNotice = { to: allPushIds, payload: { title: bp.title, body: bp.body, url: bp.url, tag: bp.tag } };
+        }
+        return;
+      }
       if (adminActions.includes(body.action)) { adminResult = adminAction(state, currentAccount, body, process.env, Date.now(), upload); if (adminResult.removedIds) removedIds.push(...adminResult.removedIds); return; }
       if (i18nActions.includes(body.action)) { i18nAction(state, currentAccount, body); return; }
       if (pushActions.includes(body.action)) { pushAction(state, me, body); return; }
@@ -1798,7 +1807,16 @@ export default async function handler(req, res) {
       if (eventActions.includes(body.action)) { eventResult = eventAction(state, currentAccount, body, upload); if (eventResult?.removedIds) removedIds.push(...eventResult.removedIds); return; }
       if (jobActions.includes(body.action)) { jobResult = jobAction(state, currentAccount, body, upload); if (jobResult?.removedIds) removedIds.push(...jobResult.removedIds); return; }
       if (coletaActions.includes(body.action)) { coletaResult = coletaAction(state, currentAccount, body, upload); if (coletaResult?.removedIds) removedIds.push(...coletaResult.removedIds); return; }
-      if (guardiaoActions.includes(body.action)) { guardiaoResult = guardiaoAction(state, currentAccount, body, upload); if (guardiaoResult?.removedIds) removedIds.push(...guardiaoResult.removedIds); return; }
+      if (guardiaoActions.includes(body.action)) {
+        guardiaoResult = guardiaoAction(state, currentAccount, body, upload);
+        if (guardiaoResult?.removedIds) removedIds.push(...guardiaoResult.removedIds);
+        if (guardiaoResult?.broadcastPush) {
+          const bp = guardiaoResult.broadcastPush;
+          const allPushIds = Object.keys(state.pushSubscriptions || {}).filter(uid => uid && uid !== bp.excludeUserId);
+          if (allPushIds.length) pushNotice = { to: allPushIds, payload: { title: bp.title, body: bp.body, url: bp.url, tag: bp.tag } };
+        }
+        return;
+      }
       if (fotogravosActions.has(body.action)) {
         fotogravosResult = fotogravosAction(state, currentAccount, body, upload, { baseDir: localDataDir() });
         if (body.action === 'fotogravos_order_create' && fotogravosResult?.orders?.length) {

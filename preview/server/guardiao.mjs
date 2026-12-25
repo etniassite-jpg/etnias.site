@@ -615,8 +615,216 @@ function pushGuardiaoNotice(state, userId, title, body, href = '/guardiao/', now
   if (state.guardiaoNotices.length > 400) state.guardiaoNotices = state.guardiaoNotices.slice(-400);
 }
 
-export function guardiaoMaracaItems(state, userId) {
-  return (state.guardiaoNotices || [])
+function pushGuardiaoGlobalNotice(state, { dedupeKey = '', kind = 'guardiao', itemId = '', title = 'Guardião da Floresta', body = '', href = '/guardiao/', excludeUserId = '', authorId = '', now = Date.now() }) {
+  state.guardiaoGlobalNotices ||= [];
+  if (dedupeKey && state.guardiaoGlobalNotices.some(n => n.dedupeKey === dedupeKey)) return null;
+  const notice = {
+    id: randomUUID(),
+    dedupeKey,
+    kind,
+    itemId,
+    title: String(title || 'Guardião da Floresta').slice(0, 120),
+    body: String(body || '').slice(0, 240),
+    href: href || '/guardiao/',
+    excludeUserId: excludeUserId || '',
+    authorId: authorId || excludeUserId || '',
+    createdAt: now
+  };
+  state.guardiaoGlobalNotices.push(notice);
+  if (state.guardiaoGlobalNotices.length > 40) state.guardiaoGlobalNotices = state.guardiaoGlobalNotices.slice(-40);
+  return {
+    notice,
+    broadcastPush: {
+      title: notice.title,
+      body: notice.body,
+      url: notice.href,
+      tag: dedupeKey || `guardiao-global-${notice.id}`,
+      excludeUserId: notice.excludeUserId
+    }
+  };
+}
+
+function findGuardiaoPost(state, kind, itemId) {
+  return (state.posts || []).find(p => p.guardiaoCard?.kind === kind && (p.guardiaoCard?.id === itemId || p.guardiaoCard?.itemId === itemId)) || null;
+}
+
+function publishGuardiaoDenunciaToFeed(state, d, now = Date.now()) {
+  if (!Array.isArray(state.posts) || !d?.id) return null;
+  const existing = findGuardiaoPost(state, 'denuncia', d.id);
+  if (existing) {
+    if (d.status === 'verificado' && existing.guardiaoCard) {
+      existing.guardiaoCard.status = 'verificado';
+      existing.guardiaoCard.categoriaLabel = 'Denúncia verificada · Guardião';
+    }
+    return existing;
+  }
+  const meta = DENUNCIA_TIPOS[d.tipo] || { label: d.tipo || 'Alerta', emoji: '⚠️' };
+  const localLabel = d.terraNome || d.comunidade || `${Number(d.latitude).toFixed(2)}°, ${Number(d.longitude).toFixed(2)}°`;
+  const acc = !d.anonimo && d.authorId ? (state.accounts || []).find(a => a.id === d.authorId) : null;
+  const authorId = !d.anonimo && acc ? acc.id : '';
+  const author = !d.anonimo && acc ? (acc.name || d.autor_nome || 'Guardião da Floresta') : 'Guardião da Floresta';
+  const post = {
+    id: randomUUID(),
+    authorId,
+    author,
+    text: `${meta.emoji} Alerta aprovado no Guardião da Floresta: ${meta.label} · Local: ${localLabel}${d.descricao ? `\n${String(d.descricao).slice(0, 260)}` : ''}`,
+    location: d.terraNome ? `Guardião da Floresta · ${d.terraNome}` : `Guardião da Floresta · ${localLabel}`,
+    locationOnly: true,
+    guardiaoOrigin: true,
+    guardiaoAnonymous: !!d.anonimo,
+    guardiaoCard: {
+      kind: 'denuncia',
+      id: d.id,
+      itemId: d.id,
+      tipo: d.tipo,
+      nome: `${meta.label}${d.terraNome ? ` · ${d.terraNome}` : d.comunidade ? ` · ${d.comunidade}` : ''}`,
+      categoriaEmoji: meta.emoji,
+      categoriaLabel: d.status === 'verificado' ? 'Denúncia verificada · Guardião' : 'Alerta aprovado · Guardião',
+      local: localLabel,
+      lat: d.latitude,
+      lng: d.longitude,
+      status: d.status,
+      guardiaoUrl: `/guardiao/#denuncia=${d.id}`
+    },
+    audience: 'public',
+    media: Array.isArray(d.imageIds) && d.imageIds[0] ? { id: d.imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
+    audio: d.audioId ? { id: d.audioId, kind: 'audio', type: 'audio/webm', name: `Áudio · ${meta.label}` } : null,
+    reactions: {},
+    comments: [],
+    createdAt: now
+  };
+  state.posts.unshift(post);
+  d.sharedToFeed = true;
+  return post;
+}
+
+function publishGuardiaoCampoToFeed(state, g, kind, item, now = Date.now()) {
+  if (!Array.isArray(state.posts) || !item?.id) return null;
+  const existing = findGuardiaoPost(state, kind, item.id);
+  if (existing) { item.sharedToFeed = true; return existing; }
+  const acc = item.authorId ? (state.accounts || []).find(a => a.id === item.authorId) : null;
+  const authorId = acc?.id || item.authorId || '';
+  const author = acc?.name || item.autor_nome || 'Membro';
+  const imageIds = Array.isArray(item.imageIds) ? item.imageIds : [];
+  let post = null;
+  if (kind === 'ponto') {
+    const catMeta = PONTO_CATEGORIAS[item.categoria] || { emoji: '📍', label: item.categoria || 'Ponto' };
+    const terraNome = g.terras.find(t => t.id === item.terra_id)?.nome || '';
+    const localLabel = terraNome || `${Number(item.latitude).toFixed(3)}°, ${Number(item.longitude).toFixed(3)}°`;
+    post = {
+      id: randomUUID(),
+      authorId,
+      author,
+      text: `${catMeta.emoji} Marcou um ponto no Guardião da Floresta: "${item.nome}" (${catMeta.label}) · Local: ${localLabel}${item.descricao ? `\n${String(item.descricao).slice(0, 220)}` : ''}`,
+      location: terraNome ? `Guardião da Floresta · ${terraNome}` : `Guardião da Floresta · ${localLabel}`,
+      locationOnly: true,
+      guardiaoOrigin: true,
+      guardiaoCard: {
+        kind: 'ponto',
+        id: item.id,
+        itemId: item.id,
+        nome: item.nome,
+        categoriaEmoji: catMeta.emoji,
+        categoriaLabel: catMeta.label,
+        local: localLabel,
+        lat: item.latitude,
+        lng: item.longitude,
+        guardiaoUrl: `/guardiao/#ponto=${item.id}`
+      },
+      audience: 'public',
+      media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
+      audio: item.audioId ? { id: item.audioId, kind: 'audio', type: 'audio/webm', name: `Áudio · ${item.nome}` } : null,
+      reactions: {},
+      comments: [],
+      createdAt: now
+    };
+  } else if (kind === 'trilha') {
+    const mods = Array.isArray(item.modalidades) && item.modalidades.length ? item.modalidades : [item.modalidade || 'pe'];
+    const modEmojis = mods.map(k => TRILHA_MODALIDADES[k]?.emoji || '🚶').join('');
+    const modLabels = mods.map(k => TRILHA_MODALIDADES[k]?.label || 'A pé').join(' · ');
+    const dif = TRILHA_DIFICULDADES[item.dificuldade] || TRILHA_DIFICULDADES.moderada;
+    const distancia_m = Number(item.distancia_m || 0);
+    const distTxt = distancia_m >= 1000 ? `${(distancia_m / 1000).toFixed(2)} km` : `${distancia_m} m`;
+    const terraNome = g.terras.find(t => t.id === item.terra_id)?.nome || '';
+    const startP = item.pontos?.[0] || { lat: 0, lng: 0 };
+    const endP = item.pontos?.[item.pontos.length - 1] || startP;
+    const localLabel = terraNome || `${Number(startP.lat).toFixed(3)}°, ${Number(startP.lng).toFixed(3)}°`;
+    post = {
+      id: randomUUID(),
+      authorId,
+      author,
+      text: `${modEmojis} Registrou uma trilha GPS no Guardião da Floresta: "${item.nome}" · ${modLabels} · Dificuldade: ${dif.label} · ${distTxt} · Local: ${localLabel}${item.descricao ? `\n${String(item.descricao).slice(0, 220)}` : ''}`,
+      location: terraNome ? `Guardião da Floresta · ${terraNome}` : `Guardião da Floresta · ${localLabel}`,
+      locationOnly: true,
+      guardiaoOrigin: true,
+      guardiaoCard: {
+        kind: 'trilha',
+        id: item.id,
+        itemId: item.id,
+        nome: item.nome,
+        modalidade: item.modalidade || mods[0],
+        modalidades: mods,
+        modalidadeEmoji: modEmojis,
+        modalidadeLabel: modLabels,
+        dificuldadeLabel: dif.label,
+        dificuldadeColor: dif.color,
+        distancia_m,
+        duracao_s: Number(item.duracao_s || 0),
+        local: localLabel,
+        startLat: startP.lat,
+        startLng: startP.lng,
+        endLat: endP.lat,
+        endLng: endP.lng,
+        guardiaoUrl: `/guardiao/#trilha=${item.id}`
+      },
+      audience: 'public',
+      media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
+      reactions: {},
+      comments: [],
+      createdAt: now
+    };
+  } else if (kind === 'vegetacao') {
+    const vEmoji = item.tipo === 'arvore' ? '🌳' : '🌿';
+    const vLabel = item.tipo === 'arvore' ? 'Árvore' : 'Vegetação / Planta';
+    const localLabel = `${Number(item.latitude).toFixed(3)}°, ${Number(item.longitude).toFixed(3)}°`;
+    post = {
+      id: randomUUID(),
+      authorId,
+      author,
+      text: `${vEmoji} Registrou em Vegetação & Árvores no Guardião: "${item.nome}"${item.especie ? ` (${item.especie})` : ''} · Local: ${localLabel}${item.descricao ? `\n${String(item.descricao).slice(0, 220)}` : ''}`,
+      location: `Guardião da Floresta · ${localLabel}`,
+      locationOnly: true,
+      guardiaoOrigin: true,
+      guardiaoCard: {
+        kind: 'vegetacao',
+        id: item.id,
+        itemId: item.id,
+        tipo: item.tipo,
+        nome: item.nome,
+        especie: item.especie || '',
+        categoriaEmoji: vEmoji,
+        categoriaLabel: item.especie ? `${vLabel} · ${item.especie}` : vLabel,
+        local: localLabel,
+        lat: item.latitude,
+        lng: item.longitude,
+        guardiaoUrl: `/guardiao/#vegetacao=${item.id}`
+      },
+      audience: 'public',
+      media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
+      audio: item.audioId ? { id: item.audioId, kind: 'audio', type: 'audio/webm', name: `Áudio · ${item.nome}` } : null,
+      reactions: {},
+      comments: [],
+      createdAt: now
+    };
+  }
+  if (!post) return null;
+  state.posts.unshift(post);
+  item.sharedToFeed = true;
+  return post;
+}
+
+export function guardiaoMaracaItems(state, userId, now = Date.now()) {
+  const personal = (state.guardiaoNotices || [])
     .filter(n => n.userId === userId)
     .slice(-25)
     .reverse()
@@ -625,9 +833,27 @@ export function guardiaoMaracaItems(state, userId) {
       kind: 'guardiao',
       title: n.title,
       body: n.body,
+      text: n.title ? `${n.title} — ${n.body}` : n.body,
+      preview: n.body || '',
       href: n.href || '/guardiao/',
       createdAt: n.createdAt
     }));
+  const cutoff = now - 14 * 864e5;
+  const global = (state.guardiaoGlobalNotices || [])
+    .filter(n => n && (!n.excludeUserId || n.excludeUserId !== userId) && (n.createdAt || 0) >= cutoff)
+    .slice(-20)
+    .reverse()
+    .map(n => ({
+      id: 'guardiao-global:' + n.id,
+      kind: 'guardiao',
+      title: n.title,
+      body: n.body,
+      text: n.title ? `${n.title} — ${n.body}` : n.body,
+      preview: n.body || '',
+      href: n.href || '/guardiao/',
+      createdAt: n.createdAt
+    }));
+  return [...personal, ...global];
 }
 
 // Remove metadados que carregam localização (EXIF/GPS/XMP/IPTC) dos bytes da imagem no SERVIDOR.
@@ -1308,7 +1534,24 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
           }
         }
       }
-      return { denuncia: projectDenuncia(item, true), ...(teto.removed ? { removedIds: teto.imageIds } : {}), guardiao: guardiaoView(state, account, env) };
+      let broadcastPush = null;
+      if (status === 'aprovado') {
+        const post = publishGuardiaoDenunciaToFeed(state, item, now);
+        const meta = DENUNCIA_TIPOS[tipo] || { label: tipo, emoji: '⚠️' };
+        const local = routing.terraNome || comunidade || 'Território';
+        const gNotice = pushGuardiaoGlobalNotice(state, {
+          dedupeKey: `denuncia:${item.id}`,
+          kind: 'denuncia',
+          itemId: item.id,
+          title: `${meta.emoji} Alerta no Guardião: ${meta.label}`,
+          body: `${local} · ${descricao.slice(0, 140)}`,
+          href: post ? `/#post-${post.id}` : `/guardiao/#denuncia=${item.id}`,
+          excludeUserId: account.id,
+          now
+        });
+        if (gNotice) broadcastPush = gNotice.broadcastPush;
+      }
+      return { denuncia: projectDenuncia(item, true), ...(teto.removed ? { removedIds: teto.imageIds } : {}), ...(broadcastPush ? { broadcastPush } : {}), guardiao: guardiaoView(state, account, env) };
     }
 
     case 'guardiao_ponto_create': {
@@ -1344,39 +1587,24 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         updatedAt: now
       };
       g.pontos.push(item);
+      let broadcastPush = null;
       if (body.shareFeed !== false && Array.isArray(state.posts)) {
+        const post = publishGuardiaoCampoToFeed(state, g, 'ponto', item, now);
         const catMeta = PONTO_CATEGORIAS[categoria] || { emoji: '📍', label: categoria };
         const terraNome = g.terras.find(t => t.id === terra_id)?.nome || '';
-        const localLabel = terraNome || `${item.latitude.toFixed(3)}°, ${item.longitude.toFixed(3)}°`;
-        const postId = randomUUID();
-        state.posts.unshift({
-          id: postId,
-          authorId: account.id,
-          author: account.name || 'Membro',
-          text: `${catMeta.emoji} Marcou um ponto no Guardião da Floresta: "${nome}" (${catMeta.label}) · Local: ${localLabel}${descricao ? `\n${descricao.slice(0, 220)}` : ''}`,
-          location: terraNome ? `Guardião da Floresta · ${terraNome}` : `Guardião da Floresta · ${localLabel}`,
-          locationOnly: true,
-          guardiaoOrigin: true,
-          guardiaoCard: {
-            kind: 'ponto',
-            id: item.id,
-            nome,
-            categoriaEmoji: catMeta.emoji,
-            categoriaLabel: catMeta.label,
-            local: localLabel,
-            lat: item.latitude,
-            lng: item.longitude,
-            guardiaoUrl: `/guardiao/#ponto=${item.id}`
-          },
-          audience: 'public',
-          media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
-          reactions: {},
-          comments: [],
-          createdAt: now
+        const gNotice = pushGuardiaoGlobalNotice(state, {
+          dedupeKey: `campo:ponto:${item.id}`,
+          kind: 'ponto',
+          itemId: item.id,
+          title: `${catMeta.emoji} Novo ponto no Guardião: ${nome}`,
+          body: `${account.name || 'Membro'} compartilhou ${catMeta.label}${terraNome ? ` em ${terraNome}` : ''}.`,
+          href: post ? `/#post-${post.id}` : `/guardiao/#ponto=${item.id}`,
+          excludeUserId: account.id,
+          now
         });
-        item.sharedToFeed = true;
+        if (gNotice) broadcastPush = gNotice.broadcastPush;
       }
-      return { pontoId: item.id, guardiao: guardiaoView(state, account, env) };
+      return { pontoId: item.id, ...(broadcastPush ? { broadcastPush } : {}), guardiao: guardiaoView(state, account, env) };
     }
 
     case 'guardiao_ponto_comment': {
@@ -1468,50 +1696,24 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         updatedAt: now
       };
       g.trilhas.push(item);
+      let broadcastPush = null;
       if (body.shareFeed !== false && Array.isArray(state.posts)) {
+        const post = publishGuardiaoCampoToFeed(state, g, 'trilha', item, now);
         const modEmojis = modalidades.map(k => TRILHA_MODALIDADES[k].emoji).join('');
-        const modLabels = modalidades.map(k => TRILHA_MODALIDADES[k].label).join(' · ');
-        const dif = TRILHA_DIFICULDADES[dificuldade];
         const distTxt = distancia_m >= 1000 ? `${(distancia_m / 1000).toFixed(2)} km` : `${distancia_m} m`;
-        const terraNome = g.terras.find(t => t.id === terra_id)?.nome || '';
-        const startP = pontos[0], endP = pontos[pontos.length - 1];
-        const localLabel = terraNome || `${startP.lat.toFixed(3)}°, ${startP.lng.toFixed(3)}°`;
-        state.posts.unshift({
-          id: randomUUID(),
-          authorId: account.id,
-          author: account.name || 'Membro',
-          text: `${modEmojis} Registrou uma trilha GPS no Guardião da Floresta: "${nome}" · ${modLabels} · Dificuldade: ${dif.label} · ${distTxt} · Local: ${localLabel}${descricao ? `\n${descricao.slice(0, 220)}` : ''}`,
-          location: terraNome ? `Guardião da Floresta · ${terraNome}` : `Guardião da Floresta · ${localLabel}`,
-          locationOnly: true,
-          guardiaoOrigin: true,
-          guardiaoCard: {
-            kind: 'trilha',
-            id: item.id,
-            nome,
-            modalidade,
-            modalidades,
-            modalidadeEmoji: modEmojis,
-            modalidadeLabel: modLabels,
-            dificuldadeLabel: dif.label,
-            dificuldadeColor: dif.color,
-            distancia_m,
-            duracao_s,
-            local: localLabel,
-            startLat: startP.lat,
-            startLng: startP.lng,
-            endLat: endP.lat,
-            endLng: endP.lng,
-            guardiaoUrl: `/guardiao/#trilha=${item.id}`
-          },
-          audience: 'public',
-          media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
-          reactions: {},
-          comments: [],
-          createdAt: now
+        const gNotice = pushGuardiaoGlobalNotice(state, {
+          dedupeKey: `campo:trilha:${item.id}`,
+          kind: 'trilha',
+          itemId: item.id,
+          title: `${modEmojis} Nova trilha no Guardião: ${nome}`,
+          body: `${account.name || 'Membro'} publicou uma trilha GPS (${distTxt}).`,
+          href: post ? `/#post-${post.id}` : `/guardiao/#trilha=${item.id}`,
+          excludeUserId: account.id,
+          now
         });
-        item.sharedToFeed = true;
+        if (gNotice) broadcastPush = gNotice.broadcastPush;
       }
-      return { trilhaId: item.id, guardiao: guardiaoView(state, account, env) };
+      return { trilhaId: item.id, ...(broadcastPush ? { broadcastPush } : {}), guardiao: guardiaoView(state, account, env) };
     }
 
     case 'guardiao_trilha_comment': {
@@ -1576,41 +1778,23 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         createdAt: now
       };
       g.vegetacao.push(item);
+      let broadcastPush = null;
       if (body.shareFeed !== false && Array.isArray(state.posts)) {
+        const post = publishGuardiaoCampoToFeed(state, g, 'vegetacao', item, now);
         const vEmoji = tipo === 'arvore' ? '🌳' : '🌿';
-        const vLabel = tipo === 'arvore' ? 'Árvore' : 'Vegetação / Planta';
-        const localLabel = `${item.latitude.toFixed(3)}°, ${item.longitude.toFixed(3)}°`;
-        state.posts.unshift({
-          id: randomUUID(),
-          authorId: account.id,
-          author: account.name || 'Membro',
-          text: `${vEmoji} Registrou em Vegetação & Árvores no Guardião: "${nome}"${especie ? ` (${especie})` : ''} · Local: ${localLabel}${descricao ? `\n${descricao.slice(0, 220)}` : ''}`,
-          location: `Guardião da Floresta · ${localLabel}`,
-          locationOnly: true,
-          guardiaoOrigin: true,
-          guardiaoCard: {
-            kind: 'vegetacao',
-            id: item.id,
-            tipo,
-            nome,
-            especie,
-            categoriaEmoji: vEmoji,
-            categoriaLabel: especie ? `${vLabel} · ${especie}` : vLabel,
-            local: localLabel,
-            lat: item.latitude,
-            lng: item.longitude,
-            guardiaoUrl: `/guardiao/#vegetacao=${item.id}`
-          },
-          audience: 'public',
-          media: imageIds[0] ? { id: imageIds[0], kind: 'image', type: 'image/jpeg' } : null,
-          audio: item.audioId ? { id: item.audioId, kind: 'audio', type: 'audio/webm', name: `Áudio · ${nome}` } : null,
-          reactions: {},
-          comments: [],
-          createdAt: now
+        const gNotice = pushGuardiaoGlobalNotice(state, {
+          dedupeKey: `campo:vegetacao:${item.id}`,
+          kind: 'vegetacao',
+          itemId: item.id,
+          title: `${vEmoji} Novo registro de flora no Guardião: ${nome}`,
+          body: `${account.name || 'Membro'} registrou${especie ? ` (${especie})` : ''} em Vegetação & Árvores.`,
+          href: post ? `/#post-${post.id}` : `/guardiao/#vegetacao=${item.id}`,
+          excludeUserId: account.id,
+          now
         });
-        item.sharedToFeed = true;
+        if (gNotice) broadcastPush = gNotice.broadcastPush;
       }
-      return { vegetacaoId: item.id, guardiao: guardiaoView(state, account, env) };
+      return { vegetacaoId: item.id, ...(broadcastPush ? { broadcastPush } : {}), guardiao: guardiaoView(state, account, env) };
     }
 
     case 'guardiao_vegetacao_delete': {
@@ -1757,7 +1941,25 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
                     : 'Status da denúncia atualizado pela curadoria.';
         pushGuardiaoNotice(state, d.authorId, 'Atualização no Guardião da Floresta', msg, '/guardiao/', now);
       }
-      return { denuncia: projectDenuncia(d, true), guardiao: guardiaoView(state, actor, env) };
+      let broadcastPush = null;
+      if (status === 'aprovado' || status === 'verificado') {
+        const post = publishGuardiaoDenunciaToFeed(state, d, now);
+        const meta = DENUNCIA_TIPOS[d.tipo] || { label: d.tipo, emoji: '⚠️' };
+        const local = d.terraNome || d.comunidade || 'Território';
+        const gNotice = pushGuardiaoGlobalNotice(state, {
+          dedupeKey: `denuncia:${d.id}`,
+          kind: 'denuncia',
+          itemId: d.id,
+          title: `${meta.emoji} Alerta aprovado: ${meta.label}`,
+          body: `${local} · ${String(d.descricao || '').slice(0, 140)}`,
+          href: post ? `/#post-${post.id}` : `/guardiao/#denuncia=${d.id}`,
+          excludeUserId: actor.id,
+          authorId: d.authorId || '',
+          now
+        });
+        if (gNotice) broadcastPush = gNotice.broadcastPush;
+      }
+      return { denuncia: projectDenuncia(d, true), ...(broadcastPush ? { broadcastPush } : {}), guardiao: guardiaoView(state, actor, env) };
     }
 
     case 'guardiao_admin_campo_status': {
@@ -1780,7 +1982,23 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         estadoAnterior: prev,
         estadoPosterior: status
       });
-      return { ok: true, id: item.id, status };
+      let broadcastPush = null;
+      if (status === 'aprovado') {
+        const post = publishGuardiaoCampoToFeed(state, g, kind, item, now);
+        const kindLabel = kind === 'trilha' ? '🚶 Trilha aprovada' : kind === 'vegetacao' ? '🌿 Flora / Vegetação aprovada' : '📍 Ponto aprovado';
+        const gNotice = pushGuardiaoGlobalNotice(state, {
+          dedupeKey: `campo:${kind}:${item.id}`,
+          kind,
+          itemId: item.id,
+          title: `${kindLabel} no Guardião: ${item.nome || 'Registro'}`,
+          body: String(item.descricao || `Confira no Feed e no Guardião da Floresta.`).slice(0, 140),
+          href: post ? `/#post-${post.id}` : `/guardiao/#${kind}=${item.id}`,
+          excludeUserId: actor.id,
+          now
+        });
+        if (gNotice) broadcastPush = gNotice.broadcastPush;
+      }
+      return { ok: true, id: item.id, status, ...(broadcastPush ? { broadcastPush } : {}) };
     }
 
     case 'guardiao_admin_reveal': {
@@ -1973,7 +2191,21 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         estadoAnterior: prevStatus,
         estadoPosterior: nextStatus
       });
-      return { terra, guardiao: guardiaoView(state, actor, env) };
+      let broadcastPush = null;
+      if (nextStatus === 'aprovada') {
+        const gNotice = pushGuardiaoGlobalNotice(state, {
+          dedupeKey: `terra:${terra.id}:${now}`,
+          kind: 'terra',
+          itemId: terra.id,
+          title: `🗺️ Demarcação aprovada: ${terra.nome}`,
+          body: `Território do povo ${terra.povo || 'Indígena'} agora publicado no mapa do Guardião da Floresta.`,
+          href: '/guardiao/#terras',
+          excludeUserId: actor.id,
+          now
+        });
+        if (gNotice) broadcastPush = gNotice.broadcastPush;
+      }
+      return { terra, ...(broadcastPush ? { broadcastPush } : {}), guardiao: guardiaoView(state, actor, env) };
     }
 
     case 'guardiao_admin_terra_delete': {

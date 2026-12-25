@@ -1,0 +1,83 @@
+# UTAC 059: vacinas de velocidade (P-1 a P-5). Mede o PR contra a main na mesma máquina, em voltas alternadas, e reprova
+# acima de 20%. A medição e a regra estão em tests/opy/utac059-performance.cjs.
+# Corre em todos os PRs e decide cá dentro se há o que medir: com um filtro `paths`, um check obrigatório ficava à espera para sempre.
+# Não se chama guardiao-*.yml porque o guardiao-guarda reprova sempre um PR que mexa nesses arquivos.
+name: performance
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: performance-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  performance:
+    name: performance
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      resumo: ${{ steps.medir.outputs.resumo }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Há o que medir?
+        id: filtro
+        run: |
+          set -euo pipefail
+          mudou="$(git diff --name-only HEAD^1 HEAD -- preview public_html/assets/opy scripts/opy-preview-server.mjs scripts/export-opy-preview.php tests/opy/utac059-performance.cjs .github/workflows/performance.yml)"
+          if [ -n "$mudou" ]; then echo 'medir=sim' >> "$GITHUB_OUTPUT"; else echo 'Nada que a pessoa carregue mudou: sem medição.' >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/setup-node@v4
+        if: steps.filtro.outputs.medir == 'sim'
+        with:
+          node-version: 22
+      - uses: shivammathur/setup-php@v2
+        if: steps.filtro.outputs.medir == 'sim'
+        with:
+          php-version: '8.2'
+      - name: Preparar a main e o PR lado a lado
+        if: steps.filtro.outputs.medir == 'sim'
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/main" HEAD^1
+          for d in "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE"; do
+            (cd "$d" && php scripts/export-opy-preview.php && npm --prefix preview ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          done
+          npm install --prefix "$RUNNER_TEMP/pw" --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+      - name: Medir
+        id: medir
+        if: steps.filtro.outputs.medir == 'sim'
+        env:
+          OPY_BASE: ${{ runner.temp }}/main
+          OPY_PR: ${{ github.workspace }}
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright-core
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          code=0; node --test tests/opy/utac059-performance.cjs || code=$?
+          { echo 'resumo<<FIM_U059'; cat "$GITHUB_STEP_SUMMARY"; echo 'FIM_U059'; } >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+  # À parte: só este job pode escrever no PR, e não corre código do PR.
+  comentar:
+    name: performance (comentário)
+    needs: performance
+    if: failure() && needs.performance.outputs.resumo != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          RESUMO: ${{ needs.performance.outputs.resumo }}
+        run: |
+          printf 'Velocidade: este PR ficou mais de 20%% mais lento do que a main em pelo menos uma medida.\n\n%s\n' "$RESUMO" > corpo.md
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file corpo.md

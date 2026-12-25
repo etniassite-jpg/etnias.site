@@ -39,6 +39,7 @@ const CHIP_IMG_ICONS={
  text:'/assets/opy/icons/feed-textos.png?v=20261129a',
  videos:'/assets/opy/icons/feed-momentos.png?v=20261129a',
  files:'/assets/opy/icons/feed-arquivos.png?v=20261129a',
+ documents:'/assets/opy/icons/feed-arquivos.png?v=20261129a',
  archive_audio:'/assets/opy/icons/feed-arquivos.png?v=20261129a',
  location:'/assets/opy/icons/feed-local.png?v=20261129a',
  audio:'/assets/opy/icons/feed-audio.png?v=20261129a'

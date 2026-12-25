@@ -1,0 +1,8 @@
+TURIWARA — jogo do Etnias (etnias.site)
+
+O código, as imagens, os sons e os textos próprios deste jogo não têm licença pública concedida: todos os direitos ficam
+reservados aos seus autores e ao Etnias. Ver este repositório não autoriza copiar, redistribuir nem reutilizar o jogo.
+
+Eventual material de terceiros segue a licença de origem e não fica coberto por esta reserva.
+
+Contato para pedidos de uso: pela página de contato do Etnias.

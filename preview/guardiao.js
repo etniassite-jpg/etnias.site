@@ -2501,7 +2501,20 @@ function renderCuradoriaTab(host) {
   subBar.append(admLink);
   host.append(subBar);
 
-  if (adminSub === 'denuncias') {
+  if (adminSub === 'denuncias' && data.vaultUnlocked === false) {
+    const f = el('form', undefined, 'pf-card gf-admin-card');
+    const senha = el('input'); senha.type = 'password'; senha.autocomplete = 'current-password'; senha.placeholder = 'Digite sua senha atual do Etnias'; senha.setAttribute('aria-label', 'Senha atual');
+    const codigo = data.hasTotp ? el('input') : null;
+    if (codigo) { codigo.inputMode = 'numeric'; codigo.maxLength = 10; codigo.placeholder = 'Ou código 2FA'; codigo.setAttribute('aria-label', 'Código 2FA'); }
+    const abrir = el('button', '🔓 Desbloquear curadoria por 15 min', 'opy-primary cx-mini-btn'); abrir.type = 'submit';
+    f.append(el('strong', '🔒 Cofre de curadoria trancado'), el('p', 'Confirme sua senha para ver as denúncias sigilosas.', 'gf-meta'), senha, ...(codigo ? [codigo] : []), abrir);
+    f.onsubmit = async e => {
+      e.preventDefault(); abrir.disabled = true;
+      try { await apiPost({ action: 'guardiao_vault_unlock', password: senha.value, code: codigo?.value.trim() || '' }); await reload(); }
+      catch (err) { toast(err.message, true); abrir.disabled = false; }
+    };
+    host.append(f);
+  } else if (adminSub === 'denuncias') {
     const sc = data.allDenunciasStatusCounts || null;
     const countSt = (st) => sc ? (st === 'todos' ? (sc.todas || 0) : (sc[st] || 0)) : (st === 'todos' ? (data.allDenuncias || []).length : (data.allDenuncias || []).filter(x => x.status === st).length);
     if (adminDenTab === 'pendente' && countSt('pendente') === 0 && countSt('todos') > 0) adminDenTab = 'todos';

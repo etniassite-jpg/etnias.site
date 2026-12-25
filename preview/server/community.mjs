@@ -110,6 +110,7 @@ import {
   guardiaoDenunciaDetalhe,
   guardiaoMedia,
   guardiaoMaracaItems,
+  guardiaoPostLiberado,
   guardiaoMapTile
 } from './guardiao.mjs';
 import {
@@ -283,6 +284,7 @@ function visible(post, me, state) {
     if (!roleOf(viewerAcc)) return false;
   }
   if (post.audience === 'private' && post.authorId !== me.id) return false;
+  if (post.guardiaoOrigin && state && post.authorId !== me.id && !guardiaoPostLiberado(state, post)) return false;
   // Publicação de Página: pública como a Página; some se ela não estiver aprovada/ativa (quem escreveu ainda vê).
   if (post.pageId && state) {
     const pg = (state.pages || []).find(p => p.id === post.pageId);
@@ -811,10 +813,18 @@ export const MAX_VIDEO_BYTES = 40 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
 export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 export const MAX_BODY_CHARS = Math.ceil(MAX_VIDEO_BYTES * 4 / 3) + 1024 * 1024;
+const cofreAte = (session, account) => Number((account?.sessions || []).find(s => s.id === session?.id)?.guardiaoUnlockedUntil || 0);
+// A página do Guardião segue o mesmo cofre do painel: trancado, a fila da curadoria não viaja (as contagens sim).
+function applyCofrePagina(view, session, account) {
+  if (!view?.isAdmin) return view;
+  view.vaultUnlocked = cofreAte(session, account) > Date.now();
+  view.hasTotp = !!account?.totp?.secret;
+  if (!view.vaultUnlocked) view.allDenuncias = [];
+  return view;
+}
 function applyGuardiaoVault(ga, session, account) {
   if (!ga || typeof ga !== 'object') return ga;
-  const sess = (account?.sessions || []).find(s => s.id === session?.id);
-  const until = Number(sess?.guardiaoUnlockedUntil || 0);
+  const until = cofreAte(session, account);
   const unlocked = until > Date.now();
   ga.vaultUnlocked = unlocked;
   ga.vaultUnlockedUntil = unlocked ? until : 0;
@@ -1115,9 +1125,13 @@ export default async function handler(req, res) {
         if (view === 'coletas') return res.end(JSON.stringify(coletaHomeView(state, me, path.searchParams)));
         if (view === 'coleta') return res.end(JSON.stringify(coletaDetailView(state, me, String(path.searchParams.get('id') || ''))));
         if (view === 'coleta_portal') return res.end(JSON.stringify(coletaPortalView(state, me)));
-        if (view === 'guardiao') return res.end(JSON.stringify(guardiaoView(state, account, process.env, path.searchParams)));
+        if (view === 'guardiao') return res.end(JSON.stringify(applyCofrePagina(guardiaoView(state, account, process.env, path.searchParams), session, account)));
         if (view === 'guardiao_vegetacao_comentarios') return res.end(JSON.stringify(guardiaoVegetacaoComentarios(state, account, path.searchParams)));
-        if (view === 'guardiao_denuncia') return res.end(JSON.stringify(guardiaoDenunciaDetalhe(state, account, path.searchParams)));
+        if (view === 'guardiao_denuncia') {
+          const det = guardiaoDenunciaDetalhe(state, account, path.searchParams);
+          if (!det.denuncia.own && !['aprovado', 'verificado'].includes(det.denuncia.status) && cofreAte(session, account) <= Date.now()) fail(403, 'Desbloqueie o cofre de curadoria para abrir esta denúncia.');
+          return res.end(JSON.stringify(det));
+        }
         if (view === 'guardiao_admin') {
           const ga = guardiaoAdminView(state, account, process.env, path.searchParams);
           if (!ga) { res.statusCode = 403; return res.end(JSON.stringify({ error: 'Acesso restrito à equipe do Guardião da Floresta.' })); }
@@ -2139,6 +2153,7 @@ export default async function handler(req, res) {
         }
         case 'repost': {
           if (post.audience === 'private' || post.audience === 'friends' || post.communityVisibility === 'private' || post.communityApproval === 'pending' || post.communityHidden || (post.communityId && !canViewCommunityContent(state, null, post.communityId))) fail(400, 'Publicações privadas não podem ser repostadas.');
+          if (!guardiaoPostLiberado(state, post)) fail(400, 'Este registro do Guardião ainda aguarda a curadoria.');
           if (capacity('publicações', state.posts.length, Number(process.env.OPY_MAX_POSTS) || 500000)) fail(409, 'A rede atingiu o limite de publicações deste servidor. Remova uma publicação sua para continuar.');
           postBudget(state, me);
           const note = text(body.text || '', 1000, false);
@@ -2572,6 +2587,7 @@ export default async function handler(req, res) {
     if (coletaResult && coletaActions.includes(body.action)) return res.end(JSON.stringify({ ...snapshot(data, activeMe), ok: true, ...coletaResult }));
     if (guardiaoResult && guardiaoActions.includes(body.action)) {
       const { removedIds: _guardiaoRemoved, ...guardiaoPublic } = guardiaoResult;
+      applyCofrePagina(guardiaoPublic.guardiao, session, data.accounts.find(a => a.id === activeMe.id));
       return res.end(JSON.stringify({ ok: true, ...guardiaoPublic }));
     }
     if (fotogravosResult && fotogravosActions.has(body.action)) return res.end(JSON.stringify({ ok: true, ...fotogravosResult }));
@@ -2621,11 +2637,13 @@ export default async function handler(req, res) {
         if (ga) applyGuardiaoVault(ga, session, acc);
         return res.end(JSON.stringify({ ok: true, guardiaoAdmin: ga, role: ga?.roleInfo?.role || 'guardiao', viewer: acc ? { name: acc.name } : null }));
       }
+      applyCofrePagina(guardiaoAdminResult?.guardiao, session, acc);
       return res.end(JSON.stringify({ ok: true, ...guardiaoAdminResult }));
     }
     if (adminActions.includes(body.action)) {
       const reqParams = new URL(req.url, 'http://local').searchParams;
       if (reqParams.get('view') === 'guardiao' && adminResult?.guardiao) {
+        applyCofrePagina(adminResult.guardiao, session, data.accounts.find(a => a.id === activeMe.id));
         return res.end(JSON.stringify({ ok: true, ...adminResult }));
       }
       let whatsappSent = false;

@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { capAdminLog } from './caps.mjs';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { activeTeamEntry, isEnvAdmin } from './rbac.mjs';
+import { activeTeamEntry, isEnvAdmin, registrosParaLeitor } from './rbac.mjs';
+import { commentMediaIds, orphanMediaIds } from './post-media.mjs';
 
 export const DENUNCIA_TIPOS = {
   invasao: { label: 'Invasão de território', emoji: '⚔', color: '#c43e22' },
@@ -358,11 +359,14 @@ export function pointInPolygon(point, vs) {
   return inside;
 }
 
+// Demarcação pendente ou rejeitada é só um desenho: não encaminha ocorrências nem dá alcance de curadoria.
+const territorioAprovado = t => !t.aprovacao_status || t.aprovacao_status === 'aprovada';
+
 function scopedTerrasFor(g, roleInfo) {
   if (roleInfo.isGeneralAdmin) return g.terras || [];
   if (!roleInfo.isActive || !roleInfo.gestor?.povoId) return [];
   const tids = Array.isArray(roleInfo.gestor.territoriosIds) ? roleInfo.gestor.territoriosIds : [];
-  return (g.terras || []).filter(t => t.povo_id === roleInfo.gestor.povoId && (!tids.length || tids.includes(t.id)));
+  return (g.terras || []).filter(t => territorioAprovado(t) && t.povo_id === roleInfo.gestor.povoId && (!tids.length || tids.includes(t.id)));
 }
 
 function canAccessCampoItem(roleInfo, scopedTerras, kind, item) {
@@ -380,8 +384,33 @@ function canAccessCampoItem(roleInfo, scopedTerras, kind, item) {
   return scopedTerras.some(t => pointInPolygon([lat, lng], t.coordenadas));
 }
 
+// Registro de campo ainda não aprovado (ou rejeitado) só existe para quem o registrou e para quem modera aquele território.
+function campoVisivel(roleInfo, scopedTerras, kind, item, myId) {
+  return (item.status || 'aprovado') === 'aprovado' || (!!myId && item.authorId === myId) || canAccessCampoItem(roleInfo, scopedTerras, kind, item);
+}
+
+const CAMPO_LISTAS = { ponto: 'pontos', trilha: 'trilhas', vegetacao: 'vegetacao' };
+
+// A publicação de um registro de campo segue o registro: só é pública enquanto ele existir e estiver aprovado.
+export function guardiaoPostLiberado(state, post) {
+  if (!post?.guardiaoOrigin) return true;
+  const item = (state?.guardiao?.[CAMPO_LISTAS[post.guardiaoCard?.kind]] || []).find(x => x.id === post.guardiaoCard.id);
+  return !!item && (item.status || 'aprovado') === 'aprovado';
+}
+
+// Excluir o registro leva a publicação e esvazia as partilhas dela (a nota de quem partilhou fica). Devolve os arquivos sem uso.
+function retirarCampoDoFeed(state, kind, item) {
+  const saem = (state.posts || []).filter(p => p.guardiaoOrigin && p.guardiaoCard?.kind === kind && p.guardiaoCard.id === item.id);
+  if (saem.length) {
+    const ids = new Set(saem.map(p => p.id));
+    state.posts = state.posts.filter(p => !ids.has(p.id));
+    for (const p of state.posts) if (p.repostOf && ids.has(p.repostOf.id)) p.repostOf = { id: p.repostOf.id, author: 'Publicação removida', authorKey: '', createdAt: p.repostOf.createdAt, text: '', removed: true };
+  }
+  return [...new Set([...(item.imageIds || []), item.audioId, ...saem.flatMap(p => [...orphanMediaIds(p, state.posts), ...commentMediaIds(p.comments)])].filter(Boolean))];
+}
+
 function resolveDenunciaRouting(g, lat, lng) {
-  const matched = (g.terras || []).filter(t => pointInPolygon([lat, lng], t.coordenadas));
+  const matched = (g.terras || []).filter(t => territorioAprovado(t) && pointInPolygon([lat, lng], t.coordenadas));
   if (matched.length === 0) {
     return {
       roteamentoStatus: 'pendente_admin',
@@ -950,16 +979,17 @@ export function guardiaoMedia(state, account, id) {
       return null;
     }
   }
+  const servir = (kind, item, tipo, name) => (campoVisivel(roleInfo, scopedTerrasFor(g, roleInfo), kind, item, account?.id) ? { kind: tipo, name } : null);
   for (const p of g.pontos || []) {
-    if ((p.imageIds || []).includes(id)) return { kind: 'image', name: 'guardiao-ponto' };
-    if (p.audioId && p.audioId === id) return { kind: 'audio', name: 'guardiao-ponto-audio' };
+    if ((p.imageIds || []).includes(id)) return servir('ponto', p, 'image', 'guardiao-ponto');
+    if (p.audioId && p.audioId === id) return servir('ponto', p, 'audio', 'guardiao-ponto-audio');
   }
   for (const tr of g.trilhas || []) {
-    if ((tr.imageIds || []).includes(id)) return { kind: 'image', name: 'guardiao-trilha' };
+    if ((tr.imageIds || []).includes(id)) return servir('trilha', tr, 'image', 'guardiao-trilha');
   }
   for (const v of g.vegetacao || []) {
-    if ((v.imageIds || []).includes(id)) return { kind: 'image', name: 'guardiao-vegetacao' };
-    if (v.audioId === id) return { kind: 'audio', name: 'guardiao-vegetacao-audio' };
+    if ((v.imageIds || []).includes(id)) return servir('vegetacao', v, 'image', 'guardiao-vegetacao');
+    if (v.audioId === id) return servir('vegetacao', v, 'audio', 'guardiao-vegetacao-audio');
   }
   return null;
 }
@@ -970,6 +1000,19 @@ const truncarCampo = (v, max) => {
   const s = String(v || '');
   return s.length > max ? { texto: `${s.slice(0, max)}…`, truncado: true } : { texto: s, truncado: false };
 };
+
+// UTAC 058: projeção do histórico servido ao cliente.
+function historicoServido(d, full) {
+  const itens = Array.isArray(d.historico) ? (full ? d.historico : d.historico.slice(-10)) : [];
+  return itens.map(({ byId, ...h }) => (d.anonimo && h.acao === 'registro' ? { ...h, byName: 'Relato anônimo' } : h));
+}
+
+// Quem gere o território vê a ficha inteira; o mapa de todos leva só os campos públicos.
+function projectTerra(t, roleInfo) {
+  if (roleInfo.isGeneralAdmin || (roleInfo.isActive && roleInfo.gestor?.povoId && t.povo_id === roleInfo.gestor.povoId)) return t;
+  const { historico, responsavelId, responsavelNome, aprovadoPorId, aprovadoPorNome, aprovacao_nota, ...publica } = t;
+  return publica;
+}
 
 function projectDenuncia(d, includePrivate = false, full = false, accountsById = null) {
   const desc = full ? { texto: d.descricao || '', truncado: false } : truncarCampo(d.descricao, 1200);
@@ -1008,7 +1051,7 @@ function projectDenuncia(d, includePrivate = false, full = false, accountsById =
     roteamentoStatus: d.roteamentoStatus || '',
     roteamentoMotivo: d.roteamentoMotivo || '',
     conflitoTerritorios: d.conflitoTerritorios || [],
-    historico: Array.isArray(d.historico) ? (full ? d.historico : d.historico.slice(-10)) : [],
+    historico: historicoServido(d, full),
     historicoTotal: Array.isArray(d.historico) ? d.historico.length : 0,
     createdAt: d.createdAt,
     updatedAt: d.updatedAt || d.createdAt,
@@ -1020,6 +1063,7 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
   const g = ensureGuardiaoState(state);
   const roleInfo = getGuardiaoRole(state, account, env);
   const admin = roleInfo.isGeneralAdmin || (roleInfo.isActive && (roleInfo.role === 'lideranca' || roleInfo.role === 'moderador'));
+  const terrasDeCampo = scopedTerrasFor(g, roleInfo);
   const myId = account?.id || '';
   const V = GUARDIAO_LIMITES.view;
 
@@ -1081,13 +1125,14 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
   };
 
   // UTAC 038 (R6): listas paginadas — a view não devolve TODAS as trilhas/pontos/vegetação de uma vez.
-  const pontosVisiveis = g.pontos.filter(p => p.status !== 'rejeitado' || admin || (myId && p.authorId === myId));
+  const pontosVisiveis = g.pontos.filter(p => campoVisivel(roleInfo, terrasDeCampo, 'ponto', p, myId));
   const pontosPage = paginar(
     pontosVisiveis.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     opts, 'pontos', V.pontosPorPagina, V.pontosPorPaginaMax
   );
   const pontos = pontosPage.itens.map(p => {
     const cmts = Array.isArray(p.comentarios) ? p.comentarios : [];
+    const modera = canAccessCampoItem(roleInfo, terrasDeCampo, 'ponto', p);
     return {
       id: p.id,
       nome: p.nome,
@@ -1111,14 +1156,14 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
         ...authorMeta(c.authorId, c.autor_nome),
         texto: c.texto,
         createdAt: c.createdAt,
-        canDelete: admin || (!!myId && c.authorId === myId)
+        canDelete: modera || (!!myId && c.authorId === myId)
       })),
-      canDelete: admin || (!!myId && p.authorId === myId),
+      canDelete: modera || (!!myId && p.authorId === myId),
       createdAt: p.createdAt
     };
   });
 
-  const trilhasVisiveis = g.trilhas.filter(tr => tr.status !== 'rejeitado' || admin || (myId && tr.authorId === myId));
+  const trilhasVisiveis = g.trilhas.filter(tr => campoVisivel(roleInfo, terrasDeCampo, 'trilha', tr, myId));
   const trilhasPage = paginar(
     trilhasVisiveis.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     opts, 'trilhas', V.trilhasPorPagina, V.trilhasPorPaginaMax
@@ -1132,6 +1177,7 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
       : [modKey];
     const mods = rawMods.length ? [...new Set(rawMods)] : [modKey];
     const cmts = Array.isArray(tr.comentarios) ? tr.comentarios : [];
+    const modera = canAccessCampoItem(roleInfo, terrasDeCampo, 'trilha', tr);
     return {
       id: tr.id,
       nome: tr.nome,
@@ -1159,20 +1205,21 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
         ...authorMeta(c.authorId, c.autor_nome),
         texto: c.texto,
         createdAt: c.createdAt,
-        canDelete: admin || (!!myId && c.authorId === myId)
+        canDelete: modera || (!!myId && c.authorId === myId)
       })),
-      canDelete: admin || (!!myId && tr.authorId === myId),
+      canDelete: modera || (!!myId && tr.authorId === myId),
       createdAt: tr.createdAt
     };
   });
 
-  const vegVisiveis = g.vegetacao.filter(v => v.status !== 'rejeitado' || admin || (myId && v.authorId === myId));
+  const vegVisiveis = g.vegetacao.filter(v => campoVisivel(roleInfo, terrasDeCampo, 'vegetacao', v, myId));
   const vegetacaoPage = paginar(
     vegVisiveis.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     opts, 'vegetacao', V.vegetacaoPorPagina, V.vegetacaoPorPaginaMax
   );
   const vegetacao = vegetacaoPage.itens.map(v => {
     const todos = Array.isArray(v.comentarios) ? v.comentarios : [];
+    const modera = canAccessCampoItem(roleInfo, terrasDeCampo, 'vegetacao', v);
     return {
       id: v.id,
       tipo: v.tipo,
@@ -1185,7 +1232,7 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
       imagens: imgUrls(v.imageIds),
       audio: v.audioId ? `/api/media?id=${v.audioId}` : '',
       ...authorMeta(v.authorId, v.autor_nome),
-      canDelete: admin || (!!myId && v.authorId === myId),
+      canDelete: modera || (!!myId && v.authorId === myId),
       createdAt: v.createdAt,
       comentariosTotal: todos.length,
       comentarios: todos.slice(-V.comentariosPorVegetacao).map(c => ({
@@ -1193,7 +1240,7 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
         ...authorMeta(c.authorId, c.autor_nome),
         texto: c.texto,
         createdAt: c.createdAt,
-        canDelete: admin || (!!myId && c.authorId === myId)
+        canDelete: modera || (!!myId && c.authorId === myId)
       }))
     };
   });
@@ -1234,7 +1281,8 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
     ...(admin ? { allDenuncias, allDenunciasStatusCounts } : {}),
     terras: g.terras
       .filter(t => (!t.aprovacao_status || t.aprovacao_status === 'aprovada') || roleInfo.isGeneralAdmin || (roleInfo.isActive && roleInfo.gestor?.povoId && t.povo_id === roleInfo.gestor.povoId))
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .map(t => projectTerra(t, roleInfo)),
     povos: g.povos.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
     pontos,
     trilhas,
@@ -1258,9 +1306,9 @@ export function guardiaoView(state, account, env = process.env, opts = {}) {
       terrasHomologadas: g.terras.filter(t => t.status_demarcacao === 'homologada').length,
       terrasNaoDemarcadas: g.terras.filter(t => (t.status_demarcacao || (t.demarcada ? 'demarcada' : 'nao_demarcada')) === 'nao_demarcada').length,
       povosTotal: g.povos.length,
-      pontosTotal: g.pontos.length,
-      trilhasTotal: g.trilhas.length,
-      vegetacaoTotal: g.vegetacao.length
+      pontosTotal: pontosVisiveis.length,
+      trilhasTotal: trilhasVisiveis.length,
+      vegetacaoTotal: vegVisiveis.length
     }
   };
 }
@@ -1289,8 +1337,9 @@ export function guardiaoVegetacaoComentarios(state, account, params) {
   const veg = g.vegetacao.find(v => v.id === vid);
   if (!veg) fail(404, 'Marcação de vegetação não encontrada.');
   const roleInfo = getGuardiaoRole(state, account);
-  const admin = roleInfo.isGeneralAdmin || (roleInfo.isActive && (roleInfo.role === 'lideranca' || roleInfo.role === 'moderador'));
+  const modera = canAccessCampoItem(roleInfo, scopedTerrasFor(g, roleInfo), 'vegetacao', veg);
   const myId = account?.id || '';
+  if (!campoVisivel(roleInfo, scopedTerrasFor(g, roleInfo), 'vegetacao', veg, myId)) fail(404, 'Marcação de vegetação não encontrada.');
   const todos = Array.isArray(veg.comentarios) ? veg.comentarios : [];
   // Páginas contadas a partir do fim (a página 1 são os N comentários mais recentes, em ordem cronológica).
   const rawPag = Number.parseInt(String(get('comentariosPagina') ?? get('pagina') ?? ''), 10);
@@ -1310,7 +1359,7 @@ export function guardiaoVegetacaoComentarios(state, account, params) {
       autor_nome: c.autor_nome || 'Membro',
       texto: c.texto,
       createdAt: c.createdAt,
-      canDelete: admin || (!!myId && c.authorId === myId)
+      canDelete: modera || (!!myId && c.authorId === myId)
     }))
   };
 }
@@ -1330,15 +1379,16 @@ export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
   const scopedTerras = roleInfo.isGeneralAdmin
     ? base.terras
     : base.terras.filter(t => t.povo_id === roleInfo.gestor?.povoId && (!roleInfo.gestor?.territoriosIds?.length || roleInfo.gestor.territoriosIds.includes(t.id)));
+  const terrasDeCampo = scopedTerras.filter(territorioAprovado);
   const scopedPontos = roleInfo.isGeneralAdmin
     ? (base.pontos || [])
-    : (base.pontos || []).filter(p => canAccessCampoItem(roleInfo, scopedTerras, 'ponto', p));
+    : (base.pontos || []).filter(p => canAccessCampoItem(roleInfo, terrasDeCampo, 'ponto', p));
   const scopedTrilhas = roleInfo.isGeneralAdmin
     ? (base.trilhas || [])
-    : (base.trilhas || []).filter(tr => canAccessCampoItem(roleInfo, scopedTerras, 'trilha', tr));
+    : (base.trilhas || []).filter(tr => canAccessCampoItem(roleInfo, terrasDeCampo, 'trilha', tr));
   const scopedVegetacao = roleInfo.isGeneralAdmin
     ? (base.vegetacao || [])
-    : (base.vegetacao || []).filter(v => canAccessCampoItem(roleInfo, scopedTerras, 'vegetacao', v));
+    : (base.vegetacao || []).filter(v => canAccessCampoItem(roleInfo, terrasDeCampo, 'vegetacao', v));
   const scopedPovos = roleInfo.isGeneralAdmin
     ? base.povos
     : base.povos.filter(p => p.id === roleInfo.gestor?.povoId);
@@ -1353,7 +1403,7 @@ export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
       id: a.id,
       name: a.name || '',
       username: a.username || '',
-      povo: a.povo || ''
+      ...(roleInfo.isGeneralAdmin ? { povo: a.povo || '' } : {})
     }))
     : [];
   return {
@@ -1382,7 +1432,7 @@ export function guardiaoAdminView(state, viewer, env = process.env, opts = {}) {
     pontosCount: scopedPontos.length,
     trilhasCount: scopedTrilhas.length,
     vegetacaoCount: scopedVegetacao.length,
-    audit: scopedAudit.slice(-120).reverse()
+    audit: registrosParaLeitor(state, scopedAudit.slice(-120).reverse(), viewer, env)
   };
 }
 
@@ -1390,6 +1440,8 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
   if (!account) fail(401, 'Entre na sua conta para participar do Guardião da Floresta.');
   const g = ensureGuardiaoState(state);
   const admin = isGuardiaoAdmin(state, account, env);
+  const roleInfo = getGuardiaoRole(state, account, env);
+  const modera = (kind, item) => canAccessCampoItem(roleInfo, scopedTerrasFor(g, roleInfo), kind, item);
   const imageIds = Array.isArray(upload?.ids) ? upload.ids : [];
 
   switch (body.action) {
@@ -1577,7 +1629,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       if (!p) fail(404, 'Ponto de interesse não encontrado.');
       const idx = (p.comentarios || []).findIndex(c => c.id === commentId);
       if (idx < 0) fail(404, 'Comentário não encontrado.');
-      if (!admin && p.comentarios[idx].authorId !== account.id) fail(403, 'Você só pode apagar o próprio comentário.');
+      if (!modera('ponto', p) && p.comentarios[idx].authorId !== account.id) fail(403, 'Você só pode apagar o próprio comentário.');
       p.comentarios.splice(idx, 1);
       return { guardiao: guardiaoView(state, account, env) };
     }
@@ -1587,9 +1639,9 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       const idx = g.pontos.findIndex(p => p.id === id);
       if (idx < 0) fail(404, 'Ponto de interesse não encontrado.');
       const target = g.pontos[idx];
-      if (!admin && target.authorId !== account.id) fail(403, 'Somente o autor ou a administração pode excluir este ponto.');
+      if (!modera('ponto', target) && target.authorId !== account.id) fail(403, 'Somente o autor ou a curadoria deste território pode excluir este ponto.');
       g.pontos.splice(idx, 1);
-      return { deleted: true, removedIds: target.imageIds || [], guardiao: guardiaoView(state, account, env) };
+      return { deleted: true, removedIds: retirarCampoDoFeed(state, 'ponto', target), guardiao: guardiaoView(state, account, env) };
     }
 
     case 'guardiao_trilha_create': {
@@ -1686,7 +1738,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       if (!tr) fail(404, 'Trilha não encontrada.');
       const idx = (tr.comentarios || []).findIndex(c => c.id === commentId);
       if (idx < 0) fail(404, 'Comentário não encontrado.');
-      if (!admin && tr.comentarios[idx].authorId !== account.id) fail(403, 'Você só pode apagar o próprio comentário.');
+      if (!modera('trilha', tr) && tr.comentarios[idx].authorId !== account.id) fail(403, 'Você só pode apagar o próprio comentário.');
       tr.comentarios.splice(idx, 1);
       return { guardiao: guardiaoView(state, account, env) };
     }
@@ -1696,9 +1748,9 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       const idx = g.trilhas.findIndex(t => t.id === id);
       if (idx < 0) fail(404, 'Trilha não encontrada.');
       const target = g.trilhas[idx];
-      if (!admin && target.authorId !== account.id) fail(403, 'Somente o autor ou a administração pode excluir esta trilha.');
+      if (!modera('trilha', target) && target.authorId !== account.id) fail(403, 'Somente o autor ou a curadoria deste território pode excluir esta trilha.');
       g.trilhas.splice(idx, 1);
-      return { deleted: true, guardiao: guardiaoView(state, account, env) };
+      return { deleted: true, removedIds: retirarCampoDoFeed(state, 'trilha', target), guardiao: guardiaoView(state, account, env) };
     }
 
     case 'guardiao_vegetacao_create': {
@@ -1750,9 +1802,9 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       const idx = g.vegetacao.findIndex(v => v.id === id);
       if (idx < 0) fail(404, 'Marcação de vegetação não encontrada.');
       const target = g.vegetacao[idx];
-      if (!admin && target.authorId !== account.id) fail(403, 'Somente o autor ou a administração pode excluir esta marcação.');
+      if (!modera('vegetacao', target) && target.authorId !== account.id) fail(403, 'Somente o autor ou a curadoria deste território pode excluir esta marcação.');
       g.vegetacao.splice(idx, 1);
-      return { deleted: true, removedIds: target.imageIds || [], guardiao: guardiaoView(state, account, env) };
+      return { deleted: true, removedIds: retirarCampoDoFeed(state, 'vegetacao', target), guardiao: guardiaoView(state, account, env) };
     }
 
     case 'guardiao_vegetacao_comment': {
@@ -1786,7 +1838,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       const idx = (veg.comentarios || []).findIndex(c => c.id === cid);
       if (idx < 0) fail(404, 'Comentário não encontrado.');
       const cmt = veg.comentarios[idx];
-      if (!admin && cmt.authorId !== account.id) fail(403, 'Somente o autor ou a administração pode excluir este comentário.');
+      if (!modera('vegetacao', veg) && cmt.authorId !== account.id) fail(403, 'Somente o autor ou a administração pode excluir este comentário.');
       veg.comentarios.splice(idx, 1);
       return { deleted: true, guardiao: guardiaoView(state, account, env) };
     }
@@ -2157,7 +2209,7 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
     }
 
     case 'guardiao_admin_terra_delete': {
-      if (!roleInfo.isGeneralAdmin && roleInfo.role !== 'lideranca') {
+      if (!canDemarcateTerritorio(roleInfo) || (!roleInfo.isGeneralAdmin && roleInfo.role !== 'lideranca')) {
         fail(403, 'Sem permissão para remover territórios.');
       }
       const id = String(body.id || '');

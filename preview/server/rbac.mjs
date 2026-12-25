@@ -321,6 +321,16 @@ export function activeTeamEntry(state, account, env = process.env) {
   return entry;
 }
 
+// UTAC 058: projeção dos registros conforme o papel de quem lê.
+const RELATO_RE = /(?:Denúncia registrada|Limite próximo: denúncias)$/;
+export function registrosParaLeitor(state, entries, viewer, env = process.env) {
+  if (['superadmin', 'admin'].includes(effectiveLevel(state, viewer, env))) return entries;
+  const assinadas = new Set((state.guardiao?.denuncias || []).filter(d => !d.anonimo).map(d => d.id));
+  return entries.map(e => (RELATO_RE.test(e?.action || '') && !assinadas.has(e.denunciaId)
+    ? { ...e, by: '', byName: 'Relato anônimo' }
+    : e));
+}
+
 export function effectiveLevel(state, account, env = process.env) {
   return activeTeamEntry(state, account, env)?.level || '';
 }
@@ -389,7 +399,7 @@ export function teamView(state, viewer, env = process.env) {
   const accounts = state.accounts || [];
   const adminTeam = state.adminTeam || {};
   const logsByActor = new Map();
-  for (const l of state.adminLog || []) {
+  for (const l of registrosParaLeitor(state, state.adminLog || [], viewer, env)) {
     if (!l?.by) continue;
     let arr = logsByActor.get(l.by);
     if (!arr) { arr = []; logsByActor.set(l.by, arr); }

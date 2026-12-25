@@ -8,7 +8,7 @@ import { hashPassword } from './session.mjs';
 import { decidePlanRequest, decideVerification, adminQueues, plansOpen, testPayments, planAdminActions, adminPlansView, adminPlansAction } from './planos.mjs';
 import { decideBoost, boostQueue } from './impulsos.mjs';
 import { brandingActions, adminBrandingView, brandingAction } from './auth-branding.mjs';
-import { rbacActions, rbacAction, activeTeamEntry, effectiveLevel, effectivePerms, touchAdminAccess, isEnvAdmin, teamView } from './rbac.mjs';
+import { rbacActions, rbacAction, activeTeamEntry, effectiveLevel, effectivePerms, touchAdminAccess, isEnvAdmin, registrosParaLeitor, teamView } from './rbac.mjs';
 import { opyPagesAdminActions, opyPagesAdminAction, opyPagesAdminView } from './opy-pages-admin.mjs';
 import { opyBlogsAdminActions, opyBlogsAdminAction, opyBlogsAdminView } from './blogs-admin.mjs';
 import { opyCommunitiesAdminActions, opyCommunitiesAdminAction, opyCommunitiesAdminView } from './communities-admin.mjs';
@@ -434,10 +434,10 @@ export function adminView(state, viewer, params = new URLSearchParams(), env = p
       ...(reqTab === 'pessoas' ? { people } : {}),
       ...(reqTab === 'conteudo' ? { content } : {}),
       ...(reqTab === 'comunicados' ? { announcements, feedCampaignsAdmin: feedCampaignsAdminView(state) } : {}),
-      ...(reqTab === 'registro' ? { log: (state.adminLog || []).slice(-150).reverse() } : {})
+      ...(reqTab === 'registro' ? { log: registrosParaLeitor(state, (state.adminLog || []).slice(-150).reverse(), viewer, env) } : {})
     };
   }
-  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, jobsAdmin, coletaAdmin, organization, soundsAdmin, paymentsAdmin, shippingAdmin, guardiaoAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: (state.adminLog || []).slice(-150).reverse(), health, pendingSummary, recentActivity, filas, planosAdmin };
+  return { role, level: level || role, perms, viewer: { key: keyOf(viewer), name: viewer.name }, ...(role === 'admin' ? { development, branding: adminBrandingView(state) } : {}), kpis, series, alerts, openAlerts: openAlertsCount, people, content, communities, pages, opyPages, opyBlogs, opyCommunities, marketAdmin, momentosAdmin, eventsAdmin, jobsAdmin, coletaAdmin, organization, soundsAdmin, paymentsAdmin, shippingAdmin, guardiaoAdmin, announcements, feedCampaignsAdmin: feedCampaignsAdminView(state), log: registrosParaLeitor(state, (state.adminLog || []).slice(-150).reverse(), viewer, env), health, pendingSummary, recentActivity, filas, planosAdmin };
 }
 
 export function adminAction(state, actor, body, env = process.env, now = Date.now(), upload = null) {

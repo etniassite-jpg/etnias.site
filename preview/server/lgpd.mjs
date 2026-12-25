@@ -346,6 +346,7 @@ export function purgeAccount(state, accountId) {
     }
     gg.gestores = (gg.gestores || []).filter(m => m.userId !== accountId);
     state.guardiaoNotices = (state.guardiaoNotices || []).filter(n => n.userId !== accountId);
+    state.guardiaoGlobalNotices = (state.guardiaoGlobalNotices || []).filter(n => n.excludeUserId !== accountId && n.authorId !== accountId);
     for (const a of gg.audit || []) {
       if (a.by === accountId || a.by === me) { a.by = ''; a.byName = 'Conta excluída'; }
       if (a.target === name) a.target = 'Conta excluída';

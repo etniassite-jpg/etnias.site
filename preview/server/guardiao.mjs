@@ -586,7 +586,7 @@ function pushGuardiaoNotice(state, userId, title, body, href = '/guardiao/', now
   if (state.guardiaoNotices.length > 400) state.guardiaoNotices = state.guardiaoNotices.slice(-400);
 }
 
-function pushGuardiaoGlobalNotice(state, { dedupeKey = '', kind = 'guardiao', itemId = '', title = 'Guardião da Floresta', body = '', href = '/guardiao/', excludeUserId = '', now = Date.now() }) {
+function pushGuardiaoGlobalNotice(state, { dedupeKey = '', kind = 'guardiao', itemId = '', title = 'Guardião da Floresta', body = '', href = '/guardiao/', excludeUserId = '', authorId = '', now = Date.now() }) {
   state.guardiaoGlobalNotices ||= [];
   if (dedupeKey && state.guardiaoGlobalNotices.some(n => n.dedupeKey === dedupeKey)) return null;
   const notice = {
@@ -598,6 +598,7 @@ function pushGuardiaoGlobalNotice(state, { dedupeKey = '', kind = 'guardiao', it
     body: String(body || '').slice(0, 240),
     href: href || '/guardiao/',
     excludeUserId: excludeUserId || '',
+    authorId: authorId || excludeUserId || '',
     createdAt: now
   };
   state.guardiaoGlobalNotices.push(notice);
@@ -1901,6 +1902,7 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
           body: `${local} · ${String(d.descricao || '').slice(0, 140)}`,
           href: post ? `/#post-${post.id}` : `/guardiao/#denuncia=${d.id}`,
           excludeUserId: actor.id,
+          authorId: d.authorId || '',
           now
         });
         if (gNotice) broadcastPush = gNotice.broadcastPush;

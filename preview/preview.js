@@ -632,8 +632,8 @@ const glyph={
  like:'<path class="heart-path" d="M12 20.5s-6.8-4.4-6.8-8.8A3.8 3.8 0 0 1 12 8.6a3.8 3.8 0 0 1 6.8 3.1c0 4.4-6.8 8.8-6.8 8.8z"/>',
  heart:'<path d="M12 20s-6.4-4.1-6.4-8.2A3.6 3.6 0 0 1 12 8.6a3.6 3.6 0 0 1 6.4 3.2C18.4 15.9 12 20 12 20z"/>',
  comment:'<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>',
- repost:'<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
- share:'<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/>',
+ repost:'<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>',
+ share:'<path d="M14 3.5L22 11.5L14 19.5V14.8C8.2 14.8 4.4 16.6 2 20.5C3 14.3 6.6 9.3 14 8.5V3.5Z"/>',
  save:'<path d="M7 4h10a1 1 0 0 1 1 1v15l-6-3.4L6 20V5a1 1 0 0 1 1-1z"/>',
  send:'<path d="M21 4L10.5 14.5"/><path d="M21 4l-6.5 17-4-6.5L4 10.5z"/>',
  play:'<path d="M9 6.5v11l9-5.5z"/>',
@@ -1276,7 +1276,7 @@ function bindPullToRefresh(){
 function feedParams(saved){
  const p={};
  if(saved)p.feed='saved';else if(['following','discover','archive'].includes(view))p.feed=view;
- if(['photos','videos','audio','files','live','text','archive_audio'].includes(view))p.kind=view;
+ if(['photos','videos','audio','files','documents','live','text','archive_audio'].includes(view))p.kind=view;
  if(view==='location')p.location=$('#feed-location-query')?.value||'';
  if(filter&&filter!=='all')p.origin=filter;
  return p;
@@ -2707,8 +2707,8 @@ function render(){if(!state)return;syncOpeningVariant(state.me?.pronouns);syncRe
    feed.append(saved?emptyState('Nada salvo ainda','Toque no marcador de uma publicação para guardá-la aqui e ler depois.',[['Ir para o feed','/']])
     :view==='following'&&!(state.directory||[]).some(p=>!p.own&&(p.following||p.friendStatus==='friends'))?emptyState('Você ainda não segue ninguém','Siga pessoas para ver aqui o que elas publicam.',[['Explorar publicações',()=>showView('news')]])
     :view==='location'?emptyState('Nenhuma publicação com esse local','As pessoas informam o local ao publicar. Tente outro nome de cidade, região ou território.')
-    :view==='audio'?emptyState('Nenhum áudio ainda','Quando alguém publicar cantos, relatos em voz ou áudios, eles aparecem aqui.',[['Ver tudo',()=>showView('news')]])
-    :view==='files'?emptyState('Nenhum arquivo ainda','Documentos e registros do acervo aparecem aqui.',[['Ver tudo',()=>showView('news')]])
+    :view==='audio'?emptyState('Nenhuma música ainda','Quando alguém publicar músicas, cantos ou áudios, eles aparecem aqui.',[['Ver tudo',()=>showView('news')]])
+    :(view==='files'||view==='documents')?emptyState('Nenhum documento ainda','Documentos (PDF, DOC, TXT) anexados nas publicações aparecem aqui.',[['Ver tudo',()=>showView('news')]])
     :view==='live'?emptyState('Ninguém ao vivo agora','Lives em andamento e gravações de lives aparecem aqui.',[['Ver tudo',()=>showView('news')]])
     :emptyState('Nada neste filtro','Ainda não há publicações deste tipo.',[['Ver tudo',()=>showView('news')]]));
   }

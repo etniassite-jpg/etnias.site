@@ -52,39 +52,7 @@ async function loadHub() {
   return hubData;
 }
 
-// Carregamento sob demanda do Meta Pixel cadastrado por cada loja/artesão (restrito às rotas do Mercado/Páginas).
-const MARKET_PIXEL_ROUTES = new Set(['products', 'suggested-pages', 'liked-pages']);
-const initedMetaPixels = new Set();
-let metaPixelScriptLoaded = false;
-
-function ensureMetaPixel(rawId) {
-  const pixelId = String(rawId || '').trim();
-  if (!/^\d{10,20}$/.test(pixelId)) return '';
-  const route = document.body?.dataset?.previewRoute || '';
-  if (route && !MARKET_PIXEL_ROUTES.has(route)) return '';
-  if (!window.fbq) {
-    const n = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); };
-    if (!window._fbq) window._fbq = n;
-    n.push = n; n.loaded = true; n.version = '2.0'; n.queue = [];
-    window.fbq = n;
-  }
-  if (!metaPixelScriptLoaded && typeof document !== 'undefined') {
-    metaPixelScriptLoaded = true;
-    const s = document.createElement('script');
-    s.async = true;
-    s.src = 'https://connect.facebook.net/en_US/fbevents.js';
-    const first = document.getElementsByTagName('script')[0];
-    if (first?.parentNode) first.parentNode.insertBefore(s, first);
-    else document.head?.appendChild(s);
-  }
-  if (!initedMetaPixels.has(pixelId)) {
-    initedMetaPixels.add(pixelId);
-    try { window.fbq('init', pixelId); } catch {}
-  }
-  return pixelId;
-}
-
-// Disparo padronizado de eventos de rastreamento/pixels (§7: PageView, ProductView, Checkout, Purchase).
+// Eventos do Mercado (§7: PageView, ProductView, Checkout, Purchase): ficam no Etnias; nenhum script de terceiros é carregado.
 function trackMarketEvent(eventName, { pageId = '', productId = '', detail = '', valueCents = 0, tracking = null } = {}) {
   const value = Number((Math.max(0, Number(valueCents || 0)) / 100).toFixed(2));
   try {
@@ -93,19 +61,6 @@ function trackMarketEvent(eventName, { pageId = '', productId = '', detail = '',
     window.dispatchEvent(new CustomEvent('opy:market:track', { detail: { event: eventName, pageId, productId, detail, value, currency: 'BRL', tracking } }));
     const metaMap = { PageView: 'PageView', ProductView: 'ViewContent', Checkout: 'InitiateCheckout', Purchase: 'Purchase' };
     const gaMap = { PageView: 'page_view', ProductView: 'view_item', Checkout: 'begin_checkout', Purchase: 'purchase' };
-    const pixelTargets = new Set();
-    if (tracking?.enabled !== false && tracking?.metaPixelId) pixelTargets.add(String(tracking.metaPixelId).trim());
-    if (hubData?.marketplaceTracking?.enabled && hubData?.marketplaceTracking?.metaPixelId) pixelTargets.add(String(hubData.marketplaceTracking.metaPixelId).trim());
-    for (const rawPid of pixelTargets) {
-      const pid = ensureMetaPixel(rawPid);
-      if (pid && typeof window.fbq === 'function') {
-        const metaEvent = metaMap[eventName] || eventName;
-        const params = metaEvent === 'PageView'
-          ? {}
-          : { content_ids: productId ? [productId] : [], content_type: 'product', content_name: detail, value, currency: 'BRL' };
-        window.fbq('trackSingle', pid, metaEvent, params);
-      }
-    }
     if (typeof window.gtag === 'function' && tracking?.ga4MeasurementId) {
       window.gtag('event', gaMap[eventName] || eventName, { send_to: tracking.ga4MeasurementId, currency: 'BRL', value, item_id: productId, item_name: detail });
     }

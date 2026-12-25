@@ -565,7 +565,9 @@ test('UTAC038 C6: exportAccountData traz o Guardião; purgeAccount apaga os dado
 
 // ---------- C4 / C5: atribuição OSM e aviso de emergência visíveis no front ----------
 
-test('UTAC038 C4/C5: Guardião mostra o aviso 193/Prevfogo no front', async () => {
+test('UTAC038 C4/C5: rodapé do mapa atribui o OpenStreetMap e o Guardião mostra o aviso 193/Prevfogo', async () => {
+  const mapSrc = await readFile(new URL('../../preview/guardiao-map.js', import.meta.url), 'utf8');
+  assert.ok(/Mapa © OpenStreetMap \(ODbL\)/.test(mapSrc));
   const uiSrc = await readFile(new URL('../../preview/guardiao.js', import.meta.url), 'utf8');
   assert.ok(/Bombeiros 193/.test(uiSrc) && /Prevfogo\/IBAMA/.test(uiSrc));
   assert.ok(/gf-emergencia/.test(uiSrc));

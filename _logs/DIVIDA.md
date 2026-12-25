@@ -145,6 +145,27 @@ Cada linha diz o que falta, de onde vem e o que foi medido em 22/12/2026.
 | D-052-1 | O `preview.js` está a 18 B do limite de 400 000 B do `gate-baseline`: a próxima mudança tem de libertar bytes ou partir o ficheiro (D-051-3) | 052 SEG-0 | média | aberta |
 | D-052-2 | Primeira visita em 3G com LCP de 5,0 s: o feed aparece sempre, mas não mais depressa | 052 MEDICAO §3 | média | aberta — depende da D-051-3 |
 
+## UTAC 055, 057 e 058 — dívida fechada (25/12/2026)
+
+Cada linha vale a partir do merge e do deploy do respetivo PR. Detalhe e testes: `_logs/UTAC058_SEG-1.md`.
+
+| ID | Descrição | Origem | Estado |
+|---|---|---|---|
+| D-055-1 | Crédito do OpenStreetMap (ODbL) ausente do rodapé do mapa | 055 | fechada — PR #142 |
+| D-057-1 | Projeção do histórico de denúncias | 057 | fechada — PR #141 (`3e4328cb`) |
+| D-057-2 | Excluir um registro de campo não retirava a publicação dele | 057 | fechada — PR #142 |
+| D-057-3 | Registro de campo publicado antes da curadoria | 057 | fechada — PR #142 |
+| D-057-4 | Exportação e eliminação de conta não cobriam o Guardião nem os jogos | 057 | fechada — PR #142 |
+| D-057-5 | Página do Guardião não seguia o cofre do painel de curadoria | 057 | fechada — PR #142 |
+| D-057-6 | Script de medição de terceiros no Mercado sem consentimento | 057 | fechada — PR #142 |
+| D-057-7 | Jogo noutro domínio aberto com dados da conta | 057 | fechada — PR #142 |
+| D-057-8 | Jogos sem arquivo de licença | 057 | fechada — PR #142 |
+| D-058-1 | Encaminhamento de ocorrências por território ainda não aprovado | 058 | fechada — PR #142 |
+| D-058-2 | Alcance da liderança ao excluir registros e comentários | 058 | fechada — PR #142 |
+| D-058-3 | Permissão exigida para remover território | 058 | fechada — PR #142 |
+| D-058-4 | Campos servidos no mapa de territórios | 058 | fechada — PR #142 |
+| D-058-5 | Campos servidos na lista de contas da liderança | 058 | fechada — PR #142 |
+
 ## Auditoria pré-existente
 
 - `tests/opy/lgpd.mjs` › «páginas legais são públicas…» falha em `origin/main` sem `preview/dist` exportado.

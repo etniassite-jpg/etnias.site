@@ -119,13 +119,13 @@
   const buildGameUrl=(salaCode)=>{
    const g=GAMES[currentGame]||GAMES.tupan;
    const base=(frame?.dataset.src||g.url).replace(/\/$/,'');
+   // Jogo noutro domínio abre sem dados da conta: lá a pessoa escolhe um apelido.
+   if(new URL(base,location.origin).origin!==location.origin)return salaCode?`${base}/sala/${encodeURIComponent(salaCode)}`:`${base}/`;
    const st=S.state;
    const q=new URLSearchParams();
-   if(st?.me?.name)q.set(currentGame==='turiawara'?'player':'name',st.me.name);
+   if(st?.me?.name)q.set('player',st.me.name);
    if(st?.me?.id)q.set('uid',st.me.id);
-   if(currentGame==='tupan'&&st?.me?.avatar)q.set('avatar',st.me.avatar);
    const qs=q.toString()?('?'+q.toString()):'';
-   if(currentGame==='tupan'&&salaCode)return `${base}/sala/${encodeURIComponent(salaCode)}${qs}`;
    if(base.includes('?'))return q.toString()?`${base}&${q.toString()}`:base;
    return `${base}/${qs}`;
   };

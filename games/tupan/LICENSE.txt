@@ -1,0 +1,9 @@
+Tupan, Papagaio, Canindé — jogo do Etnias (etnias.site)
+
+O código, as imagens e os textos próprios deste jogo não têm licença pública concedida: todos os direitos ficam
+reservados aos seus autores e ao Etnias. Ver este repositório não autoriza copiar, redistribuir nem reutilizar o jogo.
+
+As bibliotecas de terceiros declaradas em package.json (entre elas React, three.js e os componentes de interface) não
+fazem parte desta reserva: cada uma segue a sua própria licença, distribuída com o respectivo pacote.
+
+Contato para pedidos de uso: pela página de contato do Etnias.

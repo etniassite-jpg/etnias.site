@@ -400,6 +400,7 @@ export function guardiaoPostLiberado(state, post) {
 
 // Excluir o registro leva a publicação e esvazia as partilhas dela (a nota de quem partilhou fica). Devolve os arquivos sem uso.
 function retirarCampoDoFeed(state, kind, item) {
+  retirarAvisoGeral(state, kind, item.id);
   const saem = (state.posts || []).filter(p => p.guardiaoOrigin && p.guardiaoCard?.kind === kind && p.guardiaoCard.id === item.id);
   if (saem.length) {
     const ids = new Set(saem.map(p => p.id));
@@ -644,6 +645,32 @@ function pushGuardiaoGlobalNotice(state, { dedupeKey = '', kind = 'guardiao', it
   };
 }
 
+function retirarAvisoGeral(state, kind, itemId) {
+  state.guardiaoGlobalNotices = (state.guardiaoGlobalNotices || []).filter(n => n.kind !== kind || n.itemId !== itemId);
+}
+
+// O aviso de uma ocorrência é só para a curadoria dela e nunca leva dados do registro.
+const AVISO_OCORRENCIA = { title: 'Nova ocorrência registrada no Guardião', body: '', href: '/guardiao/' };
+const ocorrenciaLiberada = d => d?.status === 'aprovado' || d?.status === 'verificado';
+
+function avisarOcorrencia(state, d, excludeUserId, env, now) {
+  const aviso = pushGuardiaoGlobalNotice(state, { ...AVISO_OCORRENCIA, dedupeKey: `denuncia:${d.id}`, kind: 'denuncia', itemId: d.id, excludeUserId, authorId: d.authorId || '', now });
+  if (!aviso) return null;
+  const to = (state.accounts || []).filter(a => a.id !== excludeUserId && canAccessDenuncia(getGuardiaoRole(state, a, env), d)).map(a => a.id);
+  return { ...aviso.broadcastPush, tag: `guardiao-global-${aviso.notice.id}`, to };
+}
+
+// Confere na leitura: vale também para avisos já gravados e para registros retirados por outra via.
+function avisoGeralVisivel(state, n, userId, env) {
+  if (n.kind === 'denuncia') {
+    const d = (state.guardiao?.denuncias || []).find(x => x.id === n.itemId);
+    return ocorrenciaLiberada(d) && canAccessDenuncia(getGuardiaoRole(state, (state.accounts || []).find(a => a.id === userId), env), d);
+  }
+  if (!CAMPO_LISTAS[n.kind]) return true;
+  const item = (state.guardiao?.[CAMPO_LISTAS[n.kind]] || []).find(x => x.id === n.itemId);
+  return !!item && (item.status || 'aprovado') === 'aprovado';
+}
+
 function findGuardiaoPost(state, kind, itemId) {
   return (state.posts || []).find(p => p.guardiaoCard?.kind === kind && (p.guardiaoCard?.id === itemId || p.guardiaoCard?.itemId === itemId)) || null;
 }
@@ -823,7 +850,7 @@ function publishGuardiaoCampoToFeed(state, g, kind, item, now = Date.now()) {
   return post;
 }
 
-export function guardiaoMaracaItems(state, userId, now = Date.now()) {
+export function guardiaoMaracaItems(state, userId, now = Date.now(), env = process.env) {
   const personal = (state.guardiaoNotices || [])
     .filter(n => n.userId === userId)
     .slice(-25)
@@ -840,15 +867,16 @@ export function guardiaoMaracaItems(state, userId, now = Date.now()) {
     }));
   const cutoff = now - 14 * 864e5;
   const global = (state.guardiaoGlobalNotices || [])
-    .filter(n => n && (!n.excludeUserId || n.excludeUserId !== userId) && (n.createdAt || 0) >= cutoff)
+    .filter(n => n && (!n.excludeUserId || n.excludeUserId !== userId) && (n.createdAt || 0) >= cutoff && avisoGeralVisivel(state, n, userId, env))
     .slice(-20)
     .reverse()
+    .map(n => n.kind === 'denuncia' ? { ...n, ...AVISO_OCORRENCIA } : n)
     .map(n => ({
       id: 'guardiao-global:' + n.id,
       kind: 'guardiao',
       title: n.title,
       body: n.body,
-      text: n.title ? `${n.title} — ${n.body}` : n.body,
+      text: [n.title, n.body].filter(Boolean).join(' — '),
       preview: n.body || '',
       href: n.href || '/guardiao/',
       createdAt: n.createdAt
@@ -1536,20 +1564,8 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       }
       let broadcastPush = null;
       if (status === 'aprovado') {
-        const post = publishGuardiaoDenunciaToFeed(state, item, now);
-        const meta = DENUNCIA_TIPOS[tipo] || { label: tipo, emoji: '⚠️' };
-        const local = routing.terraNome || comunidade || 'Território';
-        const gNotice = pushGuardiaoGlobalNotice(state, {
-          dedupeKey: `denuncia:${item.id}`,
-          kind: 'denuncia',
-          itemId: item.id,
-          title: `${meta.emoji} Alerta no Guardião: ${meta.label}`,
-          body: `${local} · ${descricao.slice(0, 140)}`,
-          href: post ? `/#post-${post.id}` : `/guardiao/#denuncia=${item.id}`,
-          excludeUserId: account.id,
-          now
-        });
-        if (gNotice) broadcastPush = gNotice.broadcastPush;
+        publishGuardiaoDenunciaToFeed(state, item, now);
+        broadcastPush = avisarOcorrencia(state, item, account.id, env, now);
       }
       return { denuncia: projectDenuncia(item, true), ...(teto.removed ? { removedIds: teto.imageIds } : {}), ...(broadcastPush ? { broadcastPush } : {}), guardiao: guardiaoView(state, account, env) };
     }
@@ -1592,7 +1608,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         const post = publishGuardiaoCampoToFeed(state, g, 'ponto', item, now);
         const catMeta = PONTO_CATEGORIAS[categoria] || { emoji: '📍', label: categoria };
         const terraNome = g.terras.find(t => t.id === terra_id)?.nome || '';
-        const gNotice = pushGuardiaoGlobalNotice(state, {
+        const gNotice = item.status === 'aprovado' && pushGuardiaoGlobalNotice(state, {
           dedupeKey: `campo:ponto:${item.id}`,
           kind: 'ponto',
           itemId: item.id,
@@ -1701,7 +1717,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
         const post = publishGuardiaoCampoToFeed(state, g, 'trilha', item, now);
         const modEmojis = modalidades.map(k => TRILHA_MODALIDADES[k].emoji).join('');
         const distTxt = distancia_m >= 1000 ? `${(distancia_m / 1000).toFixed(2)} km` : `${distancia_m} m`;
-        const gNotice = pushGuardiaoGlobalNotice(state, {
+        const gNotice = item.status === 'aprovado' && pushGuardiaoGlobalNotice(state, {
           dedupeKey: `campo:trilha:${item.id}`,
           kind: 'trilha',
           itemId: item.id,
@@ -1782,7 +1798,7 @@ export function guardiaoAction(state, account, body, upload = null, env = proces
       if (body.shareFeed !== false && Array.isArray(state.posts)) {
         const post = publishGuardiaoCampoToFeed(state, g, 'vegetacao', item, now);
         const vEmoji = tipo === 'arvore' ? '🌳' : '🌿';
-        const gNotice = pushGuardiaoGlobalNotice(state, {
+        const gNotice = item.status === 'aprovado' && pushGuardiaoGlobalNotice(state, {
           dedupeKey: `campo:vegetacao:${item.id}`,
           kind: 'vegetacao',
           itemId: item.id,
@@ -1942,23 +1958,10 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         pushGuardiaoNotice(state, d.authorId, 'Atualização no Guardião da Floresta', msg, '/guardiao/', now);
       }
       let broadcastPush = null;
-      if (status === 'aprovado' || status === 'verificado') {
-        const post = publishGuardiaoDenunciaToFeed(state, d, now);
-        const meta = DENUNCIA_TIPOS[d.tipo] || { label: d.tipo, emoji: '⚠️' };
-        const local = d.terraNome || d.comunidade || 'Território';
-        const gNotice = pushGuardiaoGlobalNotice(state, {
-          dedupeKey: `denuncia:${d.id}`,
-          kind: 'denuncia',
-          itemId: d.id,
-          title: `${meta.emoji} Alerta aprovado: ${meta.label}`,
-          body: `${local} · ${String(d.descricao || '').slice(0, 140)}`,
-          href: post ? `/#post-${post.id}` : `/guardiao/#denuncia=${d.id}`,
-          excludeUserId: actor.id,
-          authorId: d.authorId || '',
-          now
-        });
-        if (gNotice) broadcastPush = gNotice.broadcastPush;
-      }
+      if (ocorrenciaLiberada(d)) {
+        publishGuardiaoDenunciaToFeed(state, d, now);
+        broadcastPush = avisarOcorrencia(state, d, actor.id, env, now);
+      } else retirarAvisoGeral(state, 'denuncia', d.id);
       return { denuncia: projectDenuncia(d, true), ...(broadcastPush ? { broadcastPush } : {}), guardiao: guardiaoView(state, actor, env) };
     }
 
@@ -1983,6 +1986,7 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
         estadoPosterior: status
       });
       let broadcastPush = null;
+      if (status !== 'aprovado' || prev !== 'aprovado') retirarAvisoGeral(state, kind, item.id);
       if (status === 'aprovado') {
         const post = publishGuardiaoCampoToFeed(state, g, kind, item, now);
         const kindLabel = kind === 'trilha' ? '🚶 Trilha aprovada' : kind === 'vegetacao' ? '🌿 Flora / Vegetação aprovada' : '📍 Ponto aprovado';
@@ -1994,6 +1998,7 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
           body: String(item.descricao || `Confira no Feed e no Guardião da Floresta.`).slice(0, 140),
           href: post ? `/#post-${post.id}` : `/guardiao/#${kind}=${item.id}`,
           excludeUserId: actor.id,
+          authorId: item.authorId || '',
           now
         });
         if (gNotice) broadcastPush = gNotice.broadcastPush;
@@ -2057,6 +2062,7 @@ export function guardiaoAdminAction(state, actor, body, env = process.env, now =
       const target = g.denuncias[idx];
       const reason = clean(body.reason || 'Removida pela curadoria', 300, false);
       g.denuncias.splice(idx, 1);
+      retirarAvisoGeral(state, 'denuncia', target.id);
       appendAudit(state, actor, 'Denúncia excluída', `${DENUNCIA_TIPOS[target.tipo]?.label || target.tipo}${target.comunidade ? ` · ${target.comunidade}` : ''}`, reason, now, {
         povoId: target.povoId || '',
         povoNome: target.povoNome || '',

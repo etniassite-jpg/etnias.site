@@ -1140,9 +1140,9 @@ function renderPost(post, communityContext=null){
    f.addEventListener('submit',async ev=>{ev.preventDefault();save.disabled=true;try{await change({action:'post_edit',postId:post.id,text:ta.value});}catch(err){showError(err.message);save.disabled=false;}});
    actions.before(f);ta.focus();
   }]);
-  if(state.me?.verified&&post.audience==='public'&&!post.communityId&&!post.live){
+  if((!post.audience||post.audience==='public')&&!post.communityId&&!post.live){
    if(post.boosted?.boostId)menuItems.push(['Remover impulso',()=>change({action:'boost_cancel',boostId:post.boosted.boostId}).then(()=>toast('Impulso removido.')).catch(e=>showError(e.message))]);
-   else menuItems.push(['Impulsionar postagem',()=>change({action:'boost_create',postId:post.id,mode:'cocar'}).then(()=>toast('Postagem impulsionada no feed!')).catch(e=>showError(e.message))]);
+   else menuItems.push(['Impulsionar publicação',()=>openBoostDialog(post)]);
   }
   menuItems.push(['Excluir publicação',async()=>{if(!confirm('Excluir esta publicação?'))return;try{await change({action:'delete',postId:post.id});}catch(e){showError(e.message);}}]);
  }else{
@@ -1410,21 +1410,8 @@ function boostsCard(card,fin){
  c.append(make('p','Impulsionar páginas: '+fin.paginas.motivo,'set-desc'));
 }
 async function openBoostDialog(post){
- let p;try{p=await apiGet({view:'plans'});}catch(e){showError(e.message);return;}
- const dlg=make('dialog');dlg.className='opy-dialog live-dialog boost-dialog';dlg.setAttribute('aria-label','Impulsionar publicação');
- dlg.append(make('h2','Impulsionar publicação'),make('p',(post.text||'Publicação com mídia').slice(0,120),'chat-hint'));
- const used=p.finance.items.filter(b=>b.kind==='plano'&&b.status==='ativo').length;
- const running=p.finance.items.find(b=>b.postId===post.id&&['ativo','aguardando_pagamento'].includes(b.status));
- if(running){dlg.append(make('p','Esta publicação já está '+(running.status==='ativo'?'impulsionada':'com uma campanha aguardando pagamento')+'. Acompanhe ou encerre no histórico.','set-desc'));const row0=make('div',undefined,'adm-dialog-actions');const h0=make('a','Ver histórico e resultados','preview-text-link');h0.href='/configuracoes/#impulsos';const c0=make('button','Fechar','preview-secondary');c0.type='button';c0.onclick=()=>dlg.close();row0.append(h0,c0);dlg.append(row0);dlg.addEventListener('close',()=>dlg.remove());document.body.append(dlg);dlg.showModal();return;}
- const go=async body=>{try{await change({...body,postId:post.id});dlg.close();toast(body.mode==='plano'?'Publicação impulsionada.':'Campanha criada. Ela aparece no feed quando o pagamento for confirmado.');}catch(e){showError(e.message);}};
- if(p.current.ativo&&p.current.impulsosPublicacoes){const box=make('section',undefined,'boost-option');box.append(make('h3','Usar o seu plano '+p.current.nome),make('p',`Você usa ${used} de ${p.current.impulsosPublicacoes} publicações impulsionadas ao mesmo tempo. Fica no ar até você encerrar.`,'set-desc'));const b=button('Impulsionar com o plano',()=>go({action:'boost_create',mode:'plano'}),box);b.className='opy-primary';b.disabled=used>=p.current.impulsosPublicacoes;dlg.append(box);}
- const camp=make('form',undefined,'boost-option');camp.append(make('h3','Campanha patrocinada'));
- const cur=p.finance.totais.moeda;const l1=make('label','Orçamento ('+cur+')');const amount=make('input');amount.type='number';amount.min='1';amount.max='10000';amount.step='1';amount.required=true;amount.value='20';l1.append(amount);
- const l2=make('label','Duração');const sel=make('select');for(const d of p.finance.duracoes)sel.append(new Option(plural(d,'dia','dias'),String(d)));sel.value='7';l2.append(sel);
- camp.append(l1,l2,make('p',p.finance.pagamentoTeste?'Ambiente de teste: a campanha é ativada quando a equipe confirmar um pagamento de teste.':'O pagamento online ainda não está disponível. A campanha fica aguardando pagamento e só aparece no feed depois de confirmada. Nada é cobrado agora.','set-desc'));
- const send=make('button','Criar campanha','opy-primary');send.type='submit';camp.append(send);camp.onsubmit=e=>{e.preventDefault();go({action:'boost_create',mode:'campanha',budget:Number(amount.value),days:Number(sel.value)});};
- dlg.append(camp);const row=make('div',undefined,'adm-dialog-actions');const hist=make('a','Ver histórico e resultados','preview-text-link');hist.href='/configuracoes/#impulsos';const close=make('button','Fechar','preview-secondary');close.type='button';close.onclick=()=>dlg.close();row.append(hist,close);dlg.append(row);
- dlg.addEventListener('close',()=>dlg.remove());document.body.append(dlg);dlg.showModal();
+ if(window.OpyBoostDialog)return window.OpyBoostDialog(post,{apiGet,change,toast,showError});
+ showError('Carregando opções de impulsionamento…');
 }
 function radioGroup(name,legend,options,value,onPick){
  const fs=make('fieldset',undefined,'set-radios');fs.append(make('legend',legend));

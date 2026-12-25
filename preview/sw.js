@@ -1,6 +1,6 @@
 // Etnias — service worker: esqueleto do app guardado para abrir sem internet (e mais rápido em rede lenta), página offline e leitura do que já foi
 // visto. Dados privados (API e imagens da rede) ficam só neste aparelho, expiram em 7 dias e são apagados ao sair da conta.
-const VERSION = 'v96';
+const VERSION = 'v97';
 const SHELL = `opy-shell-${VERSION}`, API = `opy-api-${VERSION}`, MEDIA = `opy-media-${VERSION}`, PAGES = `opy-pages-${VERSION}`;
 const KEEP = [SHELL, API, MEDIA, PAGES];
 const MAX_AGE = 7 * 24 * 3600e3, PAGE_AGE = 24 * 3600e3;

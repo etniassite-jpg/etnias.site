@@ -210,3 +210,80 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  const start=()=>{new MutationObserver(()=>requestAnimationFrame(scan)).observe(document.body,{childList:true,subtree:true});scan();};
  document.body?start():document.addEventListener('DOMContentLoaded',start);
 })();
+
+// Algoritmo Reverso — Modal de confirmação para Impulsionar publicação (Cocar, Sementes ou Plano).
+window.OpyBoostDialog=async function(post,{apiGet,change,toast,showError}){
+ const mk=(t,txt,cls)=>{const n=document.createElement(t);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
+ let p;try{p=await apiGet({view:'plans'});}catch(e){showError(e.message);return;}
+ const dlg=mk('dialog',undefined,'opy-dialog live-dialog boost-dialog');
+ dlg.setAttribute('aria-label','Impulsionar publicação');
+ dlg.append(
+  mk('h2','Impulsionar publicação'),
+  mk('p',(post.text||'Publicação com mídia').slice(0,120),'chat-hint')
+ );
+ const fin=p.finance||{items:[],cocarCota:{}};
+ const running=(fin.items||[]).find(b=>b.postId===post.id&&['ativo','aguardando_pagamento'].includes(b.status));
+ const closeDlg=()=>dlg.close();
+ const footRow=()=>{
+  const row=mk('div',undefined,'adm-dialog-actions');
+  const hist=mk('a','Ver histórico e resultados','preview-text-link');hist.href='/configuracoes/#impulsos';
+  const cl=mk('button','Fechar','preview-secondary');cl.type='button';cl.onclick=closeDlg;
+  row.append(hist,cl);return row;
+ };
+ if(running){
+  dlg.append(mk('p','Esta publicação já está impulsionada ('+(running.origem||running.kind)+'). Acompanhe ou encerre no histórico.','set-desc'),footRow());
+  dlg.addEventListener('close',()=>dlg.remove());document.body.append(dlg);dlg.showModal();return;
+ }
+ const go=async (body,okMsg)=>{
+  try{await change({...body,postId:post.id});dlg.close();toast(okMsg);}
+  catch(e){showError(e.message);}
+ };
+
+ // 1. Benefício Cocar (1/semana, 4/mês, R$ 15,00/mês, não acumulativo)
+ const cota=fin.cocarCota||{};
+ const cocarBox=mk('section',undefined,'boost-option');
+ cocarBox.append(mk('h3','🪶 Benefício Cocar'));
+ if(cota.elegivel){
+  cocarBox.append(mk('p',`Disponível nesta semana: ${cota.disponivelSemana}/${cota.limiteSemana} · Neste mês: ${cota.disponivelMes}/${cota.limiteMes} (duração ${cota.duracaoDias||7} dias · créditos não acumulativos).`,'set-desc'));
+  const bC=mk('button','Confirmar com Cocar','opy-primary');bC.type='button';bC.disabled=!cota.podeImpulsionar;
+  bC.onclick=()=>go({action:'boost_create',mode:'cocar'},'Publicação impulsionada com Cocar! Distribuição rotativa ativada.');
+  cocarBox.append(bC);
+ }else{
+  cocarBox.append(mk('p','Contas com Selo Cocar (R$ 15,00/mês) recebem 1 impulsionamento por semana (até 4 por mês, não acumulativos).','set-desc'));
+ }
+ dlg.append(cocarBox);
+
+ // 2. Sementes (pontos de participação — custo configurável pelo administrador)
+ const gam=p.gamificacao||{};
+ const moeda=gam.nomeMoeda||'Sementes';
+ const custo=Number(gam.custoImpulsoSementes??100);
+ const dias=Number(gam.duracaoImpulsoDias??7);
+ const saldo=Number(gam.saldo||0);
+ const semBox=mk('section',undefined,'boost-option');
+ semBox.append(mk('h3',`🌱 Usar ${moeda}`));
+ if(gam.ativo!==false&&custo>0){
+  const okSaldo=saldo>=custo;
+  semBox.append(mk('p',`Seu saldo: ${saldo} ${moeda} · Custo: ${custo} ${moeda} (${dias} dias de distribuição rotativa no feed). Desconto automático após confirmar.`,'set-desc'));
+  const bS=mk('button',okSaldo?`Confirmar com ${custo} ${moeda}`:`Faltam ${custo-saldo} ${moeda}`,'opy-primary');
+  bS.type='button';bS.disabled=!okSaldo;
+  bS.onclick=()=>go({action:'boost_create',mode:'sementes'},`Publicação impulsionada com ${custo} ${moeda}!`);
+  semBox.append(bS);
+ }else{
+  semBox.append(mk('p',`O impulsionamento por ${moeda} está desativado no momento.`,'set-desc'));
+ }
+ dlg.append(semBox);
+
+ // 3. Plano ativo (se houver cota no plano)
+ const usedPlano=(fin.items||[]).filter(b=>b.kind==='plano'&&b.status==='ativo').length;
+ if(p.current?.ativo&&p.current.impulsosPublicacoes){
+  const plBox=mk('section',undefined,'boost-option');
+  plBox.append(mk('h3','⭐ Plano '+p.current.nome),mk('p',`Em uso: ${usedPlano} de ${p.current.impulsosPublicacoes} impulsionamentos simultâneos.`,'set-desc'));
+  const bP=mk('button','Confirmar com o plano','opy-primary');bP.type='button';bP.disabled=usedPlano>=p.current.impulsosPublicacoes;
+  bP.onclick=()=>go({action:'boost_create',mode:'plano'},'Publicação impulsionada pelo seu plano!');
+  plBox.append(bP);dlg.append(plBox);
+ }
+
+ dlg.append(mk('p','Algoritmo Reverso: sua publicação recebe borda de destaque e circula de forma aleatória e rotativa no feed, com equilíbrio entre toda a comunidade.','set-desc'),footRow());
+ dlg.addEventListener('close',()=>dlg.remove());
+ document.body.append(dlg);dlg.showModal();
+};

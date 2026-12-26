@@ -129,7 +129,7 @@ function connect(iceServers) {
 function teardown(message) {
   stopRing(); clearInterval(tick); clearTimeout(disconnectTimer);
   pc?.close(); pc = null;
-  if (screenTrack1) { screenTrack1.onended = null; try { screenTrack1.stop(); } catch {} screenTrack1 = null; }
+  if (screenTrack1) { screenTrack1.onended = null; try { screenTrack1._cleanup?.(); } catch {} try { screenTrack1.stop(); } catch {} screenTrack1 = null; }
   if (camTrack1) { try { camTrack1.stop(); } catch {} camTrack1 = null; }
   local?.getTracks().forEach(t => t.stop()); local = null;
   if (ui.root) { ui.remote.srcObject = null; ui.self.srcObject = null; ui.self.classList.remove('is-screen', 'is-cam-off'); ui.audio.srcObject = null; }
@@ -159,11 +159,76 @@ function toggleCamera() {
   ui.camera.querySelector('span').textContent = off ? 'Abrir câmera' : 'Fechar câmera';
   if (!screenTrack1) ui.self?.classList.toggle('is-cam-off', off);
 }
+async function requestDisplayStream() {
+  try {
+    return await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'monitor', cursor: 'always' },
+      audio: false,
+      monitorTypeSurfaces: 'include',
+      surfaceSwitching: 'include',
+      selfBrowserSurface: 'exclude',
+      preferCurrentTab: false
+    });
+  } catch (e) {
+    if (e?.name === 'NotAllowedError' || e?.name === 'AbortError') throw e;
+    return await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  }
+}
+function pickMobileImageTrack() {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) { reject(Object.assign(new Error('cancel'), { name: 'AbortError' })); return; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1280; canvas.height = 720;
+        const ctx = canvas.getContext('2d');
+        const draw = () => {
+          ctx.fillStyle = '#000';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
+          const w = img.width * scale, h = img.height * scale;
+          ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+        };
+        draw();
+        if (typeof canvas.captureStream !== 'function') {
+          URL.revokeObjectURL(url);
+          reject(new Error('Navegador sem suporte a captura de tela ou imagem.'));
+          return;
+        }
+        const stream = canvas.captureStream(5);
+        const track = stream.getVideoTracks()[0];
+        if (!track) { URL.revokeObjectURL(url); reject(new Error('Falha ao iniciar apresentação.')); return; }
+        const timer = setInterval(draw, 1000);
+        track._cleanup = () => { clearInterval(timer); URL.revokeObjectURL(url); };
+        resolve({ track, mode: 'image' });
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Não foi possível abrir esta imagem.')); };
+      img.src = url;
+    };
+    input.click();
+  });
+}
+async function acquireShareTrack(statusEl) {
+  if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
+    const disp = await requestDisplayStream();
+    const track = disp.getVideoTracks()[0];
+    return track ? { track, mode: 'screen' } : null;
+  }
+  if (statusEl) statusEl.textContent = 'Navegador mobile bloqueia captura da tela inteira — escolha um print ou imagem para apresentar…';
+  return await pickMobileImageTrack();
+}
 async function stopScreen1to1() {
   if (!screenTrack1) return;
   const st = screenTrack1;
   screenTrack1 = null;
   st.onended = null;
+  try { st._cleanup?.(); } catch {}
   try { st.stop(); } catch {}
   if (camTrack1 && camTrack1.readyState === 'live' && local) {
     await pc?.getSenders().find(s => s.track?.kind === 'video')?.replaceTrack(camTrack1).catch(() => {});
@@ -178,14 +243,10 @@ async function stopScreen1to1() {
 async function toggleScreen1to1() {
   if (!call || !local || call.kind !== 'video') return;
   if (screenTrack1) { await stopScreen1to1(); return; }
-  if (!navigator.mediaDevices?.getDisplayMedia) {
-    ui.state.textContent = 'Este navegador não suporta compartilhar tela (use Chrome no Android ou no computador).';
-    return;
-  }
   try {
-    const disp = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'always' }, audio: false });
-    const st = disp.getVideoTracks()[0];
-    if (!st) return;
+    const res = await acquireShareTrack(ui.state);
+    if (!res?.track) return;
+    const st = res.track;
     if (!camTrack1) camTrack1 = local.getVideoTracks()[0] || null;
     screenTrack1 = st;
     st.onended = () => { stopScreen1to1(); };
@@ -195,10 +256,11 @@ async function toggleScreen1to1() {
     ui.self.srcObject = local;
     ui.self.classList.add('is-screen');
     ui.self.classList.remove('is-cam-off');
-    if (ui.screen) { ui.screen.setAttribute('aria-pressed', 'true'); ui.screen.querySelector('span').textContent = 'Parar tela'; }
+    if (ui.screen) { ui.screen.setAttribute('aria-pressed', 'true'); ui.screen.querySelector('span').textContent = res.mode === 'image' ? 'Parar imagem' : 'Parar tela'; }
+    if (res.mode === 'image') ui.state.textContent = 'Apresentando imagem (no celular o navegador bloqueia tela inteira).';
   } catch (e) {
     if (e?.name !== 'NotAllowedError' && e?.name !== 'AbortError') {
-      ui.state.textContent = 'Não foi possível compartilhar a tela neste aparelho.';
+      ui.state.textContent = e?.message || 'Não foi possível compartilhar a tela neste aparelho.';
     }
   }
 }
@@ -446,6 +508,7 @@ async function stopGroupScreenShare() {
   const st = gc.screenTrack;
   gc.screenTrack = null;
   st.onended = null;
+  try { st._cleanup?.(); } catch {}
   try { st.stop(); } catch {}
   if (gc.camTrack && gc.camTrack.readyState === 'live') {
     await replaceGroupVideoTrack(gc.camTrack, false);
@@ -458,28 +521,24 @@ async function stopGroupScreenShare() {
     }
   }
   if (gui.screen) { gui.screen.setAttribute('aria-pressed', 'false'); gui.screen.querySelector('span').textContent = 'Tela'; }
-  if (gui.st) gui.st.textContent = 'Compartilhamento de tela encerrado.';
+  if (gui.st) gui.st.textContent = 'Compartilhamento encerrado.';
 }
 async function toggleGroupScreenShare() {
   if (!gc) return;
   if (gc.screenTrack) { await stopGroupScreenShare(); return; }
-  if (!navigator.mediaDevices?.getDisplayMedia) {
-    gui.st.textContent = 'Este navegador não suporta compartilhar tela (use Chrome no Android ou no computador).';
-    return;
-  }
   try {
-    const disp = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'always' }, audio: false });
-    const screenTrack = disp.getVideoTracks()[0];
-    if (!screenTrack) return;
+    const res = await acquireShareTrack(gui.st);
+    if (!res?.track) return;
+    const screenTrack = res.track;
     if (!gc.camTrack) gc.camTrack = gc.local.getVideoTracks()[0] || null;
     gc.screenTrack = screenTrack;
     screenTrack.onended = () => { stopGroupScreenShare(); };
     await replaceGroupVideoTrack(screenTrack, true);
-    if (gui.screen) { gui.screen.setAttribute('aria-pressed', 'true'); gui.screen.querySelector('span').textContent = 'Parar tela'; }
-    if (gui.st) gui.st.textContent = 'Compartilhando sua tela com o grupo…';
+    if (gui.screen) { gui.screen.setAttribute('aria-pressed', 'true'); gui.screen.querySelector('span').textContent = res.mode === 'image' ? 'Parar imagem' : 'Parar tela'; }
+    if (gui.st) gui.st.textContent = res.mode === 'image' ? 'Apresentando imagem (no celular o navegador bloqueia tela inteira).' : 'Compartilhando sua tela com o grupo…';
   } catch (e) {
     if (e?.name !== 'NotAllowedError' && e?.name !== 'AbortError') {
-      gui.st.textContent = 'Não foi possível compartilhar a tela neste aparelho.';
+      gui.st.textContent = e?.message || 'Não foi possível compartilhar a tela neste aparelho.';
     }
   }
 }
@@ -514,7 +573,7 @@ function gteardown(message) {
   clearInterval(gcBeat); if (!gc) return;
   if (gc.id) window.OpyRealtime?.unsubscribeCall(gc.id);
   for (const key of [...gc.peers.keys()]) dropPeer(key);
-  if (gc.screenTrack) { gc.screenTrack.onended = null; try { gc.screenTrack.stop(); } catch {} }
+  if (gc.screenTrack) { gc.screenTrack.onended = null; try { gc.screenTrack._cleanup?.(); } catch {} try { gc.screenTrack.stop(); } catch {} }
   if (gc.camTrack) { try { gc.camTrack.stop(); } catch {} }
   gc.local.getTracks().forEach(t => t.stop()); gc = null;
   if (gui.root?.open) { gui.st.textContent = message || 'Chamada encerrada'; setTimeout(() => { if (!gc && gui.root.open) gui.root.close(); }, 1500); }

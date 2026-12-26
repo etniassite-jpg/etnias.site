@@ -659,3 +659,7 @@ body.opy-enabled .feed-chips [data-feed-view][aria-pressed="true"]{background:va
 .opy-verified.is-cocar-red img{filter:sepia(1) hue-rotate(-52deg) saturate(5.5) brightness(.88) contrast(1.12)!important}
 :root[data-theme=dark] .opy-verified.is-cocar-red{background:transparent!important;box-shadow:none!important}
 :root[data-theme=dark] .opy-verified.is-cocar-red img{filter:sepia(1) hue-rotate(-50deg) saturate(6) brightness(1.04) contrast(1.08)!important}
+.gcall-tile.is-screen video{object-fit:contain!important;transform:none!important;background:#000}
+.gcall-tile.is-cam-off video{opacity:.12;filter:grayscale(1)}
+.gcall-banner-row{flex-wrap:wrap}
+.gcall-banner-row button{margin:0!important;flex:0 0 auto;min-height:36px}

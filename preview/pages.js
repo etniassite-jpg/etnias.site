@@ -75,15 +75,26 @@ async function paintList() {
   if (urlScope && ['all', 'following', 'mine'].includes(urlScope)) scope = urlScope;
   const wrap = make('div', undefined, 'pg-list');
   const head = make('div', undefined, 'pg-head');
-  head.append(make('h1', 'OPY Páginas'));
-  const create = make('button', 'Criar página', 'opy-primary');
+  const headTxt = make('div', undefined, 'pg-head-txt');
+  headTxt.append(
+    make('h1', 'Páginas'),
+    make('p', 'Espaços de organizações, artistas, aldeias, coletivos e lojas. Busque por nome ou categoria e acompanhe quem você segue.', 'pg-head-sub')
+  );
+  const create = make('button', 'Criar página', 'opy-primary pg-create-btn');
   create.type = 'button';
   create.onclick = () => openForm(null, lastMeta);
-  head.append(create);
+  head.append(headTxt, create);
 
   const tools = make('div', undefined, 'pg-tools');
-  const q = make('input'); q.type = 'search'; q.placeholder = 'Buscar páginas, categorias ou temas…'; q.setAttribute('aria-label', 'Buscar páginas'); q.value = query; q.maxLength = 60;
+  const searchRow = make('div', undefined, 'pg-search-row');
+  const q = make('input'); q.type = 'search'; q.placeholder = 'Buscar página por nome ou tema…'; q.setAttribute('aria-label', 'Buscar páginas por nome'); q.value = query; q.maxLength = 60;
   let timer = 0; q.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { query = q.value.trim(); load(); }, 300); };
+
+  const catSel = make('select', undefined, 'pg-cat-select');
+  catSel.setAttribute('aria-label', 'Filtrar por categoria');
+  catSel.append(new Option('Todas as categorias', ''));
+  catSel.onchange = () => { catFilter = catSel.value; load(); };
+  searchRow.append(q, catSel);
 
   const tabs = make('div', undefined, 'pg-tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Filtrar páginas');
   for (const [k, l] of [['all', 'Descobrir'], ['following', 'Seguindo'], ['mine', 'Minhas páginas']]) {
@@ -91,11 +102,7 @@ async function paintList() {
     b.onclick = () => { scope = k; paintList(); };
     tabs.append(b);
   }
-  const catSel = make('select', undefined, 'pg-cat-select');
-  catSel.setAttribute('aria-label', 'Filtrar por categoria');
-  catSel.append(new Option('Todas as categorias', ''));
-  catSel.onchange = () => { catFilter = catSel.value; load(); };
-  tools.append(q, catSel, tabs);
+  tools.append(searchRow, tabs);
 
   const grid = make('div', undefined, 'pg-grid'); grid.setAttribute('aria-busy', 'true'); grid.append(make('p', 'Carregando páginas…', 'pg-empty'));
   wrap.append(head, tools, grid);

@@ -1207,11 +1207,30 @@ function renderColetaPonto(host) {
   const gpsBtn = el('button', '📍 CAPTURAR GPS DO LOCAL', 'gf-col-gps-btn');
   gpsBtn.type = 'button';
   const gpsStatusRow = el('div', undefined, 'gf-col-gps-status');
-  const gpsStatusTxt = el('span', 'Toque acima para capturar GPS ou marque no mapa nos detalhes');
+  const gpsStatusTxt = el('span', 'Toque acima para capturar GPS ou toque direto no mapa abaixo');
   const gpsRadar = el('span', undefined, 'gf-col-radar');
   gpsStatusRow.append(gpsStatusTxt, gpsRadar);
   gpsCard.append(gpsBtn, gpsStatusRow);
-  secGps.append(gpsCard);
+
+  // Mapa interativo sempre visível para marcar o ponto com 1 toque (igual Denunciar / Trilha)
+  const mapCard = el('div', undefined, 'gf-den-map-card');
+  const mapBox = el('div', undefined, 'gf-picker-stage gf-den-picker');
+  const mapFoot = el('div', 'Toque no mapa para marcar o local exato do ponto (ou use o botão GPS acima)', 'gf-den-map-foot');
+  let pMap = null;
+  if (window.OpyGeoMap) {
+    pMap = window.OpyGeoMap.create(mapBox, {
+      mode: 'pick',
+      pickTipo: 'fauna_flora',
+      onPick: ll => {
+        fix = { lat: ll.lat, lng: ll.lng, acc: null, alt: null };
+        gpsCard.classList.add('is-ready');
+        gpsStatusTxt.textContent = `✓ Marcado no mapa (${ll.lat.toFixed(4)}°, ${ll.lng.toFixed(4)}°)`;
+      }
+    });
+    pMap.setData({ terras: data.terras || [], pontos: data.pontos || [] });
+  }
+  mapCard.append(mapBox, mapFoot);
+  secGps.append(gpsCard, mapCard);
 
   // 2. O QUE VOCÊ ESTÁ MARCANDO? (Grade com categorias ampliadas)
   const secCat = el('section', undefined, 'gf-col-sec');
@@ -1389,11 +1408,11 @@ function renderColetaPonto(host) {
   mediaGrid.append(camColBtn, photoBtn, audioBtn, fInp);
   secNome.append(nomeHint, nomeRow, mediaGrid, audioPrev, fPrev);
 
-  // 4. DETALHES OPCIONAIS (Povo, Terra Indígena, Descrição e Mapa para marcação manual)
+  // 4. DETALHES OPCIONAIS (Povo, Terra Indígena e Descrição)
   const secOpt = el('section', undefined, 'gf-col-sec');
   secOpt.append(el('div', 'DETALHES OPCIONAIS', 'gf-col-sec-lbl'));
   const det = el('details', undefined, 'gf-col-details');
-  det.append(el('summary', '⊕ Adicionar Povo / Terra Indígena / Mapa (Opcional)'));
+  det.append(el('summary', '⊕ Adicionar Povo / Terra Indígena / Descrição (Opcional)'));
   const detBody = el('div', undefined, 'gf-col-details-body');
 
   const lPovo = el('label', 'Povo (opcional)', 'gf-field');
@@ -1410,29 +1429,12 @@ function renderColetaPonto(host) {
   const tDesc = Object.assign(el('textarea'), { rows: 2, maxLength: 2000, placeholder: 'Detalhes, uso tradicional, estado de conservação…' });
   lDesc.append(tDesc);
 
-  const mapBox = el('div', undefined, 'gf-picker-stage gf-den-picker');
-  let pMap = null;
-  const initPickerMap = () => {
-    if (pMap || !window.OpyGeoMap) return;
-    pMap = window.OpyGeoMap.create(mapBox, {
-      mode: 'pick',
-      pickTipo: 'fauna_flora',
-      onPick: ll => {
-        fix = { lat: ll.lat, lng: ll.lng, acc: null, alt: null };
-        gpsCard.classList.add('is-ready');
-        gpsStatusTxt.textContent = `✓ Marcado no mapa (${ll.lat.toFixed(4)}°, ${ll.lng.toFixed(4)}°)`;
-      }
-    });
-    pMap.setData({ terras: data.terras || [], pontos: data.pontos || [] });
-    if (fix) { pMap.setPicked(fix.lat, fix.lng, 'fauna_flora'); pMap.flyTo(fix.lat, fix.lng, 0.14); }
-  };
-  det.addEventListener('toggle', () => { if (det.open) requestAnimationFrame(initPickerMap); });
-  detBody.append(lPovo, lTerra, lDesc, el('span', 'Ou marque o ponto manualmente no mapa:', 'gf-field-lbl'), mapBox);
+  detBody.append(lPovo, lTerra, lDesc);
   det.append(detBody);
   secOpt.append(det);
 
   gpsBtn.onclick = () => {
-    if (!navigator.geolocation) { det.open = true; toast('GPS indisponível. Marque no mapa abaixo.', true); return; }
+    if (!navigator.geolocation) { toast('GPS indisponível. Marque o ponto no mapa abaixo.', true); return; }
     gpsBtn.disabled = true; gpsBtn.textContent = '📍 CAPTURANDO GPS…';
     navigator.geolocation.getCurrentPosition(
       pos => {
@@ -1446,8 +1448,7 @@ function renderColetaPonto(host) {
       },
       err => {
         gpsBtn.disabled = false; gpsBtn.textContent = '📍 CAPTURAR GPS DO LOCAL';
-        gpsStatusTxt.textContent = 'Não foi possível capturar — abra os detalhes e marque no mapa';
-        det.open = true;
+        gpsStatusTxt.textContent = 'Não foi possível capturar — marque o ponto direto no mapa abaixo';
         toast('GPS: ' + err.message, true);
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
@@ -1460,18 +1461,18 @@ function renderColetaPonto(host) {
   sharePontoChk.checked = true;
   sharePontoLbl.append(sharePontoChk, el('span', '📢 Compartilhar em Explorar e Localização no Feed'));
 
-  // Botão verde largo SALVAR PONTO DE INTERESSE
+  // Botão largo ENVIAR PONTO DE INTERESSE
   const sub = el('button', undefined, 'gf-col-submit');
   sub.type = 'submit';
   sub.append(
-    el('strong', '💾 SALVAR PONTO DE INTERESSE'),
-    el('small', '✓ Será salvo no celular e enviado quando houver internet.')
+    el('strong', '📤 ENVIAR PONTO DE INTERESSE'),
+    el('small', '✓ Envia agora (ou guarda no celular se estiver sem internet).')
   );
 
   form.append(secGps, secCat, secNome, secOpt, sharePontoLbl, sub);
   form.onsubmit = async e => {
     e.preventDefault();
-    if (!fix) { det.open = true; toast('Capture o GPS ou marque o ponto no mapa.', true); return; }
+    if (!fix) { mapCard.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast('Capture o GPS ou toque no mapa acima para marcar o ponto.', true); return; }
     const payload = {
       action: 'guardiao_ponto_create',
       nome: iNome.value.trim(),
@@ -1879,8 +1880,8 @@ function renderColetaTrilha(host) {
   const saveB = el('button', undefined, 'gf-col-submit');
   saveB.type = 'button';
   saveB.append(
-    el('strong', '💾 SALVAR TRILHA NO MAPA'),
-    el('small', '✓ Salva no celular mesmo sem internet e envia ao reconectar.')
+    el('strong', '📤 ENVIAR TRILHA PARA O MAPA'),
+    el('small', '✓ Envia agora (ou guarda no celular se estiver sem internet).')
   );
   saveB.onclick = async () => {
     if (trackPts.length < 2) { toast('Grave pelo menos 2 pontos (via GPS ou clicando no mapa).', true); return; }
@@ -2015,12 +2016,12 @@ function renderColetaFila(host) {
     el('div', `FILA OFFLINE (${queue.length} PENDENTE${queue.length === 1 ? '' : 'S'})`, 'gf-col-sec-lbl'),
     el('small', 'Registros salvos no aparelho aguardando envio ao Etnias.', 'gf-col-sublbl')
   );
-  const syncB = el('button', '🔄 SINCRONIZAR AGORA', 'gf-col-sync-btn');
+  const syncB = el('button', '📤 ENVIAR FILA AGORA', 'gf-col-sync-btn');
   syncB.type = 'button';
   syncB.onclick = async () => {
-    syncB.disabled = true; syncB.textContent = 'Sincronizando…';
+    syncB.disabled = true; syncB.textContent = 'Enviando…';
     const r = await syncOfflineQueue();
-    if (r.sent) toast(`${r.sent} registro(s) sincronizado(s)!`);
+    if (r.sent) toast(`${r.sent} registro(s) enviado(s)!`);
     if (r.failed) toast(`${r.failed} registro(s) ainda aguardando conexão.`, true);
     if (!r.sent && !r.failed) toast('Tudo sincronizado.');
     render();

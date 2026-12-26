@@ -10,6 +10,7 @@ import { effectiveGamification, planOf, testPayments } from './planos.mjs';
 
 export const boostActions = ['boost_create', 'boost_cancel', 'boost_seen'];
 const DAY = 864e5;
+const HOUR = 3600e3;
 const WEEK = 7 * DAY;
 const DURATIONS = [1, 3, 7, 14, 30];
 const MAX_VIEWS_PER_USER_ROTATIVE = 5;
@@ -21,6 +22,7 @@ export const COCAR_RULES = Object.freeze({
   porMes: 4,
   precoMensalCents: 1500,
   duracaoDias: 7,
+  duracaoHoras: 32,
   acumulativo: false
 });
 
@@ -53,6 +55,7 @@ export function cocarQuotaOf(state, account, now = Date.now()) {
     cicloMes,
     precoMensalCents: COCAR_RULES.precoMensalCents,
     duracaoDias: COCAR_RULES.duracaoDias,
+    duracaoHoras: COCAR_RULES.duracaoHoras,
     acumulativo: false,
     podeImpulsionar: elegivel && disponivelSemana > 0 && disponivelMes > 0
   };
@@ -105,6 +108,11 @@ export function boostAction(state, me, account, body, env = process.env, now = D
         if (cota.usadosSemana >= cota.limiteSemana) {
           fail(409, `Você já usou seu impulsionamento semanal do Cocar (${cota.limiteSemana} por semana). Aguarde o próximo ciclo ou use Sementes.`);
         }
+        const cocarDurMs = Number.isFinite(Number(body.duracaoHoras))
+          ? Math.max(1, Math.min(720, Math.floor(Number(body.duracaoHoras)))) * HOUR
+          : (Number.isFinite(Number(state.plansConfig?.gamificacao?.duracaoImpulsoHoras))
+            ? Math.max(1, Math.min(720, Math.floor(Number(state.plansConfig.gamificacao.duracaoImpulsoHoras)))) * HOUR
+            : COCAR_RULES.duracaoDias * DAY);
         state.boosts.push({
           id: randomUUID(),
           postId: post.id,
@@ -114,7 +122,7 @@ export function boostAction(state, me, account, body, env = process.env, now = D
           status: 'ativo',
           createdAt: now,
           startAt: now,
-          endAt: now + COCAR_RULES.duracaoDias * DAY,
+          endAt: now + cocarDurMs,
           views: {},
           impressions: 0
         });
@@ -140,6 +148,9 @@ export function boostAction(state, me, account, body, env = process.env, now = D
           postId: post.id
         }];
         state.userPoints[me.id] = rec;
+        const semDurMs = Number.isFinite(Number(body.duracaoHoras))
+          ? Math.max(1, Math.min(720, Math.floor(Number(body.duracaoHoras)))) * HOUR
+          : (cfg.duracaoImpulsoHoras || 32) * HOUR;
         state.boosts.push({
           id: randomUUID(),
           postId: post.id,
@@ -150,7 +161,7 @@ export function boostAction(state, me, account, body, env = process.env, now = D
           status: 'ativo',
           createdAt: now,
           startAt: now,
-          endAt: now + cfg.duracaoImpulsoDias * DAY,
+          endAt: now + semDurMs,
           views: {},
           impressions: 0
         });

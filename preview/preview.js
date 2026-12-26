@@ -4,7 +4,7 @@ const $ = (s, root=document) => root.querySelector(s);
 const all = (s, root=document) => [...root.querySelectorAll(s)];
 const make = (tag, text, cls) => {const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
 const COCAR_BADGE_SRC='/assets/opy/icons/cocar-verificado.png?v=20261216v1';
-function verifiedBadge(label='Perfil verificado'){const s=make('span',undefined,'opy-verified');s.setAttribute('role','img');s.setAttribute('aria-label',label);s.title=label;const img=document.createElement('img');img.src=COCAR_BADGE_SRC;img.alt='';img.width=20;img.height=20;img.decoding='async';s.append(img);return s;}
+function verifiedBadge(label='Perfil verificado',variant=''){const s=make('span',undefined,'opy-verified'+(variant?' is-cocar-'+variant:''));s.setAttribute('role','img');s.setAttribute('aria-label',label);s.title=label;const img=document.createElement('img');img.src=COCAR_BADGE_SRC;img.alt='';img.width=20;img.height=20;img.decoding='async';s.append(img);return s;}
 window.OpyVerifiedBadge=verifiedBadge;
 const button=(label, fn, root)=>{const b=make('button',label,'preview-secondary');b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await fn();}catch(e){showError(e.message);}finally{b.disabled=false;}});root.append(b);return b;};
 // Emojis do Etnias antigo (1.570 em 8 categorias), carregados uma vez de /assets/emojis.json (gerado por scripts/opy-emojis.mjs).
@@ -321,6 +321,7 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
    const topLine=make('div',undefined,'ig-cmt-meta');
    const nameBtn=make('button',c.author,'author-name-btn ig-cmt-author');nameBtn.type='button';nameBtn.onclick=()=>{closeSheet();openProfile(cKey,c.author,c.avatar||'');};
    if(c.verified)nameBtn.append(verifiedBadge('Perfil verificado'));
+   if(c.plan)nameBtn.append(verifiedBadge('Plano '+c.plan.nome,'red'));
    topLine.append(nameBtn,make('small',shortTime(c.createdAt),'ig-cmt-time'));
    if(c.authorLiked){
     const ab=make('span',undefined,'comment-author-liked');ab.title='Curtido por '+post.author;
@@ -410,15 +411,33 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
  }
  quickBar.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)){e.preventDefault();quickBar.scrollLeft+=e.deltaY;}},{passive:false});
 
+ let sendingCmt=false;
+ const applyTouchedPost=touched=>{
+  if(!touched)return;
+  for(const l of [feed.posts,profileData.posts,communityPosts.posts]){
+   if(!Array.isArray(l))continue;
+   const idx=l.findIndex(x=>x.id===touched.id);
+   if(idx>=0)l[idx]=touched;
+  }
+  post=touched;
+  const card=document.getElementById('post-'+touched.id);
+  if(card)card.replaceWith(renderPost(touched,communityContext));
+ };
  stickBtn.onclick=()=>{
   stickerBox.hidden=!stickerBox.hidden;
   if(!stickerBox.hidden)window.OpyStickers?.open(stickerBox,async st=>{
+   if(sendingCmt)return;
+   sendingCmt=true;
    stickerBox.hidden=true;
    const replyTo=replyTargets.get(post.id)?.id;
    if(replyTo)expandedReplies.add(replyTo);
    replyTargets.delete(post.id);updateReplyBar();
-   try{await change({action:'comment',postId:post.id,text:'',stickerId:st.id,...(replyTo?{replyTo}:{})});syncPostRef();renderList();list.scrollTop=list.scrollHeight;}
-   catch(err){showError(err.message);}
+   try{
+    const clientMsgId='cm-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);
+    const res=await api({action:'comment',postId:post.id,text:'',stickerId:st.id,clientMsgId,commentDelta:true,...(replyTo?{replyTo}:{})});
+    if(res?.touched)applyTouchedPost(res.touched);else syncPostRef();
+    renderList();list.scrollTop=list.scrollHeight;
+   }catch(err){showError(err.message);}finally{sendingCmt=false;}
   });
  };
 
@@ -433,19 +452,32 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
 
  inputRow.onsubmit=async e=>{
   e.preventDefault();
-  if(preparingPhoto)return;
+  if(sendingCmt||preparingPhoto)return;
   const txt=inp.value.trim();if(!txt&&!pendingPhoto)return;
+  sendingCmt=true;
   sendBtn.disabled=true;
   const previewBtn=photoPreview.querySelector('.ig-cmt-photo-send');if(previewBtn)previewBtn.disabled=true;
+  const replyTo=replyTargets.get(post.id)?.id;
+  if(replyTo)expandedReplies.add(replyTo);
+  replyTargets.delete(post.id);updateReplyBar();
+  const savedPhoto=pendingPhoto;
+  const media=savedPhoto?{name:savedPhoto.name,data:savedPhoto.data}:undefined;
+  const clientMsgId='cm-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);
+  const tempId='opt-'+clientMsgId;
+  const optCmt={id:tempId,author:state?.me?.name||'Você',authorKey:state?.me?.id?`id:${state.me.id}`:'',avatar:state?.me?.avatar||'',verified:!!state?.me?.verified,text:txt,media:[],createdAt:Date.now(),parentId:replyTo||'',likes:0,liked:false,own:true};
+  post.comments=[...(post.comments||[]),optCmt];
+  inp.value='';pendingPhoto=null;paintPhotoPreview();syncSendBtn();
+  renderList();list.scrollTop=list.scrollHeight;
   try{
-   const replyTo=replyTargets.get(post.id)?.id;
-   if(replyTo)expandedReplies.add(replyTo);
-   replyTargets.delete(post.id);updateReplyBar();
-   const media=pendingPhoto?{name:pendingPhoto.name,data:pendingPhoto.data}:undefined;
-   await change({action:'comment',postId:post.id,text:txt,...(media?{media}:{}),...(replyTo?{replyTo}:{})});
-   pendingPhoto=null;paintPhotoPreview();
-   inp.value='';syncSendBtn();syncPostRef();renderList();list.scrollTop=list.scrollHeight;
-  }catch(err){showError(err.message);}finally{syncSendBtn();if(previewBtn)previewBtn.disabled=false;}
+   const res=await api({action:'comment',postId:post.id,text:txt,clientMsgId,commentDelta:true,...(media?{media}:{}),...(replyTo?{replyTo}:{})});
+   if(res?.touched)applyTouchedPost(res.touched);
+   else syncPostRef();
+   renderList();list.scrollTop=list.scrollHeight;
+  }catch(err){
+   post.comments=(post.comments||[]).filter(c=>c.id!==tempId);
+   inp.value=txt;pendingPhoto=savedPhoto;paintPhotoPreview();
+   renderList();showError(err.message);
+  }finally{sendingCmt=false;syncSendBtn();if(previewBtn)previewBtn.disabled=false;}
  };
 
  const canComment=!post.commentsClosed&&!(communityContext?.commentsOff&&!communityContext.canModerate&&post.communityId===communityContext.id);
@@ -954,6 +986,7 @@ function renderPost(post, communityContext=null){
  const who=make('div');
  const nameBtn=make('button',pg?pg.name:post.author,'author-name-btn');nameBtn.type='button';nameBtn.onclick=openAuthor;
  if(post.verified)nameBtn.append(verifiedBadge('Conta verificada'));
+ if(post.authorPlan)nameBtn.append(verifiedBadge('Plano '+post.authorPlan.nome,'red'));
  if(post.page&&post.pageVisitorPost){const pLink=make('a','na página '+post.page.name,'post-community-badge');pLink.href='/paginas/?p='+encodeURIComponent(post.page.id);nameBtn.append(' ',pLink);}
  const metaLine=make('small');metaLine.title=fullDate(post.createdAt);
  if(post.origin==='legacy'&&!pKey.startsWith('id:'))metaLine.append(make('span','Acervo público'),' · ');
@@ -1041,7 +1074,8 @@ function renderPost(post, communityContext=null){
  const quickBar=make('div',undefined,'comment-quick-emojis');quickBar.setAttribute('aria-label','Emojis rápidos');
  for(const qm of ['❤️','🙌','🔥','👏','😢','😍','😮','😂']){const qb=make('button',qm,'comment-quick-emoji');qb.type='button';qb.setAttribute('aria-label','Inserir '+qm);qb.onclick=()=>{insertEmoji(input,qm);submit.disabled=!input.value.trim();};quickBar.append(qb);}
  form.append(quickBar,box,charCount,emojiBox);
- form.addEventListener('submit',async e=>{e.preventDefault();submit.disabled=true;try{openCommentForms.add(post.id);const draft=input.value;const replyTo=replyTargets.get(post.id)?.id;if(replyTo)expandedReplies.add(replyTo);replyTargets.delete(post.id);try{await change({action:'comment',postId:post.id,text:draft,...(replyTo?{replyTo}:{})});}catch(error){if(replyTo)replyTargets.set(post.id,{id:replyTo,author:''});throw error;}const sent=document.getElementById('post-'+post.id)?.querySelector('.preview-comment-form input');if(sent){sent.value='';const cc=document.getElementById('post-'+post.id)?.querySelector('.comment-char-count');if(cc)cc.textContent='0/500';}}catch(err){showError(err.message);submit.disabled=false;}});
+ let sendingInline=false;
+ form.addEventListener('submit',async e=>{e.preventDefault();if(sendingInline)return;const draft=input.value.trim();if(!draft)return;sendingInline=true;submit.disabled=true;try{openCommentForms.add(post.id);const replyTo=replyTargets.get(post.id)?.id;if(replyTo)expandedReplies.add(replyTo);replyTargets.delete(post.id);const clientMsgId='ci-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);input.value='';try{const res=await api({action:'comment',postId:post.id,text:draft,clientMsgId,commentDelta:true,...(replyTo?{replyTo}:{})});if(res?.touched){for(const l of [feed.posts,profileData.posts,communityPosts.posts]){if(!Array.isArray(l))continue;const idx=l.findIndex(x=>x.id===res.touched.id);if(idx>=0)l[idx]=res.touched;}const c=document.getElementById('post-'+res.touched.id);if(c)c.replaceWith(renderPost(res.touched,communityContext));}}catch(error){input.value=draft;if(replyTo)replyTargets.set(post.id,{id:replyTo,author:''});throw error;}}catch(err){showError(err.message);submit.disabled=false;}finally{sendingInline=false;}});
  const repostForm=make('form',undefined,'preview-repost-form');repostForm.hidden=true;
  const repostInput=make('input');repostInput.maxLength=1000;repostInput.placeholder='Adicione um comentário ao repostar (opcional)…';repostInput.setAttribute('aria-label','Comentário do repost');repostInput.dataset.mentions='';repostInput.autocomplete='off';
  const repostSubmit=make('button','Repostar agora','opy-primary');repostSubmit.type='submit';
@@ -1678,7 +1712,7 @@ function renderProfile(){
  const head=make('div',undefined,'pf-head');
  const av=make('div',undefined,'pf-avatar');av.append(avatarNode(person.name,person.avatar,168));
  if(own){const b=button('',()=>$('#profile-avatar-input').click(),av);b.className='pf-avatar-btn';b.setAttribute('aria-label','Trocar foto do perfil');b.title='Trocar foto do perfil';}
- const id=make('div',undefined,'pf-id');const h1=make('h1',person.name);if(person.verified)h1.append(' ',verifiedBadge('Conta verificada'));if(person.plan){const chip=make('span',person.plan.nome,'pf-plan-chip');chip.style.setProperty('--plan',person.plan.cor);chip.title='Plano '+person.plan.nome;h1.append(' ',chip);}if(own&&state.me?.guardiaoRole?.canModerate&&state.me.guardiaoRole.role!=='admin_geral'){const gChip=make('span',(state.me.guardiaoRole.role==='lideranca'?'Liderança':'Moderador')+(state.me.guardiaoRole.povoNome?' · '+state.me.guardiaoRole.povoNome:''),'pf-plan-chip');gChip.style.setProperty('--plan','#1d4d32');h1.append(' ',gChip);}id.append(h1);
+ const id=make('div',undefined,'pf-id');const h1=make('h1',person.name);if(person.verified)h1.append(' ',verifiedBadge('Conta verificada'));if(person.plan){h1.append(' ',verifiedBadge('Plano '+person.plan.nome,'red'));const chip=make('span',person.plan.nome,'pf-plan-chip');chip.style.setProperty('--plan',person.plan.cor);chip.title='Plano '+person.plan.nome;h1.append(' ',chip);}if(own&&state.me?.guardiaoRole?.canModerate&&state.me.guardiaoRole.role!=='admin_geral'){const gChip=make('span',(state.me.guardiaoRole.role==='lideranca'?'Liderança':'Moderador')+(state.me.guardiaoRole.povoNome?' · '+state.me.guardiaoRole.povoNome:''),'pf-plan-chip');gChip.style.setProperty('--plan','#1d4d32');h1.append(' ',gChip);}id.append(h1);
  const blockPerson=!own&&key.startsWith('id:')?async()=>{if(!confirm('Bloquear '+person.name+'? Vocês deixam de se ver na rede, a amizade e o seguir são desfeitos. A pessoa não é avisada. Dá para desbloquear em Configurações.'))return;try{await change({action:'block_set',key,blocked:true});toast(person.name+' foi bloqueado(a).');location.href='/';}catch(e){showError(e.message);}}:null;
  const actions=make('div',undefined,'pf-actions');
  if(own){const e=button('Editar perfil',openProfileEdit,actions);e.className='pf-pill pf-pill-brown';if(state.me?.guardiaoRole?.canModerate){const gBtn=make('a','Painel do Guardião','pf-pill pf-pill-green');gBtn.href='/admin/#guardiao';gBtn.title='Acessar curadoria e auditoria do Guardião da Floresta';actions.append(gBtn);}}

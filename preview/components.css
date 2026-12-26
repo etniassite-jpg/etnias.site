@@ -653,3 +653,9 @@ body.opy-enabled .feed-chips .feed-chip-row [data-feed-view] span{position:absol
 @media(max-width:560px){body.opy-enabled .feed-chips{padding:5px!important;border-radius:14px!important}body.opy-enabled .feed-chips .feed-chip-row{gap:4px!important}body.opy-enabled .feed-chips .feed-chip-row [data-feed-view]{min-height:42px!important;height:42px!important;border-radius:10px!important}body.opy-enabled .feed-chips .feed-chip-row [data-feed-view] .opy-chip-img{width:24px!important;min-width:24px!important;max-width:24px!important;height:24px!important;flex:0 0 24px!important}}
 body.opy-enabled .feed-chips [data-feed-view][aria-pressed="true"]{background:var(--opy-btn-primary-bg);border-color:var(--opy-btn-primary-bg);color:#fff;box-shadow:0 4px 14px rgba(200,90,50,0.3)}
 :root[data-theme="dark"] body.opy-enabled .feed-chips [data-feed-view][aria-pressed="true"]{background:#C85A32;border-color:#C85A32}
+/* Cocar Vermelho: identifica usuário com plano pago ativo (limpo, sem borda, junto ao selo Cocar) */
+.opy-verified.is-cocar-red{display:inline-flex!important;align-items:center;justify-content:center;background:transparent!important;box-shadow:none!important;border:0!important;padding:0!important;margin-left:2px!important}
+.opy-verified+.opy-verified.is-cocar-red{margin-left:-9px!important;position:relative;z-index:2}
+.opy-verified.is-cocar-red img{filter:sepia(1) hue-rotate(-52deg) saturate(5.5) brightness(.88) contrast(1.12)!important}
+:root[data-theme=dark] .opy-verified.is-cocar-red{background:transparent!important;box-shadow:none!important}
+:root[data-theme=dark] .opy-verified.is-cocar-red img{filter:sepia(1) hue-rotate(-50deg) saturate(6) brightness(1.04) contrast(1.08)!important}

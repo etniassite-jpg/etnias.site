@@ -411,7 +411,7 @@ function projectPost(p, me, state, ctx) {
     ...(page ? { page: { id: page.id, name: page.name, avatar: pageAvatar(page) }, ...(p.visitorPost ? { pageVisitorPost: true } : {}) } : {}),
     id: p.id, text: p.text, mentions: mentionKeys(p.mentions, ctx), author: p.author, authorKey: aKey, following: ctx.followed.has(aKey), friendStatus: friendStatusOf(state, ctx.myKey, aKey),
     origin: p.origin || 'preview', createdAt: p.createdAt, alt: p.alt || '', image: p.image || '', images: p.photos?.length > 1 ? p.photos.map(m => `/api/media?id=${m.id}`) : Array.isArray(p.images) && p.images.length > 1 ? p.images : [],
-    avatar: archiveAvatar(p) || personAvatar(author), verified: !!author?.verified, attachmentMissing: !!p.attachmentMissing,
+    avatar: archiveAvatar(p) || personAvatar(author), verified: !!author?.verified, authorPlan: planBadge(author), attachmentMissing: !!p.attachmentMissing,
     media: mapMedia(p.media), ...(Array.isArray(p.subtitles) && p.subtitles.length ? { subtitles: p.subtitles } : {}), file: mapMedia(p.file), audio: mapMedia(p.audio), link: p.link || null, location: p.location || '', live: liveProj,
     communityId: p.communityId || '', communityName: p.communityId ? (ctx.communityNames.get(p.communityId) || p.communityName || '') : '',
     communityVisibility: p.communityVisibility || 'public', communityApproval: p.communityApproval || '', communityHidden: !!p.communityHidden,
@@ -422,7 +422,7 @@ function projectPost(p, me, state, ctx) {
     reactedBy: reactorNames(p, me, ctx),
     // P1-3 (UTAC UX-FIX): durante os 30 dias de carência a conta continua na base (a exclusão tem de ser reversível),
     // mas os comentários dela NÃO são projectados: some o nome e o texto públicos. Cancelar a exclusão faz reaparecer.
-    comments: (p.comments || []).filter(c => !comentariosOcultos.has(c.id)).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), verified: !!(c.authorKey?.startsWith('id:') && ctx.accountsById.get(c.authorKey.slice(3))?.verified), text: c.text, media: (Array.isArray(c.media) ? c.media : (c.media ? [c.media] : [])).map(m => ({ id: m.id, kind: 'image', type: m.type || '', name: m.name || '', url: `/api/media?id=${m.id}` })), sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: (c.sticker.id ? stickerById(state, c.sticker.id)?.assetUrl : '') || c.sticker.assetUrl || `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
+    comments: (p.comments || []).filter(c => !comentariosOcultos.has(c.id)).map(c => ({ id: c.id, author: c.author, authorKey: c.authorKey, avatar: avatarOfKey(ctx, c.authorKey), verified: !!(c.authorKey?.startsWith('id:') && ctx.accountsById.get(c.authorKey.slice(3))?.verified), plan: c.authorKey?.startsWith('id:') ? planBadge(ctx.accountsById.get(c.authorKey.slice(3))) : null, text: c.text, media: (Array.isArray(c.media) ? c.media : (c.media ? [c.media] : [])).map(m => ({ id: m.id, kind: 'image', type: m.type || '', name: m.name || '', url: `/api/media?id=${m.id}` })), sticker: c.sticker ? { id: c.sticker.id, name: c.sticker.name, url: (c.sticker.id ? stickerById(state, c.sticker.id)?.assetUrl : '') || c.sticker.assetUrl || `/api/media?id=${c.sticker.mediaId}` } : null, mentions: mentionKeys(c.mentions, ctx), createdAt: c.createdAt, editedAt: c.editedAt || 0,
       parentId: (c.parentId && !comentariosOcultos.has(c.parentId)) ? c.parentId : '', likes: (c.likes || []).length, liked: (c.likes || []).includes(ctx.myKey), authorLiked: !!p.authorId && (c.likes || []).includes(`id:${p.authorId}`), own: c.authorKey === ctx.myKey })),
     editedAt: p.editedAt || 0, saved: (p.saves || []).includes(me.id), commentsClosed: (!!p.authorId && !canComment(state, me.id, p.authorId)) || (!!page && page.allowComments === false && !pageRole(page, ctx.accountsById.get(me.id))),
     tupanScoreboard: p.tupanScoreboard || null,
@@ -2269,7 +2269,17 @@ export default async function handler(req, res) {
             if (body.replyTo) { const parent = post.comments.find(c => c.id === body.replyTo); if (!parent) fail(404, 'Comentário não encontrado.'); parentId = parent.parentId || parent.id; }
             const sticker = body.stickerId ? stickerById(state, String(body.stickerId)) : null;
             if (body.stickerId && !sticker) fail(404, 'Figurinha não encontrada.');
-             const comment = { id: randomUUID(), author: me.name, authorKey: `id:${me.id}`, text: (sticker || photoUploads.length) && !String(body.text || '').trim() ? '' : text(plainText(body.text), 500), createdAt: Date.now(), ...(photoUploads.length ? { media: photoUploads.map(p => ({ id: p.id, kind: 'image', type: p.type || '', name: p.name || '' })) } : {}), ...(sticker ? { sticker: { id: sticker.id, ...(sticker.mediaId ? { mediaId: sticker.mediaId } : {}), ...(sticker.assetUrl ? { assetUrl: sticker.assetUrl } : {}), name: sticker.name } } : {}), ...(parentId ? { parentId } : {}) };
+            const clientMsgId = typeof body.clientMsgId === 'string' ? body.clientMsgId.trim().slice(0, 64) : '';
+            const cleanTxt = (sticker || photoUploads.length) && !String(body.text || '').trim() ? '' : text(plainText(body.text), 500);
+            const nowCmt = Date.now();
+            const isDup = post.comments.some(c =>
+              c.authorKey === `id:${me.id}` && (
+                (clientMsgId && c.clientMsgId === clientMsgId) ||
+                (!photoUploads.length && c.text === cleanTxt && (c.parentId || '') === (parentId || '') && (c.sticker?.id || '') === (sticker?.id || '') && (nowCmt - (c.createdAt || 0)) < 12000)
+              )
+            );
+            if (isDup) break;
+            const comment = { id: randomUUID(), ...(clientMsgId ? { clientMsgId } : {}), author: me.name, authorKey: `id:${me.id}`, text: cleanTxt, createdAt: nowCmt, ...(photoUploads.length ? { media: photoUploads.map(p => ({ id: p.id, kind: 'image', type: p.type || '', name: p.name || '' })) } : {}), ...(sticker ? { sticker: { id: sticker.id, ...(sticker.mediaId ? { mediaId: sticker.mediaId } : {}), ...(sticker.assetUrl ? { assetUrl: sticker.assetUrl } : {}), name: sticker.name } } : {}), ...(parentId ? { parentId } : {}) };
             post.comments.push(comment);
             // Espelha o comentário feito no Feed dentro do item correspondente do Guardião (ponto, trilha ou vegetação).
             if (post.guardiaoCard?.kind && post.guardiaoCard?.itemId && comment.text) {
@@ -2525,7 +2535,7 @@ export default async function handler(req, res) {
     audioUpload = null;
     photoUploads = [];
     // Eventos em tempo real (pós-persistência): para ações interativas de chat, dispara sem bloquear a resposta HTTP ao remetente.
-    const FAST_ASYNC_RT_ACTIONS = new Set(['dm', 'chat_read', 'chat_react', 'chat_edit', 'chat_delete', 'live_start', 'live_stop', 'live_chat', 'live_react']);
+    const FAST_ASYNC_RT_ACTIONS = new Set(['dm', 'comment', 'chat_read', 'chat_react', 'chat_edit', 'chat_delete', 'live_start', 'live_stop', 'live_chat', 'live_react']);
     const runEmitRt = () => emitRealtimeAfterAction({
       rt: getRealtime(),
       action: body.action,
@@ -2679,6 +2689,15 @@ export default async function handler(req, res) {
         ...(deltaMsg ? { message: deltaMsg } : {}),
         ...(chatResult.rt?.messageId ? { messageId: chatResult.rt.messageId } : {}),
         ...(body.action === 'chat_delete' ? { scope: body.scope || 'me', messageId: body.messageId || '' } : {})
+      }));
+    }
+    if (body.commentDelta && body.action === 'comment') {
+      const touchedPost = typeof body.postId === 'string' ? data.posts.find(p => p.id === body.postId) : null;
+      return res.end(JSON.stringify({
+        ok: true,
+        commentDelta: true,
+        postId: body.postId || '',
+        touched: touchedPost && visible(touchedPost, activeMe, data) ? projectPost(touchedPost, activeMe, data, feedContext(data, activeMe)) : null
       }));
     }
     if (body.chatView) return res.end(JSON.stringify(chatSnapshot(data, activeMe, new URLSearchParams({ key: body.viewKey || '' }))));

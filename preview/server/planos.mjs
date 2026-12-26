@@ -165,12 +165,16 @@ export function effectiveGamification(state) {
   const duracaoImpulsoDias = Number.isFinite(Number(g.duracaoImpulsoDias))
     ? Math.max(1, Math.min(30, Math.floor(Number(g.duracaoImpulsoDias))))
     : 7;
+  const duracaoImpulsoHoras = Number.isFinite(Number(g.duracaoImpulsoHoras))
+    ? Math.max(1, Math.min(720, Math.floor(Number(g.duracaoImpulsoHoras))))
+    : (Number.isFinite(Number(g.duracaoImpulsoDias)) ? duracaoImpulsoDias * 24 : 32);
   return {
     ativo: g.ativo !== false,
     nomeMoeda: String(g.nomeMoeda || 'Sementes').slice(0, 30),
     limiteDiario: Number.isFinite(Number(g.limiteDiario)) ? Math.max(10, Math.min(5000, Math.floor(Number(g.limiteDiario)))) : 150,
     custoImpulsoSementes,
     duracaoImpulsoDias,
+    duracaoImpulsoHoras,
     missoes,
     resgatePlanos
   };
@@ -424,7 +428,8 @@ export function adminPlansAction(state, body, actor, now = Date.now()) {
       nomeMoeda: String(body.nomeMoeda || 'Sementes').trim().slice(0, 30) || 'Sementes',
       limiteDiario: Math.max(10, Math.min(5000, Math.floor(Number(body.limiteDiario) || 150))),
       custoImpulsoSementes: Math.max(0, Math.min(100000, Math.floor(Number(body.custoImpulsoSementes ?? 100)))),
-      duracaoImpulsoDias: Math.max(1, Math.min(30, Math.floor(Number(body.duracaoImpulsoDias ?? 7)))),
+      ...(Number.isFinite(Number(body.duracaoImpulsoDias)) ? { duracaoImpulsoDias: Math.max(1, Math.min(30, Math.floor(Number(body.duracaoImpulsoDias)))) } : {}),
+      duracaoImpulsoHoras: Math.max(1, Math.min(720, Math.floor(Number(body.duracaoImpulsoHoras ?? (Number.isFinite(Number(body.duracaoImpulsoDias)) ? Number(body.duracaoImpulsoDias) * 24 : 32))))),
       missoes: Array.isArray(body.missoes) ? body.missoes.slice(0, 20).map(m => ({
         id: String(m.id || '').slice(0, 40),
         label: String(m.label || '').trim().slice(0, 80),

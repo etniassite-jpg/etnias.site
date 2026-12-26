@@ -269,13 +269,13 @@ window.OpyAdminPlanosView = function ({ data, el, btn, pill, act }) {
   const gNome = Object.assign(el('input'), { value: gam.nomeMoeda || 'Sementes', maxLength: 30, required: true, placeholder: 'Ex.: Sementes, Tokens Etnias, Pontos' });
   const gLim = Object.assign(el('input'), { type: 'number', min: '10', max: '5000', value: String(gam.limiteDiario ?? 150) });
   const gImpCusto = Object.assign(el('input'), { type: 'number', min: '0', max: '100000', value: String(gam.custoImpulsoSementes ?? 100) });
-  const gImpDias = Object.assign(el('input'), { type: 'number', min: '1', max: '30', value: String(gam.duracaoImpulsoDias ?? 7) });
+  const gImpHoras = Object.assign(el('input'), { type: 'number', min: '1', max: '720', value: String(gam.duracaoImpulsoHoras ?? 32) });
   const gTopGrid = el('div', undefined, 'adm-plan-edit-grid');
   gTopGrid.append(
     mkF('Nome do token / pontuação', gNome),
     mkF('Teto diário por usuário (anti-spam)', gLim),
     mkF(`Custo para impulsionar publicação (${gam.nomeMoeda || 'Sementes'})`, gImpCusto),
-    mkF('Duração do impulsionamento (dias)', gImpDias)
+    mkF('Duração do impulsionamento (horas)', gImpHoras)
   );
 
   const mList = el('div', undefined, 'adm-gam-missions');
@@ -322,7 +322,7 @@ window.OpyAdminPlanosView = function ({ data, el, btn, pill, act }) {
       nomeMoeda: gNome.value.trim() || 'Sementes',
       limiteDiario: Number(gLim.value) || 150,
       custoImpulsoSementes: Math.max(0, Number(gImpCusto.value) || 0),
-      duracaoImpulsoDias: Math.max(1, Number(gImpDias.value) || 7),
+      duracaoImpulsoHoras: Math.max(1, Number(gImpHoras.value) || 32),
       missoes: mInputs.map(x => ({
         id: x.id, label: x.label, pontos: Number(x.iPts.value) || 0, limiteDia: Number(x.iMax.value) || 1, ativo: x.cOn.checked
       })),

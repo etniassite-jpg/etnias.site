@@ -780,6 +780,7 @@ function renderAdminPanel(c, panel) {
 function renderDetail(c, ws) {
   const discovery = $('#communities-discovery', ws), detail = $('#community-detail', ws);
   discovery.hidden = true; detail.hidden = false;
+  document.body.classList.add('is-community-open');
 
   if (lastVisitedId !== c.id) {
     lastVisitedId = c.id;
@@ -1101,6 +1102,7 @@ function render() {
 
   const discovery = $('#communities-discovery', ws), detail = $('#community-detail', ws);
   discovery.hidden = false; detail.hidden = true;
+  document.body.classList.remove('is-community-open');
 
   // Convites pendentes: entrada em comunidade + convites de moderação (§27.2 e §34)
   const invBox = $('#communities-invitations', ws);

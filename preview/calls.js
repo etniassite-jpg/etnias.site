@@ -670,7 +670,7 @@ if (window.OpyRealtime) {
 }
 
 window.OpyCalls = { start, startGroup: opts => enterGroup(opts) };
-if (new URLSearchParams(location.search).get('call')) poll();
+if (new URLSearchParams(location.search).get('call')) { poll(); setTimeout(() => { if (!call) poll(); }, 1200); }
 // Mantém inscrito no Web Push (para chamadas em segundo plano) quem ativou os avisos neste aparelho
 // e oferece ativação rápida no Chat quando ainda não foi permitido.
 // Manda a escolha da pessoa, por conta e por aparelho: 'opy-push-<id>' = 'on' | 'off', gravada aqui e no cartão «Avisos no
@@ -691,12 +691,14 @@ if (new URLSearchParams(location.search).get('call')) poll();
   const run = async () => {
     const pub = window.OpyShared?.state?.pushPublicKey;
     if (!pub) { if (++tries < 15) setTimeout(run, 1000); return; }
-    if (Notification.permission === 'granted') {
-      if (!wantsPush() || sessionStorage.getItem('opy:push-synced') === '1') return;
+    const pref = (() => { try { return localStorage.getItem(key()); } catch { return null; } })();
+    if (Notification.permission === 'granted' && wantsPush()) {
+      if (sessionStorage.getItem('opy:push-synced') === '1') return;
       try { await ensureSubscribed(pub); sessionStorage.setItem('opy:push-synced', '1'); } catch {}
       return;
     }
-    if (Notification.permission === 'default' && document.body.dataset.previewRoute === 'messages' && !localStorage.getItem('opy:call-push-dismissed')) {
+    const canAsk = Notification.permission === 'default' || (Notification.permission === 'granted' && pref !== 'off');
+    if (canAsk && document.body.dataset.previewRoute === 'messages' && !localStorage.getItem('opy:call-push-dismissed')) {
       const ws = document.getElementById('chat-workspace');
       if (!ws || document.getElementById('opy-call-push-banner')) return;
       const bar = node('div', undefined, 'gcall-banner');

@@ -13,7 +13,7 @@ const icons = {
 };
 // MEGA-UTAC3 D: consulta ociosa (sem chamada) 3 s -> 15 s, temporário até o WebSocket (Pusher). Toque e chamada ativa não mudam.
 const IDLE_POLL_MS = 15000;
-let call = null, pc = null, local = null, poller = 0, ringer = null, tick = 0, connectedAt = 0, disconnectTimer = 0, busy = false, facing = 'user';
+let call = null, pc = null, local = null, camTrack1 = null, screenTrack1 = null, poller = 0, ringer = null, tick = 0, connectedAt = 0, disconnectTimer = 0, busy = false, facing = 'user';
 const ui = {}, originalTitle = document.title;
 
 // Consulta periódica (3 s) condicional: com a mesma ETag o servidor devolve 304 vazio e reaproveitamos a última resposta.
@@ -42,8 +42,9 @@ function build() {
   const controls = node('div', undefined, 'call-controls');
   const control = (label, icon, cls, fn) => { const b = node('button', undefined, 'call-btn ' + cls); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; b.append(svg(icons[icon]), node('span', label)); b.onclick = fn; controls.append(b); return b; };
   ui.mute = control('Microfone', 'mic', 'is-toggle', toggleMic);
-  ui.camera = control('Câmera', 'cam', 'is-toggle', toggleCamera);
+  ui.camera = control('Fechar câmera', 'cam', 'is-toggle', toggleCamera);
   ui.flip = control('Virar câmera', 'flip', 'is-toggle', flipCamera);
+  ui.screen = control('Tela', 'screen', 'is-toggle', toggleScreen1to1);
   ui.decline = control('Recusar', 'phone', 'is-end', () => hangup('call_decline'));
   ui.accept = control('Atender', 'phone', 'is-accept', accept);
   ui.end = control('Encerrar', 'phone', 'is-end', () => hangup('call_end'));
@@ -61,7 +62,12 @@ function show(mode) {
   ui.accept.hidden = ui.decline.hidden = mode !== 'incoming';
   ui.end.hidden = mode === 'incoming';
   ui.mute.hidden = mode === 'incoming';
-  ui.camera.hidden = ui.flip.hidden = mode === 'incoming' || !video;
+  ui.camera.hidden = ui.flip.hidden = ui.screen.hidden = mode === 'incoming' || !video;
+  if (mode === 'outgoing' || mode === 'connecting') {
+    ui.mute.setAttribute('aria-pressed', 'false'); ui.mute.querySelector('span').textContent = 'Microfone';
+    ui.camera.setAttribute('aria-pressed', 'false'); ui.camera.querySelector('span').textContent = 'Fechar câmera';
+    ui.screen.setAttribute('aria-pressed', 'false'); ui.screen.querySelector('span').textContent = 'Tela';
+  }
   ui.state.textContent = { incoming: video ? 'Chamada de vídeo' : 'Chamada de voz', outgoing: 'Chamando…', connecting: 'Conectando…', active: '' }[mode];
   if (!ui.root.open) ui.root.showModal();
   (mode === 'incoming' ? ui.accept : ui.end).focus();
@@ -94,13 +100,18 @@ function gathered(peer) {
 const clock = () => { const s = Math.floor((Date.now() - connectedAt) / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 function connect(iceServers) {
   pc = new RTCPeerConnection({ iceServers });
+  camTrack1 = local.getVideoTracks()[0] || null;
   local.getTracks().forEach(track => pc.addTrack(track, local));
   pc.onicecandidate = e => {
     if (e.candidate && call?.id && window.OpyRealtime?.isConnected()) {
       api({ action: 'call_ice', callId: call.id, candidate: e.candidate.toJSON ? e.candidate.toJSON() : { candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex } }).catch(() => {});
     }
   };
-  pc.ontrack = e => { const stream = e.streams[0]; if (call?.kind === 'video') ui.remote.srcObject = stream; ui.audio.srcObject = stream; ui.audio.play?.().catch(() => {}); };
+  pc.ontrack = e => {
+    const stream = e.streams[0];
+    if (call?.kind === 'video') { ui.remote.srcObject = stream; ui.remote.play?.().catch(() => {}); }
+    else { ui.audio.srcObject = stream; ui.audio.play?.().catch(() => {}); }
+  };
   pc.onconnectionstatechange = () => {
     if (!pc) return;
     const s = pc.connectionState;
@@ -118,12 +129,14 @@ function connect(iceServers) {
 function teardown(message) {
   stopRing(); clearInterval(tick); clearTimeout(disconnectTimer);
   pc?.close(); pc = null;
+  if (screenTrack1) { screenTrack1.onended = null; try { screenTrack1.stop(); } catch {} screenTrack1 = null; }
+  if (camTrack1) { try { camTrack1.stop(); } catch {} camTrack1 = null; }
   local?.getTracks().forEach(t => t.stop()); local = null;
-  if (ui.root) { ui.remote.srcObject = null; ui.self.srcObject = null; ui.audio.srcObject = null; }
+  if (ui.root) { ui.remote.srcObject = null; ui.self.srcObject = null; ui.self.classList.remove('is-screen', 'is-cam-off'); ui.audio.srcObject = null; }
   const ended = call; call = null; connectedAt = 0; document.title = originalTitle;
   if (ended?.id) window.OpyRealtime?.unsubscribeCall(ended.id);
   if (ui.root?.open) {
-    if (message) { ui.root.dataset.mode = 'ended'; ui.state.textContent = message; [ui.accept, ui.decline, ui.mute, ui.camera, ui.flip, ui.end].forEach(b => { b.hidden = true; }); setTimeout(() => { if (!call && ui.root.open) ui.root.close(); }, 1800); }
+    if (message) { ui.root.dataset.mode = 'ended'; ui.state.textContent = message; [ui.accept, ui.decline, ui.mute, ui.camera, ui.flip, ui.screen, ui.end].forEach(b => { b.hidden = true; }); setTimeout(() => { if (!call && ui.root.open) ui.root.close(); }, 1800); }
     else ui.root.close();
   }
   if (ended) window.dispatchEvent(new CustomEvent('opy:call-ended', { detail: { id: ended.id } }));
@@ -137,15 +150,68 @@ async function hangup(action, failed = false) {
   if (current.id) await api({ action, callId: current.id, ...(failed ? { failed: true } : {}) }).catch(() => {});
 }
 function toggleMic() { const track = local?.getAudioTracks()[0]; if (!track) return; track.enabled = !track.enabled; ui.mute.setAttribute('aria-pressed', String(!track.enabled)); ui.mute.querySelector('span').textContent = track.enabled ? 'Microfone' : 'Sem som'; }
-function toggleCamera() { const track = local?.getVideoTracks()[0]; if (!track) return; track.enabled = !track.enabled; ui.camera.setAttribute('aria-pressed', String(!track.enabled)); ui.camera.querySelector('span').textContent = track.enabled ? 'Câmera' : 'Câmera desligada'; }
+function toggleCamera() {
+  const track = camTrack1 || local?.getVideoTracks()[0];
+  if (!track) return;
+  track.enabled = !track.enabled;
+  const off = !track.enabled;
+  ui.camera.setAttribute('aria-pressed', String(off));
+  ui.camera.querySelector('span').textContent = off ? 'Abrir câmera' : 'Fechar câmera';
+  if (!screenTrack1) ui.self?.classList.toggle('is-cam-off', off);
+}
+async function stopScreen1to1() {
+  if (!screenTrack1) return;
+  const st = screenTrack1;
+  screenTrack1 = null;
+  st.onended = null;
+  try { st.stop(); } catch {}
+  if (camTrack1 && camTrack1.readyState === 'live' && local) {
+    await pc?.getSenders().find(s => s.track?.kind === 'video')?.replaceTrack(camTrack1).catch(() => {});
+    for (const old of local.getVideoTracks()) if (old !== camTrack1) local.removeTrack(old);
+    if (!local.getVideoTracks().includes(camTrack1)) local.addTrack(camTrack1);
+    ui.self.srcObject = local;
+    ui.self.classList.remove('is-screen');
+    ui.self.classList.toggle('is-cam-off', !camTrack1.enabled);
+  }
+  if (ui.screen) { ui.screen.setAttribute('aria-pressed', 'false'); ui.screen.querySelector('span').textContent = 'Tela'; }
+}
+async function toggleScreen1to1() {
+  if (!call || !local || call.kind !== 'video') return;
+  if (screenTrack1) { await stopScreen1to1(); return; }
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    ui.state.textContent = 'Este navegador não suporta compartilhar tela (use Chrome no Android ou no computador).';
+    return;
+  }
+  try {
+    const disp = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'always' }, audio: false });
+    const st = disp.getVideoTracks()[0];
+    if (!st) return;
+    if (!camTrack1) camTrack1 = local.getVideoTracks()[0] || null;
+    screenTrack1 = st;
+    st.onended = () => { stopScreen1to1(); };
+    await pc?.getSenders().find(s => s.track?.kind === 'video')?.replaceTrack(st).catch(() => {});
+    for (const old of local.getVideoTracks()) if (old !== st) local.removeTrack(old);
+    local.addTrack(st);
+    ui.self.srcObject = local;
+    ui.self.classList.add('is-screen');
+    ui.self.classList.remove('is-cam-off');
+    if (ui.screen) { ui.screen.setAttribute('aria-pressed', 'true'); ui.screen.querySelector('span').textContent = 'Parar tela'; }
+  } catch (e) {
+    if (e?.name !== 'NotAllowedError' && e?.name !== 'AbortError') {
+      ui.state.textContent = 'Não foi possível compartilhar a tela neste aparelho.';
+    }
+  }
+}
 async function flipCamera() {
-  if (!local || call?.kind !== 'video') return;
+  if (!local || call?.kind !== 'video' || screenTrack1) return;
   facing = facing === 'user' ? 'environment' : 'user';
   try {
     const next = (await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } })).getVideoTracks()[0];
-    const old = local.getVideoTracks()[0];
+    const old = camTrack1 || local.getVideoTracks()[0];
+    camTrack1 = next;
     await pc?.getSenders().find(s => s.track?.kind === 'video')?.replaceTrack(next);
-    local.removeTrack(old); old.stop(); local.addTrack(next); ui.self.srcObject = local;
+    if (old) { local.removeTrack(old); old.stop(); }
+    local.addTrack(next); ui.self.srcObject = local;
   } catch { facing = facing === 'user' ? 'environment' : 'user'; }
 }
 async function start({ key, name, kind }) {

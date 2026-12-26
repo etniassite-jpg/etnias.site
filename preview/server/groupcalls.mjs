@@ -26,6 +26,12 @@ export function settleGroupCalls(state, now = Date.now()) {
   if (ended.length > 50) { const drop = new Set(ended.slice(0, ended.length - 50)); state.groupCalls = state.groupCalls.filter(c => !drop.has(c)); }
 }
 function activeFor(state, groupKey) { return (state.groupCalls || []).find(c => !c.endedAt && c.groupKey === groupKey); }
+function canAccessCall(state, c, mine, inviteToken = '') {
+  if (groupOf(state, c.groupKey)?.members.includes(mine)) return true;
+  if (Array.isArray(c.guestKeys) && c.guestKeys.includes(mine)) return true;
+  if (inviteToken && c.inviteToken && inviteToken === c.inviteToken) return true;
+  return false;
+}
 function join(c, me, now) {
   const mine = keyOf(me);
   if (!c.members[mine] && Object.keys(c.members).length >= GCALL_MAX) fail(409, `A chamada já tem ${GCALL_MAX} pessoas, o máximo nesta versão.`);
@@ -43,7 +49,7 @@ export function groupCallAction(state, me, body, now = Date.now()) {
     if (!['audio', 'video'].includes(body.kind)) fail(400, 'Escolha chamada de voz ou de vídeo.');
     let c = activeFor(state, body.groupKey), notify = [];
     if (!c) {
-      c = { id: randomUUID(), groupKey: body.groupKey, groupName: g.name, kind: body.kind, startedBy: mine, createdAt: now, endedAt: 0, members: {}, signals: [], seq: 0 };
+      c = { id: randomUUID(), inviteToken: randomUUID().replace(/-/g, '').slice(0, 16), guestKeys: [], groupKey: body.groupKey, groupName: g.name, kind: body.kind, startedBy: mine, createdAt: now, endedAt: 0, members: {}, signals: [], seq: 0 };
       state.groupCalls.push(c);
       state.dms ||= [];
       state.dms.push({ id: randomUUID(), clientId: randomUUID(), digest: '', fromKey: mine, fromName: me.name, toKey: body.groupKey, toName: g.name,
@@ -55,8 +61,18 @@ export function groupCallAction(state, me, body, now = Date.now()) {
   }
   const c = uuid.test(body.callId || '') && state.groupCalls.find(x => x.id === body.callId && !x.endedAt);
   if (!c) fail(404, 'Esta chamada em grupo já terminou.');
-  if (!groupOf(state, c.groupKey)?.members.includes(mine)) fail(403, 'Você não participa deste grupo.');
-  if (body.action === 'gcall_join') { join(c, me, now); return { callId: c.id, rt: { action: 'gcall_join', callId: c.id, groupKey: c.groupKey, actorKey: mine, members: Object.keys(c.members) } }; }
+  const inviteToken = typeof body.inviteToken === 'string' ? body.inviteToken.trim() : '';
+  if (!canAccessCall(state, c, mine, body.action === 'gcall_join' ? inviteToken : '')) {
+    fail(403, 'Você não participa deste grupo ou o link de convite é inválido.');
+  }
+  if (body.action === 'gcall_join') {
+    if (!groupOf(state, c.groupKey)?.members.includes(mine)) {
+      c.guestKeys ||= [];
+      if (!c.guestKeys.includes(mine)) c.guestKeys.push(mine);
+    }
+    join(c, me, now);
+    return { callId: c.id, rt: { action: 'gcall_join', callId: c.id, groupKey: c.groupKey, actorKey: mine, members: Object.keys(c.members) } };
+  }
   if (!c.members[mine]) fail(409, 'Entre na chamada antes.');
   if (body.action === 'gcall_beat') { c.members[mine].seen = now; return { callId: c.id }; }
   if (body.action === 'gcall_leave') {
@@ -82,9 +98,9 @@ export function groupCallsView(state, me, params = new URLSearchParams(), env = 
   // não é repetido para os pares; a equipa (admin/moderação da rede) continua a ver a sala como está.
   const staff = ['admin', 'moderator'].includes(roleOf(me));
   const oculto = key => { if (staff || key === mine) return false; const a = (state.accounts || []).find(x => keyOf(x) === key); return !!a && (!!a.deletionRequestedAt || !!a.deactivatedAt); };
-  const calls = (state.groupCalls || []).filter(c => !c.endedAt && groups.has(c.groupKey) && present(c, now).length).map(c => {
+  const calls = (state.groupCalls || []).filter(c => !c.endedAt && (groups.has(c.groupKey) || (c.guestKeys || []).includes(mine) || !!c.members[mine]) && present(c, now).length).map(c => {
     const joined = !!c.members[mine] && now - c.members[mine].seen < STALE_MS;
-    return { id: c.id, groupKey: c.groupKey, groupName: c.groupName, kind: c.kind, joined,
+    return { id: c.id, inviteToken: c.inviteToken || '', groupKey: c.groupKey, groupName: c.groupName, kind: c.kind, joined,
       members: present(c, now).map(([key, m]) => ({ key, name: oculto(key) ? '' : m.name, joinedAt: m.joinedAt })),
       ...(joined ? { signals: c.signals.filter(s => s.to === mine && s.seq > since).map(({ seq, from, type, sdp }) => ({ seq, from, type, sdp })) } : {}) };
   });

@@ -7,7 +7,9 @@ const icons = {
   phone: 'M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z',
   mic: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3',
   cam: 'M2 7h14v10H2zM16 10l6-4v12l-6-4',
-  flip: 'M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M20 4v5h-5M4 20v-5h5'
+  flip: 'M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M20 4v5h-5M4 20v-5h5',
+  link: 'M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07L13 19.07',
+  screen: 'M3 4h18v12H3zM8 20h8M12 16v4'
 };
 // MEGA-UTAC3 D: consulta ociosa (sem chamada) 3 s -> 15 s, temporário até o WebSocket (Pusher). Toque e chamada ativa não mudam.
 const IDLE_POLL_MS = 15000;
@@ -240,7 +242,22 @@ function gbuild() {
   const controls = node('div', undefined, 'call-controls');
   const control = (label, icon, cls, fn) => { const b = node('button', undefined, 'call-btn ' + cls); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; b.append(svg(icons[icon]), node('span', label)); b.onclick = fn; controls.append(b); return b; };
   gui.mute = control('Microfone', 'mic', 'is-toggle', () => { const t = gc?.local.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; gui.mute.setAttribute('aria-pressed', String(!t.enabled)); gui.mute.querySelector('span').textContent = t.enabled ? 'Microfone' : 'Sem som'; });
-  gui.camera = control('Câmera', 'cam', 'is-toggle', () => { const t = gc?.local.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; gui.camera.setAttribute('aria-pressed', String(!t.enabled)); gui.camera.querySelector('span').textContent = t.enabled ? 'Câmera' : 'Câmera desligada'; });
+  gui.camera = control('Câmera', 'cam', 'is-toggle', () => {
+    const t = gc?.camTrack || gc?.local.getVideoTracks()[0];
+    if (!t) return;
+    t.enabled = !t.enabled;
+    const off = !t.enabled;
+    gui.camera.setAttribute('aria-pressed', String(off));
+    gui.camera.querySelector('span').textContent = off ? 'Abrir câmera' : 'Fechar câmera';
+    const selfTile = gui.grid?.querySelector('[data-key="self"]');
+    if (selfTile && !gc?.screenTrack) {
+      selfTile.classList.toggle('is-cam-off', off);
+      const cap = selfTile.querySelector('figcaption');
+      if (cap) cap.textContent = off ? 'Você (Câmera fechada)' : 'Você';
+    }
+  });
+  gui.screen = control('Tela', 'screen', 'is-toggle', () => toggleGroupScreenShare());
+  gui.invite = control('Convidar', 'link', 'is-toggle', () => shareGroupInvite());
   control('Sair', 'phone', 'is-end', () => leaveGroup());
   root.append(top, grid, controls); root.addEventListener('cancel', e => e.preventDefault());
   document.body.append(root); Object.assign(gui, { root, name, st, grid });
@@ -322,18 +339,107 @@ async function gpoll() {
   // de grupo não chega por WS a quem não está nela: é este ciclo que tira o aviso. Sem WS, 5 s / 10 s; em chamada, 1,5 s.
   if (gc || document.body.dataset.previewRoute === 'messages') gcPoll = setTimeout(gpoll, gc ? 1500 : window.OpyRealtime?.isConnected() ? 30000 : document.hidden ? 10000 : 5000);
 }
+async function shareGroupInvite() {
+  if (!gc?.id || !gc?.inviteToken) { gui.st.textContent = 'Aguarde a chamada conectar para gerar o link.'; return; }
+  const inviteUrl = `${location.origin}/chat/?gcall=${encodeURIComponent(gc.id)}&invite=${encodeURIComponent(gc.inviteToken)}&kind=${encodeURIComponent(gc.kind || 'video')}`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: `Chamada em grupo · ${gc.name || 'Etnias'}`, text: 'Entre na nossa chamada de vídeo em grupo no Etnias:', url: inviteUrl });
+      gui.st.textContent = 'Convite compartilhado!';
+      return;
+    }
+  } catch (e) { if (e?.name === 'AbortError') return; }
+  try {
+    await navigator.clipboard.writeText(inviteUrl);
+    gui.st.textContent = 'Link de convite copiado! Envie para quem desejar.';
+  } catch {
+    prompt('Copie o link de convite da chamada em grupo:', inviteUrl);
+  }
+}
+async function replaceGroupVideoTrack(newTrack, isScreen) {
+  if (!gc || !newTrack) return;
+  for (const p of gc.peers.values()) {
+    const sender = p.pc.getSenders().find(s => s.track?.kind === 'video');
+    if (sender) await sender.replaceTrack(newTrack).catch(() => {});
+  }
+  for (const old of gc.local.getVideoTracks()) {
+    if (old !== newTrack) gc.local.removeTrack(old);
+  }
+  if (!gc.local.getVideoTracks().includes(newTrack)) gc.local.addTrack(newTrack);
+  const selfTile = gui.grid?.querySelector('[data-key="self"]');
+  if (selfTile) {
+    selfTile.classList.toggle('is-screen', !!isScreen);
+    const cap = selfTile.querySelector('figcaption');
+    if (cap) cap.textContent = isScreen ? 'Você (Tela)' : 'Você';
+    const v = selfTile.querySelector('video');
+    if (v) { v.srcObject = gc.local; v.play?.().catch(() => {}); }
+  }
+}
+async function stopGroupScreenShare() {
+  if (!gc?.screenTrack) return;
+  const st = gc.screenTrack;
+  gc.screenTrack = null;
+  st.onended = null;
+  try { st.stop(); } catch {}
+  if (gc.camTrack && gc.camTrack.readyState === 'live') {
+    await replaceGroupVideoTrack(gc.camTrack, false);
+    const selfTile = gui.grid?.querySelector('[data-key="self"]');
+    if (selfTile) {
+      const off = !gc.camTrack.enabled;
+      selfTile.classList.toggle('is-cam-off', off);
+      const cap = selfTile.querySelector('figcaption');
+      if (cap) cap.textContent = off ? 'Você (Câmera fechada)' : 'Você';
+    }
+  }
+  if (gui.screen) { gui.screen.setAttribute('aria-pressed', 'false'); gui.screen.querySelector('span').textContent = 'Tela'; }
+  if (gui.st) gui.st.textContent = 'Compartilhamento de tela encerrado.';
+}
+async function toggleGroupScreenShare() {
+  if (!gc) return;
+  if (gc.screenTrack) { await stopGroupScreenShare(); return; }
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    gui.st.textContent = 'Este navegador não suporta compartilhar tela (use Chrome no Android ou no computador).';
+    return;
+  }
+  try {
+    const disp = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'always' }, audio: false });
+    const screenTrack = disp.getVideoTracks()[0];
+    if (!screenTrack) return;
+    if (!gc.camTrack) gc.camTrack = gc.local.getVideoTracks()[0] || null;
+    gc.screenTrack = screenTrack;
+    screenTrack.onended = () => { stopGroupScreenShare(); };
+    await replaceGroupVideoTrack(screenTrack, true);
+    if (gui.screen) { gui.screen.setAttribute('aria-pressed', 'true'); gui.screen.querySelector('span').textContent = 'Parar tela'; }
+    if (gui.st) gui.st.textContent = 'Compartilhando sua tela com o grupo…';
+  } catch (e) {
+    if (e?.name !== 'NotAllowedError' && e?.name !== 'AbortError') {
+      gui.st.textContent = 'Não foi possível compartilhar a tela neste aparelho.';
+    }
+  }
+}
 async function enterGroup(opts) {
   if (call || gc) throw Error('Você já está em uma chamada.');
-  const local = await media(opts.kind);
-  gc = { id: '', groupKey: opts.groupKey, name: opts.name, kind: opts.kind, local, peers: new Map(), since: 0, iceServers: [] };
-  gbuild(); gui.root.dataset.kind = opts.kind; gui.name.textContent = opts.name; gui.st.textContent = 'Entrando…';
-  gui.camera.hidden = opts.kind !== 'video'; gui.grid.replaceChildren(); tile('self', 'Você', local, true);
+  const kind = opts.kind === 'audio' ? 'audio' : 'video';
+  const local = await media(kind);
+  gc = { id: '', inviteToken: opts.inviteToken || '', groupKey: opts.groupKey || '', name: opts.name || 'Chamada em grupo', kind, local, camTrack: local.getVideoTracks()[0] || null, screenTrack: null, peers: new Map(), since: 0, iceServers: [] };
+  gbuild(); gui.root.dataset.kind = kind; gui.name.textContent = gc.name; gui.st.textContent = 'Entrando…';
+  gui.camera.hidden = kind !== 'video';
+  gui.camera.setAttribute('aria-pressed', 'false');
+  gui.camera.querySelector('span').textContent = 'Fechar câmera';
+  if (gui.mute) { gui.mute.setAttribute('aria-pressed', 'false'); gui.mute.querySelector('span').textContent = 'Microfone'; }
+  if (gui.screen) { gui.screen.hidden = kind !== 'video'; gui.screen.setAttribute('aria-pressed', 'false'); gui.screen.querySelector('span').textContent = 'Tela'; }
+  gui.grid.replaceChildren(); tile('self', 'Você', local, true);
   if (!gui.root.open) gui.root.showModal();
   try {
-    const view = await gapi(opts.callId ? { action: 'gcall_join', callId: opts.callId } : { action: 'gcall_start', groupKey: opts.groupKey, kind: opts.kind });
-    const room = view.calls.find(c => c.groupKey === opts.groupKey && c.joined);
+    const reqBody = opts.callId
+      ? { action: 'gcall_join', callId: opts.callId, ...(opts.inviteToken ? { inviteToken: opts.inviteToken } : {}) }
+      : { action: 'gcall_start', groupKey: opts.groupKey, kind };
+    const view = await gapi(reqBody);
+    const room = view.calls.find(c => (opts.callId ? c.id === opts.callId : c.groupKey === opts.groupKey) && c.joined);
     if (!room) throw Error('Não foi possível entrar na chamada.');
-    gc.id = room.id; gc.kind = room.kind; window.OpyRealtime?.subscribeCall(gc.id); await gsync(view);
+    gc.id = room.id; gc.kind = room.kind; gc.groupKey = room.groupKey; gc.name = room.groupName || gc.name; gc.inviteToken = room.inviteToken || gc.inviteToken;
+    gui.name.textContent = gc.name;
+    window.OpyRealtime?.subscribeCall(gc.id); await gsync(view);
     clearInterval(gcBeat); gcBeat = setInterval(() => { if (gc?.id) gapi({ action: 'gcall_beat', callId: gc.id }).catch(() => {}); }, 8000);
     gpoll();
   } catch (e) { gteardown(e.message); throw e; }
@@ -342,6 +448,8 @@ function gteardown(message) {
   clearInterval(gcBeat); if (!gc) return;
   if (gc.id) window.OpyRealtime?.unsubscribeCall(gc.id);
   for (const key of [...gc.peers.keys()]) dropPeer(key);
+  if (gc.screenTrack) { gc.screenTrack.onended = null; try { gc.screenTrack.stop(); } catch {} }
+  if (gc.camTrack) { try { gc.camTrack.stop(); } catch {} }
   gc.local.getTracks().forEach(t => t.stop()); gc = null;
   if (gui.root?.open) { gui.st.textContent = message || 'Chamada encerrada'; setTimeout(() => { if (!gc && gui.root.open) gui.root.close(); }, 1500); }
   window.dispatchEvent(new CustomEvent('opy:call-ended'));
@@ -363,6 +471,33 @@ function paintGroupBanner(view) {
 }
 window.addEventListener('pagehide', () => { if (gc?.id) fetch('/api/community?view=gcalls', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'gcall_leave', callId: gc.id }) }).catch(() => {}); });
 if (document.body.dataset.previewRoute === 'messages') gcPoll = setTimeout(gpoll, 800);
+
+// Entrada por link de convite (?gcall=<id>&invite=<token>): exibe banner imediato para entrar na chamada em grupo.
+(() => {
+  const sp = new URLSearchParams(location.search);
+  const gcallId = sp.get('gcall');
+  const invite = sp.get('invite');
+  if (!gcallId || !invite) return;
+  const kind = sp.get('kind') === 'audio' ? 'audio' : 'video';
+  const showInvite = () => {
+    if (document.getElementById('gcall-invite-banner')) return;
+    const bar = node('div', undefined, 'gcall-banner'); bar.id = 'gcall-invite-banner'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Convite para chamada em grupo');
+    const row = node('div', undefined, 'gcall-banner-row');
+    row.append(node('span', `📞 Convite para chamada ${kind === 'video' ? 'de vídeo' : 'de voz'} em grupo`));
+    const bJoin = node('button', 'Entrar na chamada', 'opy-primary'); bJoin.type = 'button';
+    bJoin.onclick = () => {
+      bJoin.disabled = true;
+      enterGroup({ callId: gcallId, inviteToken: invite, kind, name: 'Chamada em grupo' })
+        .then(() => { bar.remove(); try { const u = new URL(location.href); u.searchParams.delete('gcall'); u.searchParams.delete('invite'); u.searchParams.delete('kind'); history.replaceState(null, '', u.pathname + u.search); } catch {} })
+        .catch(e => { bJoin.disabled = false; alert(e.message); });
+    };
+    const bClose = node('button', 'Agora não', 'preview-secondary'); bClose.type = 'button'; bClose.onclick = () => bar.remove();
+    row.append(bJoin, bClose); bar.append(row);
+    (document.getElementById('chat-workspace') || document.body).prepend(bar);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showInvite);
+  else showInvite();
+})();
 
 // Sinalização em tempo real (Pusher Channels): desperta chamadas, entrega SDP/ICE e encerra instantaneamente.
 if (window.OpyRealtime) {

@@ -57,7 +57,21 @@ export function groupCallAction(state, me, body, now = Date.now()) {
       notify = g.members.filter(k => k !== mine && k.startsWith('id:')).map(k => k.slice(3));
     }
     join(c, me, now);
-    return { callId: c.id, notify, push: { title: `${me.name} · ${g.name}`, body: 'Chamada em grupo agora. Toque para entrar.', href: '/chat/?p=' + encodeURIComponent(body.groupKey) }, rt: { action: 'gcall_start', callId: c.id, groupKey: c.groupKey, groupName: c.groupName, kind: c.kind, actorKey: mine, notify } };
+    return {
+      callId: c.id,
+      notify,
+      push: {
+        kind: 'call',
+        callId: c.id,
+        title: `${me.name} · ${g.name}`,
+        body: c.kind === 'video' ? 'Chamada de vídeo em grupo agora. Toque para atender.' : 'Chamada de voz em grupo agora. Toque para atender.',
+        href: `/chat/?gcall=${encodeURIComponent(c.id)}&invite=${encodeURIComponent(c.inviteToken)}&kind=${encodeURIComponent(c.kind)}`,
+        tag: `gcall-${c.id}`,
+        ttl: 45,
+        urgency: 'high'
+      },
+      rt: { action: 'gcall_start', callId: c.id, groupKey: c.groupKey, groupName: c.groupName, kind: c.kind, actorKey: mine, notify }
+    };
   }
   const c = uuid.test(body.callId || '') && state.groupCalls.find(x => x.id === body.callId && !x.endedAt);
   if (!c) fail(404, 'Esta chamada em grupo já terminou.');

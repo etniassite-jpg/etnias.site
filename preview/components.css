@@ -663,3 +663,13 @@ body.opy-enabled .feed-chips [data-feed-view][aria-pressed="true"]{background:va
 .gcall-tile.is-cam-off video,.call-self.is-cam-off{opacity:.12;filter:grayscale(1)}
 .gcall-banner-row{flex-wrap:wrap}
 .gcall-banner-row button{margin:0!important;flex:0 0 auto;min-height:36px}
+.call-controls{align-items:flex-start!important;justify-content:center!important;gap:14px 12px!important;max-width:520px;margin:0 auto;padding:0 12px!important}
+.call-btn{flex:0 0 76px;width:76px;min-width:76px!important;align-items:center!important;justify-content:flex-start;text-align:center;gap:6px!important}
+.call-btn svg{width:26px!important;height:26px!important;padding:15px!important;flex:0 0 auto}
+.call-btn span{display:block;width:100%;text-align:center;font-size:11.5px;line-height:1.15;word-break:break-word}
+@media (max-width:540px){
+  .call-controls{gap:10px 6px!important;padding:0 8px!important;bottom:calc(20px + env(safe-area-inset-bottom))!important}
+  .call-btn{flex:0 0 62px;width:62px;min-width:62px!important}
+  .call-btn svg{width:22px!important;height:22px!important;padding:13px!important}
+  .call-btn span{font-size:10.5px}
+}

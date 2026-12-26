@@ -389,28 +389,6 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
   }
  };
 
- // Fileira fixa de emojis rápidos transparentes (mesma configuração ativa em Reações e figurinhas)
- const etniaQuick=trayReactions.filter(([id])=>id!=='like'&&reactionUrls[id]);
- for(const [id,,label] of etniaQuick){
-  const qb=make('button',undefined,'ig-quick-emoji-btn');qb.type='button';qb.title=label;qb.setAttribute('aria-label','Enviar '+label);
-  qb.innerHTML=svg(id);
-  qb.onclick=async()=>{
-   const stId=id.startsWith('etnia_')?'emogismo_'+id.slice(6):'';
-   if(!stId)return;
-   if(inp.value.trim()){
-    insertEmoji(inp,':'+id+':');
-    syncSendBtn();inp.focus();return;
-   }
-   const replyTo=replyTargets.get(post.id)?.id;
-   if(replyTo)expandedReplies.add(replyTo);
-   replyTargets.delete(post.id);updateReplyBar();
-   try{await change({action:'comment',postId:post.id,text:'',stickerId:stId,...(replyTo?{replyTo}:{})});syncPostRef();renderList();list.scrollTop=list.scrollHeight;}
-   catch(err){showError(err.message);}
-  };
-  quickBar.append(qb);
- }
- quickBar.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)){e.preventDefault();quickBar.scrollLeft+=e.deltaY;}},{passive:false});
-
  let sendingCmt=false;
  const applyTouchedPost=touched=>{
   if(!touched)return;
@@ -423,6 +401,39 @@ function openCommentsSheet(initialPost, communityContext=null, highlightCommentI
   const card=document.getElementById('post-'+touched.id);
   if(card)card.replaceWith(renderPost(touched,communityContext));
  };
+
+ // Fileira fixa de emojis rápidos transparentes (mesma configuração ativa em Reações e figurinhas)
+ const etniaQuick=trayReactions.filter(([id])=>id!=='like'&&reactionUrls[id]);
+ for(const [id,,label] of etniaQuick){
+  const qb=make('button',undefined,'ig-quick-emoji-btn');qb.type='button';qb.title=label;qb.setAttribute('aria-label','Enviar '+label);
+  qb.innerHTML=svg(id);
+  qb.onclick=async()=>{
+   const em=/etnia-(\d{2})\.png/i.exec(reactionUrls[id]||'');
+   const tok=em?':etnia_'+em[1]+':':':'+id+':';
+   if(inp.value.trim()){
+    insertEmoji(inp,tok+' ');
+    syncSendBtn();inp.focus();return;
+   }
+   if(sendingCmt)return;
+   sendingCmt=true;
+   const replyTo=replyTargets.get(post.id)?.id;
+   if(replyTo)expandedReplies.add(replyTo);
+   replyTargets.delete(post.id);updateReplyBar();
+   const clientMsgId='cm-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);
+   const tempId='opt-'+clientMsgId;
+   const optCmt={id:tempId,author:state?.me?.name||'Você',authorKey:state?.me?.id?`id:${state.me.id}`:'',avatar:state?.me?.avatar||'',verified:!!state?.me?.verified,text:tok,media:[],createdAt:Date.now(),parentId:replyTo||'',likes:0,liked:false,own:true};
+   post.comments=[...(post.comments||[]),optCmt];
+   renderList();list.scrollTop=list.scrollHeight;
+   try{
+    const res=await api({action:'comment',postId:post.id,text:tok,clientMsgId,commentDelta:true,...(replyTo?{replyTo}:{})});
+    if(res?.touched)applyTouchedPost(res.touched);else syncPostRef();
+    renderList();list.scrollTop=list.scrollHeight;
+   }catch(err){post.comments=(post.comments||[]).filter(c=>c.id!==tempId);renderList();showError(err.message);}
+   finally{sendingCmt=false;}
+  };
+  quickBar.append(qb);
+ }
+ quickBar.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)){e.preventDefault();quickBar.scrollLeft+=e.deltaY;}},{passive:false});
  stickBtn.onclick=()=>{
   stickerBox.hidden=!stickerBox.hidden;
   if(!stickerBox.hidden)window.OpyStickers?.open(stickerBox,async st=>{
@@ -835,16 +846,18 @@ function openLightbox(urls,index,author){
 const URL_RE=/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/gi;
 // #tag vira busca; @usuario vira link de perfil; :etnia_01: vira emoji proporcional à escrita (ou grande se estiver sozinho).
 const TAG_RE=/(^|[^\p{L}\p{N}_@#&/])([@#])([\p{L}\p{N}_][\p{L}\p{N}_.]{1,49})/gu;
-const EMOGISMO_TOKEN_RE=/:etnia_(\d{2}):/g;
+const EMOGISMO_TOKEN_RE=/:([a-z0-9_-]{2,32}):/gi;
 function appendWithEmogismo(frag,str,solo){
  if(!str)return;
- if(!/:etnia_\d{2}:/.test(str)){frag.append(str);return;}
+ if(!/:[a-z0-9_-]{2,32}:/i.test(str)){frag.append(str);return;}
  let last=0;
  for(const m of str.matchAll(EMOGISMO_TOKEN_RE)){
+  const k=m[1];
+  const src=reactionUrls[k]||(/^etnia_(\d{2})$/i.test(k)?`/assets/opy/icons/emogismo/etnia-${k.slice(6)}.png?v=20261207v2`:'');
+  if(!src)continue;
   if(m.index>last)frag.append(str.slice(last,m.index));
   const im=make('img',undefined,'opy-inline-emoji'+(solo?' is-solo':''));
-  im.src=`/assets/opy/icons/emogismo/etnia-${m[1]}.png?v=20261207v2`;
-  im.alt='Etnia '+m[1];im.loading='lazy';im.decoding='async';
+  im.src=src;im.alt=k;im.loading='lazy';im.decoding='async';
   frag.append(im);
   last=m.index+m[0].length;
  }
@@ -886,7 +899,7 @@ const MARKUP_TAG=/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/i;
 function stripMarkup(t){t=String(t==null?'':t);if(!MARKUP_TAG.test(t))return t;return t.replace(/<\s*(?:br|\/p|\/div|\/li|\/h[1-6])\b[^<>]*>/gi,'\n').replace(/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/gi,'').replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/\n{3,}/g,'\n\n').trim();}
 function linkified(text,mentions){
  text=stripMarkup(text);
- const solo=/^(?:\s*:etnia_\d{2}:\s*)+$/.test(text);
+ const solo=/^(?:\s*:[a-z0-9_-]{2,32}:\s*)+$/i.test(text);
  const frag=document.createDocumentFragment();let last=0;
  const COMBINED_RE=new RegExp(URL_RE.source+'|\\/eventos\\/\\?e=[a-f0-9-]{36}','gi');
  for(const m of text.matchAll(COMBINED_RE)){

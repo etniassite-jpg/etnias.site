@@ -63,8 +63,8 @@ export function groupCallAction(state, me, body, now = Date.now()) {
       push: {
         kind: 'call',
         callId: c.id,
-        title: c.kind === 'video' ? `Chamada de vídeo · ${g.name}` : `Chamada de voz · ${g.name}`,
-        body: `${me.name} está ligando no grupo. Toque para atender.`,
+        title: `${me.name} · ${g.name}`,
+        body: c.kind === 'video' ? 'Chamada de vídeo em grupo agora. Toque para atender.' : 'Chamada de voz em grupo agora. Toque para atender.',
         href: `/chat/?gcall=${encodeURIComponent(c.id)}&invite=${encodeURIComponent(c.inviteToken)}&kind=${encodeURIComponent(c.kind)}`,
         tag: `gcall-${c.id}`,
         ttl: 45,

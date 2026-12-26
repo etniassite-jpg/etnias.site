@@ -1133,19 +1133,24 @@ function render() {
     );
   }
 
-  // Barra de filtros dinâmicos + switcher Cartões / Aldeias
+  // Barra de filtros limpa: Todas · Minhas comunidades + seletor de categorias (evita 20 botões na tela)
   const cats = metaCache?.categoriesTree?.map(x => x.name) || ['Projeto & Rede', 'Saberes & Educação', 'Território & Guardiões', 'Cultura & Audiovisual', 'Economia & Articulação'];
   if (!catFilter) catFilter = ws.dataset.defaultFilter || 'all';
   const catWrap = $('#communities-categories', ws);
   if (catWrap) {
-    catWrap.replaceChildren(
-      ...[['all', 'Todas'], ['joined', 'Minhas comunidades'], ...cats.map(c => [c, c])].map(([k, lbl]) => {
-        const b = make('button', lbl); b.type = 'button'; b.dataset.communityCat = k;
-        b.setAttribute('aria-pressed', String(catFilter === k));
-        b.onclick = () => { catFilter = k; render(); };
-        return b;
-      })
-    );
+    const scopeBtns = [['all', 'Todas'], ['joined', 'Minhas comunidades']].map(([k, lbl]) => {
+      const b = make('button', lbl, 'cm-scope-btn'); b.type = 'button'; b.dataset.communityCat = k;
+      b.setAttribute('aria-pressed', String(catFilter === k));
+      b.onclick = () => { catFilter = k; render(); };
+      return b;
+    });
+    const catSel = make('select', undefined, 'cm-cat-select');
+    catSel.setAttribute('aria-label', 'Filtrar comunidades por categoria');
+    catSel.append(new Option('Todas as categorias', ''));
+    cats.forEach(c => catSel.append(new Option(c, c)));
+    catSel.value = (catFilter !== 'all' && catFilter !== 'joined') ? catFilter : '';
+    catSel.onchange = () => { catFilter = catSel.value || 'all'; render(); };
+    catWrap.replaceChildren(...scopeBtns, catSel);
   }
 
   let modeBar = $('#cm-view-switch', ws);

@@ -33,6 +33,7 @@ const saveMedia = async (id, bytes, type) => {
 };
 import { answerEtnia } from './etnia.mjs';
 import { guardiaoMunicipiosView } from './municipios.mjs';
+import { searchSatelliteFires, importSatelliteFiresToState } from './satelite-fogo.mjs';
 import { createIaraTicket, cancelIaraTicket, iaraTickets } from './iara.mjs';
 import { createSession, renewSession, SESSION_DAYS, verifySession, sessionCookie, sessionAccount, addSession, hashPassword, checkPassword, hashPasswordAsync, checkPasswordAsync, needsRehash } from './session.mjs';
 import { tooMany, note, clear, clientIp } from './throttle.mjs';
@@ -1670,6 +1671,41 @@ export default async function handler(req, res) {
       const result = await handleWhatsAppAdminAction({ body, env: process.env });
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.end(JSON.stringify({ ok: true, ...result }));
+    }
+    if (body.action === 'guardiao_satelite_buscar' || body.action === 'guardiao_satelite_importar') {
+      const snap = (await readState()).data;
+      const curAcc = sessionAccount(snap, session);
+      if (!curAcc) fail(401, 'Entre novamente para continuar.');
+      const gr = getGuardiaoRole(snap, curAcc, process.env);
+      const isGen = !!gr.isGeneralAdmin;
+      const isLid = !isGen && !!gr.isActive && gr.role === 'lideranca';
+      if (!isGen && !isLid) fail(403, 'Acesso restrito a administradores e lideranças no Painel Administrativo.');
+      const terrasAll = snap.guardiao?.terras || [];
+      const terrIds = Array.isArray(gr.gestor?.territoriosIds) ? gr.gestor.territoriosIds : [];
+      const povoId = gr.gestor?.povoId || '';
+      const allowedTerras = isGen ? terrasAll : terrasAll.filter(t => terrIds.includes(t.id) || (povoId && t.povo_id === povoId));
+
+      if (body.action === 'guardiao_satelite_buscar') {
+        const terraId = String(body.terraId || '').trim();
+        let terra = terraId ? allowedTerras.find(t => t.id === terraId) : null;
+        if (isLid && !terra) terra = allowedTerras[0] || null;
+        if (isLid && !terra) fail(403, 'Nenhuma terra demarcada vinculada ao seu perfil de liderança.');
+        const resBusca = await searchSatelliteFires({
+          terra,
+          uf: isGen ? String(body.uf || '').trim() : '',
+          municipio: isGen ? String(body.municipio || '').trim() : '',
+          dias: Number(body.dias) || 3
+        });
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.end(JSON.stringify({ ok: true, ...resBusca }));
+      }
+      const itens = Array.isArray(body.itens) ? body.itens : [];
+      const allowedTerraIds = new Set(allowedTerras.map(t => t.id));
+      const safeItens = isGen ? itens : itens.filter(it => !it?.terraId || allowedTerraIds.has(String(it.terraId)));
+      let imp = { added: 0, skipped: 0, totalDenuncias: 0 };
+      await transact(st => { imp = importSatelliteFiresToState(st, curAcc, safeItens); });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.end(JSON.stringify({ ok: true, ...imp }));
     }
     if (!chatActions.includes(body.action) && !extrasActions.includes(body.action) && !pageActions.includes(body.action) && !eventActions.includes(body.action) && !jobActions.includes(body.action) && !coletaActions.includes(body.action) && !guardiaoActions.includes(body.action) && !biomasActions.includes(body.action) && !fotogravosActions.has(body.action) && !blogActions.includes(body.action) && !communityActions.includes(body.action) && !conexaoActions.includes(body.action) && !marketStoreActions.includes(body.action) && !callActions.includes(body.action) && !groupCallActions.includes(body.action) && !adminActions.includes(body.action) && !i18nActions.includes(body.action) && !pushActions.includes(body.action) && !liveActions.includes(body.action) && !accountActions.includes(body.action) && !planActions.includes(body.action) && !boostActions.includes(body.action) && !saberesActions.includes(body.action) && !marketActions.includes(body.action) && !filmeActions.includes(body.action) && !paymentActions.includes(body.action) && !paymentUserActions.includes(body.action) && !['announcement_dismiss', 'notifications_seen', 'notifications_read_one', 'notifications_dismiss', 'guardiao_vault_unlock', 'guardiao_vault_lock', 'password_change', 'publish', 'repost', 'react', 'comment', 'vote', 'save', 'delete', 'dm', 'join', 'follow', 'friend', 'friend_decline', 'profile_update', 'enroll_saber', 'like_music', 'module_submit', 'module_delete', 'etnia', 'iara_request', 'iara_cancel', 'story_create', 'story_delete', 'story_report', 'story_seen', 'story_react', 'story_reply', 'profile_media', 'comment_like', 'comment_delete', 'post_edit', 'post_report', 'availability_set', 'tupan_announce', 'turiawara_announce', 'turiawara_score_save'].includes(body.action)) fail(400, 'Ação desconhecida.');
     if (body.action === 'publish') {

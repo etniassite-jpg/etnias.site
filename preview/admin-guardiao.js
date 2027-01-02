@@ -476,6 +476,150 @@
         render();
       };
       filters.append(stSel);
+      // Ferramentas exclusivas do Painel Admin (Admin Geral e Lideranças): Boletim (PDF) + Busca automatizada de focos
+      const canBoletimAdmin = isGeneral || (roleInfo.isActive && roleInfo.role === 'lideranca');
+      if (canBoletimAdmin) {
+        const bolBtn = btn('Boletim (PDF)', async () => {
+          bolBtn.disabled = true;
+          const orig = bolBtn.textContent;
+          bolBtn.textContent = 'Preparando…';
+          try {
+            let allDens = [];
+            let pg = 1, guard = 0;
+            while (guard < 25) {
+              guard++;
+              const r = await fetch(`/api/community?view=guardiao_admin&todasDenunciasPagina=${pg}&todasDenunciasPorPagina=100&todasDenunciasStatus=todas`, { credentials: 'same-origin', cache: 'no-store' });
+              const j = await r.json().catch(() => ({}));
+              const chunk = j.guardiaoAdmin?.denuncias || [];
+              allDens = allDens.concat(chunk);
+              if (!j.guardiaoAdmin?.paginacao?.allDenuncias?.hasMore || !chunk.length) break;
+              pg++;
+            }
+            window.OpyGuardiaoBoletim?.open?.(allDens.length ? allDens : (ga.denuncias || []), {
+              terras: ga.allTerras || ga.terras || [],
+              roleInfo
+            });
+          } finally {
+            bolBtn.disabled = false;
+            bolBtn.textContent = orig;
+          }
+        }, 'is-primary');
+
+        const searchFireBtn = btn('Captar denúncias', () => {
+          const old = document.getElementById('adm-sat-fire-dlg');
+          if (old) old.remove();
+          const dlg = document.createElement('dialog');
+          dlg.id = 'adm-sat-fire-dlg';
+          dlg.className = 'gf-boletim-dlg';
+          dlg.setAttribute('aria-label', 'Captação automatizada de denúncias ambientais');
+          const bar = el('header', undefined, 'gf-boletim-bar');
+          bar.append(el('strong', 'Captação automatizada de denúncias'));
+          const closeB = btn('Fechar', () => { dlg.close(); dlg.remove(); });
+          bar.append(closeB);
+
+          const body = el('div', undefined, 'adm-sat-body');
+          const ctrlRow = el('div', undefined, 'gf-boletim-controls');
+          const tSel = el('select');
+          tSel.setAttribute('aria-label', 'Terra demarcada');
+          const terrasList = isGeneral ? (ga.allTerras || ga.terras || []) : (ga.terras || []);
+          if (isGeneral) tSel.append(new Option('Todas / escolher por UF', ''));
+          terrasList.forEach(t => tSel.append(new Option(`Terra: ${t.nome}`, t.id)));
+
+          let ufSel = null, muniInp = null;
+          if (isGeneral) {
+            ufSel = el('select');
+            ufSel.setAttribute('aria-label', 'Estado (UF)');
+            ['', 'PA', 'AP', 'AM', 'MT', 'MA', 'RO', 'RR', 'TO', 'AC', 'SP', 'MG', 'BA', 'GO', 'MS'].forEach(u =>
+              ufSel.append(new Option(u ? `UF: ${u}` : 'UF (automático)', u))
+            );
+            muniInp = el('input');
+            muniInp.type = 'search';
+            muniInp.placeholder = 'Município (opcional)…';
+            muniInp.className = 'adm-sat-input';
+          }
+          const diasSel = el('select');
+          diasSel.setAttribute('aria-label', 'Período');
+          [[1, 'Hoje (24h)'], [3, 'Últimos 3 dias'], [7, 'Últimos 7 dias']].forEach(([v, l]) => diasSel.append(new Option(l, String(v))));
+          diasSel.value = '3';
+
+          let lastItems = [];
+          const outBox = el('div', undefined, 'adm-sat-out');
+          outBox.append(el('p', 'Escolha a terra demarcada ou região e clique em Pesquisar para buscar focos ativos automaticamente.', 'set-desc'));
+
+          const runBtn = btn('Pesquisar agora', async () => {
+            runBtn.disabled = true;
+            runBtn.textContent = 'Pesquisando…';
+            outBox.replaceChildren(el('p', 'Consultando monitoramento orbital…', 'set-desc'));
+            try {
+              const r = await fetch('/api/community', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'guardiao_satelite_buscar',
+                  terraId: tSel.value,
+                  uf: ufSel ? ufSel.value : '',
+                  municipio: muniInp ? muniInp.value.trim() : '',
+                  dias: Number(diasSel.value) || 3
+                })
+              });
+              const j = await r.json().catch(() => ({}));
+              if (!r.ok) throw new Error(j.error || 'Falha na pesquisa automatizada.');
+              lastItems = j.itens || [];
+              outBox.replaceChildren();
+              if (!lastItems.length) {
+                outBox.append(el('p', 'Nenhum foco de incêndio encontrado para este recorte no período selecionado.', 'set-desc'));
+                return;
+              }
+              const topBar = el('div', undefined, 'gf-boletim-controls');
+              topBar.append(el('strong', `${lastItems.length} ocorrência(s) encontrada(s)`));
+              const impBtn = btn(`Importar ${lastItems.length} para o Mapa`, async () => {
+                impBtn.disabled = true;
+                impBtn.textContent = 'Importando…';
+                try {
+                  const r2 = await fetch('/api/community', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'guardiao_satelite_importar', itens: lastItems })
+                  });
+                  const j2 = await r2.json().catch(() => ({}));
+                  if (!r2.ok) throw new Error(j2.error || 'Erro ao importar.');
+                  toast(`${j2.added || 0} foco(s) adicionado(s) ao mapa (${j2.skipped || 0} já existentes).`);
+                  dlg.close(); dlg.remove();
+                  stSel.onchange();
+                } catch (e2) { toast(e2.message, true); impBtn.disabled = false; impBtn.textContent = `Importar ${lastItems.length} para o Mapa`; }
+              }, 'is-primary');
+              topBar.append(impBtn);
+              outBox.append(topBar);
+              const ul = el('div', undefined, 'adm-sat-list');
+              lastItems.slice(0, 30).forEach(it => {
+                const row = el('div', undefined, 'adm-sat-item');
+                const meta = [it.data_ocorrencia, it.areaKm2 > 0 ? `${it.areaKm2} km²` : '', it.focos > 1 ? `${it.focos} focos` : '', it.frp > 0 ? `${it.frp} MW` : '', `${it.latitude}, ${it.longitude}`].filter(Boolean).join(' · ');
+                row.append(el('strong', it.comunidade || it.municipio || 'Território monitorado'), el('small', meta, 'set-desc'));
+                ul.append(row);
+              });
+              outBox.append(ul);
+            } catch (e) {
+              outBox.replaceChildren(el('p', e.message, 'set-desc'));
+            } finally {
+              runBtn.disabled = false;
+              runBtn.textContent = 'Pesquisar agora';
+            }
+          }, 'is-primary');
+
+          ctrlRow.append(tSel);
+          if (ufSel) ctrlRow.append(ufSel);
+          if (muniInp) ctrlRow.append(muniInp);
+          ctrlRow.append(diasSel, runBtn);
+          body.append(ctrlRow, outBox);
+          dlg.append(bar, body);
+          document.body.append(dlg);
+          dlg.showModal();
+        });
+
+        filters.append(bolBtn, searchFireBtn);
+      }
       box.append(filters);
 
       const shown = statusFilter === 'todas' ? list : list.filter(d => d.status === statusFilter);

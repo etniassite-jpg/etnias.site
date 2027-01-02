@@ -1879,11 +1879,11 @@ function create(container, opts = {}) {
       gVeg.append(grp);
     }
 
-    // 5. Denúncias & Queimadas incandescentes (mini foto de perfil apenas quando NÃO anônima)
+    // 5. Denúncias & Queimadas incandescentes (com culling de viewport para fluidez em 60fps!)
     gDenuncias.replaceChildren();
     for (const d of data.denuncias || []) {
       const [x, y, vis] = proj(d.latitude, d.longitude);
-      if (isPlanet() && vis === false) continue;
+      if (isPlanet() && (vis === false || x < -45 || x > MAP_W + 45 || y < -45 || y > MAP_H + 45)) continue;
       const color = TIPO_COLORS[d.tipo] || '#ef4444';
       const emoji = d.tipoEmoji || TIPO_EMOJI[d.tipo] || '⚠';
       const isFire = d.tipo === 'queimada';
@@ -2126,7 +2126,7 @@ function create(container, opts = {}) {
       gWorld.setAttribute('clip-path', `url(#${uid}-globe-clip)`);
       globeClipCircle.setAttribute('r', globe.r.toFixed(1));
       drawBase(fast);
-      drawMunicipios(fast);
+      if (!fast) drawMunicipios(false);
       drawData();
       updateScale();
       updateDynamicSizes();
@@ -2838,7 +2838,10 @@ function create(container, opts = {}) {
   svg.addEventListener('wheel', e => {
     e.preventDefault();
     const p = clientToSvg(e.clientX, e.clientY);
-    zoomInstant(e.deltaY > 0 ? 1.24 : 0.78, p.x, p.y);
+    const dy = e.deltaMode === 1 ? e.deltaY * 22 : e.deltaMode === 2 ? e.deltaY * 240 : e.deltaY;
+    const clamped = Math.max(-220, Math.min(220, dy));
+    const factor = Math.exp(clamped * 0.0022);
+    zoomInstant(factor, p.x, p.y);
   }, { passive: false });
 
   drawCompass();

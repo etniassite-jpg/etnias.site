@@ -1263,3 +1263,28 @@ body.opy-preview #community-detail .feed-float.community-tabs>button[aria-presse
 /* Confirmação visual clara ao salvar conta PIX/bancária para repasses em Páginas */
 .pg-payout-ok{margin:10px 0 6px;padding:10px 14px;border-radius:10px;border:1px solid rgba(31,157,85,.45);background:rgba(31,157,85,.14);color:#14532d;font-size:.92rem;font-weight:600;line-height:1.4}
 html[data-theme="dark"] .pg-payout-ok{background:rgba(31,157,85,.22);border-color:rgba(74,222,128,.45);color:#bbf7d0}
+
+/* Guardião da Floresta — Modal de Pré-visualização do Boletim Imprimível (A4 / PDF) e Pesquisa Automatizada (claro e escuro) */
+.gf-boletim-dlg{width:min(980px,96vw);height:min(90vh,960px);max-width:none;max-height:none;padding:0;border:1px solid #d9cbb9;border-radius:14px;background:#fffdf9;color:#1f1a16;box-shadow:0 22px 60px rgba(0,0,0,.35);overflow:hidden;color-scheme:light}
+:root[data-theme=dark] .gf-boletim-dlg{border-color:rgba(255,255,255,.16);background:#1f1914;color:#f6efe6;box-shadow:0 22px 60px rgba(0,0,0,.6);color-scheme:dark}
+.gf-boletim-dlg[open]{display:flex;flex-direction:column}
+.gf-boletim-dlg::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(3px)}
+.gf-boletim-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid #e5d8c8;background:#f8f3ec;color:#1f1a16}
+:root[data-theme=dark] .gf-boletim-bar{border-bottom-color:rgba(255,255,255,.14);background:#261f19;color:#f6efe6}
+.gf-boletim-bar strong{font-size:14px;font-weight:800;color:inherit}
+.gf-boletim-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.gf-boletim-controls select,.adm-filter-select,.adm-sat-input{height:34px;padding:0 10px;border-radius:8px;border:1px solid #cbbba6;background:#ffffff!important;color:#1f1a16!important;font:inherit;font-size:12.5px;color-scheme:light}
+.gf-boletim-controls select option,.gf-boletim-controls select optgroup,.adm-filter-select option,.adm-filter-select optgroup{background:#ffffff;color:#1f1a16}
+:root[data-theme=dark] .gf-boletim-controls select,:root[data-theme=dark] .adm-filter-select,:root[data-theme=dark] .adm-sat-input{border-color:rgba(255,255,255,.22);background:#18130f!important;color:#f6efe6!important;color-scheme:dark}
+:root[data-theme=dark] .gf-boletim-controls select option,:root[data-theme=dark] .gf-boletim-controls select optgroup,:root[data-theme=dark] .adm-filter-select option,:root[data-theme=dark] .adm-filter-select optgroup{background:#18130f;color:#f6efe6}
+.gf-boletim-chk{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:inherit;cursor:pointer;user-select:none}
+.gf-boletim-print-btn,.gf-boletim-close-btn{height:32px!important;min-height:32px!important;padding:0 12px!important;border-radius:8px!important;font-size:12.5px!important;font-weight:700!important;line-height:1!important;margin:0!important}
+.gf-boletim-frame{flex:1;width:100%;border:0;background:#e5e7eb}
+.adm-sat-body{display:flex;flex-direction:column;gap:12px;padding:14px;overflow:auto;flex:1;background:#fffdf9;color:#1f1a16}
+:root[data-theme=dark] .adm-sat-body{background:#1f1914;color:#f6efe6}
+.adm-sat-input{min-width:150px}
+.adm-sat-out{display:flex;flex-direction:column;gap:10px}
+.adm-sat-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+.adm-sat-item{display:flex;flex-direction:column;gap:3px;padding:9px 11px;border-radius:10px;border:1px solid #e5d8c8;background:#f8f3ec;color:#1f1a16}
+:root[data-theme=dark] .adm-sat-item{border-color:rgba(255,255,255,.14);background:#261f19;color:#f6efe6}
+.adm-sat-item strong{font-size:13px}
